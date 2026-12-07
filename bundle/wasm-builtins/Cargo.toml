@@ -1,0 +1,22 @@
+[package]
+name = "sunrise-web-builtins"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Statically linked built-in mods for the wasm32 web client: AOT-compiled typed-API mods embedded in the browser binary"
+
+[dependencies]
+# `BuiltInMod`（经 sunrise-game 再导出）与装载机制。
+sunrise-mod-host = { path = "../../crates/sunrise-mod-host", default-features = false }
+# 引擎自带的 web 内置模组。
+sunrise-inventory = { path = "../../extras/mods/inventory" }
+jei = { path = "../../extras/mods/jei" }
+sunrise-video-plus = { path = "../../extras/mods/video-plus" }
+mod-appleskin = { path = "../../extras/mods/appleskin" }
+mod-armorhud = { path = "../../extras/mods/armor-hud" }
+mod-villagefolk = { path = "../../extras/mods/villagefolk" }
+mod-zoom = { path = "../../extras/mods/zoom" }
+
+[lints]
+workspace = true

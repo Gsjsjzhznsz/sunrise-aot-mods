@@ -1,0 +1,109 @@
+name: aot
+
+# 通用 CI：批量抓取 playsunrise.net / playhorizon.dev 的模组源码 → 生成引擎集成包
+# bundle/ → 在 wasm32 上逐模组编译检查 → 提交仓库并附报告。
+# 引擎仓库的 wasm-port CI 消费 bundle/：拷 mods 进 extras/mods/、替换 web/wasm-builtins。
+
+on:
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "抓取哪个站点（all / sunrise / horizon）"
+        default: all
+      refresh_index:
+        description: "重新解析 horizon 全部详情页（默认只用缓存增量）"
+        type: boolean
+        default: false
+      engine_ref:
+        description: "引擎仓库分支/提交（wasm-port）"
+        default: wasm-port
+  schedule:
+    - cron: "0 21 * * 1" # 每周一 21:00 UTC 拉新版本
+
+concurrency:
+  group: aot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch site indexes
+        run: python3 tools/fetch_index.py ${{ inputs.refresh_index == true && '--refresh' || '' }}
+
+      - name: Fetch mod sources
+        run: |
+          if [ "${{ inputs.site }}" = "all" ] || [ "${{ inputs.site }}" = "" ]; then
+            python3 tools/fetch_mods.py
+          else
+            python3 tools/fetch_mods.py --site "${{ inputs.site }}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fetched
+          path: |
+            sites.json
+            status.json
+            mods/
+
+  build:
+    needs: fetch
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      RUSTC_BOOTSTRAP: "1"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: fetched
+          path: .
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Gsjsjzhznsz/horizon-26-3-web
+          ref: ${{ inputs.engine_ref || 'wasm-port' }}
+          path: engine
+          token: ${{ secrets.AOT_TOKEN }}
+
+      - name: Install nightly-2026-10-14 with rust-src + wasm32
+        run: |
+          rustup toolchain install nightly-2026-10-14 --profile minimal \
+            --component rust-src --target wasm32-unknown-unknown
+          rustup default nightly-2026-10-14
+
+      - name: Apply std wasm patch
+        run: |
+          SYSROOT="$(rustc --print sysroot)"
+          python3 engine/web/patch/patch-std.py "$SYSROOT/lib/rustlib/src/rust/library/std/src"
+
+      - name: Generate bundle
+        run: python3 tools/gen_bundle.py
+
+      - name: wasm32 check (per mod, prune failures)
+        run: python3 tools/build_check.py --engine "$GITHUB_WORKSPACE/engine"
+
+      - name: Commit AOT bundle
+        run: |
+          git config user.name "sunrise-aot-bot"
+          git config user.email "aot@users.noreply.github.com"
+          git add -A mods bundle status.json sites.json
+          if git diff --cached --quiet; then
+            echo "无变化，跳过提交"
+          else
+            OK=$(python3 -c "import json;d=json.load(open('status.json'));print(sum(1 for m in d['mods'].values() if m.get('state')=='built-ok'))")
+            FAIL=$(python3 -c "import json;d=json.load(open('status.json'));print(sum(1 for m in d['mods'].values() if m.get('state')=='build-failed'))")
+            git commit -m "aot: 通过 $OK / 失败 $FAIL（引擎 ${{ inputs.engine_ref || 'wasm-port' }}）"
+            git push
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle
+          path: bundle/

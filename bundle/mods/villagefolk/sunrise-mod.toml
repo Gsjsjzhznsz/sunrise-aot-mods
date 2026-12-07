@@ -1,0 +1,9 @@
+id = "villagefolk"
+name = "Villagefolk"
+version = "1.0.4"
+description = "Gives villagers individual names that persist with their world."
+license = "PolyForm-Noncommercial-1.0.0"
+authors = ["EAnathos"]
+side = "server"
+builtin = true
+default_enabled = false

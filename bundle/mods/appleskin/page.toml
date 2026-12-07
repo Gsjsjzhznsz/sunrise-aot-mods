@@ -1,0 +1,31 @@
+summary = "See what your food restores: HUD overlays for hunger, saturation, health and exhaustion, and food tooltips."
+description = """
+See what your food restores: HUD overlays for hunger, saturation, health and exhaustion, and food values in tooltips.
+
+A port of [AppleSkin](https://github.com/squeek502/AppleSkin) by squeek502 to [Sunrise](https://playsunrise.net) (Minecraft Java 26.3). The original is under The Unlicense; this port is MIT (see `NOTICE`). One native mod on Sunrise's mod API.
+
+What it does:
+
+- Shows the hunger, saturation and health the food in your hand would restore, flashing over the bars.
+- Draws your saturation over the hunger icons, and your exhaustion as a bar behind them.
+- Adds hunger and saturation rows to a food's tooltip, always or while holding Shift.
+- Shakes the overlays with the vanilla icons, and adds a `hunger, sat, exh` debug line.
+- The original's options, on the mod's page in Options > Mods.
+
+Differences from the original:
+
+- Other mods hear `appleskin:food_values` and `appleskin:hud_overlay` events, the typed counterparts of the original's `FoodValuesEvent` and `HUDOverlayEvent`. There is no tooltip event: the tooltip rows always show the food's own values.
+"""
+categories = ["utility"]
+
+[[screenshots]]
+path = "page/tooltip.png"
+caption = "With Shift held, a food tooltip shows the hunger and saturation it restores."
+
+[[screenshots]]
+path = "page/hud.png"
+caption = "Holding food, the HUD flashes the hunger it would restore over the saturation overlay."
+
+[[screenshots]]
+path = "page/settings.png"
+caption = "Its options, on the mod's page in Options > Mods."

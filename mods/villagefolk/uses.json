@@ -1,0 +1,678 @@
+{
+  "schema": 3,
+  "made_for": "94256510f74e6843754e0a93fd9e4da7e45b1056",
+  "entries": [
+    {
+      "id": "capability:registries",
+      "hash": "2d511d9adee14cb3f84921d93b664c15"
+    },
+    {
+      "id": "handle:Compound::clear",
+      "hash": "2d0ab98457a0781bf37acd105a3f2b64"
+    },
+    {
+      "id": "handle:Compound::get",
+      "hash": "86a5532bc9126a709daf063b51bc8b11"
+    },
+    {
+      "id": "handle:Compound::insert",
+      "hash": "55cc8d88cc3709fdb41f83652d96c96e"
+    },
+    {
+      "id": "handle:Compound::is_empty",
+      "hash": "b90b24ffbada64ad0764d0a8c0a2542f"
+    },
+    {
+      "id": "handle:Compound::len",
+      "hash": "38c47b2b87d34f79b21ccf8d9bc063b1"
+    },
+    {
+      "id": "handle:Compound::new",
+      "hash": "f5cafde5ed6ed20ca0e71d3fbb53bad4"
+    },
+    {
+      "id": "handle:Config::file",
+      "hash": "e4052e4e29a0ea4c106f31805043c59f"
+    },
+    {
+      "id": "handle:Config::new",
+      "hash": "62b0aa354487073f50b3809df4e8dcab"
+    },
+    {
+      "id": "handle:ConfigPath::as_str",
+      "hash": "eaf0b413199bb81662523c841da84836"
+    },
+    {
+      "id": "handle:ConfigPath::new",
+      "hash": "8184d545c7ca5f61ab6e7bf2450f9685"
+    },
+    {
+      "id": "handle:EntityRef::kind",
+      "hash": "614fffdd92df2a59f824744f42cd9f1d"
+    },
+    {
+      "id": "handle:EntityRef::name",
+      "hash": "0e12481023f1a7567acd3001217785fd"
+    },
+    {
+      "id": "handle:EntityRef::push",
+      "hash": "c0893c87a48c31e09ba863f56b61bee8"
+    },
+    {
+      "id": "handle:EntityRef::set_custom_name",
+      "hash": "6da60da1c7603b862070988d9deb5dc5"
+    },
+    {
+      "id": "handle:EntityRef::set_custom_name_visible",
+      "hash": "7afe88222fb0b7a1edcb594819129eb7"
+    },
+    {
+      "id": "handle:EntityRef::uuid",
+      "hash": "d96ada6db893426071e628f2ceaa0996"
+    },
+    {
+      "id": "handle:MerchantRef::entity",
+      "hash": "3d11b6c5d303e630ab819fe56d51161a"
+    },
+    {
+      "id": "handle:MerchantRef::villager_type",
+      "hash": "fec3ac514b2b21b0fc3c3c9dfc5bb151"
+    },
+    {
+      "id": "handle:Tag::get",
+      "hash": "a2de8bb8d0b47ac7f263c76257f8c86d"
+    },
+    {
+      "id": "handle:text::Text::literal",
+      "hash": "b135b6c8d63cfb1c8edb78099cc92154"
+    },
+    {
+      "id": "handle:text::Text::new",
+      "hash": "33e307e415cabc46dd3e2b9a0b533692"
+    },
+    {
+      "id": "hook:config_loading",
+      "hash": "986aae166c9ac708cb61c66ba0f2ae4c",
+      "version": 1
+    },
+    {
+      "id": "hook:config_loading.config",
+      "hash": "a8167236f28ef317325749d0687327a9"
+    },
+    {
+      "id": "hook:config_reloading",
+      "hash": "986aae166c9ac708cb61c66ba0f2ae4c",
+      "version": 1
+    },
+    {
+      "id": "hook:config_reloading.config",
+      "hash": "dbdf844af56f121787d2d69e0184f951"
+    },
+    {
+      "id": "hook:config_unloading",
+      "hash": "09b8d3d5c785d7a9ed054292f6f3494d",
+      "version": 1
+    },
+    {
+      "id": "hook:config_unloading.config",
+      "hash": "ce9c84e99a72cb12bdbdd7b25c54a57a"
+    },
+    {
+      "id": "hook:entity_join_level",
+      "hash": "17bd48c105d6bfb6937892ef6a46a655",
+      "version": 3
+    },
+    {
+      "id": "hook:entity_join_level.entity",
+      "hash": "be780c19bf27b521fcf465859d19afa4"
+    },
+    {
+      "id": "hook:entity_join_level.kind",
+      "hash": "4177b90451e433ad1a3b060961a4a327"
+    },
+    {
+      "id": "hook:register_configs",
+      "hash": "8d99941ea1d162a56d2f2e8ee4b287cd",
+      "version": 1
+    },
+    {
+      "id": "hook:register_configs.configs",
+      "hash": "dcc6cde797bba1a4fceba3ca88c726aa"
+    },
+    {
+      "id": "macro:sunrise_mod",
+      "hash": "dd5820eaf44c3c9cddcad4d85933fca4"
+    },
+    {
+      "id": "method:ConfigFiles::list",
+      "hash": "6a20c989767b28b9b08acca7b048878d"
+    },
+    {
+      "id": "method:ConfigFiles::read",
+      "hash": "73d38791171fbbcee15a0f4d9c64e8cb"
+    },
+    {
+      "id": "method:ConfigFiles::write",
+      "hash": "deabf58af3aa32f94edf55e83f0d23fe"
+    },
+    {
+      "id": "method:Hooks::config_loading",
+      "hash": "6632d7e1dff8b002a1870092e886e35e"
+    },
+    {
+      "id": "method:Hooks::config_reloading",
+      "hash": "ba0859de1b12666ee740b097bd0af1fa"
+    },
+    {
+      "id": "method:Hooks::config_unloading",
+      "hash": "03a2d8d90b2f8c6764fb89517d0db6bc"
+    },
+    {
+      "id": "method:Hooks::entity_join_level",
+      "hash": "53246b536219b9b124ed9e89d55116ec"
+    },
+    {
+      "id": "method:Hooks::register_configs",
+      "hash": "c9916ba8cb5d9fc3a95bc959f2a7ace2"
+    },
+    {
+      "id": "method:prelude::ConfigServerHost::world_data_files",
+      "hash": "84d5cca87b07a8ee2028a8387036b033",
+      "reached_from": [
+        "trait:ServerHost"
+      ]
+    },
+    {
+      "id": "method:prelude::EntitiesHost::entity",
+      "hash": "27a3ef51fa74571100216d05f512bbe2",
+      "reached_from": [
+        "trait:ClientHost",
+        "trait:Host",
+        "trait:ServerHost"
+      ]
+    },
+    {
+      "id": "method:prelude::MerchantsServerHost::merchant",
+      "hash": "9f8caeaabe6c04d2c2e92381b46f7eb5",
+      "reached_from": [
+        "trait:ServerHost"
+      ]
+    },
+    {
+      "id": "part:entity",
+      "hash": "39de1e7c3068d335c26f010c56ec5a04"
+    },
+    {
+      "id": "trait:ClientHost",
+      "hash": "61a7d7c2aae004ff03e2ad1c845b864d"
+    },
+    {
+      "id": "trait:ConfigFiles",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:Hooks",
+      "hash": "fb4e789435e197f585d6ad8af6888d00"
+    },
+    {
+      "id": "trait:Host",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:ServerHost",
+      "hash": "f180869612de98e207238ace823c8407"
+    },
+    {
+      "id": "trait:prelude::ConfigServerHost",
+      "hash": "f180869612de98e207238ace823c8407"
+    },
+    {
+      "id": "trait:prelude::EntitiesHost",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:prelude::MerchantsServerHost",
+      "hash": "f180869612de98e207238ace823c8407"
+    },
+    {
+      "id": "type:Compound",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Default",
+        "Eq",
+        "Extend<(JavaString, Tag)>",
+        "From<&item::item_stack::Components>",
+        "From<[(JavaString, Tag); N]>",
+        "FromIterator<(JavaString, Tag)>",
+        "Hash",
+        "Index<&JavaString>",
+        "IntoIterator",
+        "PartialEq",
+        "TryFrom<Tag>"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:Config",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:Config.file",
+      "hash": "c450efe3d437b2eb4d8b09d378e512e9"
+    },
+    {
+      "id": "type:Config.kind",
+      "hash": "008aabeab61175fc0df4bfd31223f311"
+    },
+    {
+      "id": "type:Config.mod_id",
+      "hash": "c450efe3d437b2eb4d8b09d378e512e9"
+    },
+    {
+      "id": "type:ConfigEntry",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "From<ConfigEntry>",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:ConfigEntry.name",
+      "hash": "1abd98a0353c89ed80d729492f63d352"
+    },
+    {
+      "id": "type:ConfigEntryKind",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:ConfigFile",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "From<ConfigFile>",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:ConfigFile.file",
+      "hash": "8c942daa3db6bf96b3b40cf63ef156a7"
+    },
+    {
+      "id": "type:ConfigFile.kind",
+      "hash": "3100d4569fd1a48444e3ecc455189b05"
+    },
+    {
+      "id": "type:ConfigFile.mod_id",
+      "hash": "8c942daa3db6bf96b3b40cf63ef156a7"
+    },
+    {
+      "id": "type:ConfigFile.text",
+      "hash": "8c942daa3db6bf96b3b40cf63ef156a7"
+    },
+    {
+      "id": "type:ConfigFileError",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Display",
+        "Eq",
+        "Error",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:ConfigKind",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "Hash",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:ConfigKind.Server",
+      "hash": "f00a6f84b966d4966c699fa6dbacba41"
+    },
+    {
+      "id": "type:ConfigLoadingEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:ConfigLoadingEvent.config",
+      "hash": "7c630b03158934c39cac5018c0a8f19a"
+    },
+    {
+      "id": "type:ConfigPath",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "Hash",
+        "PartialEq",
+        "TryFrom<String>"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:ConfigReloadingEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:ConfigReloadingEvent.config",
+      "hash": "1831b31320e8e77a10a3377da049a6ff"
+    },
+    {
+      "id": "type:ConfigStat",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "From<ConfigStat>",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:ConfigStat.kind",
+      "hash": "382ce6adcdb4622c37b5e62714ff9983"
+    },
+    {
+      "id": "type:ConfigStat.len",
+      "hash": "c700f5d7a50bfc3339e1c48407c81ece"
+    },
+    {
+      "id": "type:ConfigUnloadingEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:ConfigUnloadingEvent.config",
+      "hash": "4338348fb7cb7ccd6e3bffe1f1a2d04a"
+    },
+    {
+      "id": "type:EntityJoinLevelEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:EntityJoinLevelEvent.entity",
+      "hash": "e2d4da18dec4c838c2f3ccdeb4d6fc48"
+    },
+    {
+      "id": "type:EntityJoinLevelEvent.kind",
+      "hash": "5f28a970943daf11f182f53475798ee0"
+    },
+    {
+      "id": "type:EntityRef",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "From<LivingRef>",
+        "From<PlayerRef>",
+        "Hash",
+        "PartStateHolder",
+        "PartialEq",
+        "Sealed"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:EntityTypeKey",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "Hash",
+        "PartialEq",
+        "TryFrom<u32>"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:HostSide",
+      "hash": "636810fdf90216685bf68f720004453e"
+    },
+    {
+      "id": "type:JavaString",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Default",
+        "Eq",
+        "From<&str>",
+        "Hash",
+        "JavaKey",
+        "Ord",
+        "PartialEq",
+        "PartialOrd"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:MerchantRef",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "Hash",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:RegisterConfigsEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:RegisterConfigsEvent.configs",
+      "hash": "d83270b7d66f0258bbd9889c9f0d0e5a"
+    },
+    {
+      "id": "type:Tag",
+      "hash": "a85219bbc0b4f076c29ef98c621ed349",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "From<&Compound>",
+        "Hash",
+        "PartialEq",
+        "TryFrom<Vec<u8>>"
+      ]
+    },
+    {
+      "id": "type:Tag.String",
+      "hash": "d54201dfb8249e806dab194854083527"
+    },
+    {
+      "id": "type:runtime::Flow",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ],
+      "paths": [
+        "Flow"
+      ]
+    },
+    {
+      "id": "type:runtime::Flow.Continue",
+      "hash": "f488e2c444326318e38e0b73e3ee5ebb"
+    },
+    {
+      "id": "type:text::Text",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Default",
+        "From<CommandArgumentError>",
+        "PartialEq",
+        "TryFrom<text::TextForm>"
+      ],
+      "built": "none",
+      "paths": [
+        "Text"
+      ]
+    },
+    {
+      "id": "type:text::Text.style",
+      "hash": "29b477c35cb684a710e5031fdceb3892"
+    },
+    {
+      "id": "type:text::TextClick",
+      "hash": "cc46ba3379a39866baa205212bc07b76",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:text::TextContent",
+      "hash": "c54700d2c3268064d38b9bbe1526332d",
+      "impls": [
+        "Clone",
+        "Debug",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:text::TextFormError",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Display",
+        "Eq",
+        "Error",
+        "PartialEq",
+        "backend::NoBackend"
+      ]
+    },
+    {
+      "id": "type:text::TextHover",
+      "hash": "25b53d4fc0a8b041915f2941fb539830",
+      "impls": [
+        "Clone",
+        "Debug",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:text::TextHover.Text",
+      "hash": "215452e0eff3809f1e4a7426d025c439"
+    },
+    {
+      "id": "type:text::TextNbtSource",
+      "hash": "ef41c6562139202c23becf2eea8c33ee",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:text::TextObject",
+      "hash": "6361f0b71c5a0ad990c9c1623094040d",
+      "impls": [
+        "Clone",
+        "Debug",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:text::TextProfile",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Default",
+        "Eq",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:text::TextProfile.name",
+      "hash": "e5a7ce6b935c9587209a2db203cb120d"
+    },
+    {
+      "id": "type:text::TextProfileProperty",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Default",
+        "Eq",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:text::TextProfileProperty.name",
+      "hash": "99ba297beddebce06b75e56278f4a199"
+    },
+    {
+      "id": "type:text::TextProfileProperty.value",
+      "hash": "99ba297beddebce06b75e56278f4a199"
+    },
+    {
+      "id": "type:text::TextStyle",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Default",
+        "PartialEq"
+      ],
+      "built": "none"
+    }
+  ]
+}

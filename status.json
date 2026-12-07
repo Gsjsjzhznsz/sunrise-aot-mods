@@ -1,0 +1,69 @@
+{
+ "mods": {
+  "appleskin": {
+   "site": "sunrise",
+   "state": "gen-ok",
+   "version": "appleskin/v0.3.6",
+   "source_url": "https://github.com/arismoko/horizon-rust-mods/releases/download/appleskin/v0.3.6/appleskin-0.3.6.smod",
+   "repository": "arismoko/horizon-rust-mods",
+   "repo_path": "native/appleskin",
+   "files": 36,
+   "sha256": "4419cfebe00eea82ccb78c48be1f0250da347f5151351ae413ba033609a1cbce",
+   "bytes": 1481259,
+   "fetched_at": "2026-12-07T17:06:51.596963+00:00",
+   "crate_name": "mod-appleskin",
+   "hooks_export": "hooks",
+   "manifest_source": "sunrise-mod.toml",
+   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+  },
+  "zoom": {
+   "site": "horizon",
+   "state": "gen-ok",
+   "version": "3.0.3",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/zoom-3.0.3/zoom-3.0.3.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 9,
+   "sha256": "53935d0af3307bbe8fa5057103a62b13a8cb6a69431b3058f3981b9c1313d348",
+   "bytes": 2880581,
+   "fetched_at": "2026-12-07T17:06:51.701714+00:00",
+   "crate_name": "mod-zoom",
+   "hooks_export": "hooks",
+   "manifest_source": "horizon-mod.toml",
+   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+  },
+  "villagefolk": {
+   "site": "sunrise",
+   "state": "gen-ok",
+   "version": "v1.0.4",
+   "source_url": "https://github.com/EAnathos/sunrise-villagefolk/releases/download/v1.0.4/villagefolk-1.0.4.smod",
+   "repository": "EAnathos/sunrise-villagefolk",
+   "repo_path": ".",
+   "files": 12,
+   "sha256": "fbc0554b55621f0e0fbfa6327d04a86e8a83b10a60e9d86a3d89977810425f45",
+   "bytes": 19348,
+   "fetched_at": "2026-12-07T17:06:53.399131+00:00",
+   "crate_name": "mod-villagefolk",
+   "hooks_export": "hooks",
+   "manifest_source": "sunrise-mod.toml",
+   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+  },
+  "armor-hud": {
+   "site": "sunrise",
+   "mod_id": "armorhud",
+   "state": "gen-ok",
+   "version": "armorhud/v0.5.5",
+   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/armorhud/v0.5.5/armorhud-0.5.5.smod",
+   "repository": "arismoko/sunrise-ports",
+   "repo_path": "armorhud",
+   "files": 17,
+   "sha256": "585be6758bf01dab0e669ab13488318e16ecbcb27ce94a51d42ba8a7dfc61586",
+   "bytes": 549112,
+   "fetched_at": "2026-12-07T17:07:43.115714+00:00",
+   "crate_name": "mod-armorhud",
+   "hooks_export": "hooks",
+   "manifest_source": "sunrise-mod.toml",
+   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+  }
+ }
+}

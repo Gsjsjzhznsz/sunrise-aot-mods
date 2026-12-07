@@ -1,0 +1,64 @@
+{
+ "generated": "2026-12-07T17:08:22.547160+00:00",
+ "core": [
+  {
+   "id": "sunrise_inventory",
+   "hooks": "mod_hooks"
+  },
+  {
+   "id": "jei",
+   "hooks": "mod_hooks"
+  },
+  {
+   "id": "sunrise_video_plus",
+   "hooks": "mod_hooks"
+  }
+ ],
+ "aot": [
+  {
+   "id": "appleskin",
+   "dir": "appleskin",
+   "crate": "mod-appleskin",
+   "hooks": "hooks",
+   "site": "sunrise",
+   "version": "0.3.6",
+   "side": "both",
+   "source_url": "https://github.com/arismoko/horizon-rust-mods/releases/download/appleskin/v0.3.6/appleskin-0.3.6.smod",
+   "sha256": "4419cfebe00eea82ccb78c48be1f0250da347f5151351ae413ba033609a1cbce"
+  },
+  {
+   "id": "armorhud",
+   "dir": "armor-hud",
+   "crate": "mod-armorhud",
+   "hooks": "hooks",
+   "site": "sunrise",
+   "version": "0.5.5",
+   "side": "client",
+   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/armorhud/v0.5.5/armorhud-0.5.5.smod",
+   "sha256": "585be6758bf01dab0e669ab13488318e16ecbcb27ce94a51d42ba8a7dfc61586"
+  },
+  {
+   "id": "villagefolk",
+   "dir": "villagefolk",
+   "crate": "mod-villagefolk",
+   "hooks": "hooks",
+   "site": "sunrise",
+   "version": "1.0.4",
+   "side": "server",
+   "source_url": "https://github.com/EAnathos/sunrise-villagefolk/releases/download/v1.0.4/villagefolk-1.0.4.smod",
+   "sha256": "fbc0554b55621f0e0fbfa6327d04a86e8a83b10a60e9d86a3d89977810425f45"
+  },
+  {
+   "id": "zoom",
+   "dir": "zoom",
+   "crate": "mod-zoom",
+   "hooks": "hooks",
+   "site": "horizon",
+   "version": "3.0.3",
+   "side": "client",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/zoom-3.0.3/zoom-3.0.3.hmod",
+   "sha256": "53935d0af3307bbe8fa5057103a62b13a8cb6a69431b3058f3981b9c1313d348"
+  }
+ ],
+ "count": 4
+}

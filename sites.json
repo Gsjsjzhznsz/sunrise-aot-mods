@@ -1,0 +1,3384 @@
+{
+ "generated": "2026-12-07T17:06:37.576442+00:00",
+ "sunrise": {
+  "source": "https://sunrise-org.github.io/sunrise-mods/v2/index.json",
+  "serial": 1796661746,
+  "generated_at_site": "2026-12-07T16:42:57.655901983Z",
+  "count": 142,
+  "projects": [
+   {
+    "id": "villagefolk",
+    "slug": "villagefolk",
+    "mod_id": "villagefolk",
+    "kind": "native-mod",
+    "name": "Villagefolk",
+    "summary": "Give every villager a name to remember.",
+    "repository": "EAnathos/sunrise-villagefolk",
+    "repo_path": ".",
+    "downloads": 236
+   },
+   {
+    "id": "chunksmith_bridge",
+    "slug": "chunksmith_bridge",
+    "mod_id": "chunksmith_bridge",
+    "kind": "native-mod",
+    "name": "Chunksmith Bridge",
+    "summary": "Shows the distant terrain a Chunksmith server hands out in Sunrise's own far terrain: everything players have explored, far beyond view distance.",
+    "repository": "Flo-bot-png/chunksmith-bridge",
+    "repo_path": ".",
+    "downloads": 1744
+   },
+   {
+    "id": "sunnyevolution",
+    "slug": "sunnyevolution",
+    "mod_id": "sunnyevolution",
+    "kind": "native-mod",
+    "name": "Sunny Evolution",
+    "summary": "Alpha for Dev 814d486 with energy vaults, stellar reactors, fusion crafting, modular gear, displacers and the Eclipse Warden.",
+    "repository": "Joeypc6/SunnyEvolution-Sunrise",
+    "repo_path": ".",
+    "downloads": 169
+   },
+   {
+    "id": "armor-hud",
+    "slug": "armor-hud",
+    "mod_id": "armorhud",
+    "kind": "native-mod",
+    "name": "Armor HUD",
+    "summary": "Shows your worn armour in a small vanilla-style widget beside the hotbar, with durability and low-durability warnings.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "armorhud",
+    "downloads": null
+   },
+   {
+    "id": "sophisticated-backpacks-and-storage",
+    "slug": "sophisticated-backpacks-and-storage",
+    "mod_id": "sophisticatedcore",
+    "kind": "native-mod",
+    "name": "Sophisticated Backpacks and Storage",
+    "summary": "Tiered backpacks, chests, barrels and shulker boxes whose contents travel with them, with upgrades that work while you carry them.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "sophisticatedcore",
+    "downloads": null
+   },
+   {
+    "id": "universal-bone-meal",
+    "slug": "universal-bone-meal",
+    "mod_id": "universalbonemeal",
+    "kind": "native-mod",
+    "name": "Universal Bone Meal",
+    "summary": "Bone meal grows cactus, sugar cane, vines, nether wart, chorus, coral, flowers and more.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "universalbonemeal",
+    "downloads": null
+   },
+   {
+    "id": "ironchest-1s3kg5b7",
+    "slug": "ironchest-1s3kg5b7",
+    "mod_id": "ironchest",
+    "kind": "native-mod",
+    "name": "Iron Chests",
+    "summary": "Alpha for Sunrise Dev 814d486 with eleven chest tiers, in-place upgrades and visible crystal-chest contents.",
+    "repository": "Joeypc6/IronChests-Sunrise",
+    "repo_path": ".",
+    "downloads": 362
+   },
+   {
+    "id": "lete114_chop_pop",
+    "slug": "lete114_chop_pop",
+    "mod_id": "lete114_chop_pop",
+    "kind": "native-mod",
+    "name": "ChopPop",
+    "summary": "Break one block and every connected block of the same kind comes with it.",
+    "repository": "lete114/ChopPop",
+    "repo_path": ".",
+    "downloads": 31
+   },
+   {
+    "id": "ping-wheel",
+    "slug": "ping-wheel",
+    "mod_id": "pingwheel",
+    "kind": "native-mod",
+    "name": "Ping Wheel",
+    "summary": "Mark world locations and entities with HUD ping markers, off-screen direction indicators, channels, and directional audio alerts.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "pingwheel",
+    "downloads": null
+   },
+   {
+    "id": "sunrise_creative_editor",
+    "slug": "sunrise_creative_editor",
+    "mod_id": "sunrise_creative_editor",
+    "kind": "native-mod",
+    "name": "Sunrise Creative Editor",
+    "summary": "Edit worlds, reuse schematics, and build shapes in Creative with the Orb of Creation, a handheld selection and editing tool.",
+    "repository": "evanderfox/sunrise-creative-editor",
+    "repo_path": "client",
+    "downloads": null
+   },
+   {
+    "id": "strangely_charming",
+    "slug": "strangely_charming",
+    "mod_id": "strangely_charming",
+    "kind": "native-mod",
+    "name": "Strangely Charming",
+    "summary": "Learn 26 runic glyphs, build the Grand Gate, and explore five biomes in the Outerlands.",
+    "repository": "evanderfox/strangely-charming",
+    "repo_path": ".",
+    "downloads": 0
+   },
+   {
+    "id": "ironfurnaces",
+    "slug": "ironfurnaces",
+    "mod_id": "ironfurnaces",
+    "kind": "native-mod",
+    "name": "Iron Furnaces",
+    "summary": "Faster furnaces in every metal, with augments that turn them into factories or generators.",
+    "repository": "Joeypc6/IronFurnaces-Sunrise",
+    "repo_path": ".",
+    "downloads": 602
+   },
+   {
+    "id": "sooty-chimneys",
+    "slug": "sooty-chimneys",
+    "mod_id": "sootychimneys",
+    "kind": "native-mod",
+    "name": "Sooty Chimneys",
+    "summary": "Chimneys that smoke in the wind, get sooty while they work, and are scraped clean with an axe.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "sootychimneys",
+    "downloads": null
+   },
+   {
+    "id": "easy-magic",
+    "slug": "easy-magic",
+    "mod_id": "easymagic",
+    "kind": "native-mod",
+    "name": "Easy Magic",
+    "summary": "Enchanting tables keep their items, reroll enchantments, accept lenient and chiseled bookshelves, and show chiseled bookshelf book tooltips.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "easymagic",
+    "downloads": null
+   },
+   {
+    "id": "macaws-fences-and-walls",
+    "slug": "macaws-fences-and-walls",
+    "mod_id": "mcwfences",
+    "kind": "native-mod",
+    "name": "Macaw's Fences and Walls",
+    "summary": "198 fences, gates, walls and hedges in every wood, in metal and in many stone finishes.",
+    "repository": "arismoko/mcwfences",
+    "repo_path": ".",
+    "downloads": 562
+   },
+   {
+    "id": "universal_viewer",
+    "slug": "universal_viewer",
+    "mod_id": "universal_viewer",
+    "kind": "native-mod",
+    "name": "Universal Viewer",
+    "summary": "See inside maps, shulker boxes, bundles and your ender chest without opening them.",
+    "repository": "Aiken1609/uni-viewer-sunrise",
+    "repo_path": ".",
+    "downloads": 276
+   },
+   {
+    "id": "storagedrawers",
+    "slug": "storagedrawers",
+    "mod_id": "storagedrawers",
+    "kind": "native-mod",
+    "name": "Storage Drawers",
+    "summary": "Storage Drawers alpha for Sunrise Dev 814d486, with compacting drawers, controllers, trim, framed drawers and upgrades.",
+    "repository": "Joeypc6/StorageDrawers-Sunrise",
+    "repo_path": ".",
+    "downloads": 148
+   },
+   {
+    "id": "safe-spawn",
+    "slug": "safe-spawn",
+    "mod_id": "safespawn",
+    "kind": "native-mod",
+    "name": "SafeSpawn",
+    "summary": "New players never start standing in water, lava, fire or on leaves: they're moved to the nearest safe ground.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "safespawn",
+    "downloads": null
+   },
+   {
+    "id": "hookline",
+    "slug": "hookline",
+    "mod_id": "hookline",
+    "kind": "native-mod",
+    "name": "Hookline",
+    "summary": "A client-side AFK fishing helper that reels, recasts, and sorts the catch.",
+    "repository": "Zekrenlight/hookline",
+    "repo_path": ".",
+    "downloads": 315
+   },
+   {
+    "id": "minecraft-accelerated",
+    "slug": "minecraft-accelerated",
+    "mod_id": "mcaccel",
+    "kind": "native-mod",
+    "name": "Minecraft Accelerated",
+    "summary": "Shears carve nine new faces into carved pumpkins, jack o'lanterns and soul jack o'lanterns.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "mcaccel",
+    "downloads": null
+   },
+   {
+    "id": "better_inventory",
+    "slug": "better_inventory",
+    "mod_id": "better_inventory",
+    "kind": "native-mod",
+    "name": "Better Inventory",
+    "summary": "Sort, auto-refill, an equipment HUD, a gliding hotbar, and a pickup list.",
+    "repository": "Zekrenlight/better-inventory",
+    "repo_path": ".",
+    "downloads": 1201
+   },
+   {
+    "id": "better-days",
+    "slug": "better-days",
+    "mod_id": "betterdays",
+    "kind": "native-mod",
+    "name": "Better Days",
+    "summary": "Set the length of day and night, and let sleeping speed time up.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "betterdays",
+    "downloads": null
+   },
+   {
+    "id": "right-click-harvest",
+    "slug": "right-click-harvest",
+    "mod_id": "rightclickharvest",
+    "kind": "native-mod",
+    "name": "Right Click Harvest",
+    "summary": "Right-click a grown crop to harvest and replant it.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "rightclickharvest",
+    "downloads": null
+   },
+   {
+    "id": "secure-crops",
+    "slug": "secure-crops",
+    "mod_id": "securecrops",
+    "kind": "native-mod",
+    "name": "Secure Crops",
+    "summary": "Three game rules that keep farmland, and the crops on it, from being trampled.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "securecrops",
+    "downloads": null
+   },
+   {
+    "id": "toucan",
+    "slug": "toucan",
+    "mod_id": "toucan",
+    "kind": "native-mod",
+    "name": "Toucan",
+    "summary": "A tropical bird of the jungle canopy with an oversized colourful bill, hopping on the leaves and flitting between the trees; tame one with melon slices.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/toucan",
+    "downloads": null
+   },
+   {
+    "id": "statsplus",
+    "slug": "statsplus",
+    "mod_id": "statsplus",
+    "kind": "native-mod",
+    "name": "Statistics+",
+    "summary": "A clearer Statistics screen with tabs, search, sorting, and local snapshots.",
+    "repository": "Zekrenlight/statistics-plus",
+    "repo_path": ".",
+    "downloads": 354
+   },
+   {
+    "id": "shoulder-surfing-reloaded",
+    "slug": "shoulder-surfing-reloaded",
+    "mod_id": "shouldersurfing",
+    "kind": "native-mod",
+    "name": "Shoulder Surfing Reloaded",
+    "summary": "An over-the-shoulder third-person camera with a decoupled view and a crosshair that follows what you act on.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "shouldersurfing",
+    "downloads": null
+   },
+   {
+    "id": "iron-furnaces-arismoko",
+    "slug": "iron-furnaces-arismoko",
+    "mod_id": "ironfurnaces",
+    "kind": "native-mod",
+    "name": "Iron Furnaces",
+    "summary": "Faster furnaces in every metal, with augments that turn them into factories or generators.",
+    "repository": "arismoko/IronFurnaces-Sunrise",
+    "repo_path": ".",
+    "downloads": 199
+   },
+   {
+    "id": "elevatorid",
+    "slug": "elevatorid",
+    "mod_id": "elevatorid",
+    "kind": "native-mod",
+    "name": "Elevator",
+    "summary": "Elevators: stand on one, jump to go up, sneak to go down.",
+    "repository": "Joeypc6/Elevator-Sunrise",
+    "repo_path": ".",
+    "downloads": 341
+   },
+   {
+    "id": "jade",
+    "slug": "jade",
+    "mod_id": "jade",
+    "kind": "native-mod",
+    "name": "Jade",
+    "summary": "A small overlay that tells you what you are looking at: the block, fluid or creature, its mod and its tool.",
+    "repository": "Joeypc6/Jade-Sunrise",
+    "repo_path": ".",
+    "downloads": 1392
+   },
+   {
+    "id": "yungs-better-mineshafts",
+    "slug": "yungs-better-mineshafts",
+    "mod_id": "bettermineshafts",
+    "kind": "native-mod",
+    "name": "YUNG's Better Mineshafts",
+    "summary": "Mineshafts redesigned: wide corridors, stairs and workstations, built from each biome's own wood and stone.",
+    "repository": "arismoko/yungs_better_mineshafts",
+    "repo_path": ".",
+    "downloads": 755
+   },
+   {
+    "id": "spelunkery",
+    "slug": "spelunkery",
+    "mod_id": "spelunkery",
+    "kind": "native-mod",
+    "name": "Spelunkery",
+    "summary": "Ores in granite, andesite, diorite and tuff, rough gems, cave mushrooms, rock salt, nephrite, glowsticks and rope ladders.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "spelunkery",
+    "downloads": null
+   },
+   {
+    "id": "curios",
+    "slug": "curios",
+    "mod_id": "curios",
+    "kind": "native-mod",
+    "name": "Curios API",
+    "summary": "Data-driven accessory slots (ring, necklace, belt, charm and more) in a panel beside the inventory.",
+    "repository": "Xmilon/sunrise-libs",
+    "repo_path": "curios",
+    "downloads": null
+   },
+   {
+    "id": "fairies",
+    "slug": "fairies",
+    "mod_id": "fairies",
+    "kind": "native-mod",
+    "name": "Fairies",
+    "summary": "Shy glowing fairies you befriend with glow berries: they circle your head, lighten your step and leave you fairy dust.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/fairies",
+    "downloads": null
+   },
+   {
+    "id": "supercam",
+    "slug": "supercam",
+    "mod_id": "supercam",
+    "kind": "native-mod",
+    "name": "SuperCam",
+    "summary": "Hold-to-zoom, a free camera, and camera motion with optional breathing hands.",
+    "repository": "Zekrenlight/supercam",
+    "repo_path": ".",
+    "downloads": 2178
+   },
+   {
+    "id": "modernmarkings",
+    "slug": "modernmarkings",
+    "mod_id": "modernmarkings",
+    "kind": "native-mod",
+    "name": "Modern Markings",
+    "summary": "Floor and wall markings: lines, arrows, hazard stripes, warning signs, letters, numbers and voltage signs.",
+    "repository": "Joeypc6/ModernMarkings-Sunrise",
+    "repo_path": ".",
+    "downloads": 117
+   },
+   {
+    "id": "badwithernocookie",
+    "slug": "badwithernocookie",
+    "mod_id": "badwithernocookie",
+    "kind": "native-mod",
+    "name": "Bad Wither No Cookie - Reloaded",
+    "summary": "Silences loud global and mob sounds, with configurable toggles, Silence books for headwear, and operator commands.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "badwithernocookie",
+    "downloads": null
+   },
+   {
+    "id": "tokimis-toolshed",
+    "slug": "tokimis-toolshed",
+    "mod_id": "tokimistoolshed",
+    "kind": "native-mod",
+    "name": "Tokimi's Toolshed",
+    "summary": "Hammers, excavators, scythes, clippers and lumber axes, copper buckets, a trowel, chisels and an abacus.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "tokimistoolshed",
+    "downloads": null
+   },
+   {
+    "id": "backpack",
+    "slug": "backpack",
+    "mod_id": "backpack",
+    "kind": "native-mod",
+    "name": "Backpack",
+    "summary": "Backpacks in three sizes and sixteen colours, workbench and ender backpacks, a worn backpack with auto-pickup.",
+    "repository": "Joeypc6/Backpack-Sunrise",
+    "repo_path": ".",
+    "downloads": 378
+   },
+   {
+    "id": "enchantment-descriptions",
+    "slug": "enchantment-descriptions",
+    "mod_id": "enchantmentdescriptions",
+    "kind": "native-mod",
+    "name": "Enchantment Descriptions",
+    "summary": "Shows what each enchantment does, as a line under its name in item tooltips.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "enchantmentdescriptions",
+    "downloads": null
+   },
+   {
+    "id": "cyclops",
+    "slug": "cyclops",
+    "mod_id": "cyclops",
+    "kind": "native-mod",
+    "name": "Cyclops",
+    "summary": "A one-eyed giant shepherd at cave mouths, with its flock, a club that breaks the ground and boulders it throws.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/cyclops",
+    "downloads": null
+   },
+   {
+    "id": "seagulls",
+    "slug": "seagulls",
+    "mod_id": "seagulls",
+    "kind": "native-mod",
+    "name": "Seagulls",
+    "summary": "Noisy gulls of the coasts that float on the waves, follow your boat and snatch food from your hand; befriend one with fish and it fishes for you.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/seagulls",
+    "downloads": null
+   },
+   {
+    "id": "comforts",
+    "slug": "comforts",
+    "mod_id": "comforts",
+    "kind": "native-mod",
+    "name": "Comforts",
+    "summary": "Sleeping bags for nights on the road and hammocks for afternoon naps, without changing your respawn point.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "comforts",
+    "downloads": null
+   },
+   {
+    "id": "mythic-upgrades",
+    "slug": "mythic-upgrades",
+    "mod_id": "mythicupgrades",
+    "kind": "native-mod",
+    "name": "Mythic Upgrades",
+    "summary": "Eight gems and necoium with their ores and crystal geodes, and armour sets and tools that each have their own effect.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "mythicupgrades",
+    "downloads": null
+   },
+   {
+    "id": "simply-light",
+    "slug": "simply-light",
+    "mod_id": "simplylight",
+    "kind": "native-mod",
+    "name": "Simply Light",
+    "summary": "160 light blocks in every dye colour: lamps, panels, slabs, bulbs, rods, posts and edge lights.",
+    "repository": "arismoko/simply_light",
+    "repo_path": ".",
+    "downloads": 303
+   },
+   {
+    "id": "fireflies",
+    "slug": "fireflies",
+    "mod_id": "fireflies",
+    "kind": "native-mod",
+    "name": "Fireflies",
+    "summary": "Fireflies that light up warm nights; kept in a glass jar, they make a soft lantern.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/fireflies",
+    "downloads": null
+   },
+   {
+    "id": "ironchest",
+    "slug": "ironchest",
+    "mod_id": "ironchest",
+    "kind": "native-mod",
+    "name": "ironchest",
+    "summary": "Eight data-driven IronChest tiers for Sunrise, with nine in-place upgrades.",
+    "repository": "darkliro/ironchest-sunrise",
+    "repo_path": ".",
+    "downloads": 33
+   },
+   {
+    "id": "creature",
+    "slug": "creature",
+    "mod_id": "creature",
+    "kind": "native-mod",
+    "name": "Sunrise Creatures",
+    "summary": "The library of the Sunrise Creatures mods: the creature guide and its bestiary, the glass jar, the series' creative tab. Needed by every mod of the series.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "common",
+    "downloads": null
+   },
+   {
+    "id": "dynamic-fps",
+    "slug": "dynamic-fps",
+    "mod_id": "dynamicfps",
+    "kind": "native-mod",
+    "name": "Dynamic FPS",
+    "summary": "Reduces frame rate and audio volume while the game window is unfocused, minimized, idle, or on battery.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "dynamicfps",
+    "downloads": null
+   },
+   {
+    "id": "shulker_tooltip",
+    "slug": "shulker_tooltip",
+    "mod_id": "shulker_tooltip",
+    "kind": "native-mod",
+    "name": "Shulker Tooltip",
+    "summary": "See what is inside a shulker box without placing it: hold Ctrl over it for a colour-matched 9×3 grid.",
+    "repository": "Flo-bot-png/shulker-tooltip",
+    "repo_path": ".",
+    "downloads": 733
+   },
+   {
+    "id": "factory-blocks",
+    "slug": "factory-blocks",
+    "mod_id": "factory_blocks",
+    "kind": "native-mod",
+    "name": "Factory Blocks",
+    "summary": "49 industrial decorative blocks: panels, grates, vents, fans, pipes and hazard stripes.",
+    "repository": "arismoko/factory_blocks_forge_fabric_neoforge",
+    "repo_path": ".",
+    "downloads": 236
+   },
+   {
+    "id": "ztones",
+    "slug": "ztones",
+    "mod_id": "ztones",
+    "kind": "native-mod",
+    "name": "Ztones",
+    "summary": "36 decorative stones in 16 patterns each, flat lamps, a booster pad, garden soil and a pocket crafting table.",
+    "repository": "Joeypc6/Ztones-Sunrise",
+    "repo_path": ".",
+    "downloads": 29
+   },
+   {
+    "id": "dis-enchanting-table",
+    "slug": "dis-enchanting-table",
+    "mod_id": "disenchanting_table",
+    "kind": "native-mod",
+    "name": "Dis-Enchanting Table",
+    "summary": "A table that moves an item's enchantments onto a book, or splits an enchanted book in two.",
+    "repository": "arismoko/dis_enchanting_table",
+    "repo_path": ".",
+    "downloads": 351
+   },
+   {
+    "id": "vulture",
+    "slug": "vulture",
+    "mod_id": "vulture",
+    "kind": "native-mod",
+    "name": "Vulture",
+    "summary": "A desert vulture you tame with raw chicken, saddle and fly like a plane, with two chests and talons to carry a creature.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/vulture",
+    "downloads": null
+   },
+   {
+    "id": "falling-leaves",
+    "slug": "falling-leaves",
+    "mod_id": "fallingleaves",
+    "kind": "native-mod",
+    "name": "Falling Leaves",
+    "summary": "Adds wind-driven falling leaf and snowflake particles from leaf blocks.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "fallingleaves",
+    "downloads": null
+   },
+   {
+    "id": "sunnylyrics",
+    "slug": "sunnylyrics",
+    "mod_id": "sunnylyrics",
+    "kind": "native-mod",
+    "name": "Sunny Lyrics",
+    "summary": "Synced lyrics from the song you are listening to, on your HUD and in the world.",
+    "repository": "Joeypc6/SunnyLyrics-Sunrise",
+    "repo_path": ".",
+    "downloads": 590
+   },
+   {
+    "id": "auk",
+    "slug": "auk",
+    "mod_id": "auk",
+    "kind": "native-mod",
+    "name": "Auk",
+    "summary": "The great auk, a flightless seabird of cold shores that stands upright, floats on the waves and dives for fish; befriend one with a fish.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/auk",
+    "downloads": null
+   },
+   {
+    "id": "sporelins",
+    "slug": "sporelins",
+    "mod_id": "sporelins",
+    "kind": "native-mod",
+    "name": "Sporelins",
+    "summary": "Shy mushroom sprites that hide as mushrooms and plant them; befriend one with a mushroom and it tends a patch, makes you stew and glows at night.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/sporelins",
+    "downloads": null
+   },
+   {
+    "id": "armor-statues",
+    "slug": "armor-statues",
+    "mod_id": "armorstatues",
+    "kind": "native-mod",
+    "name": "Armor Statues",
+    "summary": "Pose, style, position, align, and equip armor stands from an in-game tabbed screen, with vanilla server command and Vanilla Tweaks fallback.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "armorstatues",
+    "downloads": null
+   },
+   {
+    "id": "gamma_utils_sunrise",
+    "slug": "gamma_utils_sunrise",
+    "mod_id": "gamma_utils_sunrise",
+    "kind": "native-mod",
+    "name": "Gamma Utils",
+    "summary": "Raise gamma beyond the vanilla brightness limit and tune it with keybinds.",
+    "repository": "EAnathos/gamma-utils-sunrise",
+    "repo_path": ".",
+    "downloads": 208
+   },
+   {
+    "id": "hostilenetworks",
+    "slug": "hostilenetworks",
+    "mod_id": "hostilenetworks",
+    "kind": "native-mod",
+    "name": "Hostile Neural Networks",
+    "summary": "Train data models on the mobs you fight, then simulate them to farm their drops without killing anything.",
+    "repository": "Joeypc6/HostileNeuralNetworks-Sunrise",
+    "repo_path": ".",
+    "downloads": 73
+   },
+   {
+    "id": "storm_spirits",
+    "slug": "storm_spirits",
+    "mod_id": "storm_spirits",
+    "kind": "native-mod",
+    "name": "Storm Spirits",
+    "summary": "Spirits of living lightning born in thunderstorms: they shock whoever hits them, and their sparks call lightning where you aim.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/storm_spirits",
+    "downloads": null
+   },
+   {
+    "id": "sunnymods",
+    "slug": "sunnymods",
+    "mod_id": "sunnymods",
+    "kind": "native-mod",
+    "name": "SunnyMods",
+    "summary": "A Mods list with icons, search, filters, and a Settings button for each mod.",
+    "repository": "Zekrenlight/sunnymods",
+    "repo_path": ".",
+    "downloads": 498
+   },
+   {
+    "id": "bridging-mod",
+    "slug": "bridging-mod",
+    "mod_id": "bridgingmod",
+    "kind": "native-mod",
+    "name": "Bridging Mod",
+    "summary": "Bedrock-style reach-around block placement past edges, with crosshair directional indicators, block outlines, and slab alignment.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "bridgingmod",
+    "downloads": null
+   },
+   {
+    "id": "crops-love-rain",
+    "slug": "crops-love-rain",
+    "mod_id": "cropsloverain",
+    "kind": "native-mod",
+    "name": "Crops Love Rain",
+    "summary": "Crops grow faster in the rain.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "cropsloverain",
+    "downloads": null
+   },
+   {
+    "id": "guideme",
+    "slug": "guideme",
+    "mod_id": "guideme",
+    "kind": "native-mod",
+    "name": "GuideME",
+    "summary": "The W guide: one shared guidebook library that Sunrise mods put their pages in.",
+    "repository": "Joeypc6/GuideME-Sunrise",
+    "repo_path": ".",
+    "downloads": 124
+   },
+   {
+    "id": "vanilla_bestiary",
+    "slug": "vanilla_bestiary",
+    "mod_id": "vanilla_bestiary",
+    "kind": "native-mod",
+    "name": "Vanilla Bestiary",
+    "summary": "Minecraft's own creatures in the creature guide's bestiary: where you met them, what they eat, give and drop.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/vanilla_bestiary",
+    "downloads": null
+   },
+   {
+    "id": "jade-arismoko",
+    "slug": "jade-arismoko",
+    "mod_id": "jade",
+    "kind": "native-mod",
+    "name": "Jade",
+    "summary": "A small overlay that tells you what you are looking at: the block, fluid or creature, its mod and its tool.",
+    "repository": "arismoko/Jade-Sunrise",
+    "repo_path": ".",
+    "downloads": 269
+   },
+   {
+    "id": "better-ping-display",
+    "slug": "better-ping-display",
+    "mod_id": "betterpingdisplay",
+    "kind": "native-mod",
+    "name": "Better Ping Display",
+    "summary": "Shows each player's actual ping in milliseconds (with latency-based colour) in the Tab player list.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "betterpingdisplay",
+    "downloads": null
+   },
+   {
+    "id": "sunny_ultimine",
+    "slug": "sunny_ultimine",
+    "mod_id": "sunny_ultimine",
+    "kind": "native-mod",
+    "name": "Sunny Ultimine",
+    "summary": "Break whole ore veins, tunnels and shapes in one swing, plus multi-block tool actions and crop harvesting.",
+    "repository": "mathewneves/sunny-ultimine",
+    "repo_path": ".",
+    "downloads": 406
+   },
+   {
+    "id": "better-than-mending",
+    "slug": "better-than-mending",
+    "mod_id": "betterthanmending",
+    "kind": "native-mod",
+    "name": "Better Than Mending",
+    "summary": "Sneak and use a damaged Mending item to repair it with your own experience.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "betterthanmending",
+    "downloads": null
+   },
+   {
+    "id": "jei",
+    "slug": "jei",
+    "mod_id": "jei",
+    "kind": "native-mod",
+    "name": "JEI",
+    "summary": "Look up the recipes and uses of every item, from an item list beside your inventory.",
+    "repository": "sunrise-org/jei",
+    "repo_path": ".",
+    "downloads": 839
+   },
+   {
+    "id": "falling-trees",
+    "slug": "falling-trees",
+    "mod_id": "fallingtrees",
+    "kind": "native-mod",
+    "name": "Falling Trees",
+    "summary": "Chop the bottom log of a tree with an axe and the whole tree comes down, logs, leaves and all.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "fallingtrees",
+    "downloads": null
+   },
+   {
+    "id": "elephant",
+    "slug": "elephant",
+    "mod_id": "elephant",
+    "kind": "native-mod",
+    "name": "Elephant",
+    "summary": "A savanna elephant to tame with sugar cane, ride with a friend, load with two chests a flank, breed and raise.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/elephant",
+    "downloads": null
+   },
+   {
+    "id": "carry-on",
+    "slug": "carry-on",
+    "mod_id": "carryon",
+    "kind": "native-mod",
+    "name": "Carry On",
+    "summary": "Hold the carry key and right-click with empty hands to pick up chests, other block entities and small mobs, and carry them.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "carryon",
+    "downloads": null
+   },
+   {
+    "id": "yungs-bridges",
+    "slug": "yungs-bridges",
+    "mod_id": "yungsbridges",
+    "kind": "native-mod",
+    "name": "YUNG's Bridges",
+    "summary": "Stone and wooden bridges that span rivers where the banks allow, some of them crumbling.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "yungsbridges",
+    "downloads": null
+   },
+   {
+    "id": "appleskin",
+    "slug": "appleskin",
+    "mod_id": "appleskin",
+    "kind": "native-mod",
+    "name": "AppleSkin",
+    "summary": "See what your food restores: HUD overlays for hunger, saturation, health and exhaustion, and food tooltips.",
+    "repository": "arismoko/horizon-rust-mods",
+    "repo_path": "native/appleskin",
+    "downloads": null
+   },
+   {
+    "id": "tconstruct",
+    "slug": "tconstruct",
+    "mod_id": "tconstruct",
+    "kind": "native-mod",
+    "name": "Tinkers' Construct (Early Access)",
+    "summary": "Early Access: melt metals in a smeltery, cast tool parts, and build tools you can upgrade with modifiers.",
+    "repository": "Joeypc6/TinkersConstruct-Sunrise",
+    "repo_path": ".",
+    "downloads": 77
+   },
+   {
+    "id": "owo",
+    "slug": "owo",
+    "mod_id": "owo",
+    "kind": "native-mod",
+    "name": "oωo",
+    "summary": "owo-ui layouts, components, XML models, screens and HUD for mods",
+    "repository": "Xmilon/sunrise-libs",
+    "repo_path": "owo",
+    "downloads": null
+   },
+   {
+    "id": "trinkets",
+    "slug": "trinkets",
+    "mod_id": "trinkets",
+    "kind": "native-mod",
+    "name": "Trinkets",
+    "summary": "Fifteen extra equipment slots (hat, necklace, back, cape, ring, belt, shoes, charm and more), worn from a menu on G or by right-clicking the item.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "trinkets",
+    "downloads": null
+   },
+   {
+    "id": "block-runner",
+    "slug": "block-runner",
+    "mod_id": "blockrunner",
+    "kind": "native-mod",
+    "name": "Block Runner",
+    "summary": "Run faster on path blocks and stone bricks; a data pack can give any block its own speed.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "blockrunner",
+    "downloads": null
+   },
+   {
+    "id": "macaws-paths-and-pavings",
+    "slug": "macaws-paths-and-pavings",
+    "mod_id": "mcwpaths",
+    "kind": "native-mod",
+    "name": "Macaw's Paths and Pavings",
+    "summary": "316 paths, pavings, slabs and stairs in stone, brick, wood and soil styles.",
+    "repository": "arismoko/macaws_paths_and_pavings",
+    "repo_path": ".",
+    "downloads": 203
+   },
+   {
+    "id": "supercapes",
+    "slug": "supercapes",
+    "mod_id": "supercapes",
+    "kind": "native-mod",
+    "name": "SuperCapes",
+    "summary": "Cape cloth that moves with you, plus public cape pictures, with a settings card.",
+    "repository": "Zekrenlight/supercapes",
+    "repo_path": ".",
+    "downloads": 403
+   },
+   {
+    "id": "invisible-frames",
+    "slug": "invisible-frames",
+    "mod_id": "invisibleframes",
+    "kind": "native-mod",
+    "name": "Invisible Frames",
+    "summary": "Sneak and use an item frame to make it invisible, leaving only its item in view.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "invisibleframes",
+    "downloads": null
+   },
+   {
+    "id": "yungs-better-witch-huts",
+    "slug": "yungs-better-witch-huts",
+    "mod_id": "betterwitchhuts",
+    "kind": "native-mod",
+    "name": "YUNG's Better Witch Huts",
+    "summary": "Witch huts redesigned, plus witch circles, in swamps and mangrove swamps.",
+    "repository": "arismoko/yungs_better_witch_huts",
+    "repo_path": ".",
+    "downloads": 473
+   },
+   {
+    "id": "earshot",
+    "slug": "earshot",
+    "mod_id": "earshot",
+    "kind": "native-mod",
+    "name": "Earshot",
+    "summary": "Proximity voice chat for servers running Simple Voice Chat: 3D audio, push to talk, whisper and voice groups.",
+    "repository": "arismoko/earshot",
+    "repo_path": ".",
+    "downloads": 844
+   },
+   {
+    "id": "jellyfish",
+    "slug": "jellyfish",
+    "mod_id": "jellyfish",
+    "kind": "native-mod",
+    "name": "Jellyfish",
+    "summary": "Stinging jellyfish drifting in blooms through the oceans, some glowing in the deep; catch them in a bucket for an aquarium.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/jellyfish",
+    "downloads": null
+   },
+   {
+    "id": "accelerated-decay",
+    "slug": "accelerated-decay",
+    "mod_id": "accelerateddecay",
+    "kind": "native-mod",
+    "name": "Accelerated Decay",
+    "summary": "Unsupported leaves decay quickly after a tree is cut, five blocks per tick.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "accelerateddecay",
+    "downloads": null
+   },
+   {
+    "id": "mouse-wheelie",
+    "slug": "mouse-wheelie",
+    "mod_id": "mousewheelie",
+    "kind": "native-mod",
+    "name": "Mouse Wheelie",
+    "summary": "Scroll items between slots and inventories with the mouse wheel, move and drop with modifier clicks, sort with the middle button.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "mousewheelie",
+    "downloads": null
+   },
+   {
+    "id": "macaws-trapdoors",
+    "slug": "macaws-trapdoors",
+    "mod_id": "mcwtrpdoors",
+    "kind": "mod",
+    "name": "Macaw's Trapdoors",
+    "summary": "224 trapdoors in every wood plus glass and metal, with trapdoor prints.",
+    "repository": "arismoko/macaws_trapdoors",
+    "repo_path": ".",
+    "downloads": 343
+   },
+   {
+    "id": "travelers-titles",
+    "slug": "travelers-titles",
+    "mod_id": "travelerstitles",
+    "kind": "native-mod",
+    "name": "Traveler's Titles",
+    "summary": "Epic, RPG-like titles that fade in when you enter a new biome or dimension.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "travelerstitles",
+    "downloads": null
+   },
+   {
+    "id": "wayfarer-stones",
+    "slug": "wayfarer-stones",
+    "mod_id": "wayfarer_stones",
+    "kind": "native-mod",
+    "name": "Wayfarer Stones",
+    "summary": "Place waystones around your world, activate them, and travel between the ones you know.",
+    "repository": "arismoko/wayfarer-stones",
+    "repo_path": "wayfarer_stones",
+    "downloads": null
+   },
+   {
+    "id": "universal-graves",
+    "slug": "universal-graves",
+    "mod_id": "universalgraves",
+    "kind": "native-mod",
+    "name": "Universal Graves",
+    "summary": "Your items wait in a grave where you died.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "universalgraves",
+    "downloads": null
+   },
+   {
+    "id": "ae2",
+    "slug": "ae2",
+    "mod_id": "ae2",
+    "kind": "native-mod",
+    "name": "Applied Energistics 2 (Early Access)",
+    "summary": "Early Access: store items and fluids as energy on an ME network, and let it craft for you.",
+    "repository": "Joeypc6/AE2-Sunrise",
+    "repo_path": ".",
+    "downloads": 72
+   },
+   {
+    "id": "sunrise_tweaks",
+    "slug": "sunrise_tweaks",
+    "mod_id": "sunrise_tweaks",
+    "kind": "native-mod",
+    "name": "Sunrise Tweaks",
+    "summary": "A click menu of small client tweaks: Auto Tool, Autoclicker, Auto Eat, Auto Log, Light Overlay, Free Look and more.",
+    "repository": "Flo-bot-png/sunrise-tweaks",
+    "repo_path": ".",
+    "downloads": 396
+   },
+   {
+    "id": "additional-lights",
+    "slug": "additional-lights",
+    "mod_id": "additional_lights",
+    "kind": "native-mod",
+    "name": "Additional Lights",
+    "summary": "Lamps, torches, standing torches and fire pits made from vanilla materials, with soul and light wands.",
+    "repository": "arismoko/additional_lights",
+    "repo_path": ".",
+    "downloads": 222
+   },
+   {
+    "id": "show-me-what-you-got",
+    "slug": "show-me-what-you-got",
+    "mod_id": "smwyg",
+    "kind": "native-mod",
+    "name": "Show Me What You Got",
+    "summary": "Show the item under your cursor to everyone in chat, with its tooltip on hover.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "smwyg",
+    "downloads": null
+   },
+   {
+    "id": "respect-my-trims",
+    "slug": "respect-my-trims",
+    "mod_id": "respectmytrims",
+    "kind": "native-mod",
+    "name": "Respect My Trims",
+    "summary": "Armour with a gold trim, or the snout pattern, keeps piglins calm like gold armour.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "respectmytrims",
+    "downloads": null
+   },
+   {
+    "id": "deepbore-quarry",
+    "slug": "deepbore-quarry",
+    "mod_id": "deepbore_quarry",
+    "kind": "native-mod",
+    "name": "Deepbore Quarry",
+    "summary": "A machine that digs a square pit down to bedrock on furnace fuel and fills a chest beside it.",
+    "repository": "arismoko/deepbore-quarry",
+    "repo_path": "deepbore_quarry",
+    "downloads": null
+   },
+   {
+    "id": "convenient-name-tags",
+    "slug": "convenient-name-tags",
+    "mod_id": "convenientnametags",
+    "kind": "native-mod",
+    "name": "Convenient Name Tags",
+    "summary": "Name tags drop when a named mob dies, can be sheared off, and are not wasted on a mob that already has the name.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "convenientnametags",
+    "downloads": null
+   },
+   {
+    "id": "clumps",
+    "slug": "clumps",
+    "mod_id": "clumps",
+    "kind": "native-mod",
+    "name": "Clumps",
+    "summary": "Groups nearby experience orbs into one orb carrying their combined XP and removes the pickup delay.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "clumps",
+    "downloads": null
+   },
+   {
+    "id": "preferred-gamerules",
+    "slug": "preferred-gamerules",
+    "mod_id": "preferredgamerules",
+    "kind": "native-mod",
+    "name": "Preferred Gamerules",
+    "summary": "New worlds start with the game rules you prefer, set once in a config file.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "preferredgamerules",
+    "downloads": null
+   },
+   {
+    "id": "holo_damage_indicator_sunrise",
+    "slug": "holo_damage_indicator_sunrise",
+    "mod_id": "holo_damage_indicator_sunrise",
+    "kind": "native-mod",
+    "name": "Holo Damage Indicator",
+    "summary": "Animated, customizable damage and healing indicators above entities.",
+    "repository": "EAnathos/holo-damage-indicator-sunrise",
+    "repo_path": ".",
+    "downloads": 48
+   },
+   {
+    "id": "pick-up-notifier",
+    "slug": "pick-up-notifier",
+    "mod_id": "pickupnotifier",
+    "kind": "native-mod",
+    "name": "Pick Up Notifier",
+    "summary": "Shows a customizable HUD list of items, experience orbs, and arrows you have just picked up.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "pickupnotifier",
+    "downloads": null
+   },
+   {
+    "id": "fast_totem",
+    "slug": "fast_totem",
+    "mod_id": "fast_totem",
+    "kind": "native-mod",
+    "name": "fast totem",
+    "summary": "Shift-click a Totem of Undying to move it straight into your offhand.",
+    "repository": "brysmax/sunrise-fast-totem",
+    "repo_path": ".",
+    "downloads": 136
+   },
+   {
+    "id": "ladybugs",
+    "slug": "ladybugs",
+    "mod_id": "ladybugs",
+    "kind": "native-mod",
+    "name": "Ladybugs",
+    "summary": "Ladybugs on the flowers in five kinds; one that lands on you brings luck for as many minutes as it has spots.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/ladybugs",
+    "downloads": null
+   },
+   {
+    "id": "morechathistory",
+    "slug": "morechathistory",
+    "mod_id": "morechathistory",
+    "kind": "native-mod",
+    "name": "More Chat History",
+    "summary": "Scroll back through up to 16,384 chat messages instead of vanilla's 100.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "morechathistory",
+    "downloads": null
+   },
+   {
+    "id": "cloudglass",
+    "slug": "cloudglass",
+    "mod_id": "cloudglass",
+    "kind": "native-mod",
+    "name": "Cloud Glass",
+    "summary": "Sixteen see-through, walk-through cloud glass blocks, one per dye colour.",
+    "repository": "arismoko/cloud_glass",
+    "repo_path": ".",
+    "downloads": 360
+   },
+   {
+    "id": "sunrise_zoom",
+    "slug": "sunrise_zoom",
+    "mod_id": "sunrise_zoom",
+    "kind": "native-mod",
+    "name": "Sunrise Zoom",
+    "summary": "Replace spyglass zoom or add an optional animated zoom key.",
+    "repository": "EAnathos/sunrise-zoom",
+    "repo_path": ".",
+    "downloads": 368
+   },
+   {
+    "id": "lete114_leaf_pop",
+    "slug": "lete114_leaf_pop",
+    "mod_id": "lete114_leaf_pop",
+    "kind": "native-mod",
+    "name": "LeafPop",
+    "summary": "Fell a tree and the leaves that lost their log fall away in a few quick batches.",
+    "repository": "lete114/LeafPop",
+    "repo_path": ".",
+    "downloads": 14
+   },
+   {
+    "id": "frontier",
+    "slug": "frontier",
+    "mod_id": "frontier",
+    "kind": "native-mod",
+    "name": "Frontier",
+    "summary": "A minimap and world map, with waypoints, creatures, and layered cave views.",
+    "repository": "Zekrenlight/frontier",
+    "repo_path": ".",
+    "downloads": 911
+   },
+   {
+    "id": "bloodmagic",
+    "slug": "bloodmagic",
+    "mod_id": "bloodmagic",
+    "kind": "native-mod",
+    "name": "Blood Magic",
+    "summary": "First public alpha: Blood Magic on Sunrise. Sacrifice, the Blood Altar, sigils, rituals, demon will, alchemy and Living Armour.",
+    "repository": "Joeypc6/BloodMagic-Sunrise",
+    "repo_path": ".",
+    "downloads": 39
+   },
+   {
+    "id": "toms-simple-storage",
+    "slug": "toms-simple-storage",
+    "mod_id": "toms_storage",
+    "kind": "native-mod",
+    "name": "Tom's Simple Storage",
+    "summary": "Join chests into one network with an inventory connector and reach all of it from a storage or crafting terminal.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "toms_storage",
+    "downloads": null
+   },
+   {
+    "id": "invmove",
+    "slug": "invmove",
+    "mod_id": "invmove",
+    "kind": "native-mod",
+    "name": "InvMove",
+    "summary": "Keep walking, jumping, sneaking and sprinting while an inventory, chest or other screen is open.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "invmove",
+    "downloads": null
+   },
+   {
+    "id": "magma_golem",
+    "slug": "magma_golem",
+    "mod_id": "magma_golem",
+    "kind": "native-mod",
+    "name": "Magma Golem",
+    "summary": "A six-block giant of living magma asleep in the Nether: a mini-boss to wake, cool with snow, and rob of its heart.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/magma_golem",
+    "downloads": null
+   },
+   {
+    "id": "scorpions",
+    "slug": "scorpions",
+    "mod_id": "scorpions",
+    "kind": "native-mod",
+    "name": "Scorpions",
+    "summary": "Real-size scorpions in deserts, badlands and caves: they rear up when you come close and sting when hit. Their stinger makes a dagger you throw.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/scorpions",
+    "downloads": null
+   },
+   {
+    "id": "apothic_spawners",
+    "slug": "apothic_spawners",
+    "mod_id": "apothic_spawners",
+    "kind": "native-mod",
+    "name": "Apothic Spawners",
+    "summary": "Silk Touch spawners and change them with items: delay, count, range, no AI, ignore light and more.",
+    "repository": "Joeypc6/ApothicSpawners-Sunrise",
+    "repo_path": ".",
+    "downloads": 82
+   },
+   {
+    "id": "clickthrough",
+    "slug": "clickthrough",
+    "mod_id": "clickthrough",
+    "kind": "native-mod",
+    "name": "ClickThrough",
+    "summary": "Open containers through attached signs and banners.",
+    "repository": "RaggedyBlueBox/sunrise-clickthrough",
+    "repo_path": ".",
+    "downloads": 22
+   },
+   {
+    "id": "silents-gems",
+    "slug": "silents-gems",
+    "mod_id": "silentgems",
+    "kind": "native-mod",
+    "name": "Silent's Gems",
+    "summary": "Twenty-one gems with their ores, building blocks, lamps, glowroses, teleporters, coffee and more.",
+    "repository": "arismoko/silents_gems",
+    "repo_path": ".",
+    "downloads": 247
+   },
+   {
+    "id": "plutolib",
+    "slug": "plutolib",
+    "mod_id": "pluto_lib",
+    "kind": "native-mod",
+    "name": "PlutoLib",
+    "summary": "PlutoLib for Sunrise: a Fabric-API-style foundation library that gives native mods a stable, general-purpose API over the game's internals.",
+    "repository": "sofia-gros/horizon-mods",
+    "repo_path": "pluto-lib-sunrise/mod",
+    "downloads": null
+   },
+   {
+    "id": "playeranimator",
+    "slug": "playeranimator",
+    "mod_id": "playeranimator",
+    "kind": "native-mod",
+    "name": "Player Animator",
+    "summary": "Keyframe animation layers for player models, Emotecraft JSON format",
+    "repository": "Xmilon/sunrise-libs",
+    "repo_path": "playeranimator",
+    "downloads": null
+   },
+   {
+    "id": "flying_fish",
+    "slug": "flying_fish",
+    "mod_id": "flying_fish",
+    "kind": "native-mod",
+    "name": "Flying Fish",
+    "summary": "Shoals of flying fish in warm seas that burst out of the water and glide over the waves; catch them in a bucket, fish them or cook them.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/flying_fish",
+    "downloads": null
+   },
+   {
+    "id": "things",
+    "slug": "things",
+    "mod_id": "things",
+    "kind": "native-mod",
+    "name": "Things",
+    "summary": "Trinkets and gadgets: Monocle, Mossy Necklace, mining gloves, socks, an Item Magnet, an Infernal Scepter, Container Keys and more.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "things",
+    "downloads": null
+   },
+   {
+    "id": "pipes",
+    "slug": "pipes",
+    "mod_id": "pipes",
+    "kind": "native-mod",
+    "name": "Classic Pipes",
+    "summary": "Classic Pipes: item and fluid transport pipes — extraction and transport between chests, tanks, furnaces and Tinkers' Construct stations, built on PlutoLib.",
+    "repository": "sofia-gros/horizon-mods",
+    "repo_path": "pipes-sunrise/mod",
+    "downloads": null
+   },
+   {
+    "id": "overflowing-bars",
+    "slug": "overflowing-bars",
+    "mod_id": "overflowingbars",
+    "kind": "native-mod",
+    "name": "Overflowing Bars",
+    "summary": "Stacks health, armor and armor toughness into coloured rows with row counts instead of piling up vertically.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "overflowingbars",
+    "downloads": null
+   },
+   {
+    "id": "butterflies",
+    "slug": "butterflies",
+    "mod_id": "butterflies",
+    "kind": "native-mod",
+    "name": "Butterflies",
+    "summary": "Butterflies by day and moths by night, in many colours and patterns; catch them in a jar.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/butterflies",
+    "downloads": null
+   },
+   {
+    "id": "clutter",
+    "slug": "clutter",
+    "mod_id": "clutter",
+    "kind": "native-mod",
+    "name": "Clutter",
+    "summary": "Furniture you can sit on, candles, chandeliers and lamps that light up, curtains that open, cupboards, copper, silver and onyx.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "clutter",
+    "downloads": null
+   },
+   {
+    "id": "yungs-extras",
+    "slug": "yungs-extras",
+    "mod_id": "yungsextras",
+    "kind": "native-mod",
+    "name": "YUNG's Extras",
+    "summary": "Swamp ruins and desert decorations: arches, pillars, a ruined church, wells with suspicious sand, obelisks and more.",
+    "repository": "arismoko/yungs_extras",
+    "repo_path": ".",
+    "downloads": 385
+   },
+   {
+    "id": "motion_blur",
+    "slug": "motion_blur",
+    "mod_id": "motion_blur",
+    "kind": "native-mod",
+    "name": "Motion Blur",
+    "summary": "Smooth motion blur when you turn, run and fly.",
+    "repository": "GeorgeDev22/sunrise-motion-blur",
+    "repo_path": ".",
+    "downloads": 358
+   },
+   {
+    "id": "bebpm",
+    "slug": "bebpm",
+    "mod_id": "bebpm",
+    "kind": "native-mod",
+    "name": "Better Enchantment Bookshelf Placement",
+    "summary": "Enchanting tables count bookshelves up to 16 blocks away, with optional line of sight.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "bebpm",
+    "downloads": null
+   },
+   {
+    "id": "easy-anvils",
+    "slug": "easy-anvils",
+    "mod_id": "easyanvils",
+    "kind": "native-mod",
+    "name": "Easy Anvils",
+    "summary": "Anvils keep their items, repair with iron blocks, support formatting codes in names, and let you tune repair costs and prior work penalties.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "easyanvils",
+    "downloads": null
+   },
+   {
+    "id": "chatty",
+    "slug": "chatty",
+    "mod_id": "chatty",
+    "kind": "native-mod",
+    "name": "Chatty",
+    "summary": "Player heads, timestamps, stacked repeats, chat history, and a symbol picker.",
+    "repository": "Zekrenlight/chatty",
+    "repo_path": ".",
+    "downloads": 145
+   },
+   {
+    "id": "phasmids",
+    "slug": "phasmids",
+    "mod_id": "phasmids",
+    "kind": "native-mod",
+    "name": "Phasmids",
+    "summary": "Stick and leaf insects hiding in the trees as twigs and leaves: spot them, catch them in a jar and settle them on your own tree.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/phasmids",
+    "downloads": null
+   },
+   {
+    "id": "jrftl",
+    "slug": "jrftl",
+    "mod_id": "jrftl",
+    "kind": "mod",
+    "name": "Just Another Rotten Flesh to Leather",
+    "summary": "Turn rotten flesh into leather in a furnace or smoker.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "jrftl",
+    "downloads": null
+   },
+   {
+    "id": "macaws-doors",
+    "slug": "macaws-doors",
+    "mod_id": "mcwdoors",
+    "kind": "native-mod",
+    "name": "Macaw's Doors",
+    "summary": "294 doors in every wood and in glass, metal and themed styles, with door prints.",
+    "repository": "arismoko/macaws_doors",
+    "repo_path": ".",
+    "downloads": 372
+   },
+   {
+    "id": "blackbirds",
+    "slug": "blackbirds",
+    "mod_id": "blackbirds",
+    "kind": "native-mod",
+    "name": "Blackbirds",
+    "summary": "A lively songbird of woods and meadows that hops on the grass, flits between the trees and sings at dawn and dusk; befriend one with sweet berries.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/blackbirds",
+    "downloads": null
+   },
+   {
+    "id": "dung_beetles",
+    "slug": "dung_beetles",
+    "mod_id": "dung_beetles",
+    "kind": "native-mod",
+    "name": "Dung Beetles",
+    "summary": "Dung beetles that follow the herds, roll their balls in straight lines under the stars and bury them, turning worn pastures green again.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/dung_beetles",
+    "downloads": null
+   },
+   {
+    "id": "worms",
+    "slug": "worms",
+    "mod_id": "worms",
+    "kind": "native-mod",
+    "name": "Worms",
+    "summary": "Earthworms that come up in the rain; settle them in your garden and they help your crops grow.",
+    "repository": "EAnathos/sunrise-creatures",
+    "repo_path": "mods/worms",
+    "downloads": null
+   },
+   {
+    "id": "cut-through",
+    "slug": "cut-through",
+    "mod_id": "cutthrough",
+    "kind": "native-mod",
+    "name": "Cut Through",
+    "summary": "Swing through tall grass and other blocks without a collision shape to hit mobs behind them, without breaking the plant.",
+    "repository": "arismoko/sunrise-ports",
+    "repo_path": "cutthrough",
+    "downloads": null
+   },
+   {
+    "id": "advplus",
+    "slug": "advplus",
+    "mod_id": "advplus",
+    "kind": "native-mod",
+    "name": "Advancements+",
+    "summary": "A full-window Advancements tree with search, filters, and on-screen plaques.",
+    "repository": "Zekrenlight/advancements-plus",
+    "repo_path": ".",
+    "downloads": 262
+   },
+   {
+    "id": "sunnyf3",
+    "slug": "sunnyf3",
+    "mod_id": "sunnyf3",
+    "kind": "native-mod",
+    "name": "SunnyF3",
+    "summary": "A cleaner F3 overlay with titled sections you can place, hide, or restyle.",
+    "repository": "Zekrenlight/sunnyf3",
+    "repo_path": ".",
+    "downloads": 418
+   },
+   {
+    "id": "stellarsky",
+    "slug": "stellarsky",
+    "mod_id": "stellarsky",
+    "kind": "native-mod",
+    "name": "Stellarsky",
+    "summary": "Stellarsky: a real night sky — the pre-industrial sky drawn star by star: 523 bright stars at their true positions, each with its own twinkling, and the black hole at Sagittarius A* over the galactic centre, built on PlutoLib.",
+    "repository": "sofia-gros/horizon-mods",
+    "repo_path": "stellarsky-sunrise/mod",
+    "downloads": null
+   }
+  ]
+ },
+ "horizon": {
+  "source": "https://playhorizon.dev/mods",
+  "listed": 306,
+  "resolved": 290,
+  "projects": [
+   {
+    "slug": "abelha_skull",
+    "version": "1.0.0-fix",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/abelha_skull-1.0.0-fix/abelha_skull-1.0.0-fix.zip"
+   },
+   {
+    "slug": "accel_torch",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/accel_torch-0.2.1/accel_torch.hmod"
+   },
+   {
+    "slug": "accelerateddecay",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/accelerateddecay-0.2.1/accelerateddecay.hmod"
+   },
+   {
+    "slug": "accurate_placement",
+    "version": "1.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/accurate_placement-1.0.1/accurate_placement-1.0.1.hmod"
+   },
+   {
+    "slug": "actuallyadditions",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/actuallyadditions-0.2.8/actuallyadditions.hmod"
+   },
+   {
+    "slug": "additional_lights",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/additional_lights-3.1.4/additional_lights.hmod"
+   },
+   {
+    "slug": "alvorada",
+    "error": "unresolved"
+   },
+   {
+    "slug": "ambientsounds",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/ambientsounds-0.2.1/ambientsounds.hmod"
+   },
+   {
+    "slug": "appleskin_hzn",
+    "version": "0.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/appleskin_hzn-0.2.0/appleskin_hzn-0.2.0.hmod"
+   },
+   {
+    "slug": "armorstatues",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/armorstatues-0.4.0/armorstatues.hmod"
+   },
+   {
+    "slug": "arsenal",
+    "version": "0.2.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/arsenal-0.2.1/arsenal-0.2.1.hmod"
+   },
+   {
+    "slug": "artifacts",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/artifacts-0.2.1/artifacts.hmod"
+   },
+   {
+    "slug": "auto_fishing",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/auto_fishing-1.0.5/auto-fishing-1.0.5.hmod"
+   },
+   {
+    "slug": "autologin",
+    "version": "1.1.8",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/autologin-1.1.8/autologin-1.1.8.hmod"
+   },
+   {
+    "slug": "bebpm",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/bebpm-0.4.0/bebpm.hmod"
+   },
+   {
+    "slug": "bellsandwhistles",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/bellsandwhistles-0.3.0/bellsandwhistles.hmod"
+   },
+   {
+    "slug": "betterdays",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterdays-0.4.0/betterdays.hmod"
+   },
+   {
+    "slug": "betterdeserttemples",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterdeserttemples-0.2.0/betterdeserttemples.hmod"
+   },
+   {
+    "slug": "betterdungeons",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterdungeons-0.2.1/betterdungeons.hmod"
+   },
+   {
+    "slug": "betterendisland",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterendisland-0.2.0/betterendisland.hmod"
+   },
+   {
+    "slug": "betterfortresses",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterfortresses-0.2.0/betterfortresses.hmod"
+   },
+   {
+    "slug": "betterjungletemples",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterjungletemples-0.2.0/betterjungletemples.hmod"
+   },
+   {
+    "slug": "bettermineshafts",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/bettermineshafts-0.2.2/bettermineshafts.hmod"
+   },
+   {
+    "slug": "betteroceanmonuments",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betteroceanmonuments-0.2.0/betteroceanmonuments.hmod"
+   },
+   {
+    "slug": "betterstrongholds",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterstrongholds-0.2.0/betterstrongholds.hmod"
+   },
+   {
+    "slug": "betterthanmending",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterthanmending-0.4.0/betterthanmending.hmod"
+   },
+   {
+    "slug": "betterwitchhuts",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/betterwitchhuts-0.2.0/betterwitchhuts.hmod"
+   },
+   {
+    "slug": "bhc",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/bhc-0.2.3/bhc.hmod"
+   },
+   {
+    "slug": "bibliocraft",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/bibliocraft-0.2.3/bibliocraft.hmod"
+   },
+   {
+    "slug": "big_nukes_native",
+    "version": "0.4.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/big_nukes_native-0.4.1/big_nukes_native-0.4.1.hmod"
+   },
+   {
+    "slug": "bigreactors",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/bigreactors-0.2.5/extreme_reactors.hmod"
+   },
+   {
+    "slug": "blazematica",
+    "version": "1.1.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/blazematica-1.1.2/blazematica-1.1.2.hmod"
+   },
+   {
+    "slug": "blockrunner",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/blockrunner-0.4.0/blockrunner.hmod"
+   },
+   {
+    "slug": "botania",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/botania-0.2.0/botania.hmod"
+   },
+   {
+    "slug": "botanypots",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/botanypots-0.2.2/botanypots.hmod"
+   },
+   {
+    "slug": "bridgingmod",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/bridgingmod-0.2.2/bridgingmod.hmod"
+   },
+   {
+    "slug": "buildinggadgets2",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/buildinggadgets2-0.2.10/buildinggadgets2.hmod"
+   },
+   {
+    "slug": "bwncr",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/bwncr-0.2.1/bwncr.hmod"
+   },
+   {
+    "slug": "carryon",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/carryon-0.3.0/carryon.hmod"
+   },
+   {
+    "slug": "centered_crosshair",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/centered_crosshair-1.0.0/centered_crosshair-1.0.0.hmod"
+   },
+   {
+    "slug": "charginggadgets",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/charginggadgets-0.2.1/charginggadgets.hmod"
+   },
+   {
+    "slug": "chathighlight",
+    "version": "0.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/chathighlight-0.2.0/chathighlight-0.2.0.hmod"
+   },
+   {
+    "slug": "chattimestamps",
+    "version": "0.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/chattimestamps-0.2.0/chattimestamps-0.2.0.hmod"
+   },
+   {
+    "slug": "chisel",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/chisel-0.2.3/chisel.hmod"
+   },
+   {
+    "slug": "clickthrough",
+    "version": "0.3.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/clickthrough-0.3.1/clickthrough-0.3.1.hmod"
+   },
+   {
+    "slug": "client_seed_loader",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/client_seed_loader-0.1.0/client_seed_loader.hmod"
+   },
+   {
+    "slug": "cloudglass",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/cloudglass-0.2.2/cloudglass.hmod"
+   },
+   {
+    "slug": "clumps",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/clumps-26.3.2/clumps.hmod"
+   },
+   {
+    "slug": "clutter",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/clutter-0.2.2/clutter.hmod"
+   },
+   {
+    "slug": "comforts",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/comforts-0.2.1/comforts.hmod"
+   },
+   {
+    "slug": "compactmachines",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/compactmachines-0.2.2/compactmachines.hmod"
+   },
+   {
+    "slug": "computercraft",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/computercraft-0.2.3/computercraft.hmod"
+   },
+   {
+    "slug": "constructionstick",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/constructionstick-0.2.5/constructionstick.hmod"
+   },
+   {
+    "slug": "continuity",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/continuity-1.0.0/continuity-1.0.0.hmod"
+   },
+   {
+    "slug": "convenientnametags",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/convenientnametags-0.4.1/convenientnametags.hmod"
+   },
+   {
+    "slug": "coords_hud",
+    "version": "3.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/coords_hud-3.0.0/coords_hud-3.0.0.hmod"
+   },
+   {
+    "slug": "craftingpad",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/craftingpad-0.4.0/craftingpad.hmod"
+   },
+   {
+    "slug": "crashutilities",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/crashutilities-0.2.1/crashutilities.hmod"
+   },
+   {
+    "slug": "cratedelight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/cratedelight-26.07.01-horizon.3/cratedelight.hmod"
+   },
+   {
+    "slug": "create_hypertube",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/create_hypertube-0.2.1/create_hypertube.hmod"
+   },
+   {
+    "slug": "createaddition",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/createaddition-0.2.16/createaddition.hmod"
+   },
+   {
+    "slug": "cropsloverain",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/cropsloverain-0.4.0/cropsloverain.hmod"
+   },
+   {
+    "slug": "data_exporter",
+    "version": "0.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/data_exporter-0.2.0/data_exporter-0.2.0.hmod"
+   },
+   {
+    "slug": "day_counter",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/day_counter-1.0.0/day_counter-1.0.0.hmod"
+   },
+   {
+    "slug": "daybreak",
+    "error": "unresolved"
+   },
+   {
+    "slug": "deepbore_quarry",
+    "version": "0.1.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/deepbore_quarry-0.1.0/deepbore_quarry-0.1.0.hmod"
+   },
+   {
+    "slug": "deepbore_quarry_native",
+    "version": "0.3.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/deepbore_quarry_native-0.3.1/deepbore_quarry_native-0.3.1.hmod"
+   },
+   {
+    "slug": "dimstorage",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/dimstorage-0.2.5/dimstorage.hmod"
+   },
+   {
+    "slug": "disenchanting_table",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/disenchanting_table-0.2.1/disenchanting_table.hmod"
+   },
+   {
+    "slug": "durability",
+    "version": "0.2.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/durability-0.2.1/durability-0.2.1.hmod"
+   },
+   {
+    "slug": "dynamicfps",
+    "version": "0.2.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/dynamicfps-0.2.1/dynamicfps-0.2.1.hmod"
+   },
+   {
+    "slug": "dynamictrees",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/dynamictrees-0.1.0/dynamictrees.hmod"
+   },
+   {
+    "slug": "dysoncubeproject",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/dysoncubeproject-0.2.1/dysoncubeproject.hmod"
+   },
+   {
+    "slug": "earshot",
+    "version": "2.1.3",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/earshot-2.1.3/earshot-2.1.3.hmod"
+   },
+   {
+    "slug": "easymagic",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/easymagic-0.4.1/easymagic.hmod"
+   },
+   {
+    "slug": "elevatorid",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/elevatorid-0.2.2/elevatorid.hmod"
+   },
+   {
+    "slug": "elytraslot",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/elytraslot-0.4.1/elytraslot.hmod"
+   },
+   {
+    "slug": "emojiful",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/emojiful-0.4.0/emojiful.hmod"
+   },
+   {
+    "slug": "emojiful_twemoji",
+    "version": "0.1.1",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/emojiful_twemoji-0.1.1/emojiful_twemoji-0.1.1.zip"
+   },
+   {
+    "slug": "ender_undertow",
+    "version": "",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/ender_undertow-0.2.0-beta.1/ender-undertow-horizon-data-26.3-beta.1.zip"
+   },
+   {
+    "slug": "ender_undertow_cinematic",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/ender_undertow_cinematic-0.1.0-beta.2/ender_undertow_cinematic.hmod"
+   },
+   {
+    "slug": "ender_undertow_focus",
+    "error": "unresolved"
+   },
+   {
+    "slug": "ender_undertow_resources",
+    "version": "",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/ender_undertow_resources-0.1.0-beta.2/ender-undertow-horizon-resources-26.3-beta.2.zip"
+   },
+   {
+    "slug": "enderio",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/enderio-0.2.2/enderio.hmod"
+   },
+   {
+    "slug": "enderstorage",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/enderstorage-0.2.4/enderstorage.hmod"
+   },
+   {
+    "slug": "ends_delight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/ends_delight-2.5-horizon.4/ends_delight.hmod"
+   },
+   {
+    "slug": "enhancedvisuals",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/enhancedvisuals-1.0.4/enhancedvisuals.hmod"
+   },
+   {
+    "slug": "eternal_starlight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/eternal_starlight-0.2.1/eternal_starlight.hmod"
+   },
+   {
+    "slug": "eternity_world_map",
+    "version": "0.1.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/eternity_world_map-0.1.2/eternity_world_map-0.1.2.hmod"
+   },
+   {
+    "slug": "evilcraft",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/evilcraft-0.2.16/evilcraft.hmod"
+   },
+   {
+    "slug": "expandeddelight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/expandeddelight-0.6.0/expandeddelight.hmod"
+   },
+   {
+    "slug": "extended_industrialization",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/extended_industrialization-0.1.2/extended_industrialization.hmod"
+   },
+   {
+    "slug": "extradisks",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/extradisks-0.2.1/extradisks.hmod"
+   },
+   {
+    "slug": "factory_blocks",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/factory_blocks-1.4.2/factory_blocks.hmod"
+   },
+   {
+    "slug": "fallingtrees",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/fallingtrees-0.4.0/fallingtrees.hmod"
+   },
+   {
+    "slug": "farmersdelight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/farmersdelight-0.5.1/farmersdelight.hmod"
+   },
+   {
+    "slug": "finteredit",
+    "version": "0.1.8",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/finteredit-0.1.8/finteredit-0.1.8.hmod"
+   },
+   {
+    "slug": "first_person_body",
+    "version": "2.0.6",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/first_person_body-2.0.6/first_person_body-2.0.6.hmod"
+   },
+   {
+    "slug": "flair",
+    "version": "2.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/flair-2.0.1/flair-2.0.1.hmod"
+   },
+   {
+    "slug": "flesh_to_leather",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/flesh_to_leather-1.0.0/flesh_to_leather-1.0.0.hmod"
+   },
+   {
+    "slug": "fluxnetworks",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/fluxnetworks-0.2.2/fluxnetworks.hmod"
+   },
+   {
+    "slug": "fluxxy_pvp",
+    "version": "1.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/fluxxy_pvp-1.0.1/fluxxy_pvp-1.0.1.hmod"
+   },
+   {
+    "slug": "fluxxy_shader",
+    "version": "1.0.0",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/fluxxy_shader-1.0.0/fluxxy_shader-1.0.0.zip"
+   },
+   {
+    "slug": "founders_journal",
+    "version": "1.1.2-beta.1",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/founders_journal-1.1.2-beta.1/founders_journal-1.1.2-beta.1.zip"
+   },
+   {
+    "slug": "fps_overlay",
+    "version": "3.0.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/fps_overlay-3.0.2/fps_overlay-3.0.2.hmod"
+   },
+   {
+    "slug": "fpvhorizon",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/fpvhorizon-1.2.0/fpvhorizon.hmod"
+   },
+   {
+    "slug": "framedblocks",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/framedblocks-0.2.2/framedblocks.hmod"
+   },
+   {
+    "slug": "freecam_plus",
+    "version": "2.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/freecam_plus-2.0.1/freecam_plus-2.0.1.hmod"
+   },
+   {
+    "slug": "functionalstorage",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/functionalstorage-0.2.2/functionalstorage.hmod"
+   },
+   {
+    "slug": "galaxy_sky",
+    "error": "unresolved"
+   },
+   {
+    "slug": "gamma",
+    "version": "1.0.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/gamma-1.0.2/gamma-1.0.2.hmod"
+   },
+   {
+    "slug": "gateways",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/gateways-0.2.1/gateways.hmod"
+   },
+   {
+    "slug": "glassential",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/glassential-0.2.2/glassential.hmod"
+   },
+   {
+    "slug": "gleaming_ores",
+    "version": "1.0.0",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/gleaming_ores-1.0.0/gleaming_ores-1.0.0.zip"
+   },
+   {
+    "slug": "gmut",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/gmut-0.2.1/gmut.hmod"
+   },
+   {
+    "slug": "gravestone",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/gravestone-1.0.0/gravestone-1.0.0.hmod"
+   },
+   {
+    "slug": "grindenchantments",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/grindenchantments-0.4.1/grindenchantments.hmod"
+   },
+   {
+    "slug": "gtceu",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/gtceu-0.2.1/gtceu.hmod"
+   },
+   {
+    "slug": "guard_villagers",
+    "version": "0.8.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/guard_villagers-0.8.0/guard_villagers-0.8.0.hmod"
+   },
+   {
+    "slug": "gyro",
+    "version": "1.9.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/gyro-1.9.0/gyro-1.9.0.hmod"
+   },
+   {
+    "slug": "horizonmatica",
+    "version": "0.5.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/horizonmatica-0.5.2/horizonmatica-0.5.2.hmod"
+   },
+   {
+    "slug": "hostilenetworks",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/hostilenetworks-0.2.3/hostilenetworks.hmod"
+   },
+   {
+    "slug": "iceandfire",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/iceandfire-0.2.1/iceandfire.hmod"
+   },
+   {
+    "slug": "imfast",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/imfast-0.2.1/imfast.hmod"
+   },
+   {
+    "slug": "incontrol",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/incontrol-0.2.1/incontrol.hmod"
+   },
+   {
+    "slug": "industrialforegoing",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/industrialforegoing-0.2.5/industrialforegoing.hmod"
+   },
+   {
+    "slug": "industrialforegoingsouls",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/industrialforegoingsouls-0.2.6/industrialforegoingsouls.hmod"
+   },
+   {
+    "slug": "industrialization_overdrive",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/industrialization_overdrive-0.1.2/industrialization_overdrive.hmod"
+   },
+   {
+    "slug": "integratedcrafting",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/integratedcrafting-0.2.2/integratedcrafting.hmod"
+   },
+   {
+    "slug": "integrateddynamics",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/integrateddynamics-0.2.2/integrateddynamics.hmod"
+   },
+   {
+    "slug": "integratedtunnels",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/integratedtunnels-0.2.3/integratedtunnels.hmod"
+   },
+   {
+    "slug": "inventory_blur",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/inventory_blur-1.0.0/inventory_blur-1.0.0.hmod"
+   },
+   {
+    "slug": "invisibleframes",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/invisibleframes-0.4.1/invisibleframes.hmod"
+   },
+   {
+    "slug": "ironjetpacks",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/ironjetpacks-0.2.0/ironjetpacks.hmod"
+   },
+   {
+    "slug": "item_scroller",
+    "version": "0.5.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/item_scroller-0.5.1/item_scroller-0.5.1.hmod"
+   },
+   {
+    "slug": "itemtooltip",
+    "version": "0.2.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/itemtooltip-0.2.1/itemtooltip-0.2.1.hmod"
+   },
+   {
+    "slug": "jade_horizon",
+    "version": "0.1.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/jade_horizon-0.1.1/jade_horizon-0.1.1.hmod"
+   },
+   {
+    "slug": "justdirethings",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/justdirethings-0.2.3/justdirethings.hmod"
+   },
+   {
+    "slug": "karak_house",
+    "version": "0.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/karak_house-0.2.0/karak_house-0.2.0.hmod"
+   },
+   {
+    "slug": "keystrokes",
+    "version": "3.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/keystrokes-3.0.1/keystrokes-3.0.1.hmod"
+   },
+   {
+    "slug": "kidmode",
+    "version": "0.11.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/kidmode-0.11.0/kidmode-0.11.0.hmod"
+   },
+   {
+    "slug": "kotost_aura",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/kotost_aura-0.2.1/kotost_aura.hmod"
+   },
+   {
+    "slug": "kotost_gems",
+    "version": "0.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/kotost_gems-0.2.0/kotost_gems-0.2.0.hmod"
+   },
+   {
+    "slug": "kotost_mage_items",
+    "version": "0.6.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/kotost_mage_items-0.6.2/kotost_mage_items-0.6.2.hmod"
+   },
+   {
+    "slug": "kotost_skins",
+    "version": "1.0.1",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/kotost_skins-1.0.1/kotost_skins-1.0.1.zip"
+   },
+   {
+    "slug": "laserbridges",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/laserbridges-0.2.1/laserbridges.hmod"
+   },
+   {
+    "slug": "laserio",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/laserio-0.2.2/laserio.hmod"
+   },
+   {
+    "slug": "learnordie",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/learnordie-0.1.0/learnordie.hmod"
+   },
+   {
+    "slug": "little_big_redstone",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/little_big_redstone-0.2.2/little_big_redstone.hmod"
+   },
+   {
+    "slug": "living_camera",
+    "version": "2.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/living_camera-2.0.0/living_camera-2.0.0.hmod"
+   },
+   {
+    "slug": "living_hands",
+    "version": "1.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/living_hands-1.0.1/living_hands-1.0.1.hmod"
+   },
+   {
+    "slug": "lumina",
+    "error": "unresolved"
+   },
+   {
+    "slug": "macro_keys",
+    "version": "1.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/macro_keys-1.0.1/macro_keys-1.0.1.hmod"
+   },
+   {
+    "slug": "map_preview",
+    "version": "2.0.7",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/map_preview-2.0.7/map_preview-2.0.7.hmod"
+   },
+   {
+    "slug": "mcaccel",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mcaccel-0.4.1/mcaccel.hmod"
+   },
+   {
+    "slug": "mcwdoors",
+    "version": "0.1.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mcwdoors-0.1.0/mcwdoors-0.1.0.hmod"
+   },
+   {
+    "slug": "mcwfences",
+    "version": "1.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mcwfences-1.0.1/mcwfences-1.0.1.hmod"
+   },
+   {
+    "slug": "mcwpaths",
+    "version": "0.1.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mcwpaths-0.1.0/mcwpaths-0.1.0.hmod"
+   },
+   {
+    "slug": "mcwtrpdoors",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mcwtrpdoors-1.1.5/mcwtrpdoors.hmod"
+   },
+   {
+    "slug": "measurements",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/measurements-0.2.1/measurements.hmod"
+   },
+   {
+    "slug": "mekanism",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mekanism-0.2.13/mekanism.hmod"
+   },
+   {
+    "slug": "mekanismcovers",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mekanismcovers-0.2.3/mekanismcovers.hmod"
+   },
+   {
+    "slug": "mekanismgenerators",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mekanismgenerators-0.2.2/mekanismgenerators.hmod"
+   },
+   {
+    "slug": "mekanismtools",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mekanismtools-0.2.0/mekanismtools.hmod"
+   },
+   {
+    "slug": "mekmm",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mekmm-0.2.2/mekmm.hmod"
+   },
+   {
+    "slug": "menu_panorama",
+    "version": "1.0.0",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/menu_panorama-1.0.0/menu_panorama-1.0.0.zip"
+   },
+   {
+    "slug": "mifa",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mifa-0.2.2/mifa.hmod"
+   },
+   {
+    "slug": "mine",
+    "error": "unresolved"
+   },
+   {
+    "slug": "minecolonies",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/minecolonies-0.2.7/minecolonies.hmod"
+   },
+   {
+    "slug": "minelights",
+    "version": "2.4.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/minelights-2.4.1/minelights-2.4.1.hmod"
+   },
+   {
+    "slug": "minimap_worldmap_waypoints_reworked",
+    "version": "0.7.9",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/minimap_worldmap_waypoints_reworked-0.7.9/minimap_worldmap_waypoints_reworked-0.7.9.hmod"
+   },
+   {
+    "slug": "mininggadgets",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mininggadgets-0.2.1/mininggadgets.hmod"
+   },
+   {
+    "slug": "modern_industrialization",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/modern_industrialization-0.2.3/modern_industrialization.hmod"
+   },
+   {
+    "slug": "moderndynamics",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/moderndynamics-0.2.2/moderndynamics.hmod"
+   },
+   {
+    "slug": "modularrouters",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/modularrouters-0.2.17/modularrouters.hmod"
+   },
+   {
+    "slug": "montarc",
+    "error": "unresolved"
+   },
+   {
+    "slug": "more_chat_history",
+    "version": "0.3.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/more_chat_history-0.3.0/more_chat_history-0.3.0.hmod"
+   },
+   {
+    "slug": "moredragoneggs",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/moredragoneggs-0.2.0/moredragoneggs.hmod"
+   },
+   {
+    "slug": "morered",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/morered-0.2.3/morered.hmod"
+   },
+   {
+    "slug": "mousewheelie",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mousewheelie-0.4.1/mousewheelie.hmod"
+   },
+   {
+    "slug": "mvs",
+    "version": "0.1.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mvs-0.1.0/mvs-0.1.0.hmod"
+   },
+   {
+    "slug": "mysticalagradditions",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mysticalagradditions-0.2.1/mysticalagradditions.hmod"
+   },
+   {
+    "slug": "mysticalagriculture",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mysticalagriculture-0.2.1/mysticalagriculture.hmod"
+   },
+   {
+    "slug": "mythicupgrades",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/mythicupgrades-0.2.0/mythicupgrades.hmod"
+   },
+   {
+    "slug": "naturesaura",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/naturesaura-0.2.2/naturesaura.hmod"
+   },
+   {
+    "slug": "neovitae",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/neovitae-0.2.2/neovitae.hmod"
+   },
+   {
+    "slug": "netfeez_aurora_lights",
+    "version": "0.1.4",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/netfeez_aurora_lights-0.1.4/netfeez_aurora_lights-0.1.4.hmod"
+   },
+   {
+    "slug": "nethersdelight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/nethersdelight-4.1.1-horizon.3/nethersdelight.hmod"
+   },
+   {
+    "slug": "netherstarrecipe",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/netherstarrecipe-1.0.0/netherstarrecipe-1.0.0.hmod"
+   },
+   {
+    "slug": "nocturne",
+    "error": "unresolved"
+   },
+   {
+    "slug": "obsidianequipmentrework",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/obsidianequipmentrework-0.4.0/obsidianequipmentrework.hmod"
+   },
+   {
+    "slug": "occultism",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/occultism-0.2.12/occultism.hmod"
+   },
+   {
+    "slug": "occultism_horizon",
+    "version": "0.12.2-alpha.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/occultism_horizon-0.12.2-alpha.1/occultism_horizon-0.12.2-alpha.1.hmod"
+   },
+   {
+    "slug": "oceansdelight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/oceansdelight-1.0.2-horizon.3/oceansdelight.hmod"
+   },
+   {
+    "slug": "oritech",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/oritech-0.2.13/oritech.hmod"
+   },
+   {
+    "slug": "petalveil",
+    "error": "unresolved"
+   },
+   {
+    "slug": "pneumaticcraft",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/pneumaticcraft-0.2.1/pneumaticcraft.hmod"
+   },
+   {
+    "slug": "pocketstorage",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/pocketstorage-0.2.5/pocketstorage.hmod"
+   },
+   {
+    "slug": "policy",
+    "error": "unresolved"
+   },
+   {
+    "slug": "powah",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/powah-0.2.16/powah.hmod"
+   },
+   {
+    "slug": "preferredgamerules",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/preferredgamerules-0.4.0/preferredgamerules.hmod"
+   },
+   {
+    "slug": "projecte",
+    "version": "0.1.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/projecte-0.1.0/projecte-0.1.0.hmod"
+   },
+   {
+    "slug": "pvp_music",
+    "version": "1.2.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/pvp_music-1.2.1/pvp_music-1.2.1.hmod"
+   },
+   {
+    "slug": "quarryplus",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/quarryplus-0.2.1/quarryplus.hmod"
+   },
+   {
+    "slug": "radiantgear",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/radiantgear-0.4.1/radiantgear.hmod"
+   },
+   {
+    "slug": "rangedpumps",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rangedpumps-0.2.1/rangedpumps.hmod"
+   },
+   {
+    "slug": "redstonepen",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/redstonepen-0.2.2/redstonepen.hmod"
+   },
+   {
+    "slug": "refinedstorage",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/refinedstorage-0.2.6/refinedstorage.hmod"
+   },
+   {
+    "slug": "refinedstorage_quartz_arsenal",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/refinedstorage_quartz_arsenal-0.2.0/refinedstorage_quartz_arsenal.hmod"
+   },
+   {
+    "slug": "refinedtypes",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/refinedtypes-0.1.5/refinedtypes.hmod"
+   },
+   {
+    "slug": "regions_unexplored",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/regions_unexplored-0.5.9/regions_unexplored.hmod"
+   },
+   {
+    "slug": "repeatable_trial_vaults",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/repeatable_trial_vaults-0.2.0/repeatable_trial_vaults.hmod"
+   },
+   {
+    "slug": "repurposed_structures",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/repurposed_structures-0.1.0/repurposed_structures.hmod"
+   },
+   {
+    "slug": "respectmytrims",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/respectmytrims-0.4.0/respectmytrims.hmod"
+   },
+   {
+    "slug": "restrictions",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/restrictions-0.2.3/restrictions.hmod"
+   },
+   {
+    "slug": "rftoolsbase",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rftoolsbase-0.2.2/rftoolsbase.hmod"
+   },
+   {
+    "slug": "rftoolsbuilder",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rftoolsbuilder-0.2.2/rftoolsbuilder.hmod"
+   },
+   {
+    "slug": "rftoolspower",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rftoolspower-0.1.7/rftoolspower.hmod"
+   },
+   {
+    "slug": "rftoolsstorage",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rftoolsstorage-0.2.5/rftoolsstorage.hmod"
+   },
+   {
+    "slug": "rftoolsutility",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rftoolsutility-0.2.7/rftoolsutility.hmod"
+   },
+   {
+    "slug": "right_click_crops",
+    "version": "2.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/right_click_crops-2.0.1/right_click_crops-2.0.1.hmod"
+   },
+   {
+    "slug": "rightclickharvest",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rightclickharvest-0.4.0/rightclickharvest.hmod"
+   },
+   {
+    "slug": "rootsclassic",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rootsclassic-0.2.1/rootsclassic.hmod"
+   },
+   {
+    "slug": "rreturn",
+    "version": "0.1.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/rreturn-0.1.2/rreturn-0.1.2.hmod"
+   },
+   {
+    "slug": "safespawn",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/safespawn-0.4.0/safespawn.hmod"
+   },
+   {
+    "slug": "salvage",
+    "version": "1.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/salvage-1.2.0/salvage-1.2.0.hmod"
+   },
+   {
+    "slug": "scriptura_1",
+    "version": "1.0",
+    "kind": "assets",
+    "download": "https://dl.playhorizon.dev/mods/releases/scriptura_1-1.0/scriptura_1-1.0.zip"
+   },
+   {
+    "slug": "securecrops",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/securecrops-0.4.0/securecrops.hmod"
+   },
+   {
+    "slug": "securitycraft",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/securitycraft-0.2.4/securitycraft.hmod"
+   },
+   {
+    "slug": "server_flags",
+    "version": "2.0.10",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/server_flags-2.0.10/server_flags-2.0.10.hmod"
+   },
+   {
+    "slug": "sfm",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/sfm-0.2.2/sfm.hmod"
+   },
+   {
+    "slug": "silentgear",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/silentgear-0.2.0/silentgear.hmod"
+   },
+   {
+    "slug": "silentgems",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/silentgems-5.2.0/silentgems.hmod"
+   },
+   {
+    "slug": "silk_spawners",
+    "version": "1.3.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/silk_spawners-1.3.0/silk_spawners-1.3.0.hmod"
+   },
+   {
+    "slug": "simplebackups",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/simplebackups-0.2.1/simplebackups.hmod"
+   },
+   {
+    "slug": "simplylight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/simplylight-0.2.1/simplylight.hmod"
+   },
+   {
+    "slug": "skins_3d",
+    "version": "2.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/skins_3d-2.0.1/skins_3d-2.0.1.hmod"
+   },
+   {
+    "slug": "skinsrestorer",
+    "version": "1.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/skinsrestorer-1.0.1/skinsrestorer-1.0.1.hmod"
+   },
+   {
+    "slug": "smwyg",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/smwyg-0.4.1/smwyg.hmod"
+   },
+   {
+    "slug": "solcarrot",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/solcarrot-0.2.1/solcarrot.hmod"
+   },
+   {
+    "slug": "solis_pbr",
+    "error": "unresolved"
+   },
+   {
+    "slug": "sootychimneys",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/sootychimneys-0.5.0/sootychimneys.hmod"
+   },
+   {
+    "slug": "sophisticatedcore",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/sophisticatedcore-0.4.0/sophisticatedcore.hmod"
+   },
+   {
+    "slug": "sound_physics_remastered",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/sound_physics_remastered-1.0.0/sound_physics_remastered-1.0.0.hmod"
+   },
+   {
+    "slug": "speedometer",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/speedometer-1.0.0/speedometer-1.0.0.hmod"
+   },
+   {
+    "slug": "spider_man",
+    "version": "0.2.8",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/spider_man-0.2.8/spider_man-0.2.8.hmod"
+   },
+   {
+    "slug": "statuseffectbars",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/statuseffectbars-1.0.0/statuseffectbars-1.0.0.hmod"
+   },
+   {
+    "slug": "stepcrafter",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/stepcrafter-0.2.11/stepcrafter.hmod"
+   },
+   {
+    "slug": "storagedelight",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/storagedelight-0.2.1/storagedelight.hmod"
+   },
+   {
+    "slug": "storagedrawers",
+    "version": "horizon-0.3.9",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/storagedrawers-0.3.9/storagedrawers-horizon-0.3.9.hmod"
+   },
+   {
+    "slug": "submit",
+    "error": "unresolved"
+   },
+   {
+    "slug": "subsense",
+    "version": "2.0.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/subsense-2.0.1/subsense-2.0.1.hmod"
+   },
+   {
+    "slug": "sushigocrafting",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/sushigocrafting-0.2.2/sushigocrafting.hmod"
+   },
+   {
+    "slug": "techreborn",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/techreborn-0.2.1/techreborn.hmod"
+   },
+   {
+    "slug": "theurgy",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/theurgy-0.2.3/theurgy.hmod"
+   },
+   {
+    "slug": "things",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/things-0.4.1/things.hmod"
+   },
+   {
+    "slug": "tiab",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/tiab-0.2.3/tiab.hmod"
+   },
+   {
+    "slug": "timeformatter",
+    "version": "0.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/timeformatter-0.2.0/timeformatter-0.2.0.hmod"
+   },
+   {
+    "slug": "tokimistoolshed",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/tokimistoolshed-0.4.1/tokimistoolshed.hmod"
+   },
+   {
+    "slug": "toms_storage",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/toms_storage-0.3.0/toms_storage.hmod"
+   },
+   {
+    "slug": "toocheap",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/toocheap-0.4.1/toocheap.hmod"
+   },
+   {
+    "slug": "toolbelt",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/toolbelt-0.2.2/toolbelt.hmod"
+   },
+   {
+    "slug": "torchmaster",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/torchmaster-0.2.1/torchmaster.hmod"
+   },
+   {
+    "slug": "trailgrid_maps",
+    "version": "0.1.17",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/trailgrid_maps-0.1.17/trailgrid_maps-0.1.17.hmod"
+   },
+   {
+    "slug": "transfer_labels",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/transfer_labels-0.2.2/transfer_labels.hmod"
+   },
+   {
+    "slug": "trinketlantern",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/trinketlantern-1.0.1-horizon.2/trinketlantern.hmod"
+   },
+   {
+    "slug": "trinkets",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/trinkets-0.4.2/trinkets.hmod"
+   },
+   {
+    "slug": "twilightforest",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/twilightforest-0.2.2/twilightforest.hmod"
+   },
+   {
+    "slug": "twinsession",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/twinsession-1.0.0/twinsession-1.0.0.hmod"
+   },
+   {
+    "slug": "ukus_armor_hud",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/ukus_armor_hud-1.0.0/ukus_armor_hud-1.0.0.hmod"
+   },
+   {
+    "slug": "undergarden",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/undergarden-0.2.2/undergarden.hmod"
+   },
+   {
+    "slug": "universal_viewer",
+    "version": "0.2.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/universal_viewer-0.2.1/universal_viewer-0.2.1.hmod"
+   },
+   {
+    "slug": "universalbonemeal",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/universalbonemeal-0.4.1/universalbonemeal.hmod"
+   },
+   {
+    "slug": "universalgraves",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/universalgraves-0.4.3/universalgraves.hmod"
+   },
+   {
+    "slug": "universalgrid",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/universalgrid-0.2.0/universalgrid.hmod"
+   },
+   {
+    "slug": "useful_stuff",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/useful_stuff-0.0.1/useful-stuff-horizon-0.0.1-r2.hmod"
+   },
+   {
+    "slug": "vanilla_horizon",
+    "error": "unresolved"
+   },
+   {
+    "slug": "vastadventures",
+    "version": "0.10.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastadventures-0.10.2/vastadventures-0.10.2.hmod"
+   },
+   {
+    "slug": "vastbackpacks",
+    "version": "0.3.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastbackpacks-0.3.1/vastbackpacks-0.3.1.hmod"
+   },
+   {
+    "slug": "vastcompressed",
+    "version": "0.1.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastcompressed-0.1.1/vastcompressed-0.1.1.hmod"
+   },
+   {
+    "slug": "vastdepths",
+    "version": "0.4.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastdepths-0.4.2/vastdepths-0.4.2.hmod"
+   },
+   {
+    "slug": "vastenchanting",
+    "version": "0.2.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastenchanting-0.2.2/vastenchanting-0.2.2.hmod"
+   },
+   {
+    "slug": "vastores",
+    "version": "0.4.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastores-0.4.1/vastores-0.4.1.hmod"
+   },
+   {
+    "slug": "vastpacks",
+    "version": "0.1.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastpacks-0.1.0/vastpacks-0.1.0.hmod"
+   },
+   {
+    "slug": "vastrifts",
+    "version": "0.2.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastrifts-0.2.2/vastrifts-0.2.2.hmod"
+   },
+   {
+    "slug": "vastspawners",
+    "version": "0.3.2",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastspawners-0.3.2/vastspawners-0.3.2.hmod"
+   },
+   {
+    "slug": "vaststar",
+    "version": "0.1.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vaststar-0.1.1/vaststar-0.1.1.hmod"
+   },
+   {
+    "slug": "vasttweaks",
+    "version": "1.2.3",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vasttweaks-1.2.3/vasttweaks-1.2.3.hmod"
+   },
+   {
+    "slug": "vastunify",
+    "version": "0.1.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vastunify-0.1.0/vastunify-0.1.0.hmod"
+   },
+   {
+    "slug": "veinsweep",
+    "version": "0.6.5",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/veinsweep-0.6.5/veinsweep-0.6.5.hmod"
+   },
+   {
+    "slug": "vivid_horizon",
+    "error": "unresolved"
+   },
+   {
+    "slug": "vivid_horizon_raytracing",
+    "error": "unresolved"
+   },
+   {
+    "slug": "vmp_fabric",
+    "version": "1.0.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/vmp_fabric-1.0.0/vmp_fabric-1.0.0.hmod"
+   },
+   {
+    "slug": "voice_chat",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/voice_chat-1.0.3/voice_chat.hmod"
+   },
+   {
+    "slug": "voltz",
+    "version": "0.3.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/voltz-0.3.0/voltz-0.3.0.hmod"
+   },
+   {
+    "slug": "wayfarer_stones",
+    "version": "0.6.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/wayfarer_stones-0.6.1/wayfarer_stones-0.6.1.hmod"
+   },
+   {
+    "slug": "wayfarer_stones_native",
+    "version": "0.8.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/wayfarer_stones_native-0.8.1/wayfarer_stones_native-0.8.1.hmod"
+   },
+   {
+    "slug": "whenchat",
+    "version": "0.2.0",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/whenchat-0.2.0/whenchat-0.2.0.hmod"
+   },
+   {
+    "slug": "world_atlas",
+    "version": "0.4.1",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/world_atlas-0.4.1/world_atlas-0.4.1.hmod"
+   },
+   {
+    "slug": "wstweaks",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/wstweaks-0.2.0/wstweaks.hmod"
+   },
+   {
+    "slug": "xnet",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/xnet-0.2.2/xnet.hmod"
+   },
+   {
+    "slug": "xtonesreworked",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/xtonesreworked-1.1.1-1.21.1/xtonesreworked.hmod"
+   },
+   {
+    "slug": "yungsbridges",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/yungsbridges-0.4.1/yungsbridges.hmod"
+   },
+   {
+    "slug": "yungsextras",
+    "version": "",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/yungsextras-0.2.0/yungsextras.hmod"
+   },
+   {
+    "slug": "zenith",
+    "error": "unresolved"
+   },
+   {
+    "slug": "zoom",
+    "version": "3.0.3",
+    "kind": "native",
+    "download": "https://dl.playhorizon.dev/mods/releases/zoom-3.0.3/zoom-3.0.3.hmod"
+   }
+  ]
+ }
+}

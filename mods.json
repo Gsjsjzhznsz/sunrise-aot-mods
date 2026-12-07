@@ -1,0 +1,9 @@
+{
+  "note": "AOT 准入清单。id 与站点 slug 一致；site=sunrise|horizon；enabled=false 暂时不抓。要批量扩容可在 workflow dispatch 里传 only 正则并把条目加进来。",
+  "mods": [
+    { "id": "appleskin", "site": "sunrise", "enabled": true },
+    { "id": "zoom", "site": "horizon", "enabled": true },
+    { "id": "villagefolk", "site": "sunrise", "enabled": true },
+    { "id": "armor-hud", "site": "sunrise", "enabled": true }
+  ]
+}
