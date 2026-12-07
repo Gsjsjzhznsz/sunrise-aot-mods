@@ -201,7 +201,19 @@ rust-version.workspace = true
 description = "Statically linked built-in mods for the wasm32 web client: AOT-compiled typed-API mods embedded in the browser binary"
 
 [dependencies]
-""" + "\n".join(deps) + "\n\n[lints]\nworkspace = true\n"
+""" + "\n".join(deps) + """
+
+# getrandom 的 wasm 后端特性统一（与 crates/sunrise-game 的 [target wasm32] 表同款）：
+# 本 crate 直查（AOT CI 的终检）时全图没有 sunrise-game，getrandom 需要
+# 在这里统一开 wasm_js，否则编译期就拒绝。
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom-02 = { package = "getrandom", version = "0.2", features = ["js"] }
+getrandom-03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+getrandom-04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
+
+[lints]
+workspace = true
+"""
     open(os.path.join(BUNDLE, "wasm-builtins", "Cargo.toml"), "w", encoding="utf-8").write(cargo)
 
     lib = """//! 静态链接进 wasm32 客户端的内置模组表 —— 由 sunrise-aot-mods CI 生成。
