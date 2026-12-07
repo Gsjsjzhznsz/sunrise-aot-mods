@@ -189,7 +189,7 @@ def main() -> int:
         alias = dep.replace("-", "_")
         deps.append(f'{dep} = {{ path = "../../extras/mods/{e["dir"]}" }}')
         rows.append(f'    // AOT：{e["id"]} {e["version"]}（{e["site"]}）')
-        rows.append(f'    BuiltInMod {{ manifest_toml: include_str!("../../extras/mods/{e["dir"]}/sunrise-mod.toml"), '
+        rows.append(f'    BuiltInMod {{ manifest_toml: include_str!("../../../extras/mods/{e["dir"]}/sunrise-mod.toml"), '
                     f'hooks: ::{alias}::{e["hooks"]} }},')
 
     cargo = """[package]

@@ -18,5 +18,13 @@ mod-armorhud = { path = "../../extras/mods/armor-hud" }
 mod-villagefolk = { path = "../../extras/mods/villagefolk" }
 mod-zoom = { path = "../../extras/mods/zoom" }
 
+# getrandom 的 wasm 后端特性统一（与 crates/sunrise-game 的 [target wasm32] 表同款）：
+# 本 crate 直查（AOT CI 的终检）时全图没有 sunrise-game，getrandom 需要
+# 在这里统一开 wasm_js，否则编译期就拒绝。
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom-02 = { package = "getrandom", version = "0.2", features = ["js"] }
+getrandom-03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+getrandom-04 = { package = "getrandom", version = "0.4", features = ["wasm_js"] }
+
 [lints]
 workspace = true
