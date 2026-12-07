@@ -60,6 +60,7 @@ def error_tail(out: str, crate: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", required=True, help="引擎仓库路径")
+    ap.add_argument("--retry-failed", action="store_true", help="重试上次 build-failed 的模组")
     args = ap.parse_args()
     engine = os.path.abspath(args.engine)
     if not os.path.exists(os.path.join(engine, "Cargo.toml")):
@@ -67,6 +68,11 @@ def main() -> int:
         return 1
     status = json.load(open(STATUS, encoding="utf-8"))
     mods = status.get("mods", {})
+    if args.retry_failed:
+        for rec in mods.values():
+            if rec.get("state") == "build-failed":
+                rec["state"] = "fetched"
+                rec.pop("build_error", None)
 
     # 1. 应用 bundle
     bundle_mods = os.path.join(ROOT, "bundle", "mods")

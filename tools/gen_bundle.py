@@ -115,14 +115,17 @@ def rewrite_cargo_toml(text: str, site: str) -> tuple[str, bool]:
 def main() -> int:
     status = json.load(open(STATUS, encoding="utf-8"))
     mods = status.get("mods", {})
+    retry = "--retry-failed" in sys.argv
     entries = []
     if os.path.isdir(BUNDLE):
         shutil.rmtree(BUNDLE)
     os.makedirs(os.path.join(BUNDLE, "wasm-builtins", "src"))
 
     for mid, rec in sorted(mods.items()):
-        # 现存 mods/<id> 目录即处理对象（gen-failed/build-failed 也重试）；
-        # disabled / fetch-failed（无目录）跳过。
+        # 现存 mods/<id> 目录即处理对象；disabled 跳过；build-failed 剔除
+        # （wasm32 检查失败的模组不进 bundle，除非 --retry-failed 重试）。
+        if rec.get("state") == "build-failed" and not retry:
+            continue
         if not os.path.isdir(os.path.join(ROOT, "mods", mid)):
             continue
         if rec.get("state") in ("disabled",):

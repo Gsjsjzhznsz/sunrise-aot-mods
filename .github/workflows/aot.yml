@@ -17,6 +17,10 @@ on:
       engine_ref:
         description: "引擎仓库分支/提交（wasm-port）"
         default: wasm-port
+      retry_failed:
+        description: "重试上次 wasm32 检查失败的模组（引擎 API 更新后用）"
+        type: boolean
+        default: false
   schedule:
     - cron: "0 21 * * 1" # 每周一 21:00 UTC 拉新版本
 
@@ -87,7 +91,7 @@ jobs:
         run: python3 tools/gen_bundle.py
 
       - name: wasm32 check (per mod, prune failures)
-        run: python3 tools/build_check.py --engine "$GITHUB_WORKSPACE/engine"
+        run: python3 tools/build_check.py --engine "$GITHUB_WORKSPACE/engine" ${{ inputs.retry_failed == true && '--retry-failed' || '' }}
 
       - name: Commit AOT bundle
         run: |
