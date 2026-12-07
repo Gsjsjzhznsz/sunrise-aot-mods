@@ -116,6 +116,9 @@ def main() -> int:
                 shutil.rmtree(p)
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_bundle.py")],
                    check=True, capture_output=True)
+    # 重生成后的 wasm-builtins 同步回引擎树（剪除了失败项，引擎树不能残留引用）
+    for rel in ("Cargo.toml", os.path.join("src", "lib.rs")):
+        shutil.copyfile(os.path.join(wb, rel), os.path.join(engine, "web", "wasm-builtins", rel))
 
     # 4. 终检：剪除后的完整 wasm-builtins 表（rlib 整体类型检查）
     final_code, final_out = run(["cargo", "check", "-j", "4", "-p", "sunrise-web-builtins",

@@ -103,8 +103,10 @@ def rewrite_cargo_toml(text: str, site: str) -> tuple[str, bool]:
         pat = re.compile(r'sunrise-mod-api\s*=\s*\{[^}]*\}')
         repl = 'sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }'
     else:
+        # 依赖键必须是 `mod-api`：extern crate 名取决于依赖键而非包的 lib 名，
+        # Horizon 模组源码 `use mod_api::...` 要求键改名后仍是 mod_api。
         pat = re.compile(r'horizon-mod-api\s*=\s*\{[^}]*\}')
-        repl = ('horizon-mod-api = { package = "sunrise-mod-api", '
+        repl = ('mod-api = { package = "sunrise-mod-api", '
                 'path = "../../../crates/sunrise-mod-api" }')
     out, n = pat.subn(repl, text, count=1)
     return out, n == 1
