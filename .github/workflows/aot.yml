@@ -39,6 +39,8 @@ jobs:
         run: python3 tools/fetch_index.py ${{ inputs.refresh_index == true && '--refresh' || '' }}
 
       - name: Fetch mod sources
+        env:
+          GITHUB_TOKEN: ${{ secrets.AOT_TOKEN }}
         run: |
           if [ "${{ inputs.site }}" = "all" ] || [ "${{ inputs.site }}" = "" ]; then
             python3 tools/fetch_mods.py

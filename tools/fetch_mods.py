@@ -126,7 +126,9 @@ def main() -> int:
             skip += 1
             continue
         rec = status["mods"].get(mid, {})
-        if rec.get("state") == "fetched" and not force:
+        # 已过抓取阶段的状态（fetched/gen-ok/built-ok/build-failed）都受保护：
+        # 只有 --force 或上一轮是 fetch-failed/gen-failed 才重抓。
+        if rec.get("state") in ("fetched", "gen-ok", "gen-failed", "built-ok", "build-failed") and not force:
             skip += 1
             continue
         try:
