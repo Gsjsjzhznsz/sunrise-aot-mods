@@ -1,7 +1,0 @@
-id = "emojiful"
-name = "Emojiful"
-version = "0.4.0"
-description = "Twemoji in chat by :short_name: (Emojiful 4.2.0 by HorizonStudio, MIT)"
-side = "both"
-builtin = true
-default_enabled = false

@@ -1,8 +1,0 @@
-id = "rangedpumps"
-name = "Ranged Pumps"
-version = "0.2.1"
-description = "A pump that drains still water and lava sources in a configurable range below it, one bucket at a time, into one 32-bucket tank that feeds its neighbours."
-authors = ["Refined Mods", "AdLf0208"]
-side = "both"
-builtin = true
-default_enabled = false

@@ -1,9 +1,0 @@
-[package]
-name = "strangely_charming"
-version = "1.0.4"
-edition = "2024"
-[dependencies]
-mod_serde = { package = "serde", version = "1", features = ["derive"] }
-mod_json = { package = "serde_json", version = "1" }
-sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
-png = "=0.18.1"

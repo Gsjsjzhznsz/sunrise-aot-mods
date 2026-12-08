@@ -1,7 +1,0 @@
-id = "ender_undertow_cinematic"
-name = "Ender Undertow"
-version = "0.1.0-beta.2"
-description = "First-person underground Enderman encounters"
-side = "both"
-builtin = true
-default_enabled = false

@@ -1,8 +1,0 @@
-id = "expandeddelight"
-name = "Expanded Delight"
-version = "0.6.0"
-description = "More Farmer's Delight crops and foods: asparagus, sweet potatoes, chili peppers, peanuts, cinnamon, salt, cheese, the juicer and the mortar and pestle."
-authors = ["ianm1647"]
-side = "both"
-builtin = true
-default_enabled = false

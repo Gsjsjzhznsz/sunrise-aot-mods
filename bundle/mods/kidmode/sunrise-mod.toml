@@ -1,9 +1,0 @@
-id = "kidmode"
-name = "Kid Mode"
-version = "0.11.0"
-description = "A gentler world: friendly and invulnerable mobs, an invulnerable player, sunny days, nights that pass by themselves, and mobs to tame for their loot."
-license = "GPL-3.0-or-later"
-authors = ["veinmine"]
-side = "both"
-builtin = true
-default_enabled = false

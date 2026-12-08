@@ -1,8 +1,0 @@
-id = "chisel"
-name = "Chisel Reborn"
-version = "0.2.3"
-description = "The andesite family of Chisel Reborn (all 32 of its variants), the blackstone family (its pillar), and the chisel that converts a placed block into the next member of its own family or into the block it carries. Left-click a block with the chisel in hand and it is not mined: it becomes the next variant in the registration order (for andesite: vanilla andesite, polished andesite, then array, braid, ... and back to vanilla; for blackstone: blackstone, polished blackstone, chiseled, the brick forms, then the chisel pillar and back), always written as its default state, so a conversion into pillar or twist lands on axis=y. Put a block inside the chisel in your inventory and it stops walking: every block of that material becomes the carried block, and a block of another material is left alone. A block outside every carried family is left alone and is still not mined. This port carries two of the 100 material families; the other 98, the 1.21.1 custom GUI and the connected textures are not ported yet."
-authors = ["Chisel Reborn: matthewperiut", "original Chisel: ttterrag1098 and contributors"]
-side = "both"
-builtin = true
-default_enabled = false

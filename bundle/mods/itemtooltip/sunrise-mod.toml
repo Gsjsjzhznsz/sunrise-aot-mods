@@ -1,9 +1,0 @@
-id = "itemtooltip"
-name = "Item Tooltip+"
-version = "0.2.1"
-description = "Adds the item id, durability and stack size to item tooltips."
-license = "MIT"
-authors = ["Jorungandr"]
-side = "client"
-builtin = true
-default_enabled = false

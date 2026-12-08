@@ -1,9 +1,0 @@
-id = "jade_horizon"
-name = "Jade for Horizon"
-version = "0.1.1"
-description = "Shows what you are looking at: the block or entity under the crosshair, its mod and, for mobs, their health. An unofficial Horizon port of Snownee's Jade."
-license = "CC-BY-NC-SA-4.0"
-authors = ["Pierddev"]
-side = "both"
-builtin = true
-default_enabled = false

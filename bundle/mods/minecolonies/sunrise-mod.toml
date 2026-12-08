@@ -1,9 +1,0 @@
-id = "minecolonies"
-name = "MineColonies"
-version = "0.2.7"
-description = "A town hall founds a colony; its citizens farm, fell whole trees and sink a shaft, each job in its own hut, with its trade tool and its food requested from the colony's chest: the colony record, three job ticks, three buildings, the tool and food requests, and /minecolonies colony|citizen|job|requests."
-license = "GPL-3.0-only"
-authors = ["the Horizon porting campaign (derivative of LDT Team's MineColonies, GPL-3.0-only)"]
-side = "both"
-builtin = true
-default_enabled = false

@@ -1,9 +1,0 @@
-id = "fpvhorizon"
-name = "FPV Horizon"
-version = "1.2.0"
-description = "Fly real FPV drones as in a sim. H (L1+R1) puts your drone down and takes you to its camera; R (Triangle) arms; V views; [ ] changes drone; Backspace resets; J opens the setup screen."
-license = "GPL-3.0-only"
-authors = ["Eren"]
-side = "client"
-builtin = true
-default_enabled = false

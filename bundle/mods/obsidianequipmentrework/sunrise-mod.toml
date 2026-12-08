@@ -1,6 +1,0 @@
-id = "obsidianequipmentrework"
-name = "obsidianequipmentrework"
-version = "0.4.0"
-side = "both"
-builtin = true
-default_enabled = false

@@ -219,6 +219,19 @@ def main() -> int:
                        check=True, capture_output=True)
         for rel in ("Cargo.toml", os.path.join("src", "lib.rs")):
             shutil.copyfile(os.path.join(wb, rel), os.path.join(engine, "web", "wasm-builtins", rel))
+        # SR_R18g: regen 后 bundle/mods/* 可能新增目录（去重席位变化）——
+        # 引擎树 extras/mods/ 必须同步，否则 wasm-builtins 表引用断链，
+        # workspace 整图拒载（终检 dependency accelerateddecay 根因）。
+        # 只增不删：引擎树里已应用但 bundle 已剪除的目录由 prune 负责删。
+        synced = 0
+        if os.path.isdir(bundle_mods):
+            for mid in sorted(os.listdir(bundle_mods)):
+                dest = os.path.join(engine, "extras", "mods", mid)
+                if not os.path.exists(dest):
+                    shutil.copytree(os.path.join(bundle_mods, mid), dest)
+                    synced += 1
+        if synced:
+            print(f"[build_check] regen 同步新增 {synced} 个模组到引擎树")
 
     prune(fail)
     regen_and_sync()

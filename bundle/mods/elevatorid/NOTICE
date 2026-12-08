@@ -1,3 +1,0 @@
-Elevator for Sunrise is a port of Elevator (elevatorid) 1.16.6 by VsnGamer (Vasco), released under the MIT License
-(see LICENSE). The Rust code is a rewrite on Sunrise's mod API; the textures, models, sounds, recipes and language
-files are the original mod's. The W guide's pages are new to this port.

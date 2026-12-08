@@ -1,9 +1,0 @@
-id = "pipes"
-name = "Classic Pipes"
-version = "1.0.0"
-description = "Item and fluid transport pipes in the classic extraction-pipe style, built on PlutoLib."
-license = "MIT"
-authors = ["sofia-gros"]
-side = "both"
-builtin = true
-default_enabled = false

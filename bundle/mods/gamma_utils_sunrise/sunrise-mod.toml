@@ -1,9 +1,0 @@
-id = "gamma_utils_sunrise"
-name = "Gamma Utils"
-version = "0.1.0"
-description = "Client-side gamma and brightness controls for Sunrise."
-license = "PolyForm-Noncommercial-1.0.0"
-authors = ["EAnathos"]
-side = "client"
-builtin = true
-default_enabled = false

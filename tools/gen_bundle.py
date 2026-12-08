@@ -252,6 +252,21 @@ def main() -> int:
         # 现存 mods/<id> 目录即处理对象；disabled 跳过；build-failed 剔除
         # （wasm32 检查失败的模组不进 bundle，除非 --retry-failed 重试）。
         if rec.get("state") == "build-failed" and not retry:
+            # SR_R18g: build-failed 仍占用 crate 名与模组 id 的去重席位——
+            # 撞名对手（两站同模组）不能因对手被剪而"复活"进 bundle：regen
+            # 后表里新增依赖、引擎树却没有目录，workspace 整图拒载（CI
+            # 终检 dependency accelerateddecay 断链的根因）。
+            cargo = os.path.join(ROOT, "mods", mid, "Cargo.toml")
+            crate = find_crate_name(os.path.join(ROOT, "mods", mid)) if os.path.exists(cargo) else None
+            manifest_path = find_manifest(os.path.join(ROOT, "mods", mid))
+            if crate:
+                seen_crate.setdefault(crate, f"{mid}（build-failed 占位）")
+            if manifest_path:
+                try:
+                    _m = tomllib.load(open(manifest_path, "rb"))
+                    seen_modid.setdefault(str(_m.get("id") or mid), mid)
+                except Exception:
+                    pass
             continue
         if not os.path.isdir(os.path.join(ROOT, "mods", mid)):
             continue
