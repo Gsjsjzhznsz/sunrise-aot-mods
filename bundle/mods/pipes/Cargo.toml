@@ -28,3 +28,5 @@ toml = "0.8"
 #
 # Cargo.lock is intentionally absent in this prep: it is generated/pinned by
 # `cargo sunrise-mod pin` / build against the release SDK, post-SDK (plan §6).
+# SR_R18g 模组间依赖（清单 [dependencies] → bundle 内 path 注入，键=alias）
+pluto_lib = { package = "mod-pluto_lib", path = "../../../extras/mods/plutolib" }

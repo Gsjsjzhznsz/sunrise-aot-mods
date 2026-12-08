@@ -6,7 +6,7 @@ license = "MIT"
 edition = "2024"
 
 [dependencies]
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
 
 [package.metadata.horizon]
 sdk = "2b77287de099c9316278ba7ac4d83590fdb7ef30"

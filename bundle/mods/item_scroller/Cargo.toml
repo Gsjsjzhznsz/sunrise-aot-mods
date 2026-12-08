@@ -10,7 +10,7 @@ repository = "https://github.com/caskh/item-scroller"
 license = "LGPL-3.0-only"
 
 [dependencies]
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
 
 [package.metadata.horizon]
 sdk = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"

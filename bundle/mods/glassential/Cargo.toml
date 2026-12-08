@@ -16,4 +16,4 @@ publish = false
 [dependencies]
 # The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod`
 # command and never packed. No other dependency.
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

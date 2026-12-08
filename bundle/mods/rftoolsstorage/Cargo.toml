@@ -17,7 +17,7 @@ publish = false
 # The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod`
 # command (the launcher builds against its own copy of the same build). Any other
 # registry dependency must be pinned with `horizon-launcher native-lock .` first.
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
 # No second path dependency: the launcher's native-build resolves the API's own
 # copy, and a direct `horizon-core` path made it fail with `No such file or
 # directory` (os error 2). Saved-compound keys are reached through

@@ -12,4 +12,4 @@ path = "src/lib.rs"
 [dependencies]
 # The launcher's SDK slice for the build pinned in horizon-mod.toml. `cargo horizon-mod` and
 # `horizon-launcher native-build` fetch `.horizon/sdk/` before compiling against it.
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

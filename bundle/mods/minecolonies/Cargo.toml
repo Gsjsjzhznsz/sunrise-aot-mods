@@ -13,7 +13,7 @@ publish = false
 [dependencies]
 # The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command
 # (the launcher builds against its own copy of the same build).
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
 
 # The campaign's Rust rule: warnings are errors on the ladder, not in the manifest.
 [lints.rust]

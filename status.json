@@ -97,7 +97,13 @@
    "fetched_at": "2026-12-08T11:42:52.045309+00:00",
    "crate_name": "mod-sunnyevolution",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "sophisticated-backpacks-and-storage": {
    "site": "sunrise",
@@ -309,7 +315,13 @@
    "fetched_at": "2026-12-08T11:42:53.311768+00:00",
    "crate_name": "mod-storagedrawers",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "safe-spawn": {
    "site": "sunrise",
@@ -502,7 +514,15 @@
    "fetched_at": "2026-12-08T11:42:55.257623+00:00",
    "crate_name": "mod-ironfurnaces",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g",
+    "a"
+   ],
+   "intermod_dep_dirs": [
+    "i",
+    "2"
+   ]
   },
   "elevatorid": {
    "site": "sunrise",
@@ -518,7 +538,13 @@
    "fetched_at": "2026-12-08T11:42:55.224326+00:00",
    "crate_name": "mod-elevatorid",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "jade": {
    "site": "sunrise",
@@ -534,7 +560,13 @@
    "fetched_at": "2026-12-08T11:42:55.231891+00:00",
    "crate_name": "mod-jade",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "yungs-better-mineshafts": {
    "site": "sunrise",
@@ -599,7 +631,13 @@
    "fetched_at": "2026-12-08T11:42:55.998930+00:00",
    "crate_name": "mod-fairies",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "supercam": {
    "site": "sunrise",
@@ -631,7 +669,13 @@
    "fetched_at": "2026-12-08T11:42:56.042590+00:00",
    "crate_name": "mod-modernmarkings",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "auto_fishing": {
    "site": "sunrise",
@@ -696,7 +740,13 @@
    "fetched_at": "2026-12-08T11:42:56.269022+00:00",
    "crate_name": "mod-backpack",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "enchantment-descriptions": {
    "site": "sunrise",
@@ -728,7 +778,13 @@
    "fetched_at": "2026-12-08T11:42:57.211258+00:00",
    "crate_name": "mod-cyclops",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "seagulls": {
    "site": "sunrise",
@@ -744,7 +800,13 @@
    "fetched_at": "2026-12-08T11:42:57.351632+00:00",
    "crate_name": "mod-seagulls",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "comforts": {
    "site": "sunrise",
@@ -808,7 +870,13 @@
    "fetched_at": "2026-12-08T11:42:57.650882+00:00",
    "crate_name": "mod-fireflies",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "ironchest": {
    "site": "sunrise",
@@ -970,7 +1038,13 @@
    "fetched_at": "2026-12-08T11:42:58.795616+00:00",
    "crate_name": "mod-sunnylyrics",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "auk": {
    "site": "sunrise",
@@ -986,7 +1060,13 @@
    "fetched_at": "2026-12-08T11:42:59.230852+00:00",
    "crate_name": "mod-auk",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "sporelins": {
    "site": "sunrise",
@@ -1002,7 +1082,13 @@
    "fetched_at": "2026-12-08T11:42:59.394458+00:00",
    "crate_name": "mod-sporelins",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "armor-statues": {
    "site": "sunrise",
@@ -1050,7 +1136,15 @@
    "fetched_at": "2026-12-08T11:42:59.039452+00:00",
    "crate_name": "mod-hostilenetworks",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g",
+    "j"
+   ],
+   "intermod_dep_dirs": [
+    "i",
+    "d"
+   ]
   },
   "storm_spirits": {
    "site": "sunrise",
@@ -1066,7 +1160,13 @@
    "fetched_at": "2026-12-08T11:42:59.944942+00:00",
    "crate_name": "mod-storm_spirits",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "avaritia": {
    "site": "sunrise",
@@ -1082,7 +1182,13 @@
    "fetched_at": "2026-12-08T11:42:59.537514+00:00",
    "crate_name": "mod-avaritia",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "sunnymods": {
    "site": "sunrise",
@@ -1277,7 +1383,13 @@
    "fetched_at": "2026-12-08T11:43:01.466941+00:00",
    "crate_name": "mod-elephant",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "carry-on": {
    "site": "sunrise",
@@ -1326,7 +1438,15 @@
    "fetched_at": "2026-12-08T11:43:06.256927+00:00",
    "crate_name": "mod-tconstruct",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g",
+    "j"
+   ],
+   "intermod_dep_dirs": [
+    "i",
+    "d"
+   ]
   },
   "owo": {
    "site": "sunrise",
@@ -1488,7 +1608,13 @@
    "fetched_at": "2026-12-08T11:43:03.366954+00:00",
    "crate_name": "mod-jellyfish",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "accelerated-decay": {
    "site": "sunrise",
@@ -1604,7 +1730,15 @@
    "fetched_at": "2026-12-08T11:43:06.204830+00:00",
    "crate_name": "mod-ae2",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g",
+    "j"
+   ],
+   "intermod_dep_dirs": [
+    "i",
+    "d"
+   ]
   },
   "sunrise_tweaks": {
    "site": "sunrise",
@@ -1812,7 +1946,13 @@
    "fetched_at": "2026-12-08T11:43:06.525096+00:00",
    "crate_name": "mod-ladybugs",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "morechathistory": {
    "site": "sunrise",
@@ -1908,7 +2048,13 @@
    "fetched_at": "2026-12-08T11:43:07.037233+00:00",
    "crate_name": "mod-bloodmagic",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g"
+   ],
+   "intermod_dep_dirs": [
+    "i"
+   ]
   },
   "toms-simple-storage": {
    "site": "sunrise",
@@ -1957,7 +2103,13 @@
    "fetched_at": "2026-12-08T11:43:07.645089+00:00",
    "crate_name": "mod-magma_golem",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "scorpions": {
    "site": "sunrise",
@@ -1973,7 +2125,13 @@
    "fetched_at": "2026-12-08T11:43:08.498618+00:00",
    "crate_name": "mod-scorpions",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "apothic_spawners": {
    "site": "sunrise",
@@ -1989,7 +2147,15 @@
    "fetched_at": "2026-12-08T11:43:07.274643+00:00",
    "crate_name": "mod-apothic_spawners",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "g",
+    "j"
+   ],
+   "intermod_dep_dirs": [
+    "i",
+    "d"
+   ]
   },
   "clickthrough": {
    "site": "sunrise",
@@ -2069,7 +2235,13 @@
    "fetched_at": "2026-12-08T11:43:08.681553+00:00",
    "crate_name": "mod-flying_fish",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "things": {
    "site": "sunrise",
@@ -2102,7 +2274,13 @@
    "fetched_at": "2026-12-08T11:43:08.498179+00:00",
    "crate_name": "mod-pipes",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "p"
+   ],
+   "intermod_dep_dirs": [
+    "u"
+   ]
   },
   "overflowing-bars": {
    "site": "sunrise",
@@ -2134,7 +2312,13 @@
    "fetched_at": "2026-12-08T11:43:08.730763+00:00",
    "crate_name": "mod-butterflies",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "clutter": {
    "site": "sunrise",
@@ -2247,7 +2431,13 @@
    "fetched_at": "2026-12-08T11:43:09.957191+00:00",
    "crate_name": "mod-phasmids",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "letmeafk": {
    "site": "sunrise",
@@ -2312,7 +2502,13 @@
    "fetched_at": "2026-12-08T11:43:10.699603+00:00",
    "crate_name": "mod-blackbirds",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "dung_beetles": {
    "site": "sunrise",
@@ -2328,7 +2524,13 @@
    "fetched_at": "2026-12-08T11:43:10.579391+00:00",
    "crate_name": "mod-dung_beetles",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "c"
+   ],
+   "intermod_dep_dirs": [
+    "e"
+   ]
   },
   "worms": {
    "site": "sunrise",
@@ -2409,7 +2611,13 @@
    "fetched_at": "2026-12-08T11:43:11.433978+00:00",
    "crate_name": "mod-stellarsky",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "intermod_deps": [
+    "p"
+   ],
+   "intermod_dep_dirs": [
+    "u"
+   ]
   },
   "accel_torch": {
    "site": "horizon",
@@ -3604,7 +3812,13 @@
    "fetched_at": "2026-12-08T11:43:11.965524+00:00",
    "crate_name": "mod-expandeddelight",
    "hooks_export": "hooks",
-   "manifest_source": "horizon-mod.toml"
+   "manifest_source": "horizon-mod.toml",
+   "intermod_deps": [
+    "f"
+   ],
+   "intermod_dep_dirs": [
+    "r"
+   ]
   },
   "extended_industrialization": {
    "site": "horizon",
@@ -4104,7 +4318,13 @@
    "fetched_at": "2026-12-08T11:43:12.271792+00:00",
    "crate_name": "industrialforegoingsouls",
    "hooks_export": "hooks",
-   "manifest_source": "horizon-mod.toml"
+   "manifest_source": "horizon-mod.toml",
+   "intermod_deps": [
+    "i"
+   ],
+   "intermod_dep_dirs": [
+    "d"
+   ]
   },
   "industrialization_overdrive": {
    "site": "horizon",
@@ -4120,7 +4340,13 @@
    "fetched_at": "2026-12-08T11:43:12.283540+00:00",
    "crate_name": "industrialization_overdrive",
    "hooks_export": "hooks",
-   "manifest_source": "horizon-mod.toml"
+   "manifest_source": "horizon-mod.toml",
+   "intermod_deps": [
+    "m"
+   ],
+   "intermod_dep_dirs": [
+    "d"
+   ]
   },
   "integratedcrafting": {
    "site": "horizon",
@@ -4641,7 +4867,13 @@
    "fetched_at": "2026-12-08T11:43:13.325030+00:00",
    "crate_name": "mekanismcovers",
    "hooks_export": "hooks",
-   "manifest_source": "horizon-mod.toml"
+   "manifest_source": "horizon-mod.toml",
+   "intermod_deps": [
+    "m"
+   ],
+   "intermod_dep_dirs": [
+    "k"
+   ]
   },
   "mekanismgenerators": {
    "site": "horizon",

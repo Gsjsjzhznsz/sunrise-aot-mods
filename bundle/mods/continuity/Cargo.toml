@@ -7,4 +7,4 @@ publish = false
 description = "Continuity, a native mod: connected textures, emissive textures and custom block layers."
 
 [dependencies]
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

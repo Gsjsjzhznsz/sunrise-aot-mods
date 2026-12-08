@@ -6,4 +6,4 @@ license = "MIT"
 description = "Eternity world map - zero-overhead native minimap, persistent fullscreen world map, Cave Mode, mob radar, and 3D waypoints for Horizon."
 
 [dependencies]
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

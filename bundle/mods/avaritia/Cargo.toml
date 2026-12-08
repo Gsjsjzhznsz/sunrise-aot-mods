@@ -33,5 +33,7 @@ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
 # `feature = "jei"` is the Cargo feature `cargo sunrise-mod` passes (`--cfg`) when the build links JEI-Sunrise as the
 # optional dependency `jei` (src/jei_sunrise.rs). A prebuilt build refuses a `[features]` table, so plain cargo
 # (`cargo test`) learns the name here.
+# SR_R18g 模组间依赖（清单 [dependencies] → bundle 内 path 注入，键=alias）
+guideme = { package = "mod-guideme", path = "../../../extras/mods/guideme" }
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("jei"))', 'cfg(avaritia_builtin_jei)'] }

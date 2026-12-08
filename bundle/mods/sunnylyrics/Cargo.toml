@@ -14,6 +14,8 @@ getrandom = "0.2"
 ab_glyph = "0.2"
 
 # Windows: the system media session (SMTC) and HTTP through WinRT, so no TLS stack of our own.
+# SR_R18g 模组间依赖（清单 [dependencies] → bundle 内 path 注入，键=alias）
+guideme = { package = "mod-guideme", path = "../../../extras/mods/guideme" }
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Foundation",

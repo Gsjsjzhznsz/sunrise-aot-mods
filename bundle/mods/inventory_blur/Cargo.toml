@@ -7,4 +7,4 @@ publish = false
 description = "Inventory Blur, a native mod: the 1.20.5+ menu background blur applied to in-world inventories."
 
 [dependencies]
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

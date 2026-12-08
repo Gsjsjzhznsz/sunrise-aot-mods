@@ -14,4 +14,4 @@ description = "Repeatable Trial Vaults for Horizon: a trial key resets a vault t
 # The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command.
 # No other dependency: the pure runtime needs nothing, and a registry crate would have to be
 # pinned with `horizon-launcher native-lock .` before building.
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

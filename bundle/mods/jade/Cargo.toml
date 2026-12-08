@@ -11,5 +11,7 @@ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
 regex = "1"
 
 # `cargo sunrise-mod` builds with `feature = "<id>"` set for each optional dependency that is installed.
+# SR_R18g 模组间依赖（清单 [dependencies] → bundle 内 path 注入，键=alias）
+guideme = { package = "mod-guideme", path = "../../../extras/mods/guideme" }
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("guideme", "jei"))'] }

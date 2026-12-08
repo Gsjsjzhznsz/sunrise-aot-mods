@@ -58,17 +58,27 @@ def run(cmd: list[str], cwd: str, timeout: int = 1500) -> tuple[int, str]:
 
 
 def error_tail(out: str, crate: str) -> str:
-    """取该 crate 的 error 段尾：error 行 + Caused by 链（最多 8 段 × 220 字）。
+    """取该 crate 的 error 段尾：error 行 + Caused by 链（含缩进续行，最多 12 段 × 220 字）。
 
     只抓 error 行会丢掉 Caused by（workspace 拒载类错误的真因全在链里），
-    第十八轮三次全败都栽在这个盲区上。
+    第十八轮三次全败都栽在这个盲区上。Caused by: 的下一行是缩进的具体原因
+    （如 `No such file or directory`）——不以 error/Caused by: 开头，必须一并
+    抓取，否则链条在"最关键的一层"前截断（CI b78ed75b 实锤）。
     """
     lines = [l for l in out.splitlines() if l.strip()]
-    hits = [l for l in lines if l.startswith("error") or l.startswith("Caused by:")
-            or (l.startswith("  ") and ":" in l and "failed" in l.lower())]
+    hits: list[str] = []
+    capture = False
+    for l in lines:
+        if l.startswith("error") or l.startswith("Caused by:"):
+            hits.append(l)
+            capture = True  # Caused by 块内的缩进续行（编号层、底层原因）全抓
+        elif capture and l.startswith(" "):
+            hits.append(l)
+        else:
+            capture = False
     if not hits:
         hits = lines[-3:]
-    return " | ".join(h.strip()[:220] for h in hits[-8:])
+    return " | ".join(h.strip()[:220] for h in hits[-12:])
 
 
 def failed_crates_from(out: str) -> set[str]:
@@ -174,8 +184,31 @@ def main() -> int:
     json.dump(status, open(STATUS, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
     # 3. 剪除失败项并重生成 bundle（两轮：批量点名 + 终检再点名）
+    #    SR_R18g 级联剪除：被剪模组若是模组间依赖提供者（creature 等），
+    #    消费者 bundle/mods/<dir>/Cargo.toml 里注入的 path 会指向已删除的
+    #    目录 → workspace 整图拒载（终检挂在 sunrise-game manifest 加载的
+    #    根因，本地 extras/mods/stellarsky 复现实锤）。按 intermod_dep_dirs
+    #    反向索引 BFS 连剪全部下游消费者。
     def prune(mid_list: list[str]):
-        for mid in mid_list:
+        dependents: dict[str, list[str]] = {}
+        for mid, rec in mods.items():
+            for dep_dir in rec.get("intermod_dep_dirs", []) or []:
+                dependents.setdefault(dep_dir, []).append(mid)
+        doomed_reason: dict[str, str] = {m: "" for m in mid_list}
+        stack = list(mid_list)
+        while stack:
+            cur = stack.pop()
+            for dep_mid in dependents.get(cur, []):
+                if dep_mid not in doomed_reason:
+                    doomed_reason[dep_mid] = f"依赖的模组 {cur} 被剪除，级联移出集成集"
+                    stack.append(dep_mid)
+                    print(f"[build_check] 级联剪除 {dep_mid}（依赖被剪的 {cur}）")
+        for mid, reason in sorted(doomed_reason.items()):
+            if mid not in mods:
+                continue
+            if mods[mid].get("state") == "built-ok":
+                mods[mid]["state"] = "build-failed"
+                mods[mid]["build_error"] = reason
             for base in (os.path.join(engine, "extras", "mods"), os.path.join(ROOT, "bundle", "mods")):
                 p = os.path.join(base, mid)
                 if os.path.exists(p):
@@ -214,7 +247,12 @@ def main() -> int:
         print("[build_check] 终检 PASS")
     json.dump(status, open(STATUS, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
-    # 5. 报告
+    # 5. 报告（原始 cargo 输出落盘——error_tail 是压缩视图，调试需要全量现场）
+    raw_log = os.path.join(ROOT, "bundle", "BUILD-CARGO-LOG.txt")
+    with open(raw_log, "w", encoding="utf-8") as f:
+        if first_out or fo:
+            f.write("=== 批量检查（第一轮，全部候选）===\n" + first_out)
+            f.write("\n\n=== 终检（-p sunrise-web-builtins 最后一轮）===\n" + fo)
     now = datetime.now(timezone.utc).isoformat()
     rows = ["| 模组 | 版本 | side | 来源 | 结果 | 错误尾段 |", "|---|---|---|---|---|---|"]
     for mid in applied:

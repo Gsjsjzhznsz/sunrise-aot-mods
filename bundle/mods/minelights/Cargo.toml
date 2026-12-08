@@ -7,7 +7,7 @@ publish = false
 description = "MineLights native mod for Horizon"
 
 [dependencies]
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
 base64 = "0.22"
 getrandom = "0.3"
 hex = "0.4"

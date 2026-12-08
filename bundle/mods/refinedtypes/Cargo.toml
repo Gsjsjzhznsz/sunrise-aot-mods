@@ -17,4 +17,4 @@ publish = false
 # (the launcher builds against its own copy of the same build). No second SDK crate: the
 # launcher provides no `horizon_core` extern, so compound keys go through
 # `Tag::compound` / `Tag::get(&str)` (see ports/_shared/evidence/refinedtypes-e2e/).
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

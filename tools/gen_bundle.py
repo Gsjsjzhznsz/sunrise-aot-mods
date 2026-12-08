@@ -105,8 +105,16 @@ def rewrite_cargo_toml(text: str, site: str) -> tuple[str, bool]:
     "has different source paths depending on the build target" 拒载整个
     workspace（lete114_chop_pop 首个批量跑全败的根因）。SDK 旧路径
     `.sunrise/sdk/api/crates/sunrise-mod-api` 也一并归一。
-    Horizon 键名语义：extern crate 名取决于依赖键——`use mod_api::...` 要求
-    键为 `mod-api`，crate 用 package = "sunrise-mod-api" 指名。
+
+    SR_R18g extern crate 名规则（CI b78ed75b 实锤）：path 依赖键 ≠ package
+    名即 rename，extern 名 = 键名；键 == package 名时 extern 名 = lib 名。
+    引擎 sunrise-mod-api 的 [lib] name = "mod_api"，两站 1607 处源码全部
+    `use mod_api::…`——所以 SDK API 依赖必须统一写成
+    `sunrise-mod-api = { path = … }`（键==package 名，无 rename，extern 名
+    落在 lib 名 mod_api）。旧写法给 horizon 键加 package rename 后 extern
+    名变 horizon_mod_api，horizon 站全量 unresolved import mod_api。
+    runtime 依赖同理：仅键 ≠ sunrise-mod-runtime 时才带 package rename
+    （learnordie 源码 use horizon_mod_runtime，键保留才 rename 到它）。
     返回 (改写后文本, 是否命中)。
     """
     CANON = "../../../crates/sunrise-mod-api"
@@ -127,43 +135,93 @@ def rewrite_cargo_toml(text: str, site: str) -> tuple[str, bool]:
         pm = re.search(r'path\s*=\s*"([^"]*)"', block)
         if pm and ("/sdk/api/crates/" in pm.group(1) or "/.horizon/" in pm.group(1) or "/.sunrise/" in pm.group(1)):
             p = pm.group(1)
+            if "mod-runtime" in p:
+                inner = 'path = "%s"' % CANON_RT
+                if key != "sunrise-mod-runtime":
+                    inner = 'package = "sunrise-mod-runtime", %s' % inner
+                hit[0] += 1
+                return "%s = { %s }" % (key, inner)
             if "mod-api" in p:
+                # 键统一 sunrise-mod-api（==package 名，无 rename）→ extern = lib 名 mod_api
                 inner = 'path = "%s"' % CANON
-                if site == "horizon" and key != "mod-api":
-                    inner = 'package = "sunrise-mod-api", %s' % inner
                 if extras:
                     inner += ", " + ", ".join(extras)
                 hit[0] += 1
-                return "%s = { %s }" % (key, inner)
-            if "mod-runtime" in p:
-                inner = 'package = "sunrise-mod-runtime", path = "%s"' % CANON_RT
-                hit[0] += 1
-                return "%s = { %s }" % (key, inner)
+                return "sunrise-mod-api = { %s }" % inner
             # 其余未知 SDK crate：不猜映射，保持原样（该模组随后会诚实 gen/编译失败），
             # 但路径必须存在——不存在时 workspace 直接拒载，所以这里统一指到 api
             # 目录之外的占位是不可能的：改为明确报错路径让错误可读。
             inner = 'path = "%s"' % pm.group(1)
             hit[0] += 1
             return "%s = { %s }" % (key, inner)
-        if site == "horizon" and key != "mod-api":
-            # 依赖键统一 mod-api + package 指名（含 dev-dependencies 同键）
-            inner = 'package = "sunrise-mod-api", path = "%s"' % CANON
-            if extras:
-                inner += ", " + ", ".join(extras)
+        # 无 path 的 SDK 键（registry 版依赖）——同样按键语义归一
+        if "mod-runtime" in key:
+            inner = 'path = "%s"' % CANON_RT
+            if key != "sunrise-mod-runtime":
+                inner = 'package = "sunrise-mod-runtime", %s' % inner
             hit[0] += 1
-            return "mod-api = { %s }" % inner
+            return "%s = { %s }" % (key, inner)
         inner = 'path = "%s"' % CANON
         if extras:
             inner += ", " + ", ".join(extras)
         hit[0] += 1
-        return "%s = { %s }" % (key, inner)
+        return "sunrise-mod-api = { %s }" % inner
 
     out = re.sub(
-        r"(sunrise-mod-api|horizon-mod-api|mod-api|horizon-mod-runtime|sunrise-mod-runtime)\s*=\s*\{[^}]*\}",
+        r"(sunrise-mod-api|horizon-mod-api|mod-api|mod_api|horizon-mod-runtime|sunrise-mod-runtime)\s*=\s*\{[^}]*\}",
         repl,
         text,
     )
     return out, hit[0] > 0
+
+
+def inject_intermod_deps(cargo_text: str, meta: dict, index: dict) -> tuple[str, list[str]]:
+    """SR_R18g：清单 [dependencies] 里的模组间依赖注入为 bundle 内 path 依赖。
+
+    机制（Sunrise 模组书「Dependencies between mods」）：模组间依赖不写进
+    Cargo.toml——SDK 构建器读 sunrise-mod.toml [dependencies]，构建时向
+    Cargo.toml 注入指向依赖模组 root crate 的 path 依赖（alias = 清单键）。
+    集成管线以前没做这一步 → 27 个 `use creature::…`、3 个 `use pluto_lib::…`
+    模组全部 cannot find crate（CI b78ed75b 实锤）。
+
+    注入形式 `<清单键> = { package = "<依赖模组 package 名>", path = … }`：
+    键 ≠ package 名即 rename → extern 名 = 清单键，与 SDK 构建器的 alias
+    语义一致（creature 模组的 lib 名 mod_creature ≠ 依赖键 creature，必须
+    rename）。version/reason/url 约束丢弃（workspace 内一律本地实现），
+    features 保留。未收录进 bundle 的依赖键保留原样——编译期诚实暴露。
+    返回 (新文本, 注入的依赖键列表)。
+    """
+    deps = meta.get("dependencies") or {}
+    if not isinstance(deps, dict):
+        return cargo_text, []
+    m = re.search(r"\[dependencies\]\s*\n", cargo_text)
+    if not m:
+        return cargo_text, []
+    inject = []
+    for dep_id, spec in deps.items():
+        if dep_id in ("sunrise-mod-api", "horizon-mod-api", "mod-api", "mod_api",
+                      "sunrise-mod-runtime", "horizon-mod-runtime", "mod_runtime"):
+            continue  # SDK 依赖已由 rewrite_cargo_toml 归一
+        rec = index.get(dep_id)
+        if not rec:
+            continue  # 未收录（crates.io 依赖或缺失模组）：不动，编译期诚实判断
+        inject.append((dep_id, rec[0], rec[1]))
+    if not inject:
+        return cargo_text, []
+    lines = ["# SR_R18g 模组间依赖（清单 [dependencies] → bundle 内 path 注入，键=alias）"]
+    for dep_id, pkg, dir_ in inject:
+        spec = deps.get(dep_id) or {}
+        features = spec.get("features") if isinstance(spec, dict) else None
+        extras = ""
+        if features:
+            fl = ", ".join('"%s"' % f for f in features)
+            extras = ", features = [%s]" % fl
+        lines.append('%s = { package = "%s", path = "../../../extras/mods/%s"%s }' % (dep_id, pkg, dir_, extras))
+    insert_at = m.end()
+    nxt = re.search(r"\n\[", cargo_text[insert_at:])
+    end = insert_at + nxt.start() + 1 if nxt else len(cargo_text)
+    block = "\n".join(lines) + "\n"
+    return cargo_text[:end] + block + cargo_text[end:], [d[0] for d in inject]
 
 def main() -> int:
     status = json.load(open(STATUS, encoding="utf-8"))
@@ -183,6 +241,8 @@ def main() -> int:
     CORE_RESERVE_DIRS = {"inventory", "jei", "video-plus", "controllers"}
     seen_crate: dict[str, str] = {}
     seen_modid: dict[str, str] = {}
+    survivors: list[dict] = []
+    dep_index: dict[str, tuple[str, str]] = {}  # 模组 id → (package.name, 目录名)
 
     def gen_order(item):
         mid, rec = item
@@ -234,11 +294,30 @@ def main() -> int:
             continue
         seen_crate[crate] = mid
         seen_modid[mod_id] = mid
+        # SR_R18g Pass A：仅判定与建索引，文件生成在 Pass B（index 需全量收集后
+        # 才能注入模组间依赖——依赖目标可能在本模组之后才被判定）。
+        survivors.append({"mid": mid, "mod_dir": mod_dir, "crate": crate,
+                          "hooks": hooks, "meta": meta, "site": site, "rec": rec,
+                          "mod_id": mod_id})
+        dep_index[str(meta.get("id") or mid)] = (crate, mid)
+
+    # Pass B：集成副本生成 + SDK 依赖归一 + 模组间依赖注入
+    for s in survivors:
+        mid, mod_dir, site, rec = s["mid"], s["mod_dir"], s["site"], s["rec"]
+        crate, hooks, meta = s["crate"], s["hooks"], s["meta"]
+        mod_id = s["mod_id"]
 
         # 集成副本
         dest = os.path.join(BUNDLE, "mods", mid)
         shutil.copytree(mod_dir, dest, ignore=shutil.ignore_patterns("page", "*.sigstore.json", "mod.wasm"))
-        # 重写 Cargo.toml
+        # SR_R18g: 剥模组自带 Cargo.lock——workspace 只认顶层 lock；成员 lock 无
+        # checksum 的 registry 条目会触发 cargo "failed to find X in path source"
+        # 内部错误（本地空缓存复现；CI 有缓存侥幸掩盖）。原样保留 Cargo.lock 的
+        # 设计只对独立 SDK 工程有效。
+        lock = os.path.join(dest, "Cargo.lock")
+        if os.path.exists(lock):
+            os.remove(lock)
+        # 重写 Cargo.toml（SDK 依赖归一）
         cargo_path = os.path.join(dest, "Cargo.toml")
         cargo_text = open(cargo_path, encoding="utf-8").read()
         cargo_new, hit = rewrite_cargo_toml(cargo_text, site)
@@ -247,6 +326,15 @@ def main() -> int:
             rec["error"] = "Cargo.toml 未找到 SDK API path 依赖行"
             shutil.rmtree(dest)
             continue
+        # SR_R18g：清单 [dependencies] 里的模组间依赖（creature/pluto_lib 等）
+        # 注入为 bundle 内 path 依赖（alias = 清单键，与 SDK 构建器语义一致）。
+        # intermod_dep_dirs 记录目标目录名——build_check 级联剪除要用：剪掉
+        # 依赖提供者时必须连消费者一起剪，否则注入 path 断链毒死 workspace
+        # （终检 sunrise-game manifest 拒载的根因）。
+        cargo_new, injected = inject_intermod_deps(cargo_new, meta, dep_index)
+        if injected:
+            rec["intermod_deps"] = [d[0] for d in injected]
+            rec["intermod_dep_dirs"] = [d[2] for d in injected]
         # SR_R18b: 剥 [workspace] 表——SDK 独立工程自declare workspace root，
         # 进引擎 workspace 当成员会 "multiple workspace roots" 全图拒载。
         # （行级剥离：members = [] 里的方括号会骗过段落正则。）

@@ -8,3 +8,5 @@ edition = "2024"
 sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
 # Messages into the game log (eprintln from a native mod does not reach it).
 log = "0.4"
+# SR_R18g 模组间依赖（清单 [dependencies] → bundle 内 path 注入，键=alias）
+guideme = { package = "mod-guideme", path = "../../../extras/mods/guideme" }

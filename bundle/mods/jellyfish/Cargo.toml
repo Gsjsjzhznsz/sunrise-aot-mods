@@ -11,3 +11,5 @@ exclude = ["module.toml", "SPECS.md", "sources/", "page/"]
 [dependencies]
 # The pinned SDK's API crate, fetched into .sunrise/sdk/ by any `cargo sunrise-mod` command.
 sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+# SR_R18g 模组间依赖（清单 [dependencies] → bundle 内 path 注入，键=alias）
+creature = { package = "mod-creature", path = "../../../extras/mods/creature" }

@@ -8,4 +8,4 @@ path = "src/lib.rs"
 
 [dependencies]
 # The launcher fetches the pinned SDK into .horizon/sdk/ before building.
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

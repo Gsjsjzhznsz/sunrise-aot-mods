@@ -10,4 +10,4 @@ publish = false
 
 [dependencies]
 # Pinned SDK API crate. `cargo horizon-mod check` fetches it into .horizon/sdk/.
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

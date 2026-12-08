@@ -7,4 +7,4 @@ publish = false
 description = "PVP Music, a native mod: battle music during combat."
 
 [dependencies]
-horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
