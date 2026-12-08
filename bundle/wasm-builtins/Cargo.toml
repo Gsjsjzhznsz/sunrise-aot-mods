@@ -15,8 +15,6 @@ jei = { path = "../../extras/mods/jei" }
 sunrise-video-plus = { path = "../../extras/mods/video-plus" }
 mod-appleskin = { path = "../../extras/mods/appleskin" }
 mod-armorhud = { path = "../../extras/mods/armor-hud" }
-mod-villagefolk = { path = "../../extras/mods/villagefolk" }
-mod-zoom = { path = "../../extras/mods/zoom" }
 
 # getrandom 的 wasm 后端特性统一（与 crates/sunrise-game 的 [target wasm32] 表同款）：
 # 本 crate 直查（AOT CI 的终检）时全图没有 sunrise-game，getrandom 需要

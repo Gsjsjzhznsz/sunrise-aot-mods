@@ -26,26 +26,3 @@ side = "client"
 builtin = true
 default_enabled = false
 `,
-        `
-id = "villagefolk"
-name = "Villagefolk"
-version = "1.0.4"
-description = "Gives villagers individual names that persist with their world."
-license = "PolyForm-Noncommercial-1.0.0"
-authors = ["EAnathos"]
-side = "server"
-builtin = true
-default_enabled = false
-`,
-        `
-id = "zoom"
-name = "Zoom"
-version = "3.0.3"
-description = "Hold a key (Z by default) to zoom in; the mouse wheel changes the zoom while you hold it."
-license = "MIT"
-homepage = "https://github.com/horizon-rust/horizon-mods/tree/main/native/zoom"
-authors = ["Horizon"]
-side = "client"
-builtin = true
-default_enabled = false
-`,

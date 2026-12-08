@@ -2,7 +2,7 @@
  "mods": {
   "appleskin": {
    "site": "sunrise",
-   "state": "gen-ok",
+   "state": "built-ok",
    "version": "appleskin/v0.3.6",
    "source_url": "https://github.com/arismoko/horizon-rust-mods/releases/download/appleskin/v0.3.6/appleskin-0.3.6.smod",
    "repository": "arismoko/horizon-rust-mods",
@@ -18,7 +18,7 @@
   },
   "zoom": {
    "site": "horizon",
-   "state": "gen-ok",
+   "state": "build-failed",
    "version": "3.0.3",
    "source_url": "https://dl.playhorizon.dev/mods/releases/zoom-3.0.3/zoom-3.0.3.hmod",
    "repository": null,
@@ -30,11 +30,12 @@
    "crate_name": "mod-zoom",
    "hooks_export": "hooks",
    "manifest_source": "horizon-mod.toml",
-   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）",
+   "build_error": "error[E0308]: mismatched types | error[E0308]: mismatched types | error: could not compile `mod-zoom` (lib) due to 11 previous errors"
   },
   "villagefolk": {
    "site": "sunrise",
-   "state": "gen-ok",
+   "state": "build-failed",
    "version": "v1.0.4",
    "source_url": "https://github.com/EAnathos/sunrise-villagefolk/releases/download/v1.0.4/villagefolk-1.0.4.smod",
    "repository": "EAnathos/sunrise-villagefolk",
@@ -46,12 +47,13 @@
    "crate_name": "mod-villagefolk",
    "hooks_export": "hooks",
    "manifest_source": "sunrise-mod.toml",
-   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）",
+   "build_error": "error[E0599]: no method named `world_data_files` found for mutable reference `&mut dyn ServerHost` in the current scope | error[E0599]: no method named `world_data_files` found for mutable reference `&mut dyn ServerHost` in the current scope | error: could not compile `mod-villagefolk` (lib) due to 12 previous errors"
   },
   "armor-hud": {
    "site": "sunrise",
    "mod_id": "armorhud",
-   "state": "gen-ok",
+   "state": "built-ok",
    "version": "armorhud/v0.5.5",
    "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/armorhud/v0.5.5/armorhud-0.5.5.smod",
    "repository": "arismoko/sunrise-ports",

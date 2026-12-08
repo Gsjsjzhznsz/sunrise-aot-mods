@@ -11,8 +11,4 @@ pub static BUILTINS: &[BuiltInMod] = &[
     BuiltInMod { manifest_toml: include_str!("../../../extras/mods/appleskin/sunrise-mod.toml"), hooks: ::mod_appleskin::hooks },
     // AOT：armorhud 0.5.5（sunrise）
     BuiltInMod { manifest_toml: include_str!("../../../extras/mods/armor-hud/sunrise-mod.toml"), hooks: ::mod_armorhud::hooks },
-    // AOT：villagefolk 1.0.4（sunrise）
-    BuiltInMod { manifest_toml: include_str!("../../../extras/mods/villagefolk/sunrise-mod.toml"), hooks: ::mod_villagefolk::hooks },
-    // AOT：zoom 3.0.3（horizon）
-    BuiltInMod { manifest_toml: include_str!("../../../extras/mods/zoom/sunrise-mod.toml"), hooks: ::mod_zoom::hooks },
 ];
