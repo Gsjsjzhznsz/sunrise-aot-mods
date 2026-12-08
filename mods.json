@@ -1,9 +1,2065 @@
 {
-  "note": "AOT 准入清单。id 与站点 slug 一致；site=sunrise|horizon；enabled=false 暂时不抓。要批量扩容可在 workflow dispatch 里传 only 正则并把条目加进来。",
+  "note": "AOT 准入清单。id 与站点 slug 一致；site=sunrise|horizon；enabled=false 暂时不抓。第十八轮批量扩容：sunrise 全部 native-mod/mod + horizon 全部 native，由 sites.json 生成；build-failed 的条目保留（--retry-failed 引擎 API 更新后重试）。",
   "mods": [
-    { "id": "appleskin", "site": "sunrise", "enabled": true },
-    { "id": "zoom", "site": "horizon", "enabled": true },
-    { "id": "villagefolk", "site": "sunrise", "enabled": true },
-    { "id": "armor-hud", "site": "sunrise", "enabled": true }
+    {
+      "id": "appleskin",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "zoom",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "villagefolk",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "armor-hud",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "chunksmith_bridge",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sunnyevolution",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sophisticated-backpacks-and-storage",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "universal-bone-meal",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "ironchest-1s3kg5b7",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "lete114_chop_pop",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "ping-wheel",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sunrise_creative_editor",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "strangely_charming",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "ironfurnaces",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sooty-chimneys",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "easy-magic",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "macaws-fences-and-walls",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "universal_viewer",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "storagedrawers",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "safe-spawn",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "hookline",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "minecraft-accelerated",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "better_inventory",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "better-days",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "right-click-harvest",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "locator_heads",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "secure-crops",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "toucan",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "statsplus",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "shoulder-surfing-reloaded",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "iron-furnaces-arismoko",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "elevatorid",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "jade",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "yungs-better-mineshafts",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "spelunkery",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "curios",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "fairies",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "supercam",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "modernmarkings",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "auto_fishing",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "badwithernocookie",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "tokimis-toolshed",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "backpack",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "enchantment-descriptions",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "cyclops",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "seagulls",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "comforts",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "mythic-upgrades",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "simply-light",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "fireflies",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "ironchest",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "creature",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "dynamic-fps",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "shulker_tooltip",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "factory-blocks",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "ztones",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "dis-enchanting-table",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "vulture",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "falling-leaves",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sunnylyrics",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "auk",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sporelins",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "armor-statues",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "gamma_utils_sunrise",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "hostilenetworks",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "storm_spirits",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "avaritia",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sunnymods",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "bridging-mod",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "crops-love-rain",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "guideme",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "vanilla_bestiary",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "jade-arismoko",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "better-ping-display",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sunny_ultimine",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "better-than-mending",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "jei",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "falling-trees",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "elephant",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "carry-on",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "yungs-bridges",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "tconstruct",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "owo",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "trinkets",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "botania",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "block-runner",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "macaws-paths-and-pavings",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "supercapes",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "invisible-frames",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "yungs-better-witch-huts",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "earshot",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "jellyfish",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "accelerated-decay",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "mouse-wheelie",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "macaws-trapdoors",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "travelers-titles",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "wayfarer-stones",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "universal-graves",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "ae2",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sunrise_tweaks",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "additional-lights",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "show-me-what-you-got",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "respect-my-trims",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "deepbore-quarry",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "convenient-name-tags",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "clumps",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "preferred-gamerules",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "holo_damage_indicator_sunrise",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "pick-up-notifier",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "fast_totem",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "autologin",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "ladybugs",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "morechathistory",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "cloudglass",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sunrise_zoom",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "lete114_leaf_pop",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "frontier",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "bloodmagic",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "toms-simple-storage",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "invmove",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "magma_golem",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "scorpions",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "apothic_spawners",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "clickthrough",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "silents-gems",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "plutolib",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "playeranimator",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "flying_fish",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "things",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "pipes",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "overflowing-bars",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "butterflies",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "clutter",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "yungs-extras",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "motion_blur",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "bebpm",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "easy-anvils",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "chatty",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "phasmids",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "letmeafk",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "jrftl",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "macaws-doors",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "blackbirds",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "dung_beetles",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "worms",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "cut-through",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "advplus",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "sunnyf3",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "stellarsky",
+      "site": "sunrise",
+      "enabled": true
+    },
+    {
+      "id": "accel_torch",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "accelerateddecay",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "accurate_placement",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "actuallyadditions",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "additional_lights",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "ambientsounds",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "appleskin_hzn",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "armorstatues",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "arsenal",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "artifacts",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "bellsandwhistles",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterdays",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterdeserttemples",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterdungeons",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterendisland",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterfortresses",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterjungletemples",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "bettermineshafts",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betteroceanmonuments",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterstrongholds",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterthanmending",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "betterwitchhuts",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "bhc",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "bibliocraft",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "big_nukes_native",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "bigreactors",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "blazematica",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "blockrunner",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "botanypots",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "bridgingmod",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "buildinggadgets2",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "bwncr",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "carryon",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "centered_crosshair",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "charginggadgets",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "chathighlight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "chattimestamps",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "chisel",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "client_seed_loader",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "compactmachines",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "computercraft",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "constructionstick",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "continuity",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "convenientnametags",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "coords_hud",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "craftingpad",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "crashutilities",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "cratedelight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "create_hypertube",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "createaddition",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "cropsloverain",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "data_exporter",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "day_counter",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "deepbore_quarry",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "deepbore_quarry_native",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "dimstorage",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "disenchanting_table",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "durability",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "dynamicfps",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "dynamictrees",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "dysoncubeproject",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "easymagic",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "elytraslot",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "emojiful",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "ender_undertow_cinematic",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "enderio",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "enderstorage",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "ends_delight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "enhancedvisuals",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "eternal_starlight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "eternity_world_map",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "evilcraft",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "expandeddelight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "extended_industrialization",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "extradisks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "factory_blocks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "fallingtrees",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "farmersdelight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "finteredit",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "first_person_body",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "flair",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "flesh_to_leather",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "fluxnetworks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "fluxxy_pvp",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "fps_overlay",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "fpvhorizon",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "framedblocks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "freecam_plus",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "functionalstorage",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "gamma",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "gateways",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "glassential",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "gmut",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "gravestone",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "grindenchantments",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "gtceu",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "guard_villagers",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "gyro",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "horizonmatica",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "iceandfire",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "imfast",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "incontrol",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "industrialforegoing",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "industrialforegoingsouls",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "industrialization_overdrive",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "integratedcrafting",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "integrateddynamics",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "integratedtunnels",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "inventory_blur",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "invisibleframes",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "ironjetpacks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "item_scroller",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "itemtooltip",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "jade_horizon",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "justdirethings",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "karak_house",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "keystrokes",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "kidmode",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "kotost_aura",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "kotost_gems",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "kotost_mage_items",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "laserbridges",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "laserio",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "learnordie",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "little_big_redstone",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "living_camera",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "living_hands",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "macro_keys",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "map_preview",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mcaccel",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mcwdoors",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mcwfences",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mcwpaths",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mcwtrpdoors",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "measurements",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mekanism",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mekanismcovers",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mekanismgenerators",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mekanismtools",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mekmm",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mifa",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "minecolonies",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "minelights",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "minimap_worldmap_waypoints_reworked",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mininggadgets",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "modern_industrialization",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "moderndynamics",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "modularrouters",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "more_chat_history",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "moredragoneggs",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "morered",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mousewheelie",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mvs",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mysticalagradditions",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mysticalagriculture",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "mythicupgrades",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "naturesaura",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "neovitae",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "netfeez_aurora_lights",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "nethersdelight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "netherstarrecipe",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "obsidianequipmentrework",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "occultism",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "occultism_horizon",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "oceansdelight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "oritech",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "pneumaticcraft",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "pocketstorage",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "powah",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "preferredgamerules",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "projecte",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "pvp_music",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "quarryplus",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "radiantgear",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rangedpumps",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "redstonepen",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "refinedstorage",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "refinedstorage_quartz_arsenal",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "refinedtypes",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "regions_unexplored",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "repeatable_trial_vaults",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "repurposed_structures",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "respectmytrims",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "restrictions",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rftoolsbase",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rftoolsbuilder",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rftoolspower",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rftoolsstorage",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rftoolsutility",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "right_click_crops",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rightclickharvest",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rootsclassic",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "rreturn",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "safespawn",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "salvage",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "securecrops",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "securitycraft",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "server_flags",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "sfm",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "silentgear",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "silentgems",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "silk_spawners",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "simplebackups",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "simplylight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "skins_3d",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "skinsrestorer",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "smwyg",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "solcarrot",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "sootychimneys",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "sophisticatedcore",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "sound_physics_remastered",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "speedometer",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "spider_man",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "statuseffectbars",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "stepcrafter",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "storagedelight",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "subsense",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "sushigocrafting",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "techreborn",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "theurgy",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "tiab",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "timeformatter",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "tokimistoolshed",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "toms_storage",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "toocheap",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "toolbelt",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "torchmaster",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "trailgrid_maps",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "transfer_labels",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "trinketlantern",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "twilightforest",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "twinsession",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "ukus_armor_hud",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "undergarden",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "universalbonemeal",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "universalgraves",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "universalgrid",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "useful_stuff",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastadventures",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastbackpacks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastcompressed",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastdepths",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastenchanting",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastores",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastpacks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastrifts",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastspawners",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vaststar",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vasttweaks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vastunify",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "veinsweep",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "vmp_fabric",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "voice_chat",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "voltz",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "wayfarer_stones",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "wayfarer_stones_native",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "whenchat",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "world_atlas",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "wstweaks",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "xnet",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "xtonesreworked",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "yungsbridges",
+      "site": "horizon",
+      "enabled": true
+    },
+    {
+      "id": "yungsextras",
+      "site": "horizon",
+      "enabled": true
+    }
   ]
 }

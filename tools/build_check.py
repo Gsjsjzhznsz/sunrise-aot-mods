@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""把 bundle 应用到引擎树，逐模组 wasm32 编译检查，剪除失败项，产出构建报告。
+"""把 bundle 应用到引擎树，批量 wasm32 编译检查，剪除失败项，产出构建报告。
 
 用法：python3 tools/build_check.py --engine <引擎仓库路径> [--engine-ref wasm-port]
 前提：引擎树已安装 nightly-2026-10-14 + rust-src + wasm32 目标，std 补丁已应用
@@ -9,15 +9,21 @@
 流程：
 1. bundle/mods/* → 引擎 extras/mods/（workspace 的 "extras/mods/*" glob 自动纳管）
    bundle/wasm-builtins/{Cargo.toml,src/lib.rs} → 引擎 web/wasm-builtins/
-2. 逐模组 `cargo check -p <crate> --target wasm32-unknown-unknown`（共享依赖缓存）
+2. 批量 `cargo check -p A -p B … --target wasm32`：一次调用带全部 crate，
+   cargo 在共享 target 上并行编译（-j 4，std 与公共依赖只编译一次）。
+   失败归属：error: could not compile `<crate>` 行收集失败集。批量失败
+   但无法归属（workspace 级问题，如 crate 重名）→ 退回逐个检查兜底。
 3. 失败项：从引擎树与 bundle 剪除，state=build-failed（带错误尾段）
-4. 重跑 gen_bundle（只含通过项）→ 终检 `-p sunrise-web-builtins`
+4. 重跑 gen_bundle（只含通过项）→ 终检 `-p sunrise-web-builtins`；
+   终检里点名的模组（单模组单独能过、合表炸的）再剪除并重试（最多 3 轮）。
 5. bundle/BUILD-REPORT.md（诚实表格）
 """
 from __future__ import annotations
+
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -41,6 +47,9 @@ CI_ENV = {
                   "-C link-arg=--max-memory=4294967296 -C link-arg=--initial-memory=536870912"),
 }
 
+CHECK = ["cargo", "check", "-j", "4",
+         "--target", "wasm32-unknown-unknown", "-Z", "build-std=std,panic_abort"]
+
 
 def run(cmd: list[str], cwd: str, timeout: int = 1500) -> tuple[int, str]:
     env = {**os.environ, **CI_ENV}
@@ -55,6 +64,10 @@ def error_tail(out: str, crate: str) -> str:
     if not hits:
         hits = lines[-3:]
     return " | ".join(h[:200] for h in hits[-3:])
+
+
+def failed_crates_from(out: str) -> set[str]:
+    return set(re.findall(r"error: could not compile `([\w-]+)`", out))
 
 
 def main() -> int:
@@ -92,47 +105,109 @@ def main() -> int:
         shutil.copyfile(src, dst)
     print(f"[build_check] 已应用 {len(applied)} 个模组 + wasm-builtins 到引擎树")
 
-    # 2. 逐模组 wasm32 检查（cargo check 不链接，速度接近编译的一半）
-    ok, fail = [], []
-    for mid in applied:
-        crate = mods[mid].get("crate_name")
-        if not crate:
-            fail.append(mid)
-            continue
-        code, out = run(["cargo", "check", "-j", "4", "-p", crate,
-                         "--target", "wasm32-unknown-unknown",
-                         "-Z", "build-std=std,panic_abort"], engine)
-        if code == 0:
+    ok: list[str] = []
+    fail: list[str] = []          # (mid → build_error 已写入 mods[mid])
+    crate_to_mid: dict[str, str] = {}
+
+    def mark(mid: str, good: bool, err: str = ""):
+        if good:
             mods[mid]["state"] = "built-ok"
             mods[mid].pop("build_error", None)
             ok.append(mid)
-            print(f"[build_check] {mid}: OK")
+            print(f"[build_check] {mid}: OK", flush=True)
         else:
             mods[mid]["state"] = "build-failed"
-            mods[mid]["build_error"] = error_tail(out, crate)
+            mods[mid]["build_error"] = err
             fail.append(mid)
-            print(f"[build_check] {mid}: FAIL — {mods[mid]['build_error'][:160]}")
+            print(f"[build_check] {mid}: FAIL — {err[:160]}", flush=True)
+
+    # 2. 批量检查
+    no_crate = [mid for mid in applied if not mods[mid].get("crate_name")]
+    for mid in no_crate:
+        mark(mid, False, "bundle 清单缺 crate_name（Cargo.toml 缺失或不可解析）")
+    for mid in applied:
+        c = mods[mid].get("crate_name")
+        if c in crate_to_mid and c:
+            mark(mid, False, f"crate 名与 {crate_to_mid[c]} 冲突（package.name 重复）")
+        elif c:
+            crate_to_mid[c] = mid
+    batch_list = [c for c in crate_to_mid if c not in
+                  {mods[mid]["crate_name"] for mid in fail}]
+
+    uncertain: list[str] = []
+    first_out = ""
+    if batch_list:
+        cmd = list(CHECK)
+        for c in batch_list:
+            cmd += ["-p", c]
+        code, out = run(cmd, engine, timeout=7200)
+        first_out = out
+        bad = failed_crates_from(out)
+        print(f"[build_check] 批量检查 exit={code} 失败 crate {len(bad)} 个")
+        for c in batch_list:
+            mid = crate_to_mid[c]
+            if c in bad:
+                mark(mid, False, error_tail(out, c))
+            else:
+                uncertain.append(mid)
+        if code != 0 and not bad:
+            # workspace 级失败且无法归属：全部退回逐个检查
+            print("[build_check] 无法归属，退回逐个检查")
+            uncertain = list(crate_to_mid.values())
+    # uncertain 里是「没被点名」的模组：批量 exit=0 时它们全部通过；
+    # exit!=0 时可能有模组因依赖失败而没被编译到——逐个复核（通常很少）。
+    if code != 0 and batch_list:
+        for mid in uncertain:
+            crate = mods[mid]["crate_name"]
+            c2, o2 = run(["cargo", "check", "-j", "4", "-p", crate,
+                          "--target", "wasm32-unknown-unknown",
+                          "-Z", "build-std=std,panic_abort"], engine, timeout=1500)
+            mark(mid, c2 == 0, error_tail(o2, crate))
+    else:
+        for mid in uncertain:
+            mark(mid, True)
     json.dump(status, open(STATUS, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
-    # 3. 剪除失败项并重生成 bundle
-    for mid in fail:
-        for base in (os.path.join(engine, "extras", "mods"), os.path.join(ROOT, "bundle", "mods")):
-            p = os.path.join(base, mid)
-            if os.path.exists(p):
-                shutil.rmtree(p)
-    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_bundle.py")],
-                   check=True, capture_output=True)
-    # 重生成后的 wasm-builtins 同步回引擎树（剪除了失败项，引擎树不能残留引用）
-    for rel in ("Cargo.toml", os.path.join("src", "lib.rs")):
-        shutil.copyfile(os.path.join(wb, rel), os.path.join(engine, "web", "wasm-builtins", rel))
+    # 3. 剪除失败项并重生成 bundle（两轮：批量点名 + 终检再点名）
+    def prune(mid_list: list[str]):
+        for mid in mid_list:
+            for base in (os.path.join(engine, "extras", "mods"), os.path.join(ROOT, "bundle", "mods")):
+                p = os.path.join(base, mid)
+                if os.path.exists(p):
+                    shutil.rmtree(p)
 
-    # 4. 终检：剪除后的完整 wasm-builtins 表（rlib 整体类型检查）
-    final_code, final_out = run(["cargo", "check", "-j", "4", "-p", "sunrise-web-builtins",
-                                 "--target", "wasm32-unknown-unknown",
-                                 "-Z", "build-std=std,panic_abort"], engine)
-    final_ok = final_code == 0
-    if not final_ok:
-        print("[build_check] 终检失败:", error_tail(final_out, "sunrise-web-builtins")[:300])
+    def regen_and_sync():
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_bundle.py")],
+                       check=True, capture_output=True)
+        for rel in ("Cargo.toml", os.path.join("src", "lib.rs")):
+            shutil.copyfile(os.path.join(wb, rel), os.path.join(engine, "web", "wasm-builtins", rel))
+
+    prune(fail)
+    regen_and_sync()
+
+    # 4. 终检：剪除后的完整 wasm-builtins 表（rlib 整体类型检查）。
+    #    单独能过、合表炸的模组（hooks 签名不符等）在这里点名，再剪再试。
+    final_ok = False
+    for rnd in range(3):
+        fc, fo = run(["cargo", "check", "-j", "4", "-p", "sunrise-web-builtins",
+                      "--target", "wasm32-unknown-unknown",
+                      "-Z", "build-std=std,panic_abort"], engine, timeout=3600)
+        if fc == 0:
+            final_ok = True
+            break
+        bad = failed_crates_from(fo)
+        bad_mods = [crate_to_mid[c] for c in bad if c in crate_to_mid
+                    and mods[crate_to_mid[c]].get("state") == "built-ok"]
+        if not bad_mods:
+            print("[build_check] 终检失败且无法继续归属:", error_tail(fo, "sunrise-web-builtins")[:300])
+            break
+        for mid in bad_mods:
+            mark(mid, False, "单独编译通过但并入 wasm-builtins 表失败: " + error_tail(fo, mods[mid]["crate_name"]))
+        prune(bad_mods)
+        regen_and_sync()
+    if final_ok:
+        print("[build_check] 终检 PASS")
+    json.dump(status, open(STATUS, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
     # 5. 报告
     now = datetime.now(timezone.utc).isoformat()
@@ -142,8 +217,10 @@ def main() -> int:
         result = "OK" if mid in ok else "FAIL"
         rows.append(f"| {mid} | {rec.get('version','')} | {rec.get('side', rec.get('site',''))} "
                     f"| {rec.get('site')} | {result} | {(rec.get('build_error') or '')[:120]} |")
+    engine_rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=engine,
+                                capture_output=True, text=True).stdout.strip()
     report = (f"# AOT 构建报告（{now}）\n\n"
-              f"- 引擎：{args.engine} @ {subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=engine, capture_output=True, text=True).stdout.strip()}\n"
+              f"- 引擎：{args.engine} @ {engine_rev}\n"
               f"- 通过 {len(ok)} / 失败 {len(fail)}；终检（-p sunrise-web-builtins）：{'PASS' if final_ok else 'FAIL'}\n\n"
               + "\n".join(rows) + "\n")
     open(os.path.join(ROOT, "bundle", "BUILD-REPORT.md"), "w", encoding="utf-8").write(report)

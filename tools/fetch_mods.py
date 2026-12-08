@@ -104,6 +104,52 @@ def unpack(data: bytes, dest: str) -> int:
     return n
 
 
+def fetch_one(entry: dict, sunrise_by_id: dict,
+              horizon_by_id: dict) -> tuple[str, dict, str | None]:
+    """抓一个模组。返回 (mid, status记录或None, 错误信息或None)。纯函数（不动共享状态）。"""
+    mid, site = entry["id"], entry.get("site", "sunrise")
+    try:
+        if site == "sunrise":
+            p = sunrise_by_id.get(mid)
+            if not p:
+                raise RuntimeError("sites.json 无此 sunrise 项目")
+            plan = sunrise_release(mid, p.get("mod_id") or mid,
+                                   p.get("repository"), p.get("repo_path", "."))
+        else:
+            p = horizon_by_id.get(mid)
+            if not p:
+                raise RuntimeError("sites.json 无此 horizon 项目")
+            plan = horizon_release(p)
+        if "error" in plan:
+            raise RuntimeError(plan["error"])
+        data = get(plan["url"])
+        dest = os.path.join(ROOT, "mods", mid)
+        n = unpack(data, dest)
+        rec = {
+            "site": site,
+            "mod_id": (p.get("mod_id") if site == "sunrise" else mid),
+            "state": "fetched",
+            "version": plan.get("version") or entry.get("version", ""),
+            "source_url": plan["url"],
+            "repository": plan.get("repo"),
+            "repo_path": plan.get("repo_path", "."),
+            "files": n,
+            "sha256": sha256(data),
+            "bytes": len(data),
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
+        }
+        print(f"[fetch_mods] {mid} ← {plan['url'].rsplit('/', 1)[-1]} ({n} 文件)", flush=True)
+        return mid, rec, None
+    except Exception as e:
+        rec = {
+            "site": site, "state": "fetch-failed",
+            "error": str(e)[:300],
+            "at": datetime.now(timezone.utc).isoformat(),
+        }
+        print(f"[fetch_mods] {mid} 失败: {e}", flush=True)
+        return mid, rec, str(e)
+
+
 def main() -> int:
     allow = load_json(ALLOW, {"mods": []})
     sites = load_json(SITES, {})
@@ -116,6 +162,7 @@ def main() -> int:
     if "--site" in sys.argv:
         site_filter = sys.argv[sys.argv.index("--site") + 1]
     ok = fail = skip = 0
+    todo: list[dict] = []
     for entry in allow.get("mods", []):
         mid, site = entry["id"], entry.get("site", "sunrise")
         if site_filter and site != site_filter:
@@ -131,47 +178,28 @@ def main() -> int:
         if rec.get("state") in ("fetched", "gen-ok", "gen-failed", "built-ok", "build-failed") and not force:
             skip += 1
             continue
-        try:
-            if site == "sunrise":
-                p = sunrise_by_id.get(mid)
-                if not p:
-                    raise RuntimeError("sites.json 无此 sunrise 项目")
-                plan = sunrise_release(mid, p.get("mod_id") or mid,
-                                       p.get("repository"), p.get("repo_path", "."))
-            else:
-                p = horizon_by_id.get(mid)
-                if not p:
-                    raise RuntimeError("sites.json 无此 horizon 项目")
-                plan = horizon_release(p)
-            if "error" in plan:
-                raise RuntimeError(plan["error"])
-            data = get(plan["url"])
-            dest = os.path.join(ROOT, "mods", mid)
-            n = unpack(data, dest)
-            status["mods"][mid] = {
-                "site": site,
-                "mod_id": (p.get("mod_id") if site == "sunrise" else mid),
-                "state": "fetched",
-                "version": plan.get("version") or entry.get("version", ""),
-                "source_url": plan["url"],
-                "repository": plan.get("repo"),
-                "repo_path": plan.get("repo_path", "."),
-                "files": n,
-                "sha256": sha256(data),
-                "bytes": len(data),
-                "fetched_at": datetime.now(timezone.utc).isoformat(),
-            }
-            ok += 1
-            print(f"[fetch_mods] {mid} ← {plan['url'].rsplit('/', 1)[-1]} ({n} 文件)")
-        except Exception as e:
-            status["mods"][mid] = {"site": site, "state": "fetch-failed",
-                                   "error": str(e)[:300],
-                                   "at": datetime.now(timezone.utc).isoformat()}
-            fail += 1
-            print(f"[fetch_mods] {mid} 失败: {e}")
+        todo.append(entry)
+    # 批量扩容后是几百个条目：线程池并行（8 workers；GitHub API 限流 5000/h
+    # 充裕，dl.playhorizon.dev 直连）。结果统一合并回 status。
+    if todo:
+        workers = 8 if len(todo) > 4 else len(todo)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = [ex.submit(fetch_one, e, sunrise_by_id, horizon_by_id) for e in todo]
+            for fut in futs:
+                mid, rec, err = fut.result()
+                status["mods"][mid] = rec
+                if err:
+                    fail += 1
+                else:
+                    ok += 1
     json.dump(status, open(STATUS, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"[fetch_mods] 完成：新抓 {ok} / 失败 {fail} / 跳过 {skip} → status.json")
-    return 0 if fail == 0 else 2
+    # 批量模式下个别失败是常态（上游仓库没了/改名了）：全部失败才算脚本报错，
+    # 否则 workflow 的 needs 链会被个别失败打断。
+    if ok == 0 and fail > 0:
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
