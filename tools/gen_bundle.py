@@ -229,8 +229,17 @@ def main() -> int:
     retry = "--retry-failed" in sys.argv
     entries = []
     if os.path.isdir(BUNDLE):
+        # SR_R18g: BUILD-REPORT.md / BUILD-CARGO-LOG.txt 是 build_check 的产物，
+        # 重生成时必须保留（曾因 rmtree 全删导致取证文件丢失）。
+        keep = {}
+        for f in ("BUILD-REPORT.md", "BUILD-CARGO-LOG.txt"):
+            p = os.path.join(BUNDLE, f)
+            if os.path.exists(p):
+                keep[f] = open(p, "rb").read()
         shutil.rmtree(BUNDLE)
-    os.makedirs(os.path.join(BUNDLE, "wasm-builtins", "src"))
+        os.makedirs(os.path.join(BUNDLE, "wasm-builtins", "src"))
+        for f, blob in keep.items():
+            open(os.path.join(BUNDLE, f), "wb").write(blob)
 
     # SR_R18: 两站同模组的 package.name 会撞车（appleskin vs appleskin_hzn 都叫
     # mod-appleskin）——workspace 成员重名 = duplicate key，毒死整个 cargo 图，
