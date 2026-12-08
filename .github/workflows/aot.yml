@@ -98,11 +98,14 @@ jobs:
       - name: wasm32 check (per mod, prune failures)
         run: python3 tools/build_check.py --engine "$GITHUB_WORKSPACE/engine" ${{ inputs.retry_failed == true && '--retry-failed' || '' }}
 
+      - name: Publish registry index
+        run: python3 tools/publish_registry.py --upstream-live
+
       - name: Commit AOT bundle
         run: |
           git config user.name "sunrise-aot-bot"
           git config user.email "aot@users.noreply.github.com"
-          git add -A mods bundle status.json sites.json
+          git add -A mods bundle status.json sites.json registry
           if git diff --cached --quiet; then
             echo "无变化，跳过提交"
           else
