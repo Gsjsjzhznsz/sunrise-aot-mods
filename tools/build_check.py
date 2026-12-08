@@ -44,7 +44,7 @@ CI_ENV = {
     "RUSTFLAGS": ('--cfg getrandom_backend="wasm_js" '
                   "-C target-feature=+atomics,+bulk-memory,+mutable-globals,+simd128 "
                   "-C link-arg=--shared-memory -C link-arg=--import-memory "
-                  "-C link-arg=--max-memory=4294967296 -C link-arg=--initial-memory=536870912"),
+                  "-C link-arg=--max-memory=4294967296 -C link-arg=--initial-memory=4294901760"),
 }
 
 CHECK = ["cargo", "check", "-j", "4",
