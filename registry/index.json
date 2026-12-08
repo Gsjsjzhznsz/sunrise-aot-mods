@@ -1,6 +1,6 @@
 {
  "schema": 2,
- "generated": "2026-12-08T15:14:32.198726+00:00",
+ "generated": "2026-12-08T18:28:59.394809+00:00",
  "source": "Gsjsjzhznsz/sunrise-aot-mods",
  "categories": [
   {
@@ -22,6 +22,7 @@
    "mod": "advplus",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Advancements+",
    "authors": [
     "Zekrenlight"
@@ -43,13 +44,15 @@
       "size": 70787
      }
     }
-   ]
+   ],
+   "icon": "icons/advplus.png"
   },
   {
    "slug": "appleskin",
    "mod": "appleskin",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "AppleSkin",
    "authors": [
     "squeek502",
@@ -73,13 +76,15 @@
       "size": 1481259
      }
     }
-   ]
+   ],
+   "icon": "icons/appleskin.png"
   },
   {
    "slug": "armor-hud",
    "mod": "armorhud",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Armor HUD",
    "authors": [
     "BerdinskiyBear",
@@ -103,13 +108,15 @@
       "size": 549112
      }
     }
-   ]
+   ],
+   "icon": "icons/armor-hud.png"
   },
   {
    "slug": "auto_fishing",
    "mod": "auto_fishing",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "LetMeFish",
    "authors": [
     "SkyeSlav"
@@ -131,13 +138,15 @@
       "size": 39536
      }
     }
-   ]
+   ],
+   "icon": "icons/auto_fishing.png"
   },
   {
    "slug": "autologin",
    "mod": "autologin",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "LetMeIn",
    "authors": [
     "SkyeSlav"
@@ -159,13 +168,15 @@
       "size": 32098
      }
     }
-   ]
+   ],
+   "icon": "icons/autologin.png"
   },
   {
    "slug": "badwithernocookie",
    "mod": "badwithernocookie",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Bad Wither No Cookie - Reloaded",
    "authors": [
     "Kreezxil",
@@ -189,13 +200,15 @@
       "size": 846371
      }
     }
-   ]
+   ],
+   "icon": "icons/badwithernocookie.png"
   },
   {
    "slug": "bebpm",
    "mod": "bebpm",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Better Enchantment Bookshelf Placement",
    "authors": [
     "CozyStudios",
@@ -218,13 +231,15 @@
       "size": 587195
      }
     }
-   ]
+   ],
+   "icon": "icons/bebpm.png"
   },
   {
    "slug": "better-days",
    "mod": "betterdays",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Better Days",
    "authors": [
     "wendall911",
@@ -248,13 +263,15 @@
       "size": 277873
      }
     }
-   ]
+   ],
+   "icon": "icons/better-days.png"
   },
   {
    "slug": "better-ping-display",
    "mod": "betterpingdisplay",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Better Ping Display",
    "authors": [
     "Quintinity",
@@ -277,13 +294,15 @@
       "size": 2370279
      }
     }
-   ]
+   ],
+   "icon": "icons/better-ping-display.png"
   },
   {
    "slug": "better-than-mending",
    "mod": "betterthanmending",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Better Than Mending",
    "authors": [
     "legobmw99",
@@ -306,13 +325,15 @@
       "size": 343277
      }
     }
-   ]
+   ],
+   "icon": "icons/better-than-mending.png"
   },
   {
    "slug": "better_inventory",
    "mod": "better_inventory",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Better Inventory",
    "authors": [
     "Zekrenlight"
@@ -334,13 +355,15 @@
       "size": 50036
      }
     }
-   ]
+   ],
+   "icon": "icons/better_inventory.png"
   },
   {
    "slug": "botania",
    "mod": "botania",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Botania",
    "authors": [
     "Sunrise port: nugwa",
@@ -367,13 +390,15 @@
       "size": 1501342
      }
     }
-   ]
+   ],
+   "icon": "icons/botania.png"
   },
   {
    "slug": "bridging-mod",
    "mod": "bridgingmod",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Bridging Mod",
    "authors": [
     "CG360",
@@ -396,13 +421,15 @@
       "size": 1811507
      }
     }
-   ]
+   ],
+   "icon": "icons/bridging-mod.png"
   },
   {
    "slug": "chatty",
    "mod": "chatty",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Chatty",
    "authors": [
     "Zekrenlight"
@@ -424,13 +451,15 @@
       "size": 46275
      }
     }
-   ]
+   ],
+   "icon": "icons/chatty.png"
   },
   {
    "slug": "chunksmith_bridge",
    "mod": "chunksmith_bridge",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Chunksmith Bridge",
    "authors": [
     "Galaxis_Boarder"
@@ -452,13 +481,15 @@
       "size": 249080
      }
     }
-   ]
+   ],
+   "icon": "icons/chunksmith_bridge.png"
   },
   {
    "slug": "cloudglass",
    "mod": "cloudglass",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Cloud Glass",
    "authors": [
     "Mrbysco",
@@ -481,13 +512,15 @@
       "size": 929879
      }
     }
-   ]
+   ],
+   "icon": "icons/cloudglass.png"
   },
   {
    "slug": "clumps",
    "mod": "clumps",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Clumps",
    "authors": [
     "Jaredlll08",
@@ -510,13 +543,15 @@
       "size": 1036626
      }
     }
-   ]
+   ],
+   "icon": "icons/clumps.png"
   },
   {
    "slug": "clutter",
    "mod": "clutter",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Clutter",
    "authors": [
     "EmilSG",
@@ -539,13 +574,15 @@
       "size": 5490262
      }
     }
-   ]
+   ],
+   "icon": "icons/clutter.png"
   },
   {
    "slug": "convenient-name-tags",
    "mod": "convenientnametags",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Convenient Name Tags",
    "authors": [
     "Mim1q",
@@ -568,13 +605,15 @@
       "size": 303408
      }
     }
-   ]
+   ],
+   "icon": "icons/convenient-name-tags.png"
   },
   {
    "slug": "crops-love-rain",
    "mod": "cropsloverain",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Crops Love Rain",
    "authors": [
     "ThePoultryMan",
@@ -598,13 +637,15 @@
       "size": 917012
      }
     }
-   ]
+   ],
+   "icon": "icons/crops-love-rain.png"
   },
   {
    "slug": "cut-through",
    "mod": "cutthrough",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Cut Through",
    "authors": [
     "Fuzs",
@@ -627,13 +668,15 @@
       "size": 1195248
      }
     }
-   ]
+   ],
+   "icon": "icons/cut-through.png"
   },
   {
    "slug": "deepbore-quarry",
    "mod": "deepbore_quarry",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Deepbore Quarry",
    "authors": [
     "bioneisme",
@@ -656,13 +699,15 @@
       "size": 532825
      }
     }
-   ]
+   ],
+   "icon": "icons/deepbore-quarry.png"
   },
   {
    "slug": "dis-enchanting-table",
    "mod": "disenchanting_table",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Dis-Enchanting Table",
    "authors": [
     "Lupin",
@@ -686,13 +731,15 @@
       "size": 413181
      }
     }
-   ]
+   ],
+   "icon": "icons/dis-enchanting-table.png"
   },
   {
    "slug": "enchantment-descriptions",
    "mod": "enchantmentdescriptions",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Enchantment Descriptions",
    "authors": [
     "Darkhax",
@@ -715,13 +762,15 @@
       "size": 710681
      }
     }
-   ]
+   ],
+   "icon": "icons/enchantment-descriptions.png"
   },
   {
    "slug": "factory-blocks",
    "mod": "factory_blocks",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Factory Blocks",
    "authors": [
     "slaincow",
@@ -744,13 +793,15 @@
       "size": 1676573
      }
     }
-   ]
+   ],
+   "icon": "icons/factory-blocks.png"
   },
   {
    "slug": "falling-leaves",
    "mod": "fallingleaves",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Falling Leaves",
    "authors": [
     "Fourmisain",
@@ -775,13 +826,15 @@
       "size": 1531116
      }
     }
-   ]
+   ],
+   "icon": "icons/falling-leaves.png"
   },
   {
    "slug": "invisible-frames",
    "mod": "invisibleframes",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Invisible Frames",
    "authors": [
     "Roundaround",
@@ -804,13 +857,15 @@
       "size": 115992
      }
     }
-   ]
+   ],
+   "icon": "icons/invisible-frames.png"
   },
   {
    "slug": "ironchest",
    "mod": "ironchest",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "ironchest",
    "authors": [
     "cpw",
@@ -834,13 +889,15 @@
       "size": 123392
      }
     }
-   ]
+   ],
+   "icon": "icons/ironchest.png"
   },
   {
    "slug": "letmeafk",
    "mod": "letmeafk",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "LetMeAFK",
    "authors": [
     "SkyeSlav"
@@ -862,13 +919,15 @@
       "size": 48736
      }
     }
-   ]
+   ],
+   "icon": "icons/letmeafk.png"
   },
   {
    "slug": "locator_heads",
    "mod": "locator_heads",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Locator Heads",
    "authors": [
     "SkyeSlav"
@@ -890,13 +949,15 @@
       "size": 39164
      }
     }
-   ]
+   ],
+   "icon": "icons/locator_heads.png"
   },
   {
    "slug": "macaws-doors",
    "mod": "mcwdoors",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Macaw's Doors",
    "authors": [
     "Sketch Macaw",
@@ -920,13 +981,15 @@
       "size": 2305814
      }
     }
-   ]
+   ],
+   "icon": "icons/macaws-doors.png"
   },
   {
    "slug": "macaws-fences-and-walls",
    "mod": "mcwfences",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Macaw's Fences and Walls",
    "authors": [
     "Sketch Macaw",
@@ -950,13 +1013,15 @@
       "size": 2019663
      }
     }
-   ]
+   ],
+   "icon": "icons/macaws-fences-and-walls.png"
   },
   {
    "slug": "macaws-paths-and-pavings",
    "mod": "mcwpaths",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Macaw's Paths and Pavings",
    "authors": [
     "Sketch Macaw",
@@ -980,13 +1045,15 @@
       "size": 2346009
      }
     }
-   ]
+   ],
+   "icon": "icons/macaws-paths-and-pavings.png"
   },
   {
    "slug": "minecraft-accelerated",
    "mod": "mcaccel",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Minecraft Accelerated",
    "authors": [
     "Mari",
@@ -1009,13 +1076,15 @@
       "size": 478340
      }
     }
-   ]
+   ],
+   "icon": "icons/minecraft-accelerated.png"
   },
   {
    "slug": "morechathistory",
    "mod": "morechathistory",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "More Chat History",
    "authors": [
     "JackFred",
@@ -1038,13 +1107,15 @@
       "size": 302093
      }
     }
-   ]
+   ],
+   "icon": "icons/morechathistory.png"
   },
   {
    "slug": "motion_blur",
    "mod": "motion_blur",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Motion Blur",
    "authors": [
     "GeorgeDev22"
@@ -1066,13 +1137,15 @@
       "size": 45383
      }
     }
-   ]
+   ],
+   "icon": "icons/motion_blur.png"
   },
   {
    "slug": "overflowing-bars",
    "mod": "overflowingbars",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Overflowing Bars",
    "authors": [
     "Fuzs",
@@ -1095,13 +1168,15 @@
       "size": 1755954
      }
     }
-   ]
+   ],
+   "icon": "icons/overflowing-bars.png"
   },
   {
    "slug": "owo",
    "mod": "owo",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "oωo",
    "authors": [
     "glisco",
@@ -1125,13 +1200,15 @@
       "size": 54052
      }
     }
-   ]
+   ],
+   "icon": "icons/owo.png"
   },
   {
    "slug": "pick-up-notifier",
    "mod": "pickupnotifier",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Pick Up Notifier",
    "authors": [
     "Fuzs",
@@ -1154,13 +1231,15 @@
       "size": 746740
      }
     }
-   ]
+   ],
+   "icon": "icons/pick-up-notifier.png"
   },
   {
    "slug": "playeranimator",
    "mod": "playeranimator",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Player Animator",
    "authors": [
     "KosmX",
@@ -1183,13 +1262,15 @@
       "size": 50398
      }
     }
-   ]
+   ],
+   "icon": "icons/playeranimator.png"
   },
   {
    "slug": "preferred-gamerules",
    "mod": "preferredgamerules",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Preferred Gamerules",
    "authors": [
     "Estecka",
@@ -1212,13 +1293,15 @@
       "size": 421350
      }
     }
-   ]
+   ],
+   "icon": "icons/preferred-gamerules.png"
   },
   {
    "slug": "respect-my-trims",
    "mod": "respectmytrims",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Respect My Trims",
    "authors": [
     "N (tnoctua)",
@@ -1241,13 +1324,15 @@
       "size": 21241
      }
     }
-   ]
+   ],
+   "icon": "icons/respect-my-trims.png"
   },
   {
    "slug": "right-click-harvest",
    "mod": "rightclickharvest",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Right Click Harvest",
    "authors": [
     "Jamalam",
@@ -1271,13 +1356,15 @@
       "size": 1054222
      }
     }
-   ]
+   ],
+   "icon": "icons/right-click-harvest.png"
   },
   {
    "slug": "safe-spawn",
    "mod": "safespawn",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "SafeSpawn",
    "authors": [
     "Tokimi",
@@ -1301,13 +1388,15 @@
       "size": 703097
      }
     }
-   ]
+   ],
+   "icon": "icons/safe-spawn.png"
   },
   {
    "slug": "secure-crops",
    "mod": "securecrops",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Secure Crops",
    "authors": [
     "zekk051",
@@ -1330,13 +1419,15 @@
       "size": 1012171
      }
     }
-   ]
+   ],
+   "icon": "icons/secure-crops.png"
   },
   {
    "slug": "show-me-what-you-got",
    "mod": "smwyg",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Show Me What You Got",
    "authors": [
     "Apace",
@@ -1359,13 +1450,15 @@
       "size": 558839
      }
     }
-   ]
+   ],
+   "icon": "icons/show-me-what-you-got.png"
   },
   {
    "slug": "shulker_tooltip",
    "mod": "shulker_tooltip",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Shulker Tooltip",
    "authors": [
     "Galaxis_Boarder"
@@ -1387,13 +1480,15 @@
       "size": 19561
      }
     }
-   ]
+   ],
+   "icon": "icons/shulker_tooltip.png"
   },
   {
    "slug": "sooty-chimneys",
    "mod": "sootychimneys",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Sooty Chimneys",
    "authors": [
     "mortuusars",
@@ -1416,13 +1511,15 @@
       "size": 269964
      }
     }
-   ]
+   ],
+   "icon": "icons/sooty-chimneys.png"
   },
   {
    "slug": "statsplus",
    "mod": "statsplus",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Statistics+",
    "authors": [
     "Zekrenlight"
@@ -1444,13 +1541,15 @@
       "size": 67911
      }
     }
-   ]
+   ],
+   "icon": "icons/statsplus.png"
   },
   {
    "slug": "sunny_ultimine",
    "mod": "sunny_ultimine",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Sunny Ultimine",
    "authors": [
     "mathewneves"
@@ -1472,13 +1571,15 @@
       "size": 372269
      }
     }
-   ]
+   ],
+   "icon": "icons/sunny_ultimine.png"
   },
   {
    "slug": "sunnyf3",
    "mod": "sunnyf3",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "SunnyF3",
    "authors": [
     "Zekrenlight"
@@ -1500,13 +1601,15 @@
       "size": 37883
      }
     }
-   ]
+   ],
+   "icon": "icons/sunnyf3.png"
   },
   {
    "slug": "sunnymods",
    "mod": "sunnymods",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "SunnyMods",
    "authors": [
     "Zekrenlight"
@@ -1528,13 +1631,15 @@
       "size": 46615
      }
     }
-   ]
+   ],
+   "icon": "icons/sunnymods.png"
   },
   {
    "slug": "sunrise_tweaks",
    "mod": "sunrise_tweaks",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "Sunrise Tweaks",
    "authors": [
     "Galaxis_Boarder"
@@ -1556,13 +1661,15 @@
       "size": 50190
      }
     }
-   ]
+   ],
+   "icon": "icons/sunrise_tweaks.png"
   },
   {
    "slug": "supercam",
    "mod": "supercam",
    "kind": "mod",
    "delivery": "builtin",
+   "site": "sunrise",
    "name": "SuperCam",
    "authors": [
     "Zekrenlight"
@@ -1584,7 +1691,8 @@
       "size": 41963
      }
     }
-   ]
+   ],
+   "icon": "icons/supercam.png"
   },
   {
    "slug": "accel_torch",
@@ -1592,6 +1700,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "加速火把 (Accel Torch)",
    "authors": [
     "Wen"
@@ -1603,7 +1712,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/accel_torch.svg"
   },
   {
    "slug": "accelerated-decay",
@@ -1611,6 +1721,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Accelerated Decay",
    "authors": [
     "ErrorMikey",
@@ -1624,7 +1735,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/accelerated-decay.png"
   },
   {
    "slug": "accelerateddecay",
@@ -1632,6 +1744,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Accelerated Decay",
    "authors": [
     "ErrorMikey (upstream)",
@@ -1645,7 +1758,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/accelerateddecay.webp"
   },
   {
    "slug": "accurate_placement",
@@ -1653,6 +1767,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Accurate Placement",
    "authors": [
     "foudretbr"
@@ -1664,7 +1779,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/accurate_placement.svg"
   },
   {
    "slug": "actuallyadditions",
@@ -1672,6 +1788,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Actually Additions",
    "authors": [
     "Ellpeck",
@@ -1684,7 +1801,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/actuallyadditions.webp"
   },
   {
    "slug": "additional-lights",
@@ -1692,6 +1810,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Additional Lights",
    "authors": [
     "mgen256",
@@ -1704,7 +1823,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/additional-lights.png"
   },
   {
    "slug": "additional_lights",
@@ -1712,6 +1832,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Additional Lights",
    "authors": [
     "mgen256"
@@ -1723,7 +1844,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/additional_lights.svg"
   },
   {
    "slug": "ae2",
@@ -1731,6 +1853,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Applied Energistics 2",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -1744,7 +1867,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ae2.png"
   },
   {
    "slug": "ambientsounds",
@@ -1752,6 +1876,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "AmbientSounds",
    "authors": [
     "CreativeMD",
@@ -1765,7 +1890,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ambientsounds.webp"
   },
   {
    "slug": "apothic_spawners",
@@ -1773,6 +1899,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Apothic Spawners",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -1785,7 +1912,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/apothic_spawners.png"
   },
   {
    "slug": "appleskin_hzn",
@@ -1793,6 +1921,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "AppleSkin (Horizon)",
    "authors": [
     "Jorungandr"
@@ -1804,7 +1933,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/appleskin_hzn.svg"
   },
   {
    "slug": "armor-statues",
@@ -1812,6 +1942,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Armor Statues",
    "authors": [
     "Fuzs",
@@ -1825,7 +1956,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/armor-statues.png"
   },
   {
    "slug": "armorstatues",
@@ -1833,6 +1965,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "armorstatues",
    "authors": [],
    "summary": "armorstatues — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -1842,7 +1975,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/armorstatues.svg"
   },
   {
    "slug": "arsenal",
@@ -1850,6 +1984,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Arsenal",
    "authors": [
     "stwby"
@@ -1861,7 +1996,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/arsenal.webp"
   },
   {
    "slug": "artifacts",
@@ -1869,6 +2005,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Artifacts",
    "authors": [
     "Wouter Pauwels",
@@ -1881,7 +2018,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/artifacts.png"
   },
   {
    "slug": "auk",
@@ -1889,6 +2027,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Auk",
    "authors": [
     "EAnathos"
@@ -1900,7 +2039,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/auk.png"
   },
   {
    "slug": "avaritia",
@@ -1908,6 +2048,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Avaritia",
    "authors": [
     "Sunrise port: nugwa",
@@ -1922,7 +2063,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/avaritia.png"
   },
   {
    "slug": "backpack",
@@ -1930,6 +2072,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Backpack",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -1943,7 +2086,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/backpack.png"
   },
   {
    "slug": "bellsandwhistles",
@@ -1951,6 +2095,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Bells & Whistles",
    "authors": [
     "lev"
@@ -1962,7 +2107,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/bellsandwhistles.webp"
   },
   {
    "slug": "betterdays",
@@ -1970,6 +2116,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "betterdays",
    "authors": [],
    "summary": "betterdays — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -1979,7 +2126,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterdays.webp"
   },
   {
    "slug": "betterdeserttemples",
@@ -1987,6 +2135,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better Desert Temples",
    "authors": [
     "YUNGNICKYOUNG",
@@ -1999,7 +2148,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterdeserttemples.webp"
   },
   {
    "slug": "betterdungeons",
@@ -2007,6 +2157,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better Dungeons",
    "authors": [
     "YUNGNICKYOUNG",
@@ -2020,7 +2171,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterdungeons.webp"
   },
   {
    "slug": "betterendisland",
@@ -2028,6 +2180,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better End Island",
    "authors": [
     "YUNGNICKYOUNG",
@@ -2040,7 +2193,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterendisland.webp"
   },
   {
    "slug": "betterfortresses",
@@ -2048,6 +2202,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better Nether Fortresses",
    "authors": [
     "YUNGNICKYOUNG",
@@ -2060,7 +2215,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterfortresses.webp"
   },
   {
    "slug": "betterjungletemples",
@@ -2068,6 +2224,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better Jungle Temples",
    "authors": [
     "YUNGNICKYOUNG",
@@ -2080,7 +2237,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterjungletemples.webp"
   },
   {
    "slug": "bettermineshafts",
@@ -2088,6 +2246,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better Mineshafts",
    "authors": [
     "YUNGNICKYOUNG",
@@ -2100,7 +2259,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/bettermineshafts.webp"
   },
   {
    "slug": "betteroceanmonuments",
@@ -2108,6 +2268,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better Ocean Monuments",
    "authors": [],
    "summary": "betteroceanmonuments — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -2117,7 +2278,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betteroceanmonuments.webp"
   },
   {
    "slug": "betterstrongholds",
@@ -2125,6 +2287,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better Strongholds",
    "authors": [
     "YUNGNICKYOUNG",
@@ -2137,7 +2300,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterstrongholds.webp"
   },
   {
    "slug": "betterthanmending",
@@ -2145,6 +2309,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "betterthanmending",
    "authors": [],
    "summary": "betterthanmending — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -2154,7 +2319,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterthanmending.svg"
   },
   {
    "slug": "betterwitchhuts",
@@ -2162,6 +2328,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Better Witch Huts",
    "authors": [
     "YUNGNICKYOUNG",
@@ -2174,7 +2341,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/betterwitchhuts.webp"
   },
   {
    "slug": "bhc",
@@ -2182,6 +2350,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Baubley Heart Canisters",
    "authors": [
     "Traverse-Joe",
@@ -2194,7 +2363,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/bhc.webp"
   },
   {
    "slug": "bibliocraft",
@@ -2202,6 +2372,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Bibliocraft Legacy",
    "authors": [
     "Minecraftschurli",
@@ -2215,7 +2386,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/bibliocraft.webp"
   },
   {
    "slug": "big_nukes_native",
@@ -2223,6 +2395,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Big Nukes",
    "authors": [
     "bioneisme"
@@ -2234,7 +2407,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/big_nukes_native.svg"
   },
   {
    "slug": "bigreactors",
@@ -2242,6 +2416,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Extreme Reactors",
    "authors": [
     "ZeroNoRyouki",
@@ -2254,7 +2429,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/bigreactors.webp"
   },
   {
    "slug": "blackbirds",
@@ -2262,6 +2438,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Blackbirds",
    "authors": [
     "EAnathos"
@@ -2273,7 +2450,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/blackbirds.png"
   },
   {
    "slug": "blazematica",
@@ -2281,6 +2459,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Blazematica",
    "authors": [
     "selfmonoraque5",
@@ -2294,7 +2473,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/blazematica.svg"
   },
   {
    "slug": "block-runner",
@@ -2302,6 +2482,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Block Runner",
    "authors": [
     "Fuzs",
@@ -2314,7 +2495,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/block-runner.png"
   },
   {
    "slug": "blockrunner",
@@ -2322,6 +2504,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "blockrunner",
    "authors": [],
    "summary": "blockrunner — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -2331,7 +2514,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/blockrunner.svg"
   },
   {
    "slug": "bloodmagic",
@@ -2339,6 +2523,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Blood Magic",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -2351,7 +2536,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/bloodmagic.png"
   },
   {
    "slug": "botanypots",
@@ -2359,6 +2545,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Botany Pots",
    "authors": [
     "Darkhax",
@@ -2371,7 +2558,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/botanypots.webp"
   },
   {
    "slug": "bridgingmod",
@@ -2379,6 +2567,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Bridging Mod",
    "authors": [
     "squeeglii",
@@ -2391,7 +2580,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/bridgingmod.webp"
   },
   {
    "slug": "buildinggadgets2",
@@ -2399,6 +2589,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Building Gadgets 2",
    "authors": [
     "Direwolf20-MC",
@@ -2411,7 +2602,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/buildinggadgets2.svg"
   },
   {
    "slug": "butterflies",
@@ -2419,6 +2611,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Butterflies",
    "authors": [
     "EAnathos"
@@ -2430,7 +2623,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/butterflies.png"
   },
   {
    "slug": "bwncr",
@@ -2438,6 +2632,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Bad Wither No Cookie Reloaded",
    "authors": [
     "Kreezxil",
@@ -2451,7 +2646,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/bwncr.webp"
   },
   {
    "slug": "carry-on",
@@ -2459,6 +2655,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Carry On",
    "authors": [
     "Tschipp",
@@ -2473,7 +2670,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/carry-on.png"
   },
   {
    "slug": "carryon",
@@ -2481,6 +2679,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Carry On",
    "authors": [
     "Tschipp",
@@ -2494,7 +2693,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/carryon.webp"
   },
   {
    "slug": "centered_crosshair",
@@ -2502,6 +2702,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Centered Crosshair",
    "authors": [
     "JustAlittleWolf",
@@ -2514,7 +2715,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/centered_crosshair.png"
   },
   {
    "slug": "charginggadgets",
@@ -2522,6 +2724,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Charging Gadgets",
    "authors": [
     "Direwolf20",
@@ -2535,7 +2738,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/charginggadgets.svg"
   },
   {
    "slug": "chathighlight",
@@ -2543,6 +2747,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Chat Highlight",
    "authors": [
     "Jorungandr"
@@ -2554,7 +2759,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/chathighlight.webp"
   },
   {
    "slug": "chattimestamps",
@@ -2562,6 +2768,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Chat Timestamps",
    "authors": [
     "PlagueTR",
@@ -2574,7 +2781,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/chattimestamps.webp"
   },
   {
    "slug": "chisel",
@@ -2582,6 +2790,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Chisel Reborn",
    "authors": [
     "Chisel Reborn: matthewperiut",
@@ -2594,7 +2803,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/chisel.png"
   },
   {
    "slug": "clickthrough",
@@ -2602,6 +2812,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "ClickThrough",
    "authors": [
     "RaggedyBlueBox"
@@ -2613,7 +2824,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/clickthrough.png"
   },
   {
    "slug": "client_seed_loader",
@@ -2621,6 +2833,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Client Seed Loader",
    "authors": [
     "Daniel Tsivkovski"
@@ -2632,7 +2845,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/client_seed_loader.svg"
   },
   {
    "slug": "comforts",
@@ -2640,6 +2854,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Comforts",
    "authors": [
     "Illusive Soulworks",
@@ -2652,7 +2867,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/comforts.png"
   },
   {
    "slug": "compactmachines",
@@ -2660,6 +2876,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Compact Machines",
    "authors": [
     "Davenonymous",
@@ -2673,7 +2890,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/compactmachines.svg"
   },
   {
    "slug": "computercraft",
@@ -2681,6 +2899,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "CC: Tweaked",
    "authors": [
     "Daniel Ratcliffe",
@@ -2695,7 +2914,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/computercraft.png"
   },
   {
    "slug": "constructionstick",
@@ -2703,6 +2923,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Construction Sticks",
    "authors": [
     "Mrbysco",
@@ -2715,7 +2936,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/constructionstick.webp"
   },
   {
    "slug": "continuity",
@@ -2723,6 +2945,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Continuity",
    "authors": [
     "sparticle"
@@ -2734,7 +2957,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/continuity.png"
   },
   {
    "slug": "convenientnametags",
@@ -2742,6 +2966,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "convenientnametags",
    "authors": [],
    "summary": "convenientnametags — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -2751,7 +2976,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/convenientnametags.svg"
   },
   {
    "slug": "coords_hud",
@@ -2759,6 +2985,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Coordinates HUD",
    "authors": [
     "Horizon"
@@ -2770,7 +2997,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/coords_hud.png"
   },
   {
    "slug": "craftingpad",
@@ -2778,6 +3006,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "craftingpad",
    "authors": [],
    "summary": "craftingpad — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -2787,7 +3016,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/craftingpad.png"
   },
   {
    "slug": "crashutilities",
@@ -2795,6 +3025,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Crash Utilities",
    "authors": [
     "Darkere (upstream)",
@@ -2807,7 +3038,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/crashutilities.svg"
   },
   {
    "slug": "cratedelight",
@@ -2815,6 +3047,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Crate Delight",
    "authors": [
     "Axperty"
@@ -2826,7 +3059,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/cratedelight.png"
   },
   {
    "slug": "create_hypertube",
@@ -2834,6 +3068,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Create: Hypertube",
    "authors": [
     "Rok (PedroRok, upstream)",
@@ -2846,7 +3081,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/create_hypertube.svg"
   },
   {
    "slug": "createaddition",
@@ -2854,6 +3090,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Create Crafts & Additions",
    "authors": [
     "MRH0 (upstream)",
@@ -2866,7 +3103,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/createaddition.webp"
   },
   {
    "slug": "creature",
@@ -2874,6 +3112,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Sunrise Creatures",
    "authors": [
     "EAnathos"
@@ -2885,7 +3124,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/creature.png"
   },
   {
    "slug": "cropsloverain",
@@ -2893,6 +3133,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "cropsloverain",
    "authors": [],
    "summary": "cropsloverain — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -2902,7 +3143,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/cropsloverain.svg"
   },
   {
    "slug": "curios",
@@ -2910,6 +3152,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Curios API",
    "authors": [
     "C4",
@@ -2922,7 +3165,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/curios.png"
   },
   {
    "slug": "cyclops",
@@ -2930,6 +3174,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Cyclops",
    "authors": [
     "EAnathos"
@@ -2941,7 +3186,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/cyclops.png"
   },
   {
    "slug": "data_exporter",
@@ -2949,6 +3195,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Data Exporter",
    "authors": [
     "DylanGonzaloFerreyra"
@@ -2960,7 +3207,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/data_exporter.svg"
   },
   {
    "slug": "day_counter",
@@ -2968,6 +3216,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Day Counter",
    "authors": [
     "CGRLabs"
@@ -2979,7 +3228,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/day_counter.webp"
   },
   {
    "slug": "deepbore_quarry",
@@ -2987,6 +3237,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Deepbore Quarry (assets)",
    "authors": [
     "bioneisme"
@@ -2998,7 +3249,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/deepbore_quarry.svg"
   },
   {
    "slug": "deepbore_quarry_native",
@@ -3006,6 +3258,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Deepbore Quarry",
    "authors": [
     "bioneisme"
@@ -3017,7 +3270,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/deepbore_quarry_native.svg"
   },
   {
    "slug": "dimstorage",
@@ -3025,6 +3279,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "DimStorage",
    "authors": [
     "Edivad99",
@@ -3037,7 +3292,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/dimstorage.png"
   },
   {
    "slug": "disenchanting_table",
@@ -3045,6 +3301,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Dis-Enchanting Table",
    "authors": [
     "Lupin",
@@ -3058,7 +3315,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/disenchanting_table.webp"
   },
   {
    "slug": "dung_beetles",
@@ -3066,6 +3324,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Dung Beetles",
    "authors": [
     "EAnathos"
@@ -3077,7 +3336,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/dung_beetles.png"
   },
   {
    "slug": "durability",
@@ -3085,6 +3345,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Durability HUD",
    "authors": [
     "Jorungandr"
@@ -3096,7 +3357,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/durability.gif"
   },
   {
    "slug": "dynamic-fps",
@@ -3104,6 +3366,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Dynamic FPS",
    "authors": [
     "juliand665",
@@ -3117,7 +3380,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/dynamic-fps.png"
   },
   {
    "slug": "dynamicfps",
@@ -3125,6 +3389,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Dynamic FPS",
    "authors": [
     "Jorungandr"
@@ -3136,7 +3401,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/dynamicfps.webp"
   },
   {
    "slug": "dynamictrees",
@@ -3144,6 +3410,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Dynamic Trees",
    "authors": [
     "Ferreusveritas",
@@ -3156,7 +3423,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/dynamictrees.webp"
   },
   {
    "slug": "dysoncubeproject",
@@ -3164,6 +3432,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Dyson Cube Project",
    "authors": [
     "Buuz135 (upstream)",
@@ -3176,7 +3445,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/dysoncubeproject.svg"
   },
   {
    "slug": "earshot",
@@ -3184,6 +3454,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Earshot",
    "authors": [
     "selfmonoraque5",
@@ -3196,7 +3467,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/earshot.png"
   },
   {
    "slug": "easy-anvils",
@@ -3204,6 +3476,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Easy Anvils",
    "authors": [
     "Fuzs",
@@ -3216,7 +3489,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/easy-anvils.png"
   },
   {
    "slug": "easy-magic",
@@ -3224,6 +3498,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Easy Magic",
    "authors": [
     "Fuzs",
@@ -3237,7 +3512,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/easy-magic.png"
   },
   {
    "slug": "easymagic",
@@ -3245,6 +3521,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "easymagic",
    "authors": [],
    "summary": "easymagic — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -3254,7 +3531,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/easymagic.svg"
   },
   {
    "slug": "elephant",
@@ -3262,6 +3540,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Elephant",
    "authors": [
     "EAnathos"
@@ -3273,7 +3552,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/elephant.png"
   },
   {
    "slug": "elevatorid",
@@ -3281,6 +3561,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Elevator",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -3293,7 +3574,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/elevatorid.png"
   },
   {
    "slug": "elytraslot",
@@ -3301,6 +3583,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "elytraslot",
    "authors": [],
    "summary": "elytraslot — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -3310,7 +3593,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/elytraslot.webp"
   },
   {
    "slug": "emojiful",
@@ -3318,6 +3602,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Emojiful",
    "authors": [],
    "summary": "Twemoji in chat by :short_name: (Emojiful 4.2.0 by HorizonStudio, MIT)",
@@ -3327,7 +3612,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/emojiful.webp"
   },
   {
    "slug": "ender_undertow_cinematic",
@@ -3335,6 +3621,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Ender Undertow",
    "authors": [],
    "summary": "First-person underground Enderman encounters",
@@ -3344,7 +3631,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ender_undertow_cinematic.png"
   },
   {
    "slug": "enderio",
@@ -3352,6 +3640,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Ender IO",
    "authors": [
     "CrazyPants",
@@ -3374,7 +3663,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/enderio.png"
   },
   {
    "slug": "enderstorage",
@@ -3382,6 +3672,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "EnderStorage",
    "authors": [
     "covers1624",
@@ -3396,7 +3687,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/enderstorage.webp"
   },
   {
    "slug": "ends_delight",
@@ -3404,6 +3696,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "End's Delight",
    "authors": [
     "FoggyHillside"
@@ -3415,7 +3708,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ends_delight.png"
   },
   {
    "slug": "enhancedvisuals",
@@ -3423,6 +3717,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "EnhancedVisuals",
    "authors": [
     "CreativeMD",
@@ -3435,7 +3730,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/enhancedvisuals.webp"
   },
   {
    "slug": "eternal_starlight",
@@ -3443,6 +3739,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Eternal Starlight",
    "authors": [
     "LeoMinecraftModding",
@@ -3455,7 +3752,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/eternal_starlight.webp"
   },
   {
    "slug": "eternity_world_map",
@@ -3463,6 +3761,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Eternity world map",
    "authors": [
     "qwinterx"
@@ -3474,7 +3773,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/eternity_world_map.svg"
   },
   {
    "slug": "evilcraft",
@@ -3482,6 +3782,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "EvilCraft",
    "authors": [
     "rubensworks (kroeser)",
@@ -3494,7 +3795,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/evilcraft.webp"
   },
   {
    "slug": "expandeddelight",
@@ -3502,6 +3804,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Expanded Delight",
    "authors": [
     "ianm1647"
@@ -3513,7 +3816,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/expandeddelight.png"
   },
   {
    "slug": "extended_industrialization",
@@ -3521,6 +3825,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Extended Industrialization",
    "authors": [
     "Swedz",
@@ -3533,7 +3838,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/extended_industrialization.webp"
   },
   {
    "slug": "extradisks",
@@ -3541,6 +3847,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Extra Disks",
    "authors": [
     "MelanX",
@@ -3553,7 +3860,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/extradisks.webp"
   },
   {
    "slug": "factory_blocks",
@@ -3561,6 +3869,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Factory Blocks",
    "authors": [
     "slaincow"
@@ -3572,7 +3881,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/factory_blocks.webp"
   },
   {
    "slug": "fairies",
@@ -3580,6 +3890,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Fairies",
    "authors": [
     "EAnathos"
@@ -3591,7 +3902,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/fairies.png"
   },
   {
    "slug": "falling-trees",
@@ -3599,6 +3911,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Falling Trees",
    "authors": [
     "The Panda Oliver",
@@ -3611,7 +3924,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/falling-trees.png"
   },
   {
    "slug": "fallingtrees",
@@ -3619,6 +3933,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "fallingtrees",
    "authors": [],
    "summary": "fallingtrees — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -3628,7 +3943,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/fallingtrees.png"
   },
   {
    "slug": "farmersdelight",
@@ -3636,6 +3952,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Farmer's Delight",
    "authors": [
     "vectorwing",
@@ -3649,7 +3966,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/farmersdelight.png"
   },
   {
    "slug": "fast_totem",
@@ -3657,6 +3975,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "fast totem",
    "authors": [],
    "summary": "fast_totem — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -3666,7 +3985,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/fast_totem.png"
   },
   {
    "slug": "finteredit",
@@ -3674,6 +3994,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "finteredit",
    "authors": [
     "sinvides"
@@ -3685,7 +4006,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/finteredit.svg"
   },
   {
    "slug": "fireflies",
@@ -3693,6 +4015,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Fireflies",
    "authors": [
     "EAnathos"
@@ -3704,7 +4027,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/fireflies.png"
   },
   {
    "slug": "first_person_body",
@@ -3712,6 +4036,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "First Person Body",
    "authors": [
     "selfmonoraque5"
@@ -3723,7 +4048,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/first_person_body.webp"
   },
   {
    "slug": "flair",
@@ -3731,6 +4057,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Flair",
    "authors": [
     "_idom_"
@@ -3742,7 +4069,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/flair.webp"
   },
   {
    "slug": "flesh_to_leather",
@@ -3750,6 +4078,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Flesh to Leather",
    "authors": [
     "CGRLabs"
@@ -3761,7 +4090,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/flesh_to_leather.svg"
   },
   {
    "slug": "fluxnetworks",
@@ -3769,6 +4099,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Flux Networks",
    "authors": [
     "Sonar Sonic",
@@ -3782,7 +4113,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/fluxnetworks.svg"
   },
   {
    "slug": "fluxxy_pvp",
@@ -3790,6 +4122,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Fluxxy's PvP Pack",
    "authors": [
     "fluxxy33"
@@ -3801,7 +4134,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/fluxxy_pvp.svg"
   },
   {
    "slug": "flying_fish",
@@ -3809,6 +4143,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Flying Fish",
    "authors": [
     "EAnathos"
@@ -3820,7 +4155,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/flying_fish.png"
   },
   {
    "slug": "fps_overlay",
@@ -3828,6 +4164,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "FPS Counter",
    "authors": [
     "Horizon"
@@ -3839,7 +4176,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/fps_overlay.png"
   },
   {
    "slug": "fpvhorizon",
@@ -3847,6 +4185,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "FPV Horizon",
    "authors": [
     "Eren"
@@ -3858,7 +4197,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/fpvhorizon.svg"
   },
   {
    "slug": "framedblocks",
@@ -3866,6 +4206,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "FramedBlocks",
    "authors": [
     "XFactHD (upstream)",
@@ -3878,7 +4219,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/framedblocks.png"
   },
   {
    "slug": "freecam_plus",
@@ -3886,6 +4228,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Freecam+",
    "authors": [
     "_idom_"
@@ -3897,7 +4240,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/freecam_plus.svg"
   },
   {
    "slug": "frontier",
@@ -3905,6 +4249,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Frontier",
    "authors": [
     "Zekrenlight"
@@ -3916,7 +4261,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/frontier.png"
   },
   {
    "slug": "functionalstorage",
@@ -3924,6 +4270,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Functional Storage",
    "authors": [
     "Buuz135",
@@ -3937,7 +4284,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/functionalstorage.webp"
   },
   {
    "slug": "gamma",
@@ -3945,6 +4293,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Gamma",
    "authors": [],
    "summary": "Ultra-lightweight Gamma boost toggle (1500%) that respects server limits and preserves options.txt.",
@@ -3954,7 +4303,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/gamma.webp"
   },
   {
    "slug": "gamma_utils_sunrise",
@@ -3962,6 +4312,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Gamma Utils",
    "authors": [
     "EAnathos"
@@ -3973,7 +4324,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/gamma_utils_sunrise.png"
   },
   {
    "slug": "gateways",
@@ -3981,6 +4333,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Gateways to Eternity",
    "authors": [
     "Shadows_of_Fire",
@@ -3993,7 +4346,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/gateways.webp"
   },
   {
    "slug": "glassential",
@@ -4001,6 +4355,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Glassential Renewed",
    "authors": [
     "Big_Energy (upstream)",
@@ -4013,7 +4368,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/glassential.webp"
   },
   {
    "slug": "gmut",
@@ -4021,6 +4377,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Gravitational Modulating Additional Unit",
    "authors": [
     "gisellevonbingen",
@@ -4033,7 +4390,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/gmut.svg"
   },
   {
    "slug": "gravestone",
@@ -4041,6 +4399,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Gravestone (assets)",
    "authors": [
     "wareal-nah"
@@ -4052,7 +4411,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/gravestone.webp"
   },
   {
    "slug": "grindenchantments",
@@ -4060,6 +4420,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "grindenchantments",
    "authors": [],
    "summary": "grindenchantments — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -4069,7 +4430,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/grindenchantments.webp"
   },
   {
    "slug": "gtceu",
@@ -4077,6 +4439,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "GregTech CEu Modern",
    "authors": [
     "KilaBash",
@@ -4095,7 +4458,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/gtceu.png"
   },
   {
    "slug": "guard_villagers",
@@ -4103,6 +4467,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Guard Villagers",
    "authors": [
     "CGRLabs"
@@ -4114,7 +4479,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/guard_villagers.webp"
   },
   {
    "slug": "guideme",
@@ -4122,6 +4488,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "GuideME",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -4134,7 +4501,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/guideme.png"
   },
   {
    "slug": "gyro",
@@ -4142,6 +4510,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Do a Barrel Roll",
    "authors": [
     "CGRLabs"
@@ -4153,7 +4522,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/gyro.webp"
   },
   {
    "slug": "holo_damage_indicator_sunrise",
@@ -4161,6 +4531,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Holo Damage Indicator",
    "authors": [
     "tricube3",
@@ -4173,7 +4544,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/holo_damage_indicator_sunrise.png"
   },
   {
    "slug": "hookline",
@@ -4181,6 +4553,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Hookline",
    "authors": [
     "Zekrenlight"
@@ -4192,7 +4565,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/hookline.png"
   },
   {
    "slug": "horizonmatica",
@@ -4200,6 +4574,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Horizonmatica",
    "authors": [
     "keksi2k"
@@ -4211,7 +4586,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/horizonmatica.svg"
   },
   {
    "slug": "hostilenetworks",
@@ -4219,6 +4595,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Hostile Neural Networks",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -4231,7 +4608,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/hostilenetworks.png"
   },
   {
    "slug": "iceandfire",
@@ -4239,6 +4617,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Ice and Fire: Fire Dragon",
    "authors": [
     "IAFEnvoy",
@@ -4253,7 +4632,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/iceandfire.svg"
   },
   {
    "slug": "imfast",
@@ -4261,6 +4641,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "I'm Fast",
    "authors": [
     "Gabriel Hiss",
@@ -4273,7 +4654,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/imfast.webp"
   },
   {
    "slug": "incontrol",
@@ -4281,6 +4663,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "InControl!",
    "authors": [
     "McJty",
@@ -4293,7 +4676,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/incontrol.svg"
   },
   {
    "slug": "industrialforegoing",
@@ -4301,6 +4685,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Industrial Foregoing",
    "authors": [
     "Buuz135",
@@ -4313,7 +4698,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/industrialforegoing.webp"
   },
   {
    "slug": "industrialforegoingsouls",
@@ -4321,6 +4707,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Industrial Foregoing: Souls",
    "authors": [
     "Buuz135",
@@ -4333,7 +4720,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/industrialforegoingsouls.webp"
   },
   {
    "slug": "industrialization_overdrive",
@@ -4341,6 +4729,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Industrialization Overdrive",
    "authors": [
     "White_Phantom",
@@ -4353,7 +4742,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/industrialization_overdrive.png"
   },
   {
    "slug": "integratedcrafting",
@@ -4361,6 +4751,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Integrated Crafting",
    "authors": [
     "rubensworks (aka kroeser)",
@@ -4373,7 +4764,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/integratedcrafting.webp"
   },
   {
    "slug": "integrateddynamics",
@@ -4381,6 +4773,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Integrated Dynamics",
    "authors": [
     "rubensworks (aka kroeser)",
@@ -4393,7 +4786,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/integrateddynamics.png"
   },
   {
    "slug": "integratedtunnels",
@@ -4401,6 +4795,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Integrated Tunnels",
    "authors": [
     "rubensworks (aka kroeser)",
@@ -4413,7 +4808,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/integratedtunnels.webp"
   },
   {
    "slug": "inventory_blur",
@@ -4421,6 +4817,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Inventory Blur",
    "authors": [
     "Enchanted-Games",
@@ -4433,7 +4830,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/inventory_blur.webp"
   },
   {
    "slug": "invisibleframes",
@@ -4441,6 +4839,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "invisibleframes",
    "authors": [],
    "summary": "invisibleframes — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -4450,7 +4849,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/invisibleframes.webp"
   },
   {
    "slug": "invmove",
@@ -4458,6 +4858,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "InvMove",
    "authors": [
     "PieKing1215",
@@ -4470,7 +4871,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/invmove.png"
   },
   {
    "slug": "iron-furnaces-arismoko",
@@ -4478,6 +4880,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Iron Furnaces",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -4493,7 +4896,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/iron-furnaces-arismoko.png"
   },
   {
    "slug": "ironchest-1s3kg5b7",
@@ -4501,6 +4905,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Iron Chests",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -4515,7 +4920,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ironchest-1s3kg5b7.png"
   },
   {
    "slug": "ironfurnaces",
@@ -4523,6 +4929,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Iron Furnaces",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -4538,7 +4945,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ironfurnaces.png"
   },
   {
    "slug": "ironjetpacks",
@@ -4546,6 +4954,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Iron Jetpacks",
    "authors": [
     "BlakeBr0 (upstream)",
@@ -4558,7 +4967,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ironjetpacks.webp"
   },
   {
    "slug": "item_scroller",
@@ -4566,6 +4976,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Item Scroller for Horizon",
    "authors": [
     "caskh"
@@ -4577,7 +4988,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/item_scroller.svg"
   },
   {
    "slug": "itemtooltip",
@@ -4585,6 +4997,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Item Tooltip+",
    "authors": [
     "Jorungandr"
@@ -4596,7 +5009,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/itemtooltip.svg"
   },
   {
    "slug": "jade",
@@ -4604,6 +5018,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Jade",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -4617,7 +5032,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/jade.png"
   },
   {
    "slug": "jade-arismoko",
@@ -4625,6 +5041,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Jade",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -4638,7 +5055,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/jade-arismoko.png"
   },
   {
    "slug": "jade_horizon",
@@ -4646,6 +5064,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Jade for Horizon",
    "authors": [
     "Pierddev"
@@ -4657,7 +5076,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/jade_horizon.svg"
   },
   {
    "slug": "jei",
@@ -4665,6 +5085,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "JEI",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -4677,7 +5098,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/jei.png"
   },
   {
    "slug": "jellyfish",
@@ -4685,6 +5107,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Jellyfish",
    "authors": [
     "EAnathos"
@@ -4696,7 +5119,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/jellyfish.png"
   },
   {
    "slug": "jrftl",
@@ -4704,6 +5128,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Just Another Rotten Flesh to Leather",
    "authors": [
     "Alexander Daum",
@@ -4716,7 +5141,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/jrftl.png"
   },
   {
    "slug": "justdirethings",
@@ -4724,6 +5150,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Just Dire Things",
    "authors": [
     "Direwolf20"
@@ -4735,7 +5162,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/justdirethings.webp"
   },
   {
    "slug": "karak_house",
@@ -4743,6 +5171,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Karak Tea",
    "authors": [
     "Kian Konrad Tajbakhsh"
@@ -4754,7 +5183,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/karak_house.svg"
   },
   {
    "slug": "keystrokes",
@@ -4762,6 +5192,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Keystrokes",
    "authors": [
     "Horizon"
@@ -4773,7 +5204,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/keystrokes.webp"
   },
   {
    "slug": "kidmode",
@@ -4781,6 +5213,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Kid Mode",
    "authors": [
     "veinmine"
@@ -4792,7 +5225,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/kidmode.svg"
   },
   {
    "slug": "kotost_aura",
@@ -4800,6 +5234,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Kotost Aura",
    "authors": [
     "Kotost Games"
@@ -4811,7 +5246,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/kotost_aura.svg"
   },
   {
    "slug": "kotost_gems",
@@ -4819,6 +5255,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Kotost Gems",
    "authors": [
     "Kotost Games"
@@ -4830,7 +5267,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/kotost_gems.svg"
   },
   {
    "slug": "kotost_mage_items",
@@ -4838,6 +5276,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Kotost Mage Items",
    "authors": [
     "Kotost Games"
@@ -4849,7 +5288,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/kotost_mage_items.svg"
   },
   {
    "slug": "ladybugs",
@@ -4857,6 +5297,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Ladybugs",
    "authors": [
     "EAnathos"
@@ -4868,7 +5309,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ladybugs.png"
   },
   {
    "slug": "laserbridges",
@@ -4876,6 +5318,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Laser Bridges & Doors",
    "authors": [
     "Mars (upstream)",
@@ -4888,7 +5331,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/laserbridges.gif"
   },
   {
    "slug": "laserio",
@@ -4896,6 +5340,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "LaserIO",
    "authors": [
     "Direwolf20",
@@ -4909,7 +5354,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/laserio.svg"
   },
   {
    "slug": "learnordie",
@@ -4917,6 +5363,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Learn or Die (Horizon port)",
    "authors": [
     "Laren (original Learn or Die)",
@@ -4929,7 +5376,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/learnordie.svg"
   },
   {
    "slug": "lete114_chop_pop",
@@ -4937,6 +5385,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "ChopPop",
    "authors": [
     "lete114"
@@ -4948,7 +5397,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/lete114_chop_pop.png"
   },
   {
    "slug": "lete114_leaf_pop",
@@ -4956,6 +5406,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "LeafPop",
    "authors": [
     "lete114"
@@ -4967,7 +5418,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/lete114_leaf_pop.png"
   },
   {
    "slug": "little_big_redstone",
@@ -4975,6 +5427,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Little Big Redstone",
    "authors": [
     "Swedz",
@@ -4987,7 +5440,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/little_big_redstone.png"
   },
   {
    "slug": "living_camera",
@@ -4995,6 +5449,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Living Camera",
    "authors": [
     "selfmonoraque5"
@@ -5006,7 +5461,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/living_camera.svg"
   },
   {
    "slug": "living_hands",
@@ -5014,6 +5470,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Living Hands",
    "authors": [
     "selfmonoraque5"
@@ -5025,7 +5482,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/living_hands.svg"
   },
   {
    "slug": "macaws-trapdoors",
@@ -5033,6 +5491,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Macaw's Trapdoors",
    "authors": [
     "Sketch Macaw",
@@ -5046,7 +5505,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/macaws-trapdoors.png"
   },
   {
    "slug": "macro_keys",
@@ -5054,6 +5514,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Macro Keys",
    "authors": [
     "selfmonoraque5"
@@ -5065,7 +5526,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/macro_keys.svg"
   },
   {
    "slug": "magma_golem",
@@ -5073,6 +5535,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Magma Golem",
    "authors": [
     "EAnathos"
@@ -5084,7 +5547,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/magma_golem.png"
   },
   {
    "slug": "map_preview",
@@ -5092,6 +5556,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Map Preview",
    "authors": [
     "selfmonoraque5",
@@ -5104,7 +5569,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/map_preview.svg"
   },
   {
    "slug": "mcaccel",
@@ -5112,6 +5578,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Minecraft Accelerated",
    "authors": [],
    "summary": "Shears carve faces into pumpkins (Minecraft Accelerated 1.0.0 by mari, CC0-1.0)",
@@ -5121,7 +5588,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mcaccel.svg"
   },
   {
    "slug": "mcwdoors",
@@ -5129,6 +5597,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Macaw's Doors",
    "authors": [
     "Sketch Macaw",
@@ -5141,7 +5610,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mcwdoors.webp"
   },
   {
    "slug": "mcwfences",
@@ -5149,6 +5619,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Macaw's Fences and Walls",
    "authors": [
     "Sketch Macaw",
@@ -5161,7 +5632,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mcwfences.webp"
   },
   {
    "slug": "mcwpaths",
@@ -5169,6 +5641,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Macaw's Paths and Pavings",
    "authors": [],
    "summary": "mcwpaths — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -5178,7 +5651,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mcwpaths.webp"
   },
   {
    "slug": "mcwtrpdoors",
@@ -5186,6 +5660,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Macaw's Trapdoors",
    "authors": [
     "Sketch Macaw",
@@ -5198,7 +5673,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mcwtrpdoors.webp"
   },
   {
    "slug": "measurements",
@@ -5206,6 +5682,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Measurements",
    "authors": [
     "Mrbysco",
@@ -5218,7 +5695,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/measurements.png"
   },
   {
    "slug": "mekanism",
@@ -5226,6 +5704,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mekanism",
    "authors": [
     "Aidan C. Brady",
@@ -5238,7 +5717,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mekanism.webp"
   },
   {
    "slug": "mekanismcovers",
@@ -5246,6 +5726,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mekanism Covers",
    "authors": [
     "D4rkness_King",
@@ -5258,7 +5739,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mekanismcovers.webp"
   },
   {
    "slug": "mekanismgenerators",
@@ -5266,6 +5748,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mekanism: Generators",
    "authors": [
     "Aidan C. Brady",
@@ -5278,7 +5761,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mekanismgenerators.webp"
   },
   {
    "slug": "mekanismtools",
@@ -5286,6 +5770,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mekanism: Tools",
    "authors": [
     "Aidancbrady",
@@ -5302,7 +5787,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mekanismtools.webp"
   },
   {
    "slug": "mekmm",
@@ -5310,6 +5796,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mekanism: MoreMachine",
    "authors": [
     "lostmyself8",
@@ -5322,7 +5809,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mekmm.svg"
   },
   {
    "slug": "mifa",
@@ -5330,6 +5818,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "More Industrial Foregoing Addons",
    "authors": [
     "Christofmeg (upstream)",
@@ -5342,7 +5831,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mifa.png"
   },
   {
    "slug": "minecolonies",
@@ -5350,6 +5840,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "MineColonies",
    "authors": [
     "the Horizon porting campaign (derivative of LDT Team's MineColonies, GPL-3.0-only)"
@@ -5361,7 +5852,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/minecolonies.svg"
   },
   {
    "slug": "minelights",
@@ -5369,6 +5861,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "MineLights",
    "authors": [
     "MegaBytesMe"
@@ -5380,7 +5873,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/minelights.webp"
   },
   {
    "slug": "minimap_worldmap_waypoints_reworked",
@@ -5388,6 +5882,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Minimap, Worldmap and waypoints reworked",
    "authors": [
     "daniliammo",
@@ -5400,7 +5895,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/minimap_worldmap_waypoints_reworked.svg"
   },
   {
    "slug": "mininggadgets",
@@ -5408,6 +5904,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mining Gadgets",
    "authors": [
     "Direwolf20",
@@ -5421,7 +5918,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mininggadgets.svg"
   },
   {
    "slug": "modern_industrialization",
@@ -5429,6 +5927,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Modern Industrialization",
    "authors": [
     "Azercoco",
@@ -5442,7 +5941,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/modern_industrialization.webp"
   },
   {
    "slug": "moderndynamics",
@@ -5450,6 +5950,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Modern Dynamics",
    "authors": [
     "Technici4n",
@@ -5462,7 +5963,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/moderndynamics.webp"
   },
   {
    "slug": "modernmarkings",
@@ -5470,6 +5972,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Modern Markings",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -5484,7 +5987,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/modernmarkings.png"
   },
   {
    "slug": "modularrouters",
@@ -5492,6 +5996,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Modular Routers",
    "authors": [
     "Des Herriott",
@@ -5504,7 +6009,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/modularrouters.webp"
   },
   {
    "slug": "more_chat_history",
@@ -5512,6 +6018,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Chat Memory and History",
    "authors": [
     "ZiQu-dev"
@@ -5523,7 +6030,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/more_chat_history.svg"
   },
   {
    "slug": "moredragoneggs",
@@ -5531,6 +6039,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "More Dragon Eggs",
    "authors": [
     "Darkere",
@@ -5543,7 +6052,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/moredragoneggs.svg"
   },
   {
    "slug": "morered",
@@ -5551,6 +6061,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "More Red",
    "authors": [
     "Commoble (upstream)",
@@ -5563,7 +6074,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/morered.webp"
   },
   {
    "slug": "mouse-wheelie",
@@ -5571,6 +6083,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Mouse Wheelie",
    "authors": [
     "Siphalor",
@@ -5583,7 +6096,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mouse-wheelie.png"
   },
   {
    "slug": "mousewheelie",
@@ -5591,6 +6105,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "mousewheelie",
    "authors": [],
    "summary": "mousewheelie — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -5600,7 +6115,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mousewheelie.svg"
   },
   {
    "slug": "mvs",
@@ -5608,6 +6124,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "MoogsVoyagerStructures",
    "authors": [],
    "summary": "mvs — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -5617,7 +6134,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mvs.svg"
   },
   {
    "slug": "mysticalagradditions",
@@ -5625,6 +6143,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mystical Agradditions",
    "authors": [
     "BlakeBr0",
@@ -5637,7 +6156,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mysticalagradditions.webp"
   },
   {
    "slug": "mysticalagriculture",
@@ -5645,6 +6165,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mystical Agriculture",
    "authors": [
     "BlakeBr0",
@@ -5657,7 +6178,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mysticalagriculture.webp"
   },
   {
    "slug": "mythic-upgrades",
@@ -5665,6 +6187,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Mythic Upgrades",
    "authors": [
     "TriQue",
@@ -5678,7 +6201,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mythic-upgrades.png"
   },
   {
    "slug": "mythicupgrades",
@@ -5686,6 +6210,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Mythic Upgrades",
    "authors": [
     "TriQue"
@@ -5697,7 +6222,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/mythicupgrades.png"
   },
   {
    "slug": "naturesaura",
@@ -5705,6 +6231,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Nature's Aura",
    "authors": [
     "Ellpeck",
@@ -5717,7 +6244,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/naturesaura.png"
   },
   {
    "slug": "neovitae",
@@ -5725,6 +6253,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Neo Vitae",
    "authors": [
     "Saereth",
@@ -5738,7 +6267,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/neovitae.webp"
   },
   {
    "slug": "netfeez_aurora_lights",
@@ -5746,6 +6276,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Aurora Lights",
    "authors": [
     "NetFeez"
@@ -5757,7 +6288,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/netfeez_aurora_lights.svg"
   },
   {
    "slug": "nethersdelight",
@@ -5765,6 +6297,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Nether's Delight",
    "authors": [
     "RaymondBlaze",
@@ -5779,7 +6312,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/nethersdelight.png"
   },
   {
    "slug": "netherstarrecipe",
@@ -5787,6 +6321,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Nether Star Crafting",
    "authors": [
     "Mya"
@@ -5798,7 +6333,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/netherstarrecipe.svg"
   },
   {
    "slug": "obsidianequipmentrework",
@@ -5806,6 +6342,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "obsidianequipmentrework",
    "authors": [],
    "summary": "obsidianequipmentrework — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -5815,7 +6352,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/obsidianequipmentrework.svg"
   },
   {
    "slug": "occultism",
@@ -5823,6 +6361,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Occultism",
    "authors": [
     "klikli-dev",
@@ -5835,7 +6374,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/occultism.webp"
   },
   {
    "slug": "occultism_horizon",
@@ -5843,6 +6383,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Occultism",
    "authors": [
     "KliKli (https://github.com/klikli-dev), Occultism's creator",
@@ -5855,7 +6396,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/occultism_horizon.webp"
   },
   {
    "slug": "oceansdelight",
@@ -5863,6 +6405,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Ocean's Delight",
    "authors": [
     "Scouter"
@@ -5874,7 +6417,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/oceansdelight.png"
   },
   {
    "slug": "oritech",
@@ -5882,6 +6426,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Oritech",
    "authors": [
     "Rearth",
@@ -5894,7 +6439,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/oritech.webp"
   },
   {
    "slug": "phasmids",
@@ -5902,6 +6448,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Phasmids",
    "authors": [
     "EAnathos"
@@ -5913,7 +6460,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/phasmids.png"
   },
   {
    "slug": "ping-wheel",
@@ -5921,6 +6469,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Ping Wheel",
    "authors": [
     "Luken",
@@ -5934,7 +6483,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ping-wheel.png"
   },
   {
    "slug": "pipes",
@@ -5942,6 +6492,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Classic Pipes",
    "authors": [
     "sofia-gros"
@@ -5953,7 +6504,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/pipes.png"
   },
   {
    "slug": "plutolib",
@@ -5961,6 +6513,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "PlutoLib",
    "authors": [],
    "summary": "plutolib — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -5970,7 +6523,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/plutolib.png"
   },
   {
    "slug": "pneumaticcraft",
@@ -5978,6 +6532,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "PneumaticCraft: Repressurized",
    "authors": [
     "TeamPneumatic",
@@ -5990,7 +6545,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/pneumaticcraft.png"
   },
   {
    "slug": "pocketstorage",
@@ -5998,6 +6554,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Pocket Storage",
    "authors": [
     "Flanks255",
@@ -6010,7 +6567,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/pocketstorage.webp"
   },
   {
    "slug": "powah",
@@ -6018,6 +6576,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Powah",
    "authors": [
     "owmii",
@@ -6031,7 +6590,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/powah.webp"
   },
   {
    "slug": "preferredgamerules",
@@ -6039,6 +6599,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "preferredgamerules",
    "authors": [],
    "summary": "preferredgamerules — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6048,7 +6609,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/preferredgamerules.svg"
   },
   {
    "slug": "projecte",
@@ -6056,6 +6618,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "ProjectE for Horizon (assets)",
    "authors": [
     "Arthur Black"
@@ -6067,7 +6630,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/projecte.webp"
   },
   {
    "slug": "pvp_music",
@@ -6075,6 +6639,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "PVP Music",
    "authors": [
     "sparticle"
@@ -6086,7 +6651,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/pvp_music.webp"
   },
   {
    "slug": "quarryplus",
@@ -6094,6 +6660,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "QuarryPlus",
    "authors": [
     "Kotori316",
@@ -6106,7 +6673,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/quarryplus.svg"
   },
   {
    "slug": "radiantgear",
@@ -6114,6 +6682,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "radiantgear",
    "authors": [],
    "summary": "radiantgear — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6123,7 +6692,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/radiantgear.svg"
   },
   {
    "slug": "rangedpumps",
@@ -6131,6 +6701,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Ranged Pumps",
    "authors": [
     "Refined Mods",
@@ -6143,7 +6714,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rangedpumps.png"
   },
   {
    "slug": "redstonepen",
@@ -6151,6 +6723,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Redstone Pen",
    "authors": [
     "Stefan Wilhelm (wile)",
@@ -6163,7 +6736,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/redstonepen.png"
   },
   {
    "slug": "refinedstorage",
@@ -6171,6 +6745,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Refined Storage",
    "authors": [
     "Refined Mods",
@@ -6183,7 +6758,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/refinedstorage.webp"
   },
   {
    "slug": "refinedstorage_quartz_arsenal",
@@ -6191,6 +6767,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Refined Storage - Quartz Arsenal",
    "authors": [
     "Refined Mods",
@@ -6203,7 +6780,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/refinedstorage_quartz_arsenal.webp"
   },
   {
    "slug": "refinedtypes",
@@ -6211,6 +6789,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Refined Types",
    "authors": [
     "Starforcraft",
@@ -6223,7 +6802,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/refinedtypes.webp"
   },
   {
    "slug": "regions_unexplored",
@@ -6231,6 +6811,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Regions Unexplored",
    "authors": [],
    "summary": "regions_unexplored — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6240,7 +6821,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/regions_unexplored.webp"
   },
   {
    "slug": "repeatable_trial_vaults",
@@ -6248,6 +6830,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Repeatable Trial Vaults",
    "authors": [
     "Buuz135 (upstream)",
@@ -6260,7 +6843,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/repeatable_trial_vaults.webp"
   },
   {
    "slug": "repurposed_structures",
@@ -6268,6 +6852,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Repurposed Structures (Outposts and Witch Huts)",
    "authors": [
     "TelepathicGrunt (original mod)",
@@ -6280,7 +6865,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/repurposed_structures.svg"
   },
   {
    "slug": "respectmytrims",
@@ -6288,6 +6874,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Respect My Trims",
    "authors": [],
    "summary": "respectmytrims — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6297,7 +6884,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/respectmytrims.png"
   },
   {
    "slug": "restrictions",
@@ -6305,6 +6893,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Restrictions",
    "authors": [
     "McJty",
@@ -6317,7 +6906,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/restrictions.webp"
   },
   {
    "slug": "rftoolsbase",
@@ -6325,6 +6915,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "RFToolsBase",
    "authors": [
     "McJty",
@@ -6337,7 +6928,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rftoolsbase.svg"
   },
   {
    "slug": "rftoolsbuilder",
@@ -6345,6 +6937,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "RFTools Builder",
    "authors": [
     "McJty"
@@ -6356,7 +6949,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rftoolsbuilder.webp"
   },
   {
    "slug": "rftoolspower",
@@ -6364,6 +6958,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "RFTools Power",
    "authors": [
     "McJty",
@@ -6376,7 +6971,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rftoolspower.webp"
   },
   {
    "slug": "rftoolsstorage",
@@ -6384,6 +6980,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "RFTools Storage",
    "authors": [
     "McJty"
@@ -6395,7 +6992,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rftoolsstorage.webp"
   },
   {
    "slug": "rftoolsutility",
@@ -6403,6 +7001,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "RFTools Utility",
    "authors": [
     "McJty",
@@ -6415,7 +7014,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rftoolsutility.webp"
   },
   {
    "slug": "right_click_crops",
@@ -6423,6 +7023,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Right-Click Crops",
    "authors": [
     "AyanoKaito"
@@ -6434,7 +7035,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/right_click_crops.svg"
   },
   {
    "slug": "rightclickharvest",
@@ -6442,6 +7044,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "rightclickharvest",
    "authors": [],
    "summary": "rightclickharvest — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6451,7 +7054,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rightclickharvest.webp"
   },
   {
    "slug": "rootsclassic",
@@ -6459,6 +7063,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Roots Classic",
    "authors": [
     "Elucent",
@@ -6473,7 +7078,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rootsclassic.svg"
   },
   {
    "slug": "rreturn",
@@ -6481,6 +7087,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "RReturn",
    "authors": [
     "Reset171"
@@ -6492,7 +7099,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/rreturn.svg"
   },
   {
    "slug": "safespawn",
@@ -6500,6 +7108,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "safespawn",
    "authors": [],
    "summary": "safespawn — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6509,7 +7118,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/safespawn.webp"
   },
   {
    "slug": "salvage",
@@ -6517,6 +7127,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Salvage",
    "authors": [
     "CGRLabs"
@@ -6528,7 +7139,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/salvage.png"
   },
   {
    "slug": "scorpions",
@@ -6536,6 +7148,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Scorpions",
    "authors": [
     "EAnathos"
@@ -6547,7 +7160,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/scorpions.png"
   },
   {
    "slug": "seagulls",
@@ -6555,6 +7169,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Seagulls",
    "authors": [
     "EAnathos"
@@ -6566,7 +7181,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/seagulls.png"
   },
   {
    "slug": "securecrops",
@@ -6574,6 +7190,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "securecrops",
    "authors": [],
    "summary": "securecrops — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6583,7 +7200,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/securecrops.svg"
   },
   {
    "slug": "securitycraft",
@@ -6591,6 +7209,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "SecurityCraft",
    "authors": [
     "Geforce, bl4ckscor3, Redstone_Dubstep, and ChainmailPickaxe",
@@ -6603,7 +7222,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/securitycraft.png"
   },
   {
    "slug": "server_flags",
@@ -6611,6 +7231,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Server Flags",
    "authors": [
     "selfmonoraque5"
@@ -6622,7 +7243,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/server_flags.svg"
   },
   {
    "slug": "sfm",
@@ -6630,6 +7252,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Super Factory Manager",
    "authors": [
     "TeamDman",
@@ -6642,7 +7265,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sfm.webp"
   },
   {
    "slug": "shoulder-surfing-reloaded",
@@ -6650,6 +7274,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Shoulder Surfing Reloaded",
    "authors": [
     "Exopandora",
@@ -6677,7 +7302,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/shoulder-surfing-reloaded.png"
   },
   {
    "slug": "silentgear",
@@ -6685,6 +7311,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Silent Gear",
    "authors": [
     "SilentChaos512 (upstream)",
@@ -6697,7 +7324,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/silentgear.png"
   },
   {
    "slug": "silentgems",
@@ -6705,6 +7333,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Silent's Gems",
    "authors": [
     "SilentChaos512"
@@ -6716,7 +7345,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/silentgems.png"
   },
   {
    "slug": "silents-gems",
@@ -6724,6 +7354,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Silent's Gems",
    "authors": [
     "SilentChaos512",
@@ -6736,7 +7367,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/silents-gems.png"
   },
   {
    "slug": "silk_spawners",
@@ -6744,6 +7376,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Silk Spawners",
    "authors": [
     "verdanelf"
@@ -6755,7 +7388,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/silk_spawners.png"
   },
   {
    "slug": "simplebackups",
@@ -6763,6 +7397,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Simple Backups",
    "authors": [
     "ChaoticTrials",
@@ -6775,7 +7410,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/simplebackups.webp"
   },
   {
    "slug": "simply-light",
@@ -6783,6 +7419,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Simply Light",
    "authors": [
     "Flanks255",
@@ -6795,7 +7432,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/simply-light.png"
   },
   {
    "slug": "simplylight",
@@ -6803,6 +7441,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Simply Light",
    "authors": [
     "Flanks255 (upstream)",
@@ -6815,7 +7454,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/simplylight.webp"
   },
   {
    "slug": "skins_3d",
@@ -6823,6 +7463,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "3D Skins",
    "authors": [
     "_idom_"
@@ -6834,7 +7475,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/skins_3d.webp"
   },
   {
    "slug": "skinsrestorer",
@@ -6842,6 +7484,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "SkinsRestorer",
    "authors": [
     "cakePhone"
@@ -6853,7 +7496,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/skinsrestorer.webp"
   },
   {
    "slug": "smwyg",
@@ -6861,6 +7505,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "smwyg",
    "authors": [],
    "summary": "smwyg — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6870,7 +7515,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/smwyg.svg"
   },
   {
    "slug": "solcarrot",
@@ -6878,6 +7524,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Spice of Life: Carrot Edition",
    "authors": [
     "Cazsius",
@@ -6890,7 +7537,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/solcarrot.svg"
   },
   {
    "slug": "sootychimneys",
@@ -6898,6 +7546,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "sootychimneys",
    "authors": [],
    "summary": "sootychimneys — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -6907,7 +7556,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sootychimneys.svg"
   },
   {
    "slug": "sophisticated-backpacks-and-storage",
@@ -6915,6 +7565,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Sophisticated Backpacks and Storage",
    "authors": [
     "P3pp3rF1y",
@@ -6929,7 +7580,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sophisticated-backpacks-and-storage.png"
   },
   {
    "slug": "sophisticatedcore",
@@ -6937,6 +7589,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Sophisticated Backpacks and Storage",
    "authors": [
     "P3pp3rF1y",
@@ -6950,7 +7603,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sophisticatedcore.svg"
   },
   {
    "slug": "sound_physics_remastered",
@@ -6958,6 +7612,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "sound_physics_remastered",
    "authors": [
     "henkelmax",
@@ -6970,7 +7625,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sound_physics_remastered.svg"
   },
   {
    "slug": "speedometer",
@@ -6978,6 +7634,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Speedometer",
    "authors": [
     "abuzar310"
@@ -6989,7 +7646,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/speedometer.png"
   },
   {
    "slug": "spelunkery",
@@ -6997,6 +7655,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Spelunkery",
    "authors": [
     "Ordana",
@@ -7010,7 +7669,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/spelunkery.png"
   },
   {
    "slug": "spider_man",
@@ -7018,6 +7678,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Spider-Man",
    "authors": [
     "wyddy7"
@@ -7029,7 +7690,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/spider_man.svg"
   },
   {
    "slug": "sporelins",
@@ -7037,6 +7699,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Sporelins",
    "authors": [
     "EAnathos"
@@ -7048,7 +7711,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sporelins.png"
   },
   {
    "slug": "statuseffectbars",
@@ -7056,6 +7720,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "statuseffectbars",
    "authors": [
     "A5b84",
@@ -7068,7 +7733,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/statuseffectbars.svg"
   },
   {
    "slug": "stellarsky",
@@ -7076,6 +7742,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Stellarsky",
    "authors": [
     "sofia-gros"
@@ -7087,7 +7754,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/stellarsky.png"
   },
   {
    "slug": "stepcrafter",
@@ -7095,6 +7763,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Step Crafter",
    "authors": [
     "Ultramega",
@@ -7107,7 +7776,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/stepcrafter.webp"
   },
   {
    "slug": "storagedelight",
@@ -7115,6 +7785,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Storage Delight",
    "authors": [
     "Axperty",
@@ -7127,7 +7798,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/storagedelight.gif"
   },
   {
    "slug": "storagedrawers",
@@ -7135,6 +7807,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Storage Drawers",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -7148,7 +7821,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/storagedrawers.png"
   },
   {
    "slug": "storm_spirits",
@@ -7156,6 +7830,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Storm Spirits",
    "authors": [
     "EAnathos"
@@ -7167,7 +7842,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/storm_spirits.png"
   },
   {
    "slug": "strangely_charming",
@@ -7175,6 +7851,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Strangely Charming",
    "authors": [],
    "summary": "strangely_charming — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -7184,7 +7861,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/strangely_charming.png"
   },
   {
    "slug": "subsense",
@@ -7192,6 +7870,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "SubSens",
    "authors": [
     "cakePhone",
@@ -7204,7 +7883,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/subsense.webp"
   },
   {
    "slug": "sunnyevolution",
@@ -7212,6 +7892,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Sunny Evolution",
    "authors": [
     "Joeypc6",
@@ -7224,7 +7905,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sunnyevolution.png"
   },
   {
    "slug": "sunnylyrics",
@@ -7232,6 +7914,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Sunny Lyrics",
    "authors": [
     "Joeypc6"
@@ -7243,7 +7926,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sunnylyrics.png"
   },
   {
    "slug": "sunrise_creative_editor",
@@ -7251,6 +7935,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Sunrise Creative Editor",
    "authors": [],
    "summary": "sunrise_creative_editor — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -7260,7 +7945,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sunrise_creative_editor.png"
   },
   {
    "slug": "sunrise_zoom",
@@ -7268,6 +7954,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Sunrise Zoom",
    "authors": [
     "EAnathos"
@@ -7279,7 +7966,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sunrise_zoom.png"
   },
   {
    "slug": "supercapes",
@@ -7287,6 +7975,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "SuperCapes",
    "authors": [
     "Zekrenlight"
@@ -7298,7 +7987,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/supercapes.png"
   },
   {
    "slug": "sushigocrafting",
@@ -7306,6 +7996,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Sushi Go Crafting",
    "authors": [
     "Buuz135",
@@ -7318,7 +8009,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/sushigocrafting.webp"
   },
   {
    "slug": "tconstruct",
@@ -7326,6 +8018,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Tinkers' Construct",
    "authors": [
     "Sunrise port: Joeypc6",
@@ -7341,7 +8034,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/tconstruct.png"
   },
   {
    "slug": "techreborn",
@@ -7349,6 +8043,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Tech Reborn",
    "authors": [
     "Team Reborn",
@@ -7363,7 +8058,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/techreborn.webp"
   },
   {
    "slug": "theurgy",
@@ -7371,6 +8067,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Theurgy",
    "authors": [
     "klikli-dev (upstream)",
@@ -7383,7 +8080,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/theurgy.png"
   },
   {
    "slug": "things",
@@ -7391,6 +8089,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Things",
    "authors": [
     "glisco",
@@ -7404,7 +8103,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/things.png"
   },
   {
    "slug": "tiab",
@@ -7412,6 +8112,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Time in a Bottle",
    "authors": [
     "RealMangoRage",
@@ -7424,7 +8125,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/tiab.png"
   },
   {
    "slug": "timeformatter",
@@ -7432,6 +8134,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Time Formatter",
    "authors": [
     "M3z0id",
@@ -7444,7 +8147,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/timeformatter.webp"
   },
   {
    "slug": "tokimis-toolshed",
@@ -7452,6 +8156,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Tokimi's Toolshed",
    "authors": [
     "Tokimi",
@@ -7465,7 +8170,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/tokimis-toolshed.png"
   },
   {
    "slug": "tokimistoolshed",
@@ -7473,6 +8179,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Tokimi's Toolshed",
    "authors": [],
    "summary": "Hammers, excavators, scythes, clippers, lumber axes, copper buckets, trowel, chisels, abacus (Tokimi's Toolshed 1.8 by Cozy Studios)",
@@ -7482,7 +8189,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/tokimistoolshed.webp"
   },
   {
    "slug": "toms-simple-storage",
@@ -7490,6 +8198,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Tom's Simple Storage",
    "authors": [
     "tom5454",
@@ -7503,7 +8212,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/toms-simple-storage.png"
   },
   {
    "slug": "toms_storage",
@@ -7511,6 +8221,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Tom's Simple Storage",
    "authors": [
     "tom5454"
@@ -7522,7 +8233,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/toms_storage.svg"
   },
   {
    "slug": "toocheap",
@@ -7530,6 +8242,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "toocheap",
    "authors": [],
    "summary": "toocheap — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -7539,7 +8252,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/toocheap.svg"
   },
   {
    "slug": "toolbelt",
@@ -7547,6 +8261,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Tool Belt",
    "authors": [
     "David Quintana",
@@ -7559,7 +8274,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/toolbelt.svg"
   },
   {
    "slug": "torchmaster",
@@ -7567,6 +8283,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Torchmaster",
    "authors": [
     "Xalcon",
@@ -7579,7 +8296,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/torchmaster.png"
   },
   {
    "slug": "toucan",
@@ -7587,6 +8305,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Toucan",
    "authors": [
     "EAnathos"
@@ -7598,7 +8317,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/toucan.png"
   },
   {
    "slug": "trailgrid_maps",
@@ -7606,6 +8326,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Kadir's Map",
    "authors": [
     "Kadir (maintainer)"
@@ -7617,7 +8338,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/trailgrid_maps.svg"
   },
   {
    "slug": "transfer_labels",
@@ -7625,6 +8347,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Transfer Labels",
    "authors": [
     "Buuz135",
@@ -7637,7 +8360,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/transfer_labels.webp"
   },
   {
    "slug": "travelers-titles",
@@ -7645,6 +8369,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Traveler's Titles",
    "authors": [
     "YUNGNICKYOUNG",
@@ -7657,7 +8382,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/travelers-titles.png"
   },
   {
    "slug": "trinketlantern",
@@ -7665,6 +8391,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Wearable lanterns",
    "authors": [],
    "summary": "trinketlantern — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -7674,7 +8401,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/trinketlantern.png"
   },
   {
    "slug": "trinkets",
@@ -7682,6 +8410,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Trinkets",
    "authors": [
     "Emi",
@@ -7696,7 +8425,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/trinkets.png"
   },
   {
    "slug": "twilightforest",
@@ -7704,6 +8434,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "The Twilight Forest",
    "authors": [
     "Benimatic (Ben Mazur) and the Twilight Forest contributors",
@@ -7716,7 +8447,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/twilightforest.svg"
   },
   {
    "slug": "twinsession",
@@ -7724,6 +8456,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "twinsession",
    "authors": [
     "TheMisterFish",
@@ -7736,7 +8469,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/twinsession.webp"
   },
   {
    "slug": "ukus_armor_hud",
@@ -7744,6 +8478,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "ukus_armor_hud",
    "authors": [
     "uku3lig",
@@ -7756,7 +8491,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ukus_armor_hud.svg"
   },
   {
    "slug": "undergarden",
@@ -7764,6 +8500,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "The Undergarden",
    "authors": [
     "quek",
@@ -7776,7 +8513,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/undergarden.webp"
   },
   {
    "slug": "universal-bone-meal",
@@ -7784,6 +8522,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Universal Bone Meal",
    "authors": [
     "Fuzs",
@@ -7796,7 +8535,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/universal-bone-meal.png"
   },
   {
    "slug": "universal-graves",
@@ -7804,6 +8544,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Universal Graves",
    "authors": [
     "Patbox",
@@ -7816,7 +8557,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/universal-graves.png"
   },
   {
    "slug": "universal_viewer",
@@ -7824,6 +8566,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Universal Viewer",
    "authors": [
     "Aiken1609"
@@ -7835,7 +8578,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/universal_viewer.png"
   },
   {
    "slug": "universalbonemeal",
@@ -7843,6 +8587,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "universalbonemeal",
    "authors": [],
    "summary": "universalbonemeal — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -7852,7 +8597,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/universalbonemeal.svg"
   },
   {
    "slug": "universalgraves",
@@ -7860,6 +8606,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "universalgraves",
    "authors": [],
    "summary": "universalgraves — 源码已收录，wasm32 AOT 编译未通过，等引擎适配。",
@@ -7869,7 +8616,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/universalgraves.svg"
   },
   {
    "slug": "universalgrid",
@@ -7877,6 +8625,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Universal Grid",
    "authors": [
     "Ultramega",
@@ -7889,7 +8638,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/universalgrid.png"
   },
   {
    "slug": "useful_stuff",
@@ -7897,6 +8647,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Useful Stuff",
    "authors": [
     "tjtjklra529"
@@ -7908,7 +8659,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/useful_stuff.png"
   },
   {
    "slug": "vanilla_bestiary",
@@ -7916,6 +8668,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Vanilla Bestiary",
    "authors": [
     "EAnathos"
@@ -7927,7 +8680,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vanilla_bestiary.png"
   },
   {
    "slug": "vastadventures",
@@ -7935,6 +8689,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Adventures",
    "authors": [
     "voltzz900"
@@ -7946,7 +8701,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastadventures.svg"
   },
   {
    "slug": "vastbackpacks",
@@ -7954,6 +8710,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Packs",
    "authors": [
     "voltzz900"
@@ -7965,7 +8722,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastbackpacks.svg"
   },
   {
    "slug": "vastcompressed",
@@ -7973,6 +8731,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Compressed",
    "authors": [
     "voltzz900"
@@ -7984,7 +8743,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastcompressed.svg"
   },
   {
    "slug": "vastdepths",
@@ -7992,6 +8752,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Depths",
    "authors": [
     "voltzz900"
@@ -8003,7 +8764,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastdepths.svg"
   },
   {
    "slug": "vastenchanting",
@@ -8011,6 +8773,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Enchanting",
    "authors": [
     "voltzz900"
@@ -8022,7 +8785,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastenchanting.svg"
   },
   {
    "slug": "vastores",
@@ -8030,6 +8794,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Ores",
    "authors": [
     "voltzz900"
@@ -8041,7 +8806,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastores.svg"
   },
   {
    "slug": "vastpacks",
@@ -8049,6 +8815,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Packs (content)",
    "authors": [
     "voltzz900"
@@ -8060,7 +8827,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastpacks.svg"
   },
   {
    "slug": "vastrifts",
@@ -8068,6 +8836,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Rifts",
    "authors": [
     "voltzz900"
@@ -8079,7 +8848,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastrifts.svg"
   },
   {
    "slug": "vastspawners",
@@ -8087,6 +8857,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Spawners",
    "authors": [
     "voltzz900"
@@ -8098,7 +8869,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastspawners.svg"
   },
   {
    "slug": "vaststar",
@@ -8106,6 +8878,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Star",
    "authors": [
     "voltzz900"
@@ -8117,7 +8890,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vaststar.svg"
   },
   {
    "slug": "vasttweaks",
@@ -8125,6 +8899,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Tweaks",
    "authors": [
     "voltzz900"
@@ -8136,7 +8911,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vasttweaks.svg"
   },
   {
    "slug": "vastunify",
@@ -8144,6 +8920,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Vast Unify",
    "authors": [
     "voltzz900"
@@ -8155,7 +8932,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vastunify.svg"
   },
   {
    "slug": "veinsweep",
@@ -8163,6 +8941,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "VeinSweep",
    "authors": [
     "ChangGengCN"
@@ -8174,7 +8953,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/veinsweep.svg"
   },
   {
    "slug": "villagefolk",
@@ -8182,6 +8962,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Villagefolk",
    "authors": [
     "EAnathos"
@@ -8193,7 +8974,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/villagefolk.svg"
   },
   {
    "slug": "vmp_fabric",
@@ -8201,6 +8983,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "vmp_fabric",
    "authors": [
     "ishland",
@@ -8213,7 +8996,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vmp_fabric.svg"
   },
   {
    "slug": "voice_chat",
@@ -8221,6 +9005,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Voice Chat",
    "authors": [
     "JKearnsl"
@@ -8232,7 +9017,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/voice_chat.svg"
   },
   {
    "slug": "voltz",
@@ -8240,6 +9026,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Voltz Core",
    "authors": [
     "Arthur Black"
@@ -8251,7 +9038,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/voltz.svg"
   },
   {
    "slug": "vulture",
@@ -8259,6 +9047,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Vulture",
    "authors": [
     "EAnathos"
@@ -8270,7 +9059,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/vulture.png"
   },
   {
    "slug": "wayfarer-stones",
@@ -8278,6 +9068,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Wayfarer Stones",
    "authors": [
     "bioneisme",
@@ -8290,7 +9081,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/wayfarer-stones.png"
   },
   {
    "slug": "wayfarer_stones",
@@ -8298,6 +9090,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Wayfarer Stones (assets)",
    "authors": [
     "bioneisme"
@@ -8309,7 +9102,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/wayfarer_stones.svg"
   },
   {
    "slug": "wayfarer_stones_native",
@@ -8317,6 +9111,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Wayfarer Stones",
    "authors": [
     "bioneisme"
@@ -8328,7 +9123,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/wayfarer_stones_native.svg"
   },
   {
    "slug": "whenchat",
@@ -8336,6 +9132,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "WhenChat",
    "authors": [
     "ErikEdits",
@@ -8348,7 +9145,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/whenchat.png"
   },
   {
    "slug": "world_atlas",
@@ -8356,6 +9154,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "World Atlas",
    "authors": [
     "publicusr"
@@ -8367,7 +9166,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/world_atlas.svg"
   },
   {
    "slug": "worms",
@@ -8375,6 +9175,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Worms",
    "authors": [
     "EAnathos"
@@ -8386,7 +9187,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/worms.png"
   },
   {
    "slug": "wstweaks",
@@ -8394,6 +9196,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Wither Skeleton Tweaks",
    "authors": [
     "Brennan Ward",
@@ -8406,7 +9209,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/wstweaks.webp"
   },
   {
    "slug": "xnet",
@@ -8414,6 +9218,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "XNet",
    "authors": [
     "McJty",
@@ -8426,7 +9231,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/xnet.webp"
   },
   {
    "slug": "xtonesreworked",
@@ -8434,6 +9240,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Xtones Reworked",
    "authors": [
     "TobsenD"
@@ -8445,7 +9252,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/xtonesreworked.svg"
   },
   {
    "slug": "yungs-better-mineshafts",
@@ -8453,6 +9261,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "YUNG's Better Mineshafts",
    "authors": [
     "YUNGNICKYOUNG",
@@ -8465,7 +9274,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/yungs-better-mineshafts.png"
   },
   {
    "slug": "yungs-better-witch-huts",
@@ -8473,6 +9283,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "YUNG's Better Witch Huts",
    "authors": [
     "YUNGNICKYOUNG",
@@ -8486,7 +9297,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/yungs-better-witch-huts.png"
   },
   {
    "slug": "yungs-bridges",
@@ -8494,6 +9306,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "YUNG's Bridges",
    "authors": [
     "YUNGNICKYOUNG",
@@ -8506,7 +9319,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/yungs-bridges.png"
   },
   {
    "slug": "yungs-extras",
@@ -8514,6 +9328,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "YUNG's Extras",
    "authors": [
     "YUNGNICKYOUNG",
@@ -8526,7 +9341,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/yungs-extras.png"
   },
   {
    "slug": "yungsbridges",
@@ -8534,6 +9350,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Bridges",
    "authors": [],
    "summary": "Bridges over rivers (YUNG's Bridges 4.0.3 by YungNickYoung, LGPLv3)",
@@ -8543,7 +9360,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/yungsbridges.webp"
   },
   {
    "slug": "yungsextras",
@@ -8551,6 +9369,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "YUNG's Extras",
    "authors": [
     "YUNGNICKYOUNG (upstream)",
@@ -8564,7 +9383,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/yungsextras.webp"
   },
   {
    "slug": "zoom",
@@ -8572,6 +9392,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "horizon",
    "name": "Zoom",
    "authors": [
     "Horizon"
@@ -8583,7 +9404,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/zoom.webp"
   },
   {
    "slug": "ztones",
@@ -8591,6 +9413,7 @@
    "kind": "native-mod",
    "delivery": "",
    "state": "pending",
+   "site": "sunrise",
    "name": "Ztones",
    "authors": [
     "Joeypc6",
@@ -8604,7 +9427,8 @@
     "aot-pending"
    ],
    "downloads": 0,
-   "releases": []
+   "releases": [],
+   "icon": "icons/ztones.png"
   }
  ]
 }
