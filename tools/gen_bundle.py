@@ -121,7 +121,19 @@ def main() -> int:
         shutil.rmtree(BUNDLE)
     os.makedirs(os.path.join(BUNDLE, "wasm-builtins", "src"))
 
-    for mid, rec in sorted(mods.items()):
+    # SR_R18: 两站同模组的 package.name 会撞车（appleskin vs appleskin_hzn 都叫
+    # mod-appleskin）——workspace 成员重名 = duplicate key，毒死整个 cargo 图，
+    # 363 个模组全军覆没（2026-12-08 首次批量跑实锤）。按包名去重，站点优先
+    # sunrise（SDK 直连 sunrise-mod-api，少一层 alias shim）。
+    SITE_PRIO = {"sunrise": 0, "horizon": 1}
+    seen_crate: dict[str, str] = {}
+    seen_modid: dict[str, str] = {}
+
+    def gen_order(item):
+        mid, rec = item
+        return (SITE_PRIO.get(rec.get("site", "sunrise"), 2), mid)
+
+    for mid, rec in sorted(mods.items(), key=gen_order):
         # 现存 mods/<id> 目录即处理对象；disabled 跳过；build-failed 剔除
         # （wasm32 检查失败的模组不进 bundle，除非 --retry-failed 重试）。
         if rec.get("state") == "build-failed" and not retry:
@@ -145,6 +157,20 @@ def main() -> int:
             rec["state"] = "gen-failed"
             rec["error"] = "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
             continue
+        # SR_R18: 包名去重（同 crate 已被更优先站点的模组占用 → 本条跳过）
+        if crate in seen_crate:
+            rec["state"] = "gen-failed"
+            rec["error"] = f"package.name 与 {seen_crate[crate]} 重复（两站同模组，保留优先站点）"
+            print(f"[gen_bundle] {mid} 跳过：{rec['error']}")
+            continue
+        mod_id = str(meta.get("id") or mid)
+        if mod_id in seen_modid:
+            rec["state"] = "gen-failed"
+            rec["error"] = f"模组 id 与 {seen_modid[mod_id]} 重复（两站同模组，保留优先站点）"
+            print(f"[gen_bundle] {mid} 跳过：{rec['error']}")
+            continue
+        seen_crate[crate] = mid
+        seen_modid[mod_id] = mid
 
         # 集成副本
         dest = os.path.join(BUNDLE, "mods", mid)
