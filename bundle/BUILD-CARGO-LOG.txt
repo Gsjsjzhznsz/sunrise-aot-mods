@@ -1,0 +1,3266 @@
+=== 批量检查（第一轮，全部候选）===
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/enchantment-descriptions/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-enchantmentdescriptions` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/cut-through/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-cutthrough` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/letmeafk/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-letmeafk` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/invisible-frames/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-invisibleframes` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> third_party/cap-std-wasm/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+   |
+warning: `cap-std-wasm` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> third_party/ureq-wasm-stub/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+   |
+warning: `ureq-wasm-stub` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/respect-my-trims/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-respectmytrims` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/pick-up-notifier/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-pickupnotifier` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/statsplus/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+   |
+warning: `mod-statsplus` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/macaws-doors/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+   |
+warning: `mcwdoors` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/better_inventory/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+   |
+warning: `mod-better-inventory` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/advplus/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+   |
+warning: `mod-advplus` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunrise_tweaks/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-sunrise_tweaks` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/macaws-paths-and-pavings/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+   |
+warning: `mcwpaths` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/convenient-name-tags/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-convenientnametags` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/better-ping-display/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-betterpingdisplay` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/autologin/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-autologin` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/better-days/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-betterdays` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/falling-leaves/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-fallingleaves` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/auto_fishing/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-auto_fishing` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunny_ultimine/src/core/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+   |
+warning: `sunny-ultimine-core` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunnyf3/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+   |
+warning: `mod-sunnyf3` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/morechathistory/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-morechathistory` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/crops-love-rain/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-cropsloverain` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/appleskin/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-appleskin` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/motion_blur/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ naga = { version = "=30.0.1", features = ["wgsl-in"] }
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ naga = { version = "=30.0.1", features = ["wgsl-in"] }
+15 + [lints]
+   |
+warning: `mod-motion-blur` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> third_party/cap-fs-ext-wasm/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ cap-std-wasm = { path = "../cap-std-wasm" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ cap-std-wasm = { path = "../cap-std-wasm" }
+11 + [lints]
+   |
+warning: `cap-fs-ext-wasm` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/bridging-mod/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-bridgingmod` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/chatty/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+   |
+warning: `mod-chatty` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/show-me-what-you-got/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-smwyg` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunny_ultimine/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ path = "src/core"
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ path = "src/core"
+17 + [lints]
+   |
+warning: `mod-sunny-ultimine` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/dis-enchanting-table/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-disenchanting_table` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/factory-blocks/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+   |
+warning: `factory_blocks` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/deepbore-quarry/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ serde_json = "1"
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ serde_json = "1"
+15 + [lints]
+   |
+warning: `mod-deepbore_quarry` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/preferred-gamerules/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-preferredgamerules` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/right-click-harvest/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-rightclickharvest` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/macaws-fences-and-walls/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+   |
+warning: `mcwfences` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/locator_heads/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-locator_heads` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/botania/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-botania` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/chunksmith_bridge/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ flate2 = "1"
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ flate2 = "1"
+11 + [lints]
+   |
+warning: `mod-chunksmith_bridge` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/shulker_tooltip/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-shulker_tooltip` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunnymods/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+21 ~ png = "0.18"
+22 + [lints]
+23 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+21 ~ png = "0.18"
+22 + [lints]
+   |
+warning: `mod-sunnymods` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/ironchest/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+19 ~ serde_json = "1"
+20 + [lints]
+21 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+19 ~ serde_json = "1"
+20 + [lints]
+   |
+warning: `mod-ironchest` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/bebpm/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-bebpm` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/overflowing-bars/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-overflowingbars` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/supercam/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+   |
+warning: `mod-supercam` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/safe-spawn/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-safespawn` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/motion_blur/src/core/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ 
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ 
+15 + [lints]
+   |
+warning: `motion-blur-core` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/owo/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+12 + [lints]
+   |
+warning: `mod-owo` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/playeranimator/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+12 + [lints]
+   |
+warning: `mod-playeranimator` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/badwithernocookie/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-badwithernocookie` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/minecraft-accelerated/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-mcaccel` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/cloudglass/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+   |
+warning: `mod-cloudglass` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/clumps/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-clumps` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/secure-crops/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-securecrops` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/better-than-mending/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-betterthanmending` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/armor-hud/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-armorhud` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/clutter/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-clutter` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sooty-chimneys/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-sootychimneys` (manifest) generated 1 warning
+    Updating crates.io index
+     Locking 2 packages to highest compatible versions
+      Adding roxmltree v0.21.2
+      Adding zopfli v0.8.4
+ Downloading crates ...
+  Downloaded block-buffer v0.10.4
+  Downloaded adler2 v2.0.1
+  Downloaded ar_archive_writer v0.5.5
+  Downloaded aho-corasick v1.1.5
+  Downloaded find-msvc-tools v0.1.14
+  Downloaded equivalent v1.0.2
+  Downloaded itoa v1.0.18
+  Downloaded version_check v0.9.5
+  Downloaded rustc-hash v2.1.3
+  Downloaded digest v0.10.7
+  Downloaded md-5 v0.10.6
+  Downloaded proc-macro2 v1.0.107
+  Downloaded crypto-common v0.1.7
+  Downloaded same-file v1.0.6
+  Downloaded phf_shared v0.11.3
+  Downloaded heck v0.5.0
+  Downloaded cpufeatures v0.2.17
+  Downloaded crossbeam-deque v0.8.8
+  Downloaded siphasher v1.0.4
+  Downloaded serde_spanned v1.1.2
+  Downloaded unicode_names2_generator v2.0.0
+  Downloaded phf_generator v0.11.3
+  Downloaded cfg-if v1.0.5
+  Downloaded foldhash v0.2.0
+  Downloaded phf_codegen v0.11.3
+  Downloaded phf v0.11.3
+  Downloaded psm v0.1.32
+  Downloaded sha2 v0.10.9
+  Downloaded walkdir v2.5.0
+  Downloaded rand_core v0.6.4
+  Downloaded shlex v2.0.1
+  Downloaded bytemuck_derive v1.12.1
+  Downloaded generic-array v0.14.7
+  Downloaded zmij v1.0.23
+  Downloaded toml_datetime v1.1.1+spec-1.1.0
+  Downloaded stacker v0.1.25
+  Downloaded ppv-lite86 v0.2.21
+  Downloaded rand_chacha v0.3.1
+  Downloaded simd-adler32 v0.3.10
+  Downloaded quote v1.0.47
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded crossbeam-epoch v0.9.21
+  Downloaded unicode-ident v1.0.26
+  Downloaded toml_writer v1.1.3+spec-1.1.0
+  Downloaded getrandom v0.2.17
+  Downloaded spin v0.10.1
+  Downloaded serde_core v1.0.229
+  Downloaded crc32fast v1.5.2
+  Downloaded globset v0.4.22
+  Downloaded toml_parser v1.1.3+spec-1.1.0
+  Downloaded bytemuck v1.25.2
+  Downloaded serde_derive v1.0.229
+  Downloaded toml v1.1.6+spec-1.1.0
+  Downloaded prettyplease v0.2.37
+  Downloaded roxmltree v0.21.2
+  Downloaded log v0.4.34
+  Downloaded ignore v0.4.35
+  Downloaded miniz_oxide v0.9.1
+  Downloaded serde v1.0.229
+  Downloaded safe_arch v1.2.0
+  Downloaded flate2 v1.1.10
+  Downloaded rand v0.8.8
+  Downloaded typenum v1.20.1
+  Downloaded indexmap v2.14.2
+  Downloaded memchr v2.8.3
+  Downloaded cc v1.6.0
+  Downloaded hashbrown v0.17.1
+  Downloaded zerocopy-derive v0.8.60
+  Downloaded libm v0.2.16
+  Downloaded serde_json v1.0.151
+  Downloaded winnow v1.0.4
+  Downloaded zlib-rs v0.6.8
+  Downloaded bstr v1.14.0
+  Downloaded zerocopy v0.8.60
+  Downloaded syn v2.0.119
+  Downloaded regex-syntax v0.8.11
+  Downloaded syn v3.0.6
+  Downloaded unicode_names2 v2.0.0
+  Downloaded object v0.39.1
+  Downloaded regex-automata v0.4.18
+  Downloaded glam v0.30.10
+  Downloaded libc v0.2.190
+  Downloaded crc-fast v1.10.0
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded addr2line v0.27.1
+  Downloaded dlmalloc v0.2.14
+  Downloaded cfg-if v1.0.4
+  Downloaded getopts v0.2.24
+  Downloaded gimli v0.34.0
+  Downloaded rustc-literal-escaper v0.0.8
+  Downloaded rustc-demangle v0.1.28
+  Downloaded libc v0.2.189
+   Compiling compiler_builtins v0.1.160 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core)
+   Compiling libc v0.2.189
+   Compiling object v0.39.1
+   Compiling std v0.0.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std)
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.26
+   Compiling generic-array v0.14.7
+   Compiling quote v1.0.47
+   Compiling libc v0.2.190
+   Compiling cfg-if v1.0.5
+   Compiling zmij v1.0.23
+   Compiling serde_core v1.0.229
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling syn v3.0.6
+   Compiling memchr v2.8.3
+   Compiling zerocopy v0.8.60
+   Compiling typenum v1.20.1
+   Compiling crossbeam-utils v0.8.23
+   Compiling getrandom v0.2.17
+   Compiling crossbeam-epoch v0.9.21
+   Compiling rand_core v0.6.4
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling aho-corasick v1.1.5
+   Compiling syn v2.0.119
+   Compiling ppv-lite86 v0.2.21
+   Compiling crossbeam-deque v0.8.8
+   Compiling regex-syntax v0.8.11
+   Compiling regex-automata v0.4.18
+   Compiling rustc-std-workspace-core v1.99.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-core)
+   Compiling alloc v0.0.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc)
+   Compiling unwind v0.0.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/unwind)
+   Compiling cfg-if v1.0.4
+   Compiling adler2 v2.0.1
+   Compiling dlmalloc v0.2.14
+   Compiling rustc-demangle v0.1.28
+   Compiling rustc-literal-escaper v0.0.8
+   Compiling serde_derive v1.0.229
+   Compiling rand_chacha v0.3.1
+   Compiling digest v0.10.7
+   Compiling bstr v1.14.0
+   Compiling cpufeatures v0.2.17
+   Compiling itoa v1.0.18
+   Compiling rustc-std-workspace-alloc v1.99.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/rustc-std-workspace-alloc)
+   Compiling gimli v0.34.0
+   Compiling std_detect v0.1.5 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std_detect)
+   Compiling hashbrown v0.17.1
+   Compiling miniz_oxide v0.9.1
+   Compiling addr2line v0.27.1
+   Compiling panic_unwind v0.0.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/panic_unwind)
+   Compiling panic_abort v0.0.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/panic_abort)
+   Compiling winnow v1.0.4
+   Compiling siphasher v1.0.4
+   Compiling same-file v1.0.6
+   Compiling log v0.4.34
+   Compiling globset v0.4.22
+   Compiling toml_parser v1.1.3+spec-1.1.0
+   Compiling walkdir v2.5.0
+   Compiling phf_shared v0.11.3
+   Compiling sha2 v0.10.9
+   Compiling rand v0.8.8
+   Compiling serde_spanned v1.1.2
+   Compiling toml_datetime v1.1.1+spec-1.1.0
+   Compiling toml_writer v1.1.3+spec-1.1.0
+   Compiling toml v1.1.6+spec-1.1.0
+   Compiling phf_generator v0.11.3
+   Compiling ignore v0.4.35
+   Compiling proc_macro v0.0.0 (/home/runner/.rustup/toolchains/nightly-2026-10-14-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/proc_macro)
+   Compiling sunrise-mod-surface v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-surface)
+   Compiling prettyplease v0.2.37
+   Compiling phf_codegen v0.11.3
+   Compiling unicode_names2_generator v2.0.0
+   Compiling crc32fast v1.5.2
+   Compiling heck v0.5.0
+   Compiling unicode_names2 v2.0.0
+   Compiling libm v0.2.16
+   Compiling sunrise-mod-source v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-source)
+    Checking phf v0.11.3
+   Compiling sunrise-game-discovery v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-game-discovery)
+   Compiling sunrise-mod-api-gen v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-api-gen)
+    Checking md-5 v0.10.6
+    Checking rustc-hash v2.1.3
+   Compiling bytemuck_derive v1.12.1
+    Checking bytemuck v1.25.2
+    Checking sunrise-core v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-core)
+    Checking sunrise-mod-runtime v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-runtime)
+   Compiling sunrise-mod-api-macros v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-api-macros)
+    Checking glam v0.30.10
+    Checking simd-adler32 v0.3.10
+    Checking flate2 v1.1.10
+    Checking motion-blur-core v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/motion_blur/src/core)
+    Checking roxmltree v0.21.2
+    Checking ironchest-core v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/ironchest/core)
+    Checking sunny-ultimine-core v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunny_ultimine/src/core)
+   Compiling sunrise-mod-vocab v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-vocab)
+   Compiling sunrise-mod-api v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-api)
+    Checking mod-morechathistory v0.5.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/morechathistory)
+    Checking mod-supercam v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/supercam)
+    Checking mod-motion-blur v0.1.9 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/motion_blur)
+    Checking mod-better-inventory v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/better_inventory)
+    Checking mod-invisibleframes v0.5.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/invisible-frames)
+    Checking mod-ironchest v0.1.1 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/ironchest)
+    Checking mod-betterdays v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/better-days)
+    Checking mod-appleskin v0.3.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/appleskin)
+    Checking mod-clutter v0.3.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/clutter)
+    Checking mod-letmeafk v1.1.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/letmeafk)
+    Checking mod-shulker_tooltip v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/shulker_tooltip)
+    Checking mod-overflowingbars v0.5.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/overflowing-bars)
+    Checking mod-betterpingdisplay v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/better-ping-display)
+    Checking mod-enchantmentdescriptions v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/enchantment-descriptions)
+warning: constant `OLD_LAST_SERVER_FILE` is never used
+   --> extras/mods/letmeafk/src/lib.rs:173:7
+    |
+173 | const OLD_LAST_SERVER_FILE: &str = "last_server";
+    |       ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `NAME` is never used
+  --> extras/mods/letmeafk/src/engine.rs:33:11
+   |
+33 | pub const NAME: &str = "LetMeAFK";
+   |           ^^^^
+
+warning: constant `VERSION` is never used
+  --> extras/mods/letmeafk/src/engine.rs:34:11
+   |
+34 | pub const VERSION: &str = "1.1.1";
+   |           ^^^^^^^
+
+warning: constant `DESCRIPTION` is never used
+  --> extras/mods/letmeafk/src/engine.rs:35:11
+   |
+35 | pub const DESCRIPTION: &str = "Keeps you from going AFK: timed jumps, sneak, swing, punch, use, a WASD walk cycle, camera moves, spi...
+   |           ^^^^^^^^^^^
+
+warning: constant `ACTION_DELAY_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:114:7
+    |
+114 | const ACTION_DELAY_CHOICES: [f64; 10] = [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0, 60.0];
+    |       ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `MIN_SECS_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:115:7
+    |
+115 | const MIN_SECS_CHOICES: [f64; 5] = [1.0, 2.0, 3.0, 5.0, 7.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_SECS_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:116:7
+    |
+116 | const MAX_SECS_CHOICES: [f64; 6] = [3.0, 5.0, 7.0, 10.0, 15.0, 30.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `SPIN_SPEED_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:117:7
+    |
+117 | const SPIN_SPEED_CHOICES: [f64; 5] = [3.0, 5.0, 9.0, 15.0, 30.0];
+    |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `MOUSE_RANGE_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:118:7
+    |
+118 | const MOUSE_RANGE_CHOICES: [f64; 5] = [15.0, 30.0, 45.0, 60.0, 90.0];
+    |       ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `EAT_BELOW_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:119:7
+    |
+119 | const EAT_BELOW_CHOICES: [f64; 6] = [6.0, 10.0, 14.0, 16.0, 18.0, 20.0];
+    |       ^^^^^^^^^^^^^^^^^
+
+warning: constant `HOTBAR_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:120:7
+    |
+120 | const HOTBAR_MIN_CHOICES: [f64; 4] = [1.0, 3.0, 5.0, 10.0];
+    |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `HOTBAR_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:121:7
+    |
+121 | const HOTBAR_MAX_CHOICES: [f64; 5] = [5.0, 10.0, 15.0, 30.0, 60.0];
+    |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `OFFHAND_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:122:7
+    |
+122 | const OFFHAND_MIN_CHOICES: [f64; 4] = [5.0, 10.0, 15.0, 20.0];
+    |       ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `OFFHAND_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:123:7
+    |
+123 | const OFFHAND_MAX_CHOICES: [f64; 5] = [15.0, 30.0, 45.0, 60.0, 120.0];
+    |       ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `OFFHAND_HOLD_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:124:7
+    |
+124 | const OFFHAND_HOLD_CHOICES: [f64; 4] = [1.0, 3.0, 5.0, 10.0];
+    |       ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `INV_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:125:7
+    |
+125 | const INV_MIN_CHOICES: [f64; 3] = [10.0, 20.0, 30.0];
+    |       ^^^^^^^^^^^^^^^
+
+warning: constant `INV_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:126:7
+    |
+126 | const INV_MAX_CHOICES: [f64; 5] = [25.0, 30.0, 60.0, 120.0, 300.0];
+    |       ^^^^^^^^^^^^^^^
+
+warning: constant `INV_HOLD_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:127:7
+    |
+127 | const INV_HOLD_CHOICES: [f64; 5] = [1.0, 2.0, 3.0, 5.0, 10.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `CHAT_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:128:7
+    |
+128 | const CHAT_MIN_CHOICES: [f64; 3] = [30.0, 60.0, 120.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `CHAT_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:129:7
+    |
+129 | const CHAT_MAX_CHOICES: [f64; 5] = [60.0, 120.0, 180.0, 300.0, 600.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `CMD_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:130:7
+    |
+130 | const CMD_MIN_CHOICES: [f64; 3] = [30.0, 60.0, 120.0];
+    |       ^^^^^^^^^^^^^^^
+
+warning: constant `CMD_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:131:7
+    |
+131 | const CMD_MAX_CHOICES: [f64; 5] = [60.0, 120.0, 180.0, 300.0, 600.0];
+    |       ^^^^^^^^^^^^^^^
+
+warning: constant `DISCONNECT_RADIUS_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:132:7
+    |
+132 | const DISCONNECT_RADIUS_CHOICES: [f64; 5] = [4.0, 8.0, 10.0, 16.0, 32.0];
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `LOGOUT_MINUTES_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:133:7
+    |
+133 | const LOGOUT_MINUTES_CHOICES: [f64; 6] = [0.0, 5.0, 10.0, 30.0, 60.0, 120.0];
+    |       ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `wanted_rotation` is never used
+   --> extras/mods/letmeafk/src/engine.rs:629:8
+    |
+629 | pub fn wanted_rotation() -> Option<(f32, f32)> {
+    |        ^^^^^^^^^^^^^^^
+
+warning: function `settings_buttons` is never used
+    --> extras/mods/letmeafk/src/engine.rs:1828:8
+     |
+1828 | pub fn settings_buttons() -> Vec<String> {
+     |        ^^^^^^^^^^^^^^^^
+
+warning: function `cycle` is never used
+    --> extras/mods/letmeafk/src/engine.rs:1876:4
+     |
+1876 | fn cycle(choices: &[f64], cur: f64) -> f64 {
+     |    ^^^^^
+
+warning: function `settings_click` is never used
+    --> extras/mods/letmeafk/src/engine.rs:1885:8
+     |
+1885 | pub fn settings_click(button: usize) {
+     |        ^^^^^^^^^^^^^^
+
+warning: `mod-letmeafk` (lib) generated 28 warnings
+    Checking mod-advplus v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/advplus)
+    Checking mod-mcaccel v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/minecraft-accelerated)
+    Checking mod-cloudglass v1.1.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/cloudglass)
+    Checking mod-deepbore_quarry v0.4.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/deepbore-quarry)
+    Checking mod-auto_fishing v1.1.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/auto_fishing)
+    Checking mod-sunnymods v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunnymods)
+    Checking mod-preferredgamerules v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/preferred-gamerules)
+    Checking mod-sunnyf3 v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunnyf3)
+    Checking mod-securecrops v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/secure-crops)
+warning: constant `NAME` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:38:11
+   |
+38 | pub const NAME: &str = "LetMeFish";
+   |           ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `VERSION` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:39:11
+   |
+39 | pub const VERSION: &str = "1.1.1";
+   |           ^^^^^^^
+
+warning: constant `DESCRIPTION` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:40:11
+   |
+40 | pub const DESCRIPTION: &str = "Automates fishing input: reels in on the bite and casts again, with break protection, inventory rod s...
+   |           ^^^^^^^^^^^
+
+warning: constant `RECAST_DELAYS` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:43:7
+   |
+43 | const RECAST_DELAYS: [u64; 7] = [0, 5, 10, 17, 25, 40, 60];
+   |       ^^^^^^^^^^^^^
+
+warning: constant `CATCH_DELAYS` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:45:7
+   |
+45 | const CATCH_DELAYS: [u64; 5] = [0, 2, 5, 10, 20];
+   |       ^^^^^^^^^^^^
+
+warning: constant `JITTER_MAXES` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:47:7
+   |
+47 | const JITTER_MAXES: [u64; 5] = [0, 2, 5, 10, 20];
+   |       ^^^^^^^^^^^^
+
+warning: constant `PROTECT_ATS` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:49:7
+   |
+49 | const PROTECT_ATS: [u64; 6] = [1, 2, 3, 5, 10, 20];
+   |       ^^^^^^^^^^^
+
+warning: method `buttons` is never used
+   --> extras/mods/auto_fishing/src/engine.rs:227:8
+    |
+149 | impl Config {
+    | ----------- method in this implementation
+...
+227 |     fn buttons(&self) -> Vec<String> {
+    |        ^^^^^^^
+
+warning: function `settings_buttons` is never used
+    --> extras/mods/auto_fishing/src/engine.rs:1181:8
+     |
+1181 | pub fn settings_buttons() -> Vec<String> {
+     |        ^^^^^^^^^^^^^^^^
+
+warning: function `settings_click` is never used
+    --> extras/mods/auto_fishing/src/engine.rs:1186:8
+     |
+1186 | pub fn settings_click(button: usize) {
+     |        ^^^^^^^^^^^^^^
+
+warning: `mod-auto_fishing` (lib) generated 10 warnings
+    Checking mod-botania v0.7.0-alpha.1 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/botania)
+    Checking mod-fallingleaves v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/falling-leaves)
+    Checking mod-badwithernocookie v0.5.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/badwithernocookie)
+    Checking mcwpaths v0.2.10 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/macaws-paths-and-pavings)
+    Checking mod-autologin v1.2.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/autologin)
+    Checking mod-chunksmith_bridge v0.1.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/chunksmith_bridge)
+    Checking mod-disenchanting_table v5.1.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/dis-enchanting-table)
+warning: constant `NAME` is never used
+  --> extras/mods/autologin/src/engine.rs:17:11
+   |
+17 | pub const NAME: &str = "LetMeIn";
+   |           ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `VERSION` is never used
+  --> extras/mods/autologin/src/engine.rs:18:11
+   |
+18 | pub const VERSION: &str = "1.2.1";
+   |           ^^^^^^^
+
+warning: constant `DESCRIPTION` is never used
+  --> extras/mods/autologin/src/engine.rs:19:11
+   |
+19 | pub const DESCRIPTION: &str = "Logs you in on join when a password is saved and consent is given, and watches for login/register pro...
+   |           ^^^^^^^^^^^
+
+warning: `mod-autologin` (lib) generated 3 warnings
+    Checking mod-locator_heads v1.1.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/locator_heads)
+    Checking mod-betterthanmending v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/better-than-mending)
+warning: constant `NAME` is never used
+  --> extras/mods/locator_heads/src/engine.rs:23:11
+   |
+23 | pub const NAME: &str = "Locator Heads";
+   |           ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `VERSION` is never used
+  --> extras/mods/locator_heads/src/engine.rs:24:11
+   |
+24 | pub const VERSION: &str = "1.1.1";
+   |           ^^^^^^^
+
+warning: constant `DESCRIPTION` is never used
+  --> extras/mods/locator_heads/src/engine.rs:25:11
+   |
+25 | pub const DESCRIPTION: &str = "Shows the heads of nearby players on the locator bar, with a compass, team-coloured borders and name ...
+   |           ^^^^^^^^^^^
+
+warning: constant `BORDER_THICKNESS_NAMES` is never used
+  --> extras/mods/locator_heads/src/engine.rs:33:7
+   |
+33 | const BORDER_THICKNESS_NAMES: [&str; 4] = ["Thin", "Medium", "Normal", "Thick"];
+   |       ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `STATIC_COLOURS` is never used
+  --> extras/mods/locator_heads/src/engine.rs:63:7
+   |
+63 | const STATIC_COLOURS: [(&str, u32); 6] = COMPASS_COLOURS;
+   |       ^^^^^^^^^^^^^^
+
+warning: constant `WAYPOINT_UPDATE` is never used
+   --> extras/mods/locator_heads/src/engine.rs:109:11
+    |
+109 | pub const WAYPOINT_UPDATE: i32 = 2;
+    |           ^^^^^^^^^^^^^^^
+
+warning: method `next` is never used
+   --> extras/mods/locator_heads/src/engine.rs:170:8
+    |
+145 | impl NameMode {
+    | ------------- method in this implementation
+...
+170 |     fn next(&self) -> Self {
+    |        ^^^^
+
+warning: method `next` is never used
+   --> extras/mods/locator_heads/src/engine.rs:210:8
+    |
+188 | impl FilterMode {
+    | --------------- method in this implementation
+...
+210 |     fn next(&self) -> Self {
+    |        ^^^^
+
+warning: methods `static_preset_name`, `cycle_static_preset`, and `buttons` are never used
+   --> extras/mods/locator_heads/src/engine.rs:372:12
+    |
+297 | impl Config {
+    | ----------- methods in this implementation
+...
+372 |     pub fn static_preset_name(&self) -> &'static str {
+    |            ^^^^^^^^^^^^^^^^^^
+...
+380 |     fn cycle_static_preset(&mut self) {
+    |        ^^^^^^^^^^^^^^^^^^^
+...
+393 |     fn buttons(&self) -> Vec<String> {
+    |        ^^^^^^^
+
+warning: function `forget_player` is never used
+   --> extras/mods/locator_heads/src/engine.rs:568:8
+    |
+568 | pub fn forget_player(uuid: u128) {
+    |        ^^^^^^^^^^^^^
+
+warning: function `player_name` is never used
+   --> extras/mods/locator_heads/src/engine.rs:573:8
+    |
+573 | pub fn player_name(uuid: u128) -> Option<String> {
+    |        ^^^^^^^^^^^
+
+warning: function `settings_buttons` is never used
+   --> extras/mods/locator_heads/src/engine.rs:612:8
+    |
+612 | pub fn settings_buttons() -> Vec<String> {
+    |        ^^^^^^^^^^^^^^^^
+
+warning: function `settings_click` is never used
+   --> extras/mods/locator_heads/src/engine.rs:617:8
+    |
+617 | pub fn settings_click(button: usize) {
+    |        ^^^^^^^^^^^^^^
+
+    Checking mod-armorhud v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/armor-hud)
+warning: `mod-locator_heads` (lib) generated 13 warnings
+    Checking mod-respectmytrims v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/respect-my-trims)
+    Checking mcwfences v1.2.7 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/macaws-fences-and-walls)
+    Checking mod-cutthrough v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/cut-through)
+    Checking mod-safespawn v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/safe-spawn)
+    Checking mod-sootychimneys v0.6.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sooty-chimneys)
+    Checking mod-chatty v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/chatty)
+warning: unused import: `SettingValue`
+  --> extras/mods/chatty/src/lib.rs:30:72
+   |
+30 |     RegistrationContext, SettingChangedEvent, SettingKey, SettingSpec, SettingValue,
+   |                                                                        ^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+    Checking mod-rightclickharvest v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/right-click-harvest)
+warning: `mod-chatty` (lib) generated 1 warning (run `cargo fix --lib -p mod-chatty` to apply 1 suggestion)
+    Checking mod-smwyg v0.5.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/show-me-what-you-got)
+    Checking mod-statsplus v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/statsplus)
+    Checking mod-sunny-ultimine v0.1.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunny_ultimine)
+    Checking mcwdoors v0.3.7 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/macaws-doors)
+    Checking mod-bebpm v1.0.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/bebpm)
+    Checking mod-clumps v0.6.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/clumps)
+    Checking mod-cropsloverain v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/crops-love-rain)
+    Checking mod-owo v0.13.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/owo)
+    Checking factory_blocks v1.4.9 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/factory-blocks)
+    Checking mod-pickupnotifier v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/pick-up-notifier)
+    Checking mod-convenientnametags v1.1.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/convenient-name-tags)
+    Checking mod-sunrise_tweaks v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunrise_tweaks)
+    Checking mod-bridgingmod v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/bridging-mod)
+    Checking mod-playeranimator v0.1.1 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/playeranimator)
+    Finished `dev` profile [unoptimized] target(s) in 1m 34s
+
+
+=== 终检（-p sunrise-web-builtins 最后一轮）===
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/enchantment-descriptions/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-enchantmentdescriptions` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/cut-through/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-cutthrough` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/letmeafk/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-letmeafk` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/invisible-frames/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-invisibleframes` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> third_party/cap-std-wasm/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+   |
+warning: `cap-std-wasm` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> third_party/ureq-wasm-stub/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+   |
+warning: `ureq-wasm-stub` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/respect-my-trims/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-respectmytrims` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/pick-up-notifier/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-pickupnotifier` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/statsplus/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+   |
+warning: `mod-statsplus` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/macaws-doors/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+   |
+warning: `mcwdoors` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/better_inventory/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+   |
+warning: `mod-better-inventory` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/advplus/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+   |
+warning: `mod-advplus` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunrise_tweaks/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-sunrise_tweaks` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/macaws-paths-and-pavings/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+   |
+warning: `mcwpaths` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/convenient-name-tags/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-convenientnametags` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/better-ping-display/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-betterpingdisplay` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/autologin/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-autologin` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/better-days/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-betterdays` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/falling-leaves/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-fallingleaves` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/auto_fishing/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-auto_fishing` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunny_ultimine/src/core/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ [dependencies]
+10 + [lints]
+   |
+warning: `sunny-ultimine-core` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunnyf3/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+   |
+warning: `mod-sunnyf3` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/morechathistory/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-morechathistory` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/crops-love-rain/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-cropsloverain` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/appleskin/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-appleskin` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/motion_blur/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ naga = { version = "=30.0.1", features = ["wgsl-in"] }
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ naga = { version = "=30.0.1", features = ["wgsl-in"] }
+15 + [lints]
+   |
+warning: `mod-motion-blur` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> third_party/cap-fs-ext-wasm/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ cap-std-wasm = { path = "../cap-std-wasm" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ cap-std-wasm = { path = "../cap-std-wasm" }
+11 + [lints]
+   |
+warning: `cap-fs-ext-wasm` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/bridging-mod/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-bridgingmod` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/chatty/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+   |
+warning: `mod-chatty` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/show-me-what-you-got/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-smwyg` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunny_ultimine/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ path = "src/core"
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ path = "src/core"
+17 + [lints]
+   |
+warning: `mod-sunny-ultimine` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/dis-enchanting-table/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-disenchanting_table` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/factory-blocks/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+   |
+warning: `factory_blocks` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/deepbore-quarry/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ serde_json = "1"
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ serde_json = "1"
+15 + [lints]
+   |
+warning: `mod-deepbore_quarry` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/preferred-gamerules/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-preferredgamerules` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/right-click-harvest/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-rightclickharvest` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/macaws-fences-and-walls/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+11 + [lints]
+   |
+warning: `mcwfences` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/locator_heads/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-locator_heads` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/botania/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-botania` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/chunksmith_bridge/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+10 ~ flate2 = "1"
+11 + [lints]
+12 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+10 ~ flate2 = "1"
+11 + [lints]
+   |
+warning: `mod-chunksmith_bridge` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/shulker_tooltip/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+11 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+ 9 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+10 + [lints]
+   |
+warning: `mod-shulker_tooltip` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sunnymods/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+21 ~ png = "0.18"
+22 + [lints]
+23 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+21 ~ png = "0.18"
+22 + [lints]
+   |
+warning: `mod-sunnymods` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/ironchest/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+19 ~ serde_json = "1"
+20 + [lints]
+21 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+19 ~ serde_json = "1"
+20 + [lints]
+   |
+warning: `mod-ironchest` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/bebpm/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-bebpm` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/overflowing-bars/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-overflowingbars` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/supercam/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+18 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+16 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+17 + [lints]
+   |
+warning: `mod-supercam` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/safe-spawn/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-safespawn` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/motion_blur/src/core/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ 
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ 
+15 + [lints]
+   |
+warning: `motion-blur-core` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/owo/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+12 + [lints]
+   |
+warning: `mod-owo` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/playeranimator/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+11 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+12 + [lints]
+13 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+11 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+12 + [lints]
+   |
+warning: `mod-playeranimator` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/badwithernocookie/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-badwithernocookie` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/minecraft-accelerated/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-mcaccel` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/cloudglass/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+16 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+14 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+15 + [lints]
+   |
+warning: `mod-cloudglass` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/clumps/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-clumps` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/secure-crops/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-securecrops` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/better-than-mending/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-betterthanmending` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/armor-hud/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-armorhud` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/clutter/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-clutter` (manifest) generated 1 warning
+warning: missing `[lints]` to inherit `[workspace.lints]`
+  --> extras/mods/sooty-chimneys/Cargo.toml
+   = note: `cargo::missing_lints_inheritance` is set to `warn` by default
+help: to inherit `workspace.lints, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+15 + workspace = true
+   |
+help: to clarify your intent to not inherit, add:
+   |
+13 ~ sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+14 + [lints]
+   |
+warning: `mod-sootychimneys` (manifest) generated 1 warning
+ Downloading crates ...
+  Downloaded ambient-authority v0.0.2
+  Downloaded anyhow v1.0.104
+  Downloaded addr2line v0.26.1
+  Downloaded fnv v1.0.7
+  Downloaded slab v0.4.12
+  Downloaded cipher v0.4.4
+  Downloaded foldhash v0.1.5
+  Downloaded form_urlencoded v1.2.2
+  Downloaded autocfg v1.5.1
+  Downloaded arrayvec v0.7.8
+  Downloaded cap-std v3.4.6
+  Downloaded framehop v0.16.0
+  Downloaded aes v0.8.4
+  Downloaded mimalloc v0.1.52
+  Downloaded smallvec v1.16.2
+  Downloaded multimap v0.10.1
+  Downloaded maybe-owned v0.3.4
+  Downloaded os_pipe v1.2.3
+  Downloaded potential_utf v0.1.6
+  Downloaded cobs v0.3.0
+  Downloaded cty v0.2.2
+  Downloaded errno v0.3.14
+  Downloaded inout v0.1.4
+  Downloaded sha1 v0.10.7
+  Downloaded futures-core v0.3.34
+  Downloaded logos-derive v0.15.1
+  Downloaded futures-task v0.3.34
+  Downloaded logos-derive v0.16.1
+  Downloaded percent-encoding v2.3.2
+  Downloaded rustls-webpki v0.103.16
+  Downloaded socket2 v0.6.5
+  Downloaded beef v0.5.2
+  Downloaded rustc_version v0.4.1
+  Downloaded lazy_static v1.5.1
+  Downloaded embedded-io v0.6.1
+  Downloaded fdeflate v0.3.7
+  Downloaded utf8_iter v1.0.4
+  Downloaded miette-derive v7.6.0
+  Downloaded rustix-linux-procfs v0.1.1
+  Downloaded either v1.19.0
+  Downloaded fastrand v2.5.0
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded fixedbitset v0.5.7
+  Downloaded prost-derive v0.14.4
+  Downloaded embedded-io v0.4.0
+  Downloaded minisign-verify v0.3.0
+  Downloaded libloading v0.8.9
+  Downloaded idna_adapter v1.2.2
+  Downloaded ipnet v2.12.2
+  Downloaded logos v0.16.1
+  Downloaded rustversion v1.0.23
+  Downloaded displaydoc v0.2.7
+  Downloaded fs-set-times v0.20.3
+  Downloaded pin-project-lite v0.2.17
+  Downloaded fallible-iterator v0.3.0
+  Downloaded wasm-bindgen-macro v0.2.129
+  Downloaded rustls-pki-types v1.15.1
+  Downloaded cap-fs-ext v3.4.6
+  Downloaded untrusted v0.9.0
+  Downloaded prost-build v0.14.4
+  Downloaded memmap2 v0.9.11
+  Downloaded once_cell v1.21.4
+  Downloaded webpki-roots v0.26.11
+  Downloaded yoke-derive v0.8.4
+  Downloaded prost-reflect v0.16.5
+  Downloaded iana-time-zone v0.1.65
+  Downloaded postcard v1.1.3
+  Downloaded protox-parse v0.9.0
+  Downloaded io-extras v0.18.4
+  Downloaded lz4_flex v0.14.0
+  Downloaded protox v0.9.1
+  Downloaded io-lifetimes v2.0.4
+  Downloaded litemap v0.8.3
+  Downloaded prost v0.14.4
+  Downloaded subtle v2.6.1
+  Downloaded bitflags v2.13.2
+  Downloaded getrandom v0.3.4
+  Downloaded logos-codegen v0.15.1
+  Downloaded logos-codegen v0.16.1
+  Downloaded prost-types v0.14.4
+  Downloaded thiserror-impl v2.0.21
+  Downloaded wasm-bindgen-shared v0.2.129
+  Downloaded getrandom v0.4.3
+  Downloaded icu_provider v2.3.1
+  Downloaded num-traits v0.2.19
+  Downloaded bytes v1.12.1
+  Downloaded icu_normalizer_data v2.3.0
+  Downloaded rayon-core v1.13.0
+  Downloaded icu_locale_core v2.3.0
+  Downloaded zerofrom v0.1.8
+  Downloaded zerofrom-derive v0.1.8
+  Downloaded base64 v0.22.1
+  Downloaded miniz_oxide v0.8.9
+  Downloaded cap-primitives v3.4.6
+  Downloaded icu_collections v2.3.0
+  Downloaded bumpalo v3.20.3
+  Downloaded chrono v0.4.45
+  Downloaded icu_properties v2.3.0
+  Downloaded miette v7.6.0
+  Downloaded mio v1.2.4
+  Downloaded zerovec-derive v0.11.6
+  Downloaded js-sys v0.3.106
+  Downloaded png v0.18.1
+  Downloaded synstructure v0.14.0
+  Downloaded xxhash-rust v0.8.19
+  Downloaded tinystr v0.8.4
+  Downloaded writeable v0.6.4
+  Downloaded zeroize v1.9.1
+  Downloaded hashbrown v0.15.5
+  Downloaded idna v1.1.0
+  Downloaded rayon v1.12.0
+  Downloaded regex v1.13.1
+  Downloaded itertools v0.14.0
+  Downloaded icu_properties_data v2.3.0
+  Downloaded futures-util v0.3.34
+  Downloaded gimli v0.33.0
+  Downloaded rustls v0.23.46
+  Downloaded semver v1.0.28
+  Downloaded twox-hash v2.1.5
+  Downloaded thiserror v2.0.21
+  Downloaded tempfile v3.27.0
+  Downloaded rustix v1.1.5
+  Downloaded yoke v0.8.3
+  Downloaded icu_normalizer v2.3.0
+  Downloaded petgraph v0.8.3
+  Downloaded unicode-bidi v0.3.18
+  Downloaded wasm-bindgen v0.2.129
+  Downloaded url v2.5.8
+  Downloaded zerotrie v0.2.5
+  Downloaded ruzstd v0.9.1
+  Downloaded ureq v2.12.1
+  Downloaded ring v0.17.14
+  Downloaded logos v0.15.1
+  Downloaded typed-path v0.13.0
+  Downloaded wasm-bindgen-macro-support v0.2.129
+  Downloaded zerovec v0.11.8
+  Downloaded webpki-roots v1.0.10
+  Downloaded linux-raw-sys v0.12.1
+  Downloaded zip v9.1.3
+  Downloaded unicode-width v0.1.14
+   Compiling regex-syntax v0.8.11
+   Compiling syn v3.0.6
+   Compiling syn v2.0.119
+   Compiling serde_core v1.0.229
+   Compiling regex-automata v0.4.18
+    Checking memchr v2.8.3
+    Checking crypto-common v0.1.7
+   Compiling serde v1.0.229
+   Compiling serde_json v1.0.151
+    Checking digest v0.10.7
+    Checking md-5 v0.10.6
+   Compiling wasm-bindgen-shared v0.2.129
+    Checking simd-adler32 v0.3.10
+   Compiling prettyplease v0.2.37
+   Compiling globset v0.4.22
+   Compiling ignore v0.4.35
+   Compiling rustversion v1.0.23
+   Compiling bumpalo v3.20.3
+   Compiling wasm-bindgen v0.2.129
+   Compiling wasm-bindgen-macro-support v0.2.129
+    Checking unicode-ident v1.0.26
+    Checking miniz_oxide v0.9.1
+    Checking once_cell v1.21.4
+    Checking zlib-rs v0.6.8
+    Checking slab v0.4.12
+    Checking pin-project-lite v0.2.17
+    Checking futures-task v0.3.34
+    Checking futures-core v0.3.34
+    Checking futures-util v0.3.34
+    Checking flate2 v1.1.10
+   Compiling anyhow v1.0.104
+   Compiling either v1.19.0
+   Compiling fnv v1.0.7
+   Compiling itertools v0.14.0
+   Compiling semver v1.0.28
+   Compiling rustc_version v0.4.1
+   Compiling getrandom v0.4.3
+   Compiling logos-codegen v0.15.1
+    Checking hashbrown v0.17.1
+    Checking equivalent v1.0.2
+   Compiling bytes v1.12.1
+   Compiling thiserror v2.0.21
+    Checking indexmap v2.14.2
+    Checking typed-path v0.13.0
+   Compiling beef v0.5.2
+   Compiling lazy_static v1.5.1
+   Compiling logos-codegen v0.16.1
+   Compiling unicode-width v0.1.14
+   Compiling rustix v1.1.5
+    Checking sha2 v0.10.9
+   Compiling bitflags v2.13.2
+   Compiling foldhash v0.1.5
+   Compiling linux-raw-sys v0.12.1
+   Compiling hashbrown v0.15.5
+    Checking sunrise-deflate v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-deflate)
+    Checking xxhash-rust v0.8.19
+    Checking sunrise-threads v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-threads)
+    Checking lz4_flex v0.14.0
+   Compiling fastrand v2.5.0
+warning: function `release` is never used
+   --> crates/sunrise-threads/src/lib.rs:627:4
+    |
+627 | fn release() {}
+    |    ^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sunrise-threads` (lib) generated 1 warning
+   Compiling fixedbitset v0.5.7
+   Compiling tempfile v3.27.0
+   Compiling petgraph v0.8.3
+   Compiling regex v1.13.1
+   Compiling multimap v0.10.1
+   Compiling getrandom v0.3.4
+    Checking inout v0.1.4
+    Checking winnow v1.0.4
+    Checking toml_parser v1.1.3+spec-1.1.0
+    Checking cipher v0.4.4
+    Checking miniz_oxide v0.8.9
+    Checking fdeflate v0.3.7
+    Checking toml_datetime v1.1.1+spec-1.1.0
+    Checking serde_spanned v1.1.2
+   Compiling libc v0.2.190
+    Checking base64 v0.22.1
+    Checking toml_writer v1.1.3+spec-1.1.0
+    Checking cap-std-wasm v3.4.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/third_party/cap-std-wasm)
+warning: unused import: `std::ffi::OsString`
+  --> third_party/cap-std-wasm/src/lib.rs:15:5
+   |
+15 | use std::ffi::OsString;
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `std::io`
+  --> third_party/cap-std-wasm/src/lib.rs:16:5
+   |
+16 | use std::io;
+   |     ^^^^^^^
+
+warning: unused import: `PathBuf`
+  --> third_party/cap-std-wasm/src/lib.rs:17:23
+   |
+17 | use std::path::{Path, PathBuf};
+   |                       ^^^^^^^
+
+warning: `cap-std-wasm` (lib) generated 3 warnings (run `cargo fix --lib -p cap-std-wasm` to apply 3 suggestions)
+   Compiling crossbeam-utils v0.8.23
+   Compiling autocfg v1.5.1
+    Checking cap-fs-ext-wasm v3.4.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/third_party/cap-fs-ext-wasm)
+    Checking toml v1.1.6+spec-1.1.0
+   Compiling num-traits v0.2.19
+    Checking png v0.18.1
+    Checking aes v0.8.4
+    Checking sha1 v0.10.7
+    Checking minisign-verify v0.3.0
+    Checking subtle v2.6.1
+    Checking same-file v1.0.6
+   Compiling crossbeam-epoch v0.9.21
+    Checking sunrise-system v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-system)
+   Compiling crossbeam-deque v0.8.8
+   Compiling rayon-core v1.13.0
+    Checking chrono v0.4.45
+    Checking smallvec v1.16.2
+    Checking unicode-bidi v0.3.18
+    Checking sunrise-java-properties v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-java-properties)
+    Checking sunrise-hooks v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-hooks)
+    Checking fs4 v1.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/third_party/fs4-wasm)
+    Checking rayon v1.12.0
+    Checking twox-hash v2.1.5
+    Checking ureq-wasm-stub v2.0.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/third_party/ureq-wasm-stub)
+warning: variable does not need to be mutable
+  --> third_party/ureq-wasm-stub/src/lib.rs:40:20
+   |
+40 |     pub fn timeout(mut self, _timeout: Duration) -> Self {
+   |                    ----^^^^
+   |                    |
+   |                    help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+  --> third_party/ureq-wasm-stub/src/lib.rs:45:28
+   |
+45 |     pub fn timeout_connect(mut self, _timeout: Duration) -> Self {
+   |                            ----^^^^
+   |                            |
+   |                            help: remove this `mut`
+
+warning: variable does not need to be mutable
+  --> third_party/ureq-wasm-stub/src/lib.rs:50:25
+   |
+50 |     pub fn timeout_read(mut self, _timeout: Duration) -> Self {
+   |                         ----^^^^
+   |                         |
+   |                         help: remove this `mut`
+
+warning: variable does not need to be mutable
+  --> third_party/ureq-wasm-stub/src/lib.rs:60:22
+   |
+60 |     pub fn redirects(mut self, _n: usize) -> Self {
+   |                      ----^^^^
+   |                      |
+   |                      help: remove this `mut`
+
+warning: field `config` is never read
+  --> third_party/ureq-wasm-stub/src/lib.rs:20:5
+   |
+19 | pub struct Agent {
+   |            ----- field in this struct
+20 |     config: AgentConfig,
+   |     ^^^^^^
+   |
+   = note: `Agent` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `ureq-wasm-stub` (lib) generated 5 warnings (run `cargo fix --lib -p ureq-wasm-stub` to apply 4 suggestions)
+    Checking ruzstd v0.9.1
+    Checking sunrise-addresses v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-addresses)
+   Compiling object v0.39.1
+   Compiling sunrise-mod-host v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-host)
+    Checking roxmltree v0.21.2
+    Checking libloading v0.8.9
+   Compiling sunrise-mod-api-macros v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-api-macros)
+   Compiling prost-derive v0.14.4
+   Compiling miette-derive v7.6.0
+   Compiling serde_derive v1.0.229
+   Compiling bytemuck_derive v1.12.1
+   Compiling thiserror-impl v2.0.21
+   Compiling wasm-bindgen-macro v0.2.129
+    Checking bytemuck v1.25.2
+   Compiling prost v0.14.4
+   Compiling prost-types v0.14.4
+    Checking cobs v0.3.0
+   Compiling miette v7.6.0
+    Checking js-sys v0.3.106
+   Compiling logos-derive v0.16.1
+   Compiling logos-derive v0.15.1
+   Compiling logos v0.15.1
+   Compiling logos v0.16.1
+   Compiling protox-parse v0.9.0
+    Checking sunrise-core v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-core)
+   Compiling sunrise-mod-surface v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-surface)
+    Checking postcard v1.1.3
+   Compiling prost-reflect v0.16.5
+    Checking sunrise-mod-runtime v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-runtime)
+   Compiling protox v0.9.1
+   Compiling sunrise-mod-source v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-source)
+   Compiling prost-build v0.14.4
+   Compiling sunrise-game-discovery v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-game-discovery)
+   Compiling sunrise-perf-format v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-perf-format)
+   Compiling sunrise-mod-api-gen v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-api-gen)
+    Checking zip v9.1.3
+    Checking sunrise-assets v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-assets)
+warning: function `read_range` is never used
+  --> crates/sunrise-assets/src/zip.rs:72:4
+   |
+72 | fn read_range(file: &fs::File, start: u64, end: u64) -> io::Result<Vec<u8>> {
+   |    ^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sunrise-assets` (lib) generated 1 warning
+    Checking sunrise-border v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-border)
+    Checking sunrise-bench v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-bench)
+    Checking sunrise-platform v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-platform)
+    Checking sunrise-telemetry v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-telemetry)
+    Checking motion-blur-core v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/motion_blur/src/core)
+    Checking getrandom v0.2.17
+   Compiling sunrise-client v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-client)
+   Compiling sunrise-mod-vocab v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-vocab)
+   Compiling sunrise-mod-api v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-api)
+   Compiling sunrise-gameplay-common v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-gameplay-common)
+   Compiling sunrise-gameplay v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-gameplay)
+    Checking sunrise-world v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-world)
+    Checking sunrise-mod-package v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-mod-package)
+    Checking mod-enchantmentdescriptions v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/enchantment-descriptions)
+    Checking mod-pickupnotifier v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/pick-up-notifier)
+    Checking mod-motion-blur v0.1.9 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/motion_blur)
+    Checking factory_blocks v1.4.9 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/factory-blocks)
+    Checking mod-rightclickharvest v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/right-click-harvest)
+    Checking mod-sunrise_tweaks v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunrise_tweaks)
+    Checking mod-betterpingdisplay v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/better-ping-display)
+    Checking mcwdoors v0.3.7 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/macaws-doors)
+    Checking mod-cloudglass v1.1.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/cloudglass)
+    Checking mod-sunnymods v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunnymods)
+    Checking mod-shulker_tooltip v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/shulker_tooltip)
+    Checking mod-cutthrough v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/cut-through)
+    Checking mod-advplus v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/advplus)
+    Checking mod-armorhud v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/armor-hud)
+    Checking mod-invisibleframes v0.5.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/invisible-frames)
+    Checking sunrise-video-plus v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/video-plus)
+    Checking sunrise-inventory v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/inventory)
+    Checking mod-botania v0.7.0-alpha.1 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/botania)
+    Checking mod-badwithernocookie v0.5.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/badwithernocookie)
+    Checking mod-statsplus v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/statsplus)
+    Checking mod-auto_fishing v1.1.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/auto_fishing)
+warning: constant `NAME` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:38:11
+   |
+38 | pub const NAME: &str = "LetMeFish";
+   |           ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `VERSION` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:39:11
+   |
+39 | pub const VERSION: &str = "1.1.1";
+   |           ^^^^^^^
+
+warning: constant `DESCRIPTION` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:40:11
+   |
+40 | pub const DESCRIPTION: &str = "Automates fishing input: reels in on the bite and casts again, with break protection, inventory rod s...
+   |           ^^^^^^^^^^^
+
+warning: constant `RECAST_DELAYS` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:43:7
+   |
+43 | const RECAST_DELAYS: [u64; 7] = [0, 5, 10, 17, 25, 40, 60];
+   |       ^^^^^^^^^^^^^
+
+warning: constant `CATCH_DELAYS` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:45:7
+   |
+45 | const CATCH_DELAYS: [u64; 5] = [0, 2, 5, 10, 20];
+   |       ^^^^^^^^^^^^
+
+warning: constant `JITTER_MAXES` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:47:7
+   |
+47 | const JITTER_MAXES: [u64; 5] = [0, 2, 5, 10, 20];
+   |       ^^^^^^^^^^^^
+
+warning: constant `PROTECT_ATS` is never used
+  --> extras/mods/auto_fishing/src/engine.rs:49:7
+   |
+49 | const PROTECT_ATS: [u64; 6] = [1, 2, 3, 5, 10, 20];
+   |       ^^^^^^^^^^^
+
+warning: method `buttons` is never used
+   --> extras/mods/auto_fishing/src/engine.rs:227:8
+    |
+149 | impl Config {
+    | ----------- method in this implementation
+...
+227 |     fn buttons(&self) -> Vec<String> {
+    |        ^^^^^^^
+
+warning: function `settings_buttons` is never used
+    --> extras/mods/auto_fishing/src/engine.rs:1181:8
+     |
+1181 | pub fn settings_buttons() -> Vec<String> {
+     |        ^^^^^^^^^^^^^^^^
+
+warning: function `settings_click` is never used
+    --> extras/mods/auto_fishing/src/engine.rs:1186:8
+     |
+1186 | pub fn settings_click(button: usize) {
+     |        ^^^^^^^^^^^^^^
+
+warning: `mod-auto_fishing` (lib) generated 10 warnings
+    Checking mod-clutter v0.3.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/clutter)
+    Checking mod-ironchest v0.1.1 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/ironchest)
+    Checking mod-disenchanting_table v5.1.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/dis-enchanting-table)
+warning: field `0` is never read
+   --> crates/sunrise-mod-package/src/output.rs:185:20
+    |
+185 | pub struct Capture(Vec<Stream>);
+    |            ------- ^^^^^^^^^^^
+    |            |
+    |            field in this struct
+    |
+    = help: consider removing this field
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+    Checking mod-owo v0.13.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/owo)
+warning: `sunrise-mod-package` (lib) generated 1 warning
+    Checking mod-morechathistory v0.5.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/morechathistory)
+    Checking mod-sootychimneys v0.6.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sooty-chimneys)
+    Checking mod-autologin v1.2.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/autologin)
+    Checking mod-respectmytrims v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/respect-my-trims)
+    Checking mod-betterdays v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/better-days)
+warning: constant `NAME` is never used
+  --> extras/mods/autologin/src/engine.rs:17:11
+   |
+17 | pub const NAME: &str = "LetMeIn";
+   |           ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `VERSION` is never used
+  --> extras/mods/autologin/src/engine.rs:18:11
+   |
+18 | pub const VERSION: &str = "1.2.1";
+   |           ^^^^^^^
+
+warning: constant `DESCRIPTION` is never used
+  --> extras/mods/autologin/src/engine.rs:19:11
+   |
+19 | pub const DESCRIPTION: &str = "Logs you in on join when a password is saved and consent is given, and watches for login/register pro...
+   |           ^^^^^^^^^^^
+
+warning: `mod-autologin` (lib) generated 3 warnings
+    Checking jei v26.3.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/jei)
+    Checking mod-chunksmith_bridge v0.1.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/chunksmith_bridge)
+    Checking mod-chatty v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/chatty)
+warning: unused import: `SettingValue`
+  --> extras/mods/chatty/src/lib.rs:30:72
+   |
+30 |     RegistrationContext, SettingChangedEvent, SettingKey, SettingSpec, SettingValue,
+   |                                                                        ^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `mod-chatty` (lib) generated 1 warning (run `cargo fix --lib -p mod-chatty` to apply 1 suggestion)
+    Checking mod-better-inventory v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/better_inventory)
+    Checking mod-securecrops v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/secure-crops)
+    Checking mod-sunnyf3 v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunnyf3)
+    Checking mod-cropsloverain v0.5.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/crops-love-rain)
+    Checking mod-locator_heads v1.1.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/locator_heads)
+    Checking mcwpaths v0.2.10 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/macaws-paths-and-pavings)
+    Checking mod-fallingleaves v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/falling-leaves)
+    Checking mod-overflowingbars v0.5.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/overflowing-bars)
+warning: constant `NAME` is never used
+  --> extras/mods/locator_heads/src/engine.rs:23:11
+   |
+23 | pub const NAME: &str = "Locator Heads";
+   |           ^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `VERSION` is never used
+  --> extras/mods/locator_heads/src/engine.rs:24:11
+   |
+24 | pub const VERSION: &str = "1.1.1";
+   |           ^^^^^^^
+
+warning: constant `DESCRIPTION` is never used
+  --> extras/mods/locator_heads/src/engine.rs:25:11
+   |
+25 | pub const DESCRIPTION: &str = "Shows the heads of nearby players on the locator bar, with a compass, team-coloured borders and name ...
+   |           ^^^^^^^^^^^
+
+warning: constant `BORDER_THICKNESS_NAMES` is never used
+  --> extras/mods/locator_heads/src/engine.rs:33:7
+   |
+33 | const BORDER_THICKNESS_NAMES: [&str; 4] = ["Thin", "Medium", "Normal", "Thick"];
+   |       ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `STATIC_COLOURS` is never used
+  --> extras/mods/locator_heads/src/engine.rs:63:7
+   |
+63 | const STATIC_COLOURS: [(&str, u32); 6] = COMPASS_COLOURS;
+   |       ^^^^^^^^^^^^^^
+
+warning: constant `WAYPOINT_UPDATE` is never used
+   --> extras/mods/locator_heads/src/engine.rs:109:11
+    |
+109 | pub const WAYPOINT_UPDATE: i32 = 2;
+    |           ^^^^^^^^^^^^^^^
+
+warning: method `next` is never used
+   --> extras/mods/locator_heads/src/engine.rs:170:8
+    |
+145 | impl NameMode {
+    | ------------- method in this implementation
+...
+170 |     fn next(&self) -> Self {
+    |        ^^^^
+
+warning: method `next` is never used
+   --> extras/mods/locator_heads/src/engine.rs:210:8
+    |
+188 | impl FilterMode {
+    | --------------- method in this implementation
+...
+210 |     fn next(&self) -> Self {
+    |        ^^^^
+
+warning: methods `static_preset_name`, `cycle_static_preset`, and `buttons` are never used
+   --> extras/mods/locator_heads/src/engine.rs:372:12
+    |
+297 | impl Config {
+    | ----------- methods in this implementation
+...
+372 |     pub fn static_preset_name(&self) -> &'static str {
+    |            ^^^^^^^^^^^^^^^^^^
+...
+380 |     fn cycle_static_preset(&mut self) {
+    |        ^^^^^^^^^^^^^^^^^^^
+...
+393 |     fn buttons(&self) -> Vec<String> {
+    |        ^^^^^^^
+
+warning: function `forget_player` is never used
+   --> extras/mods/locator_heads/src/engine.rs:568:8
+    |
+568 | pub fn forget_player(uuid: u128) {
+    |        ^^^^^^^^^^^^^
+
+warning: function `player_name` is never used
+   --> extras/mods/locator_heads/src/engine.rs:573:8
+    |
+573 | pub fn player_name(uuid: u128) -> Option<String> {
+    |        ^^^^^^^^^^^
+
+warning: function `settings_buttons` is never used
+   --> extras/mods/locator_heads/src/engine.rs:612:8
+    |
+612 | pub fn settings_buttons() -> Vec<String> {
+    |        ^^^^^^^^^^^^^^^^
+
+warning: function `settings_click` is never used
+   --> extras/mods/locator_heads/src/engine.rs:617:8
+    |
+617 | pub fn settings_click(button: usize) {
+    |        ^^^^^^^^^^^^^^
+
+warning: `mod-locator_heads` (lib) generated 13 warnings
+    Checking mod-safespawn v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/safe-spawn)
+    Checking mod-supercam v1.0.3 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/supercam)
+    Checking mod-betterthanmending v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/better-than-mending)
+    Checking mod-mcaccel v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/minecraft-accelerated)
+    Checking mcwfences v1.2.7 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/macaws-fences-and-walls)
+    Checking mod-clumps v0.6.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/clumps)
+    Checking mod-deepbore_quarry v0.4.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/deepbore-quarry)
+    Checking mod-preferredgamerules v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/preferred-gamerules)
+    Checking mod-smwyg v0.5.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/show-me-what-you-got)
+    Checking mod-appleskin v0.3.6 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/appleskin)
+    Checking mod-playeranimator v0.1.1 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/playeranimator)
+    Checking mod-sunny-ultimine v0.1.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/sunny_ultimine)
+    Checking mod-bridgingmod v0.5.5 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/bridging-mod)
+    Checking mod-bebpm v1.0.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/bebpm)
+    Checking mod-convenientnametags v1.1.4 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/convenient-name-tags)
+    Checking mod-letmeafk v1.1.2 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/extras/mods/letmeafk)
+warning: constant `OLD_LAST_SERVER_FILE` is never used
+   --> extras/mods/letmeafk/src/lib.rs:173:7
+    |
+173 | const OLD_LAST_SERVER_FILE: &str = "last_server";
+    |       ^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `NAME` is never used
+  --> extras/mods/letmeafk/src/engine.rs:33:11
+   |
+33 | pub const NAME: &str = "LetMeAFK";
+   |           ^^^^
+
+warning: constant `VERSION` is never used
+  --> extras/mods/letmeafk/src/engine.rs:34:11
+   |
+34 | pub const VERSION: &str = "1.1.1";
+   |           ^^^^^^^
+
+warning: constant `DESCRIPTION` is never used
+  --> extras/mods/letmeafk/src/engine.rs:35:11
+   |
+35 | pub const DESCRIPTION: &str = "Keeps you from going AFK: timed jumps, sneak, swing, punch, use, a WASD walk cycle, camera moves, spi...
+   |           ^^^^^^^^^^^
+
+warning: constant `ACTION_DELAY_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:114:7
+    |
+114 | const ACTION_DELAY_CHOICES: [f64; 10] = [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0, 60.0];
+    |       ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `MIN_SECS_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:115:7
+    |
+115 | const MIN_SECS_CHOICES: [f64; 5] = [1.0, 2.0, 3.0, 5.0, 7.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `MAX_SECS_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:116:7
+    |
+116 | const MAX_SECS_CHOICES: [f64; 6] = [3.0, 5.0, 7.0, 10.0, 15.0, 30.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `SPIN_SPEED_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:117:7
+    |
+117 | const SPIN_SPEED_CHOICES: [f64; 5] = [3.0, 5.0, 9.0, 15.0, 30.0];
+    |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `MOUSE_RANGE_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:118:7
+    |
+118 | const MOUSE_RANGE_CHOICES: [f64; 5] = [15.0, 30.0, 45.0, 60.0, 90.0];
+    |       ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `EAT_BELOW_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:119:7
+    |
+119 | const EAT_BELOW_CHOICES: [f64; 6] = [6.0, 10.0, 14.0, 16.0, 18.0, 20.0];
+    |       ^^^^^^^^^^^^^^^^^
+
+warning: constant `HOTBAR_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:120:7
+    |
+120 | const HOTBAR_MIN_CHOICES: [f64; 4] = [1.0, 3.0, 5.0, 10.0];
+    |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `HOTBAR_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:121:7
+    |
+121 | const HOTBAR_MAX_CHOICES: [f64; 5] = [5.0, 10.0, 15.0, 30.0, 60.0];
+    |       ^^^^^^^^^^^^^^^^^^
+
+warning: constant `OFFHAND_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:122:7
+    |
+122 | const OFFHAND_MIN_CHOICES: [f64; 4] = [5.0, 10.0, 15.0, 20.0];
+    |       ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `OFFHAND_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:123:7
+    |
+123 | const OFFHAND_MAX_CHOICES: [f64; 5] = [15.0, 30.0, 45.0, 60.0, 120.0];
+    |       ^^^^^^^^^^^^^^^^^^^
+
+warning: constant `OFFHAND_HOLD_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:124:7
+    |
+124 | const OFFHAND_HOLD_CHOICES: [f64; 4] = [1.0, 3.0, 5.0, 10.0];
+    |       ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `INV_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:125:7
+    |
+125 | const INV_MIN_CHOICES: [f64; 3] = [10.0, 20.0, 30.0];
+    |       ^^^^^^^^^^^^^^^
+
+warning: constant `INV_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:126:7
+    |
+126 | const INV_MAX_CHOICES: [f64; 5] = [25.0, 30.0, 60.0, 120.0, 300.0];
+    |       ^^^^^^^^^^^^^^^
+
+warning: constant `INV_HOLD_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:127:7
+    |
+127 | const INV_HOLD_CHOICES: [f64; 5] = [1.0, 2.0, 3.0, 5.0, 10.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `CHAT_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:128:7
+    |
+128 | const CHAT_MIN_CHOICES: [f64; 3] = [30.0, 60.0, 120.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `CHAT_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:129:7
+    |
+129 | const CHAT_MAX_CHOICES: [f64; 5] = [60.0, 120.0, 180.0, 300.0, 600.0];
+    |       ^^^^^^^^^^^^^^^^
+
+warning: constant `CMD_MIN_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:130:7
+    |
+130 | const CMD_MIN_CHOICES: [f64; 3] = [30.0, 60.0, 120.0];
+    |       ^^^^^^^^^^^^^^^
+
+warning: constant `CMD_MAX_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:131:7
+    |
+131 | const CMD_MAX_CHOICES: [f64; 5] = [60.0, 120.0, 180.0, 300.0, 600.0];
+    |       ^^^^^^^^^^^^^^^
+
+warning: constant `DISCONNECT_RADIUS_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:132:7
+    |
+132 | const DISCONNECT_RADIUS_CHOICES: [f64; 5] = [4.0, 8.0, 10.0, 16.0, 32.0];
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `LOGOUT_MINUTES_CHOICES` is never used
+   --> extras/mods/letmeafk/src/engine.rs:133:7
+    |
+133 | const LOGOUT_MINUTES_CHOICES: [f64; 6] = [0.0, 5.0, 10.0, 30.0, 60.0, 120.0];
+    |       ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `wanted_rotation` is never used
+   --> extras/mods/letmeafk/src/engine.rs:629:8
+    |
+629 | pub fn wanted_rotation() -> Option<(f32, f32)> {
+    |        ^^^^^^^^^^^^^^^
+
+warning: function `settings_buttons` is never used
+    --> extras/mods/letmeafk/src/engine.rs:1828:8
+     |
+1828 | pub fn settings_buttons() -> Vec<String> {
+     |        ^^^^^^^^^^^^^^^^
+
+warning: function `cycle` is never used
+    --> extras/mods/letmeafk/src/engine.rs:1876:4
+     |
+1876 | fn cycle(choices: &[f64], cur: f64) -> f64 {
+     |    ^^^^^
+
+warning: function `settings_click` is never used
+    --> extras/mods/letmeafk/src/engine.rs:1885:8
+     |
+1885 | pub fn settings_click(button: usize) {
+     |        ^^^^^^^^^^^^^^
+
+warning: `mod-letmeafk` (lib) generated 28 warnings
+warning: variants `Missing` and `Enumeration` are never constructed
+   --> crates/sunrise-world/src/native_load_context.rs:766:5
+    |
+765 | enum SnapshotError {
+    |      ------------- variants in this enum
+766 |     Missing,
+    |     ^^^^^^^
+767 |     Directory(std::io::Error),
+768 |     Enumeration {
+    |     ^^^^^^^^^^^
+    |
+    = note: `SnapshotError` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `settings_directory` is never used
+   --> crates/sunrise-world/src/native_load_context.rs:782:4
+    |
+782 | fn settings_directory<T>(result: std::io::Result<T>) -> Result<T, SnapshotError> {
+    |    ^^^^^^^^^^^^^^^^^^
+
+warning: function `sorted_names` is never used
+   --> crates/sunrise-world/src/native_load_context.rs:792:4
+    |
+792 | fn sorted_names(
+    |    ^^^^^^^^^^^^
+
+warning: `sunrise-world` (lib) generated 3 warnings
+    Checking sunrise-game-data v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-game-data)
+    Checking sunrise-protocol v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-protocol)
+    Checking sunrise-items v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-items)
+    Checking sunrise-entity-data v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-entity-data)
+    Checking sunrise-command v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-command)
+    Checking sunrise-server-files v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-server-files)
+    Checking sunrise-level v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-level)
+    Checking sunrise-sim v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-sim)
+    Checking sunrise-server-profiles-http v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/crates/sunrise-server-profiles-http)
+warning: field `prepared` is never read
+  --> crates/sunrise-sim/src/lan/io_pool_wasm.rs:82:5
+   |
+80 | pub(super) struct Queued {
+   |                   ------ field in this struct
+81 |     body: Body,
+82 |     prepared: bool,
+   |     ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sunrise-sim` (lib) generated 1 warning
+warning: unused variable: `snapshot`
+   --> crates/sunrise-gameplay-common/src/game/runtime/memory_common.rs:522:21
+    |
+522 |         let (reply, snapshot) = channel();
+    |                     ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_snapshot`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sunrise-gameplay-common` (lib) generated 1 warning (run `cargo fix --lib -p sunrise-gameplay-common` to apply 1 suggestion)
+    Checking sunrise-web-builtins v0.1.0 (/home/runner/work/sunrise-aot-mods/sunrise-aot-mods/engine/web/wasm-builtins)
+warning: unused dependency `getrandom-02`
+  --> web/wasm-builtins/Cargo.toml:75:1
+   |
+75 | getrandom-02 = { package = "getrandom", version = "0.2", features = ["js"] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_dependencies` is set to `warn` by default
+help: consider removing the dependency on `getrandom-02`
+warning: `sunrise-web-builtins` (manifest) generated 1 warning
+    Finished `dev` profile [unoptimized] target(s) in 2m 35s
