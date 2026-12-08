@@ -1233,7 +1233,7 @@
   "jei": {
    "site": "sunrise",
    "mod_id": "jei",
-   "state": "gen-ok",
+   "state": "gen-failed",
    "version": "cutover-preview-0.5.8",
    "source_url": "https://github.com/sunrise-org/jei/releases/download/cutover-preview-0.5.8/jei-0.5.8-cutover-preview.smod",
    "repository": "sunrise-org/jei",
@@ -1244,7 +1244,8 @@
    "fetched_at": "2026-12-08T11:43:00.695684+00:00",
    "crate_name": "mod-jei",
    "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "manifest_source": "sunrise-mod.toml",
+   "error": "与引擎核心内置撞名（id=jei），跳过集成"
   },
   "falling-trees": {
    "site": "sunrise",

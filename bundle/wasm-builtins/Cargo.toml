@@ -80,7 +80,6 @@ mod-invmove = { path = "../../extras/mods/invmove" }
 mod-ironfurnaces = { path = "../../extras/mods/iron-furnaces-arismoko" }
 mod-ironchest = { path = "../../extras/mods/ironchest" }
 mod-jade = { path = "../../extras/mods/jade" }
-mod-jei = { path = "../../extras/mods/jei" }
 mod-jellyfish = { path = "../../extras/mods/jellyfish" }
 mod-ladybugs = { path = "../../extras/mods/ladybugs" }
 chop_pop = { path = "../../extras/mods/lete114_chop_pop" }

@@ -141,8 +141,6 @@ pub static BUILTINS: &[BuiltInMod] = &[
     BuiltInMod { manifest_toml: include_str!("../../../extras/mods/ironchest/sunrise-mod.toml"), hooks: ::mod_ironchest::hooks },
     // AOT：jade 26.3.18（sunrise）
     BuiltInMod { manifest_toml: include_str!("../../../extras/mods/jade/sunrise-mod.toml"), hooks: ::mod_jade::hooks },
-    // AOT：jei 0.5.8（sunrise）
-    BuiltInMod { manifest_toml: include_str!("../../../extras/mods/jei/sunrise-mod.toml"), hooks: ::mod_jei::hooks },
     // AOT：jellyfish 0.1.4（sunrise）
     BuiltInMod { manifest_toml: include_str!("../../../extras/mods/jellyfish/sunrise-mod.toml"), hooks: ::mod_jellyfish::hooks },
     // AOT：ladybugs 0.1.3（sunrise）

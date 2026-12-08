@@ -179,6 +179,8 @@ def main() -> int:
     # 363 个模组全军覆没（2026-12-08 首次批量跑实锤）。按包名去重，站点优先
     # sunrise（SDK 直连 sunrise-mod-api，少一层 alias shim）。
     SITE_PRIO = {"sunrise": 0, "horizon": 1}
+    CORE_RESERVE = {"sunrise_inventory", "jei", "sunrise_video_plus"}
+    CORE_RESERVE_DIRS = {"inventory", "jei", "video-plus", "controllers"}
     seen_crate: dict[str, str] = {}
     seen_modid: dict[str, str] = {}
 
@@ -220,6 +222,14 @@ def main() -> int:
         if mod_id in seen_modid:
             rec["state"] = "gen-failed"
             rec["error"] = f"模组 id 与 {seen_modid[mod_id]} 重复（两站同模组，保留优先站点）"
+            print(f"[gen_bundle] {mid} 跳过：{rec['error']}")
+            continue
+        # 引擎自带核心内置（wasm-builtins 的 core 三件 + controllers）不容抢占：
+        # 上游注册表里也有同名模组（如 jei），装进 extras/mods/<同目录> 会覆盖
+        # 引擎自带工程——身份校验失败/资产被换，全图遭殃。
+        if mod_id in CORE_RESERVE or mid in CORE_RESERVE_DIRS:
+            rec["state"] = "gen-failed"
+            rec["error"] = f"与引擎核心内置撞名（id={mod_id}），跳过集成"
             print(f"[gen_bundle] {mid} 跳过：{rec['error']}")
             continue
         seen_crate[crate] = mid

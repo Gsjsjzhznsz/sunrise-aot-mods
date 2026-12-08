@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-08T12:10:53.491815+00:00",
+ "generated": "2026-12-08T12:11:54.731500+00:00",
  "core": [
   {
    "id": "sunrise_inventory",
@@ -751,17 +751,6 @@
    "side": "both",
    "source_url": "https://github.com/Joeypc6/Jade-Sunrise/releases/download/v26.3.18/jade-26.3.18.smod",
    "sha256": "3d32d8d9ce906a8fd90ce3ea6badc3fffdd5e92817d7e32a0be7cca86bae9788"
-  },
-  {
-   "id": "jei",
-   "dir": "jei",
-   "crate": "mod-jei",
-   "hooks": "hooks",
-   "site": "sunrise",
-   "version": "0.5.8",
-   "side": "both",
-   "source_url": "https://github.com/sunrise-org/jei/releases/download/cutover-preview-0.5.8/jei-0.5.8-cutover-preview.smod",
-   "sha256": "3a411794358d4084ebfdbab76d9552f763be1687d504ef89ba61535d5dd87d11"
   },
   {
    "id": "jellyfish",
@@ -3085,5 +3074,5 @@
    "sha256": "f187e3cf604de5b90586b983cc597728f08b3847cce276d339794d09e8264bb3"
   }
  ],
- "count": 279
+ "count": 278
 }
