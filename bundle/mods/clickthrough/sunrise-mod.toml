@@ -1,0 +1,9 @@
+id = "clickthrough"
+name = "ClickThrough"
+version = "0.1.0"
+description = "Open containers through attached wall signs and banners."
+license = "MIT"
+authors = ["RaggedyBlueBox"]
+side = "both"
+builtin = true
+default_enabled = false

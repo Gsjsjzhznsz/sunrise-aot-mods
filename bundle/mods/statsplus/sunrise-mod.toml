@@ -1,0 +1,9 @@
+id = "statsplus"
+name = "Statistics+"
+version = "1.0.3"
+description = "A clearer Statistics screen: tabs, search, sorting, grouping, units, and local snapshots. Fully offline."
+license = "MIT"
+authors = ["Zekrenlight"]
+side = "client"
+builtin = true
+default_enabled = false

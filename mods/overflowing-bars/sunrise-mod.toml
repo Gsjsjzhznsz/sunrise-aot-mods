@@ -1,0 +1,17 @@
+# Overflowing Bars for Sunrise: client-only native code in src/ using the typed mod API.
+id = "overflowingbars"
+name = "Overflowing Bars"
+version = "0.5.4"
+description = "Stacks health, armor and armor toughness into coloured rows with row counts instead of piling up vertically."
+authors = ["Fuzs", "arismoko"]
+license = "MPL-2.0"
+credits = "Original mod by Fuzs (MPL-2.0); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

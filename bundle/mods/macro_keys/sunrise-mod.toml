@@ -1,0 +1,11 @@
+id = "macro_keys"
+name = "Macro Keys"
+version = "1.0.1"
+description = "Keys that send your chat messages and commands: twelve macros, each with up to five lines, sent all at once (with a delay between), one per press, or typed into the chat for you to finish. Set them up in an in-game editor (K) and bind their keys in Controls. Paced to stay under the server's spam kick; nothing waiting is sent after you leave a server or change world."
+license = "MIT"
+credits = "Inspired by CommandKeys (TerminalMC, Apache-2.0); written anew for Horizon, none of its code. Not affiliated with CommandKeys."
+homepage = "https://github.com/selfmonoraque5/macro-keys"
+authors = ["selfmonoraque5"]
+side = "client"
+builtin = true
+default_enabled = false

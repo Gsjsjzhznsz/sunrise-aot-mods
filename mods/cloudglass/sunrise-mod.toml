@@ -1,0 +1,17 @@
+# Cloud Glass for Sunrise: content in data/ and assets/, with a small native part in src/.
+id = "cloudglass"
+name = "Cloud Glass"
+version = "1.1.6"
+description = "Sixteen see-through, walk-through cloud glass blocks, one per dye colour."
+authors = ["Mrbysco", "arismoko"]
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/cloud_glass"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

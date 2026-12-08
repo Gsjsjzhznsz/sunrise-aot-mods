@@ -1,0 +1,11 @@
+id = "bridgingmod"
+name = "Bridging Mod"
+version = "0.5.5"
+description = "Bedrock-style reach-around block placement past edges, with crosshair directional indicators, block outlines, and slab alignment."
+license = "MIT"
+credits = "Original mod by CG360 / Will Scully (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["CG360", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

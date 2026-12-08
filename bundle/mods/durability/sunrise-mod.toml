@@ -1,0 +1,9 @@
+id = "durability"
+name = "Durability HUD"
+version = "0.2.1"
+description = "Shows how much durability your armour and held items have left."
+license = "MIT"
+authors = ["Jorungandr"]
+side = "client"
+builtin = true
+default_enabled = false

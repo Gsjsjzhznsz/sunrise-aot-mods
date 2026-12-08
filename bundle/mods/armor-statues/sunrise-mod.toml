@@ -1,0 +1,11 @@
+id = "armorstatues"
+name = "Armor Statues"
+version = "0.5.5"
+description = "Sneak and use an armor stand with an empty hand to pose, style, scale, align, move and equip it."
+license = "MPL-2.0"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Fuzs", "lavoide", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

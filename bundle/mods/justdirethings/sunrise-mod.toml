@@ -1,0 +1,12 @@
+id = "justdirethings"
+name = "Just Dire Things"
+version = "0.2.3"
+description = """Just Dire Things for Horizon: the Simple Coal Generator and the four coals it burns.
+
+One block, one fuel slot, one insert-only FE buffer and one server tick, with the
+mod's four redstone modes (ignored, low, high, pulse), carried from Just Dire
+Things 1.5.7 (MIT) as a clean-room Rust rewrite."""
+authors = ["Direwolf20"]
+side = "both"
+builtin = true
+default_enabled = false

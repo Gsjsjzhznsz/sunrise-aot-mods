@@ -1,0 +1,11 @@
+id = "bebpm"
+name = "Better Enchantment Bookshelf Placement"
+version = "1.0.2"
+description = "Enchanting tables count bookshelves further away, with an optional line of sight."
+license = "CC0-1.0"
+credits = "A port of BEBPM by CozyStudios, written for Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["CozyStudios", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

@@ -1,0 +1,9 @@
+Show Me What You Got for Sunrise (version 0.5.0)
+
+A port of Show Me What You Got 1.2.0 by Apace.
+Original source: https://github.com/apace100/show-me-what-you-got
+Original licence: MIT
+
+Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko: the rules are re-implemented in
+Rust on Sunrise's mod API (no Java code is included); the icon is the original's. This port is
+distributed under the same licence as the original (MIT); the licence text is in LICENSE.

@@ -1,0 +1,11 @@
+id = "morechathistory"
+name = "More Chat History"
+version = "0.5.2"
+description = "Keeps up to 16,384 chat messages instead of vanilla's 100."
+license = "CC0-1.0"
+credits = "Original mod by JackFred (CC0-1.0); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["JackFred", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

@@ -1,0 +1,14 @@
+id = "naturesaura"
+name = "Nature's Aura"
+version = "0.2.2"
+description = """A port of Nature's Aura for Horizon: the chunk aura store (1,000,000 at the base plus
+its drain spots), the aura bloom that fills 150,000 aura once when it appears, and the nature's
+altar — its 9x4x9 multiblock, its 500,000-aura container, 300 aura a tick pulled from the area it
+stands in, and its three catalyst-free transmutations. A hand takes a finished output only when it
+can hold the whole stack; `/naturesaura altar` needs an operator or a player within 8 blocks. The
+other 74 blocks, 142 items, 31 catalyst recipes, the RF converter and the client aura overlay are
+not ported yet."""
+authors = ["Ellpeck", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

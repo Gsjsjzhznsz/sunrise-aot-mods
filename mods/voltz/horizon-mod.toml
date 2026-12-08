@@ -1,0 +1,8 @@
+id = "voltz"
+name = "Voltz Core"
+version = "0.3.0"
+description = "Voltz remade for Horizon: power, wires, generators and machines (content half; pair with the voltz_core native mod)"
+authors = ["Arthur Black"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

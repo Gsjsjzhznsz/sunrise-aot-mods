@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Blood Magic for Sunrise, with a real Blood Altar capture, alpha notes, and compatibility information.">
+<title>Blood Magic for Sunrise</title>
+<link rel="icon" href="icon.png">
+<style>
+:root { color-scheme: dark; background: #171719; color: #f4eee7; font: 16px/1.55 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.wrap { max-width: 1160px; padding: 28px clamp(16px, 5vw, 48px) 44px; margin: auto; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding-bottom: 25px; border-bottom: 1px solid #4b4043; }
+nav { display: flex; gap: 20px; flex-wrap: wrap; }
+a { color: #f4b2a0; text-underline-offset: .2em; }
+a:focus-visible { outline: 2px solid #ffc8a1; outline-offset: 4px; }
+.intro { margin: 32px 0 24px; }
+h1, h2 { font-family: Georgia, serif; font-weight: 600; line-height: 1.1; margin: 0; }
+h1 { font-size: clamp(2.6rem, 8vw, 5.6rem); letter-spacing: -.035em; }
+h2 { font-size: 1.6rem; }
+p { max-width: 65ch; margin: .7rem 0; }
+figure { margin: 0; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid #4b4043; }
+figcaption { margin: 8px 0 0; color: #cfc1c0; }
+.notes { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; border-top: 1px solid #4b4043; margin-top: 32px; padding-top: 24px; }
+footer { margin-top: 24px; color: #cfc1c0; }
+@media (max-width: 660px) { .notes { grid-template-columns: 1fr; gap: 18px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<a href="https://joeypc6.github.io/">Sunrise mod catalog</a>
+<nav aria-label="Project">
+<a href="https://github.com/Joeypc6/BloodMagic-Sunrise">Source</a>
+<a href="https://github.com/Joeypc6/BloodMagic-Sunrise/releases/tag/v3.3.8-alpha.1">Alpha release</a>
+</nav>
+</header>
+<main>
+<section class="intro">
+<h1>Blood Magic</h1>
+<p>First public alpha ? Sunrise Dev <code>814d486</code> ? Minecraft Java 26.3</p>
+<p>Fill the Blood Altar, bind a blood orb, and spend Life Essence on sigils and rituals.</p>
+</section>
+<figure>
+<img src="page/blood-altar.png" alt="A Blank Slate floating above the red basin of a filled Blood Altar" width="2240" height="1260">
+<figcaption>Crafting at the Blood Altar during alpha testing on Sunrise Dev 814d486.</figcaption>
+</figure>
+<section class="notes" aria-label="Alpha findings">
+<div><h2>Bloodstone comparator</h2><p>The comparator stayed unpowered during the alpha test. The Divination Sigil can display stored Life Essence.</p></div>
+<div><h2>Performance</h2><p>The 18-block scene added about 0.104 ms of client CPU time per frame and 0.160 ms of server block-entity time per tick.</p></div>
+</section>
+<p><a href="https://github.com/Joeypc6/BloodMagic-Sunrise/blob/main/CHANGELOG.md">Read the alpha release notes</a></p>
+</main>
+<footer>Sunrise port by Joeypc6. Original by <a href="https://github.com/WayofTime/BloodMagic">WayofTime and contributors</a> under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</footer>
+</div>
+</body>
+</html>

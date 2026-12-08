@@ -1,0 +1,11 @@
+id = "disenchanting_table"
+name = "Dis-Enchanting Table"
+version = "5.1.5"
+description = "A table that moves an item's enchantments onto a book, or splits an enchanted book in two."
+license = "Unlicense"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/dis_enchanting_table"
+authors = ["Lupin", "Jason13", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

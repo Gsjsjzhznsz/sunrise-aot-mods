@@ -1,0 +1,13 @@
+id = "integratedtunnels"
+name = "Integrated Tunnels"
+version = "0.2.3"
+description = """A port of Integrated Tunnels for Horizon: an Item Importer part on a tunnel cable
+face pulls items out of the inventory behind that face into the cable network's item store, and an
+Item Exporter part hands them on into the inventory behind its own face; a Fluid Importer and a
+Fluid Exporter do the same on the network's fluid channel. The parts, the carrier block, the
+per-tick network pass and the /integratedtunnels readout are one package, so a single .hmod
+installs both halves."""
+authors = ["rubensworks (aka kroeser)", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

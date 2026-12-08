@@ -1,0 +1,10 @@
+id = "dung_beetles"
+name = "Dung Beetles"
+version = "0.1.6"
+description = "Dung beetles that follow the herds, roll their balls in straight lines under the stars and bury them, turning worn ground green again. Needs Sunrise Creatures."
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/mods/dung_beetles/README.md"
+authors = ["EAnathos"]
+side = "both"
+builtin = true
+default_enabled = false

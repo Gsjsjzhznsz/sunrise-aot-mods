@@ -1,0 +1,8 @@
+id = "projecte"
+name = "ProjectE for Horizon (assets)"
+version = "0.1.0"
+description = "Unofficial port of ProjectE (EMC, transmutation, matter tools) to Horizon: content half; pair with the projecte_core native mod"
+authors = ["Arthur Black"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

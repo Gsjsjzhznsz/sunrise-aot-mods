@@ -1,0 +1,19 @@
+[package]
+# Port of Powah! (Rearchitected) 6.2.10 (Technici4n/Powah, LGPL-3.0-only) to Horizon 26.3
+# at the pin in horizon-mod.toml. Clean-room Rust rewrite from the mod's behaviour
+# (FINDINGS.md); local-only until publishing is approved, publishable under the LGPL
+# with this complete corresponding source.
+#
+# Cargo's name and version are not the mod's identity: horizon-mod.toml is.
+name = "powah"
+version = "0.2.16"
+edition = "2024"
+license = "LGPL-3.0-only"
+description = "Powah for Horizon: the seven-tier Furnator, Energy Cell, Energy Cable, Energy Discharger and Solar Panel ladders with their cable network, the dielectric/capacitor family, the Energizing Orb with its rod ladder and materials, the seven-tier Energy Hopper that charges the container it faces, the seven-tier Ender Cell and Ender Gate channel network, the item-energy family (a broken machine's item carries its buffer, machines charge the items in their slots and a discharger drains them), the seven-tier Player Transmitter that charges the inventory of the player its binding card names, the redstone mode every machine reads in its own tick, the comparator reading the buffered machines answer, and the orb's stack-count and the rod's own-buffer comparator readings, and the six per-face transfer types every machine saves and enforces"
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command
+# (the launcher builds against its own copy of the same build). Any other registry dependency
+# must be pinned with `horizon-launcher native-lock .` before building.
+horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }

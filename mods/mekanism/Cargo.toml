@@ -1,0 +1,20 @@
+[package]
+# Port of Mekanism 10.7.19.85 (mekanism/Mekanism, MIT, tag v1.21.1-10.7.19.85
+# at a00109e4856fd38b9c5b3dd7f22ce4a59cd65a80). Minecraft Java 1.21.1 NeoForge;
+# the port targets Horizon 26.3 at the pin in horizon-mod.toml. Clean-room Rust
+# rewrite from the mod's behaviour (notes.md, FINDINGS.md); local-only until the
+# maintainer approves publishing, publishable under MIT with this source.
+#
+# Cargo's name and version are not the mod's identity: horizon-mod.toml is.
+name = "mekanism"
+version = "0.2.13"
+edition = "2024"
+license = "MIT"
+description = "Mekanism for Horizon: the Energized Smelter, the Enrichment Chamber, the Crusher, the Basic Energy Cube, the Basic Universal Cable, the chemical capability (the Basic Chemical Tank and the Gauge Dropper), its consumers the Chemical Injection Chamber (raw ore into shards, and every crystal the crystallizer makes into its material's shard) and the Purification Chamber, the five basic factories, the Chemical Washer (a fluid input through horizon:fluids) the Chemical Crystallizer (a clean slurry into a crystal, for all seven slurries the washer makes), the four extra metals' ore chain (clump -> dirty dust -> dust -> ingot), the smelting sweep (every carried smelting row in a real smelter) with the four ingot -> dust crushing rows, and the storage-block and nugget family (four blocks, four nuggets and the jar's sixteen recipes between blocks, ingots and nuggets)"
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command (the
+# launcher builds against its own copy of the same build). Any other registry dependency must be
+# pinned with `horizon-launcher native-lock .` before building.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }

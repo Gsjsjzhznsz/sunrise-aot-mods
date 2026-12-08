@@ -1,0 +1,21 @@
+[package]
+# Port of Tool Belt 2.2.10 (gigaherz/ToolBelt, commit
+# 2737d42e947d96745450cfb066db0b0c60549bbe, BSD-3-Clause). Minecraft Java
+# 1.21.1 NeoForge; the port targets Horizon 26.3 at the pin in
+# horizon-mod.toml. Clean-room Rust rewrite from the mod's behaviour
+# (FINDINGS.md); local-only until publishing is approved, publishable under
+# BSD-3-Clause with this source.
+#
+# Cargo's name and version are not the mod's identity: horizon-mod.toml is.
+name = "toolbelt"
+version = "0.2.2"
+edition = "2024"
+license = "BSD-3-Clause"
+description = "Tool Belt for Horizon: a belt item that stores tools in its own slots"
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command (the
+# launcher builds against its own copy of the same build). Any other registry dependency must be
+# pinned with `horizon-launcher native-lock .` before building.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }

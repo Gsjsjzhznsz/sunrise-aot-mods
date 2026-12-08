@@ -1,0 +1,11 @@
+id = "mcwfences"
+name = "Macaw's Fences and Walls"
+version = "1.2.7"
+description = "198 fences, gates, walls and hedges in every wood, in metal and in many stone finishes."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by unnamed0631, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/mcwfences"
+authors = ["Sketch Macaw", "Peachy Macaw", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

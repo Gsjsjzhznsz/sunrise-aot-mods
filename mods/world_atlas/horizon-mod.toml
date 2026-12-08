@@ -1,0 +1,14 @@
+id = "world_atlas"
+name = "World Atlas"
+version = "0.4.1"
+description = "World Atlas: minimap, world map with cave and Nether layers, entity radar, waypoints with editing, sharing and portal links, PNG export."
+authors = ["publicusr"]
+# A wasm mod: Rust in src/, built to mod.wasm by `cargo horizon-mod build --wasm` against the SDK build Cargo.toml pins, beside data/ and assets/.
+api = "0.2"
+side = "client"
+# registries: "May add blocks, items, mob effects and entity types to your worlds".
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "a1a8ef362853d203abfbcb32729800aaca9a549dec226a8b6ffb451f72ee6862c139b40708ebea4826bccf229efa4dcc69d9d5ecd4b34892ba351dd5ad659050"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

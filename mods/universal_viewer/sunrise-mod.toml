@@ -1,0 +1,27 @@
+id = "universal_viewer"
+name = "Universal Viewer"
+version = "0.2.5"
+description = "See inside maps, shulker boxes, bundles and your ender chest without opening them, and search a container's items."
+authors = ["Aiken1609"]
+license = "MIT"
+# A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside data/ and assets/.
+api = "0.2"
+side = "client"
+# registries: "May add blocks, items, mob effects and entity types to your worlds".
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# Client side, any server: every few frames, copy the pictures of the maps on screen from the
+# game's own map store (what any server sent), so maps show without the mod on the server.
+[[native.mixin]]
+id = "vanilla_map"
+target = "sunrise_client_gameplay::game::native_hooks::render_frame_post::crate::game::ClientGame<'_>::finish_render_frame"
+kind = "HEAD"
+helper = "src/mixins/vanilla_map.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::ClientGame<'_>", value = "&*self" },
+]

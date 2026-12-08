@@ -1,0 +1,26 @@
+id = "gamma_utils_sunrise"
+name = "Gamma Utils"
+version = "0.1.0"
+description = "Client-side gamma and brightness controls for Sunrise."
+authors = ["EAnathos"]
+license = "PolyForm-Noncommercial-1.0.0"
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "94256510f74e6843754e0a93fd9e4da7e45b1056"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# The lightmap gamma is private renderer state with no writable API. At the
+# start of each visual tick, scale the renderer's gamma by the mod's percentage
+# so caves and nights respond exactly like the vanilla brightness slider, only
+# further.
+[[native.mixin]]
+id = "gamma"
+target = "sunrise_client::game::render_tick::Game<'_>::tick_frame_visuals"
+kind = "HEAD"
+helper = "src/mixins/brightness.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]

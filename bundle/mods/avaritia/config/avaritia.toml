@@ -1,0 +1,68 @@
+# Avaritia's options, as the Java mod's Avaritia.cfg. Read once at startup: relaunch after editing.
+[general]
+# Table-only mode, for packs that add their own recipes: only the Diamond Lattice, Crystal Matrix Ingot, the
+# compressed crafting tables and the Dire Crafting Table's own recipes load (so the Dire table can still be made in
+# survival). No extreme recipes, compressor recipes, food, Record Fragments or other resource recipes.
+craftingOnly = false
+# End stone in the Endest Pearl recipe.
+endStone = true
+# The World Breaker can break bedrock.
+bedrockBreaker = true
+# Plain Ultimate Stew and Cosmic Meatballs recipes.
+boringFood = false
+# Griefing: the Endest Pearl's Gaping Void breaks blocks. Server control; on by default, as in the original.
+# Spawn protection and other break vetoes are respected either way.
+endestGriefing = true
+# Griefing: the Gaping Void also breaks blocks with block entities (chests, machines). Turn this off to keep them
+# safe while the void still breaks plain blocks.
+endestTileGriefing = true
+# The World Breaker turns the drops of self-dropping ores (#c:ores blocks that drop themselves: Ancient Debris,
+# silk-touched ores, modded ores) into five times as many Fractured Ores, which smelt into the ore's result. Off by
+# default, as in the original (which offered it for worlds without RotaryCraft); no other mod is needed here.
+fractured = false
+# The Infinity Boots' speed boost.
+fast = true
+# The Infinity Boots' step assist.
+stepUp = true
+# Flashy item animations.
+flashyAnimations = true
+# Exact entity registry IDs that drop wither skulls when killed with the Skullfire Sword. The original matched the
+# 1.7.10 skeleton class, which the skeleton and wither skeleton shared; add e.g. "minecraft:stray" or a modded
+# skeleton's ID to include it.
+skeletonTypes = ["minecraft:skeleton", "minecraft:wither_skeleton"]
+
+[balance]
+# Neutronium Compressor costs, in blocks: (recipe count + costModifier) * (1 + costMultiplier), never below 1.
+# The recipe counts are standalone Avaritia's: iron 400, gold 200, lapis 400, redstone 500, quartz 300, copper 400,
+# tin 400, lead 300, silver 300, nickel 400 (enderium 608).
+# Harder: costMultiplier = 2 triples every cost (iron 1200); costMultiplier = 17 multiplies by 18 (iron 7200,
+# redstone 9000), near the GTNH fork's grind. For GTNH's exact counts (iron 7296, gold 1215, ...) install the data
+# pack extras/datapacks/gtnh-costs from the mod's repository in the world instead. Easier: costMultiplier = -1
+# makes every singularity cost one block.
+# Added to each recipe's count (never below 0).
+costModifier = 0
+# Added to the cost multiplier of 1 (the sum never below 0; a cost of 0 counts as 1).
+costMultiplier = 0
+
+[materials]
+# A material's singularity recipe and its Infinity Catalyst entry. Each also needs its tag to have members:
+# c:storage_blocks/<material>. Only copper has one on a plain install (the vanilla copper block); another mod or a
+# data pack supplies the others. Off, the material is left out of both.
+copper = true
+tin = true
+silver = true
+lead = true
+# A steel block in the catalyst (c:storage_blocks/steel); steel has no singularity.
+steel = true
+nickel = true
+enderium = true
+
+[compatibility]
+# Include these optional Infinity Catalyst ingredients when their tags have members.
+metallurgy = true # Tartarite ingots (c:ingots/tartarite)
+numanuma = true  # PneumaticCraft compressed iron blocks (c:storage_blocks/compressed_iron)
+darksteel = true # Dark steel blocks (c:storage_blocks/dark_steel)
+
+# Optional content kept for packs, not needed by the standard progression: the Neutronium Gear (crafted from four
+# Neutronium Ingots and a stick), the Star Fuel item (no recipe or fuel value) and the Clay Singularity item (no
+# compressor recipe, as in the original without Botania or Mekanism).

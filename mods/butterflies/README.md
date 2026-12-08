@@ -1,0 +1,32 @@
+# Butterflies
+
+![](../../docs/models/butterflies-butterfly-front.png) ![](../../docs/models/butterflies-moth-front.png)
+
+A mod of the [Sunrise Creatures](../../README.md) series: butterflies by day and moths by night, in many colours and
+patterns. **Requires** [Sunrise Creatures](https://playsunrise.net/mods/creature), the series' library.
+
+## Finding them
+
+Butterflies flutter by day, in fair weather, in flower forests, meadows, plains, forests, birch forests, cherry groves
+and jungles, landing on flowers. Moths come out at night in forests, taigas, plains and meadows, and circle around
+torches and lanterns. Both fly off when you sprint at them. In creative: their spawn eggs (creative tab "Sunrise
+Creatures").
+
+Each butterfly has its own look: a colour (white, lemon, orange, red, sky blue, violet, brown, black) and a pattern
+(plain, eye spots, wing tips, veins, dots, tails) in a second colour, some likelier in some biomes. The bestiary keeps
+the ones you met.
+
+## Jars and dust
+
+- Catch one with a **glass jar** (right-click it) and release it on a block: it keeps its colours. Released on a
+  flower, it stays around the flowers nearby. Sneak + right-click places the jar on display.
+- **Butterfly dust** drops from both. Right-click to throw a shimmering cloud of it.
+- **Confetti**: paper and butterfly dust make 8. Right-click to throw a burst of colours.
+
+## Licence
+
+Required Notice: Copyright (c) 2026 EAnathos (https://github.com/EAnathos/sunrise-creatures)
+
+The code is under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
+The artwork (models, textures, icons, pictures) is the author's, all rights reserved, under the terms of
+[LICENSE-ART.md](https://github.com/EAnathos/sunrise-creatures/blob/main/LICENSE-ART.md). The sounds are CC0.

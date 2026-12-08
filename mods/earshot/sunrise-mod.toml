@@ -1,0 +1,21 @@
+id = "earshot"
+name = "Earshot"
+version = "2.0.13"
+description = "Proximity voice chat that works with Simple Voice Chat servers: 3D audio, push to talk, whisper, voice groups. An independent project, not affiliated with Simple Voice Chat."
+authors = ["selfmonoraque5", "arismoko"]
+license = "MIT AND BSD-3-Clause"
+license_url = "https://github.com/selfmonoraque5/earshot/blob/main/LICENSE"
+credits = "An independent project, not affiliated with Simple Voice Chat. Opus by opus-rs (BSD-3-Clause)."
+homepage = "https://github.com/selfmonoraque5/earshot"
+issues = "https://github.com/selfmonoraque5/earshot/issues"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# No game patch: joining servers needs none, and hosting voice on a dedicated server is off until
+# the mod API can read a player's custom payloads on the server.

@@ -1,0 +1,17 @@
+# Wayfarer Stones for Sunrise: native code in src/ with its data/ and assets/.
+id = "wayfarer_stones"
+name = "Wayfarer Stones"
+version = "0.9.6"
+description = "Place waystones around your world, activate them, and travel between the ones you know."
+authors = ["bioneisme", "arismoko"]
+license = "MIT"
+credits = "Ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/wayfarer-stones"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

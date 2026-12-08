@@ -1,0 +1,10 @@
+id = "locator_heads"
+name = "Locator Heads"
+version = "1.1.2"
+description = "Shows the heads of nearby players on the locator bar, with a compass, team-coloured borders and name options. An independent Rust reimplementation of Haage001's Locator Heads idea."
+license = "MIT"
+homepage = "https://github.com/SkyeSlav/horizon-locator-heads"
+authors = ["SkyeSlav"]
+side = "client"
+builtin = true
+default_enabled = false

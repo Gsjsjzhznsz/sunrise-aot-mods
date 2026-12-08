@@ -1,0 +1,11 @@
+id = "blockrunner"
+name = "Block Runner"
+version = "0.5.5"
+description = "Run faster on path blocks and stone bricks; any block can get its own speed."
+license = "MPL-2.0"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Fuzs", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

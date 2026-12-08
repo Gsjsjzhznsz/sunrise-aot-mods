@@ -1,0 +1,14 @@
+id = "ironjetpacks"
+name = "Iron Jetpacks"
+version = "0.2.0"
+description = """Iron Jetpacks for Horizon: one iron-tier jetpack with a powered vertical flight model and
+an item-backed 800,000 FE tank. Worn in the chest slot it lifts the player while jump is held and
+the engine is on; the tank drains per thrust tick, sprinting multiplies both the lift and the
+burn, and an empty tank cuts thrust. The iron-tier component items and the recipe chain ship with
+it. Rewritten from Iron Jetpacks 8.0.11 by BlakeBr0 (MIT)."""
+license = "MIT"
+homepage = "https://github.com/BlakeBr0/IronJetpacks"
+authors = ["BlakeBr0 (upstream)", "Horizon native mod contributors"]
+side = "both"
+builtin = true
+default_enabled = false

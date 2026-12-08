@@ -1,0 +1,17 @@
+# Better Ping Display for Sunrise: client-only native code in src/ using the typed mod API.
+id = "betterpingdisplay"
+name = "Better Ping Display"
+version = "0.5.5"
+description = "Shows the actual ping number instead of just bars in the player list!"
+authors = ["Quintinity", "arismoko"]
+license = "MIT"
+credits = "Original mod by Vlad Marica (Quintinity) (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

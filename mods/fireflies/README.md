@@ -1,0 +1,25 @@
+# Fireflies
+
+![](../../docs/models/fireflies-firefly-front.png)
+
+A mod of the [Sunrise Creatures](../../README.md) series: fireflies that light up the night. **Requires** [Sunrise
+Creatures](https://playsunrise.net/mods/creature), the series' library.
+
+## Finding them
+
+At night, near swamps, rivers, plains, meadows and forests, fireflies drift low and slowly in small groups, their
+lanterns pulsing yellow-green. By day they rest on the ground. In creative: the spawn egg (creative tab "Sunrise
+Creatures").
+
+## Jars
+
+Catch one with a **glass jar** (right-click it). Release it on a flower and it stays there, lighting up your garden at
+night; or place the filled jar (sneak + right-click) as a small glowing lantern.
+
+## Licence
+
+Required Notice: Copyright (c) 2026 EAnathos (https://github.com/EAnathos/sunrise-creatures)
+
+The code is under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
+The artwork (models, textures, icons, pictures) is the author's, all rights reserved, under the terms of
+[LICENSE-ART.md](https://github.com/EAnathos/sunrise-creatures/blob/main/LICENSE-ART.md). The sounds are CC0.

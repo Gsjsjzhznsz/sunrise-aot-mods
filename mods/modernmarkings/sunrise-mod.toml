@@ -1,0 +1,23 @@
+id = "modernmarkings"
+name = "Modern Markings"
+version = "0.4.2"
+description = "Floor and wall markings: lines, arrows, crossings, hazard stripes, letters, numbers, warning signs and voltage tiers. A port of GTNH's Modern Markings (GPL-3.0) to Sunrise."
+authors = ["Sunrise port: Joeypc6", "jurrejelle", "AminoGlycoSide148", "GTNewHorizons"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+license = "GPL-3.0-only"
+license_url = "https://github.com/Joeypc6/ModernMarkings-Sunrise/blob/main/LICENSE"
+credits = "Sunrise port by Joeypc6, based on Modern Markings by jurrejelle (GTNewHorizons' 1.7.10 backport) and AminoGlycoSide148 (the original mod and its art)."
+homepage = "https://github.com/Joeypc6/ModernMarkings-Sunrise"
+issues = "https://github.com/Joeypc6/ModernMarkings-Sunrise/issues"
+
+[dependencies]
+# The W guide (pages in assets/modernmarkings/ae2guide), drawn by the shared GuideME library when installed.
+guideme = { version = "^0.1", optional = true }
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-12-02 (814d486).
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

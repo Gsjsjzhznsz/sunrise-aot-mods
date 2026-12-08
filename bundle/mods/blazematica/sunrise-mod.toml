@@ -1,0 +1,11 @@
+id = "blazematica"
+name = "Blazematica"
+version = "1.1.2"
+description = "Schematics for Horizon: load .litematic, .schem, .schematic and .nbt files as ghost blocks, check your build against them, see the materials list, save areas, and build with Easy Place or the printer."
+license = "MIT"
+credits = "Ported by TheApple05 from Horizonmatica by keksi2k; inspired by Litematica (masa, Sakura-Ryoko) and Litematica Printer (aleksilassila), none of their code."
+homepage = "https://github.com/selfmonoraque5/blazematica"
+authors = ["selfmonoraque5", "TheApple05", "keksi2k"]
+side = "client"
+builtin = true
+default_enabled = false

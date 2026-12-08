@@ -1,0 +1,12 @@
+id = "integrateddynamics"
+name = "Integrated Dynamics"
+version = "0.2.2"
+description = """A port of Integrated Dynamics for Horizon: a Logic Cable network whose parts carry a
+redstone channel. A Redstone Reader samples the level of the block it faces into the connected
+cable network, a World Reader samples the light, weather or day cycle there, and every Redstone
+Writer on that network emits the channel from its own face. The variable-card layer, the machines
+and the remaining part families are not ported yet."""
+authors = ["rubensworks (aka kroeser)", "Horizon native mod contributors"]
+side = "both"
+builtin = true
+default_enabled = false

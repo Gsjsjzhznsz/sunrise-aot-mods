@@ -1,0 +1,13 @@
+id = "integratedcrafting"
+name = "Integrated Crafting"
+version = "0.2.2"
+description = """A port of Integrated Crafting for Horizon: a Crafting Interface block that accepts crafting jobs,
+resolves each against the game's own crafting recipes, keeps the recipe for the job's life, holds the
+ingredients in its own slots, and crafts one recipe at a time. A job whose ingredient is itself
+craftable plans that dependency first (a log becomes planks, the planks become the requested item). The network it attaches to upstream
+(Integrated Dynamics' crafting network) is not ported, so the interface works standalone: ingredients
+come from its own slots and its results stay in its output slots."""
+authors = ["rubensworks (aka kroeser)", "Horizon native mod contributors"]
+side = "both"
+builtin = true
+default_enabled = false

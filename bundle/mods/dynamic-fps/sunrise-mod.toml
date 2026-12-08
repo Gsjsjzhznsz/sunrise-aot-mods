@@ -1,0 +1,11 @@
+id = "dynamicfps"
+name = "Dynamic FPS"
+version = "0.5.5"
+description = "Reduces frame rate and audio volume while the game window is unfocused, minimized, idle, or on battery."
+license = "MIT"
+credits = "Original mod by juliand665 and LostLuma (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["juliand665", "LostLuma", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

@@ -1,0 +1,17 @@
+# Factory Blocks for Sunrise: content in data/ and assets/, with a small native part in src/.
+id = "factory_blocks"
+name = "Factory Blocks"
+version = "1.4.9"
+description = "49 industrial decorative blocks: panels, grates, vents, fans, pipes and hazard stripes."
+authors = ["slaincow", "arismoko"]
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/factory_blocks_forge_fabric_neoforge"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

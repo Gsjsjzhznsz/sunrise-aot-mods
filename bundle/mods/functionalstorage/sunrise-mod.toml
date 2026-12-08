@@ -1,0 +1,17 @@
+id = "functionalstorage"
+name = "Functional Storage"
+version = "0.2.2"
+description = """A port of Functional Storage for Horizon: the 1x1 storage drawers (ten wood colours).
+Each drawer stores one item kind in one big slot — 2048 of a 64-stack item, scaled by the item's own
+stack size — with the first item setting the kind. Right-clicking the front inserts the held stack (a
+second click within 300 ms sweeps the whole inventory), sneak-right-click with an empty hand locks or
+unlocks it, an empty hand opens the one-slot menu with the true count, a left click on the front takes
+one item (a whole stack while sneaking) and never digs the panel, hoppers fill and drain it, a
+comparator reads its fullness, and a broken drawer keeps its contents in its item and restores them
+on placement. The 1x2/2x2, compacting, fluid, ender and framed drawers, the upgrades, the controller,
+the armory cabinet and the configuration/linking tools are not ported yet, and the stored item is
+drawn at the front without its count."""
+authors = ["Buuz135", "Rid", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

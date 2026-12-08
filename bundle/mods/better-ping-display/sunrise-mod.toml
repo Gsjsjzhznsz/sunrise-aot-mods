@@ -1,0 +1,11 @@
+id = "betterpingdisplay"
+name = "Better Ping Display"
+version = "0.5.5"
+description = "Shows the actual ping number instead of just bars in the player list!"
+license = "MIT"
+credits = "Original mod by Vlad Marica (Quintinity) (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Quintinity", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

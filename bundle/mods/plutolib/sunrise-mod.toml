@@ -1,0 +1,7 @@
+id = "pluto_lib"
+name = "PlutoLib"
+version = "1.0.0"
+license = "MIT"
+side = "both"
+builtin = true
+default_enabled = false

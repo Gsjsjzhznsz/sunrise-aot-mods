@@ -1,0 +1,23 @@
+id = "botania"
+name = "Botania"
+version = "0.7.0-alpha.1"
+description = "Botania on Sunrise (slice 7): 7 generating & 6 functional flora, Runic Altar + 16 runes, Mana & Pulse Spreaders with 7 lenses, Mana Pools with Alchemy & Conjuration Catalysts and outputting mode, Mana Sparks + 4 augments + Spark Tinkerer, Terrestrial Agglomeration Plate & Terrasteel, Mana Pylon, Mana Enchanter, Mana Tablet/Mirror/Bands of Mana & Aura, Manasteel tools & Vitreous Pickaxe, Manasteel & Manaweave armour with custom 64x128 models, Mana in a Bottle, Biscuit of Totality, Mana Quartz, Petal Apothecary, Pure Daisy, 16 mystical flowers/petals with worldgen, Wand of the Forest, built-in Lexica Botania (43 entries), and 386 recipes. An alteration of Botania by Vazkii, ported from AdLf0208's Horizon port."
+authors = ["Sunrise port: nugwa", "Horizon port: AdLf0208", "Vazkii", "wiiv", "williewillus", "dylan4ever", "Hubry", "Alwinfy", "artemisSystem", "Falkory220", "Wormbo"]
+license = "LicenseRef-Botania-License"
+license_url = "https://github.com/Nugwa628/Botania-Sunrise/blob/main/NOTICE"
+homepage = "https://github.com/Nugwa628/Botania-Sunrise"
+issues = "https://github.com/Nugwa628/Botania-Sunrise/issues"
+credits = "Botania was created by Vazkii (github.com/VazkiiMods/Botania; authors Vazkii, wiiv, williewillus, dylan4ever, Hubry, Alwinfy, artemisSystem, Falkory220, Wormbo). This is an alteration of Botania, not Botania itself, and is not endorsed by its authors: a Sunrise port of AdLf0208's Horizon port (github.com/AdLf0208/botania) of Botania 1.20.1-456. Distributed under the Botania License (LICENSE, NOTICE); free of charge, source open."
+# side = "both": the blocks, models and textures must exist on the client too, so a server that loads this mod
+# refuses vanilla clients and clients without the same version.
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-12-02 (814d486), the newest published Dev build on 2026-12-07; the tool's default
+# "current Nightly" was the older 9425651 (2026-11-19).
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

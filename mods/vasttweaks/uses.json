@@ -1,0 +1,352 @@
+{
+  "schema": 1,
+  "made_for": "0b14f8acfd97fa2c750e42795249dcc981178ca4",
+  "entries": [
+    {
+      "id": "capability:registries",
+      "hash": "2d511d9adee14cb3f84921d93b664c15"
+    },
+    {
+      "id": "handle:Identifier::parse",
+      "hash": "f6847573940392b21cfa1b45b4b7ebaf"
+    },
+    {
+      "id": "handle:Identifier::path",
+      "hash": "2fa178a7c023badbc9750a9666f46055"
+    },
+    {
+      "id": "handle:LoadedMods::get",
+      "hash": "247146e61badcb22b9bce852c3163dca"
+    },
+    {
+      "id": "handle:LoadedMods::iter",
+      "hash": "8d398201c02c4a573129366189aa9d17"
+    },
+    {
+      "id": "handle:PackageDependency::id",
+      "hash": "35caa171f17990e38a2b1596f8993490"
+    },
+    {
+      "id": "handle:PackageDependency::kind",
+      "hash": "38cfc862ca398ec9e8def1f69a271ae3"
+    },
+    {
+      "id": "handle:PackageDependency::new",
+      "hash": "b9ab59309e5450b91a2f23ba6d758ae9"
+    },
+    {
+      "id": "handle:PackageInfo::id",
+      "hash": "2dd6b565e669281e337dc6181b9452b7"
+    },
+    {
+      "id": "handle:PackageInfo::kind",
+      "hash": "9b176aaa14878c73545f17c5a0d43bb4"
+    },
+    {
+      "id": "handle:PackageInfo::name",
+      "hash": "05c9c02a875f1fe376f5bc6619d7d952"
+    },
+    {
+      "id": "handle:PackageInfo::new",
+      "hash": "645e53ac4bd111e3c873fa2286a5a0d4"
+    },
+    {
+      "id": "handle:PlayerRef::name",
+      "hash": "73d71aebdf3cf52d186208e5527c483b"
+    },
+    {
+      "id": "handle:RegistrationContext::instance_dir",
+      "hash": "e9414bab9d2bb0ee4eea812217e0e331"
+    },
+    {
+      "id": "handle:RegistrationContext::message",
+      "hash": "5b614b5825f5d5b4937cb4f3f11c6468"
+    },
+    {
+      "id": "handle:RegistrationContext::mods",
+      "hash": "0018ba4837ba9b393717669f74913057"
+    },
+    {
+      "id": "handle:RegistrationContext::registry",
+      "hash": "e1b1639d918d8fa4ca2645741306e6c9"
+    },
+    {
+      "id": "hook:data_pack_files",
+      "hash": "685eb71bca4bdab0858eca2af5b47981"
+    },
+    {
+      "id": "hook:data_pack_files.files",
+      "hash": "d5f1b66f9a18f44230a22657071cedfe"
+    },
+    {
+      "id": "hook:datapack_sync",
+      "hash": "685eb71bca4bdab0858eca2af5b47981"
+    },
+    {
+      "id": "hook:datapack_sync.recipe_types",
+      "hash": "b7081a9eea823123cdb0ff1b7e119628"
+    },
+    {
+      "id": "macro:horizon_mod",
+      "hash": "dd5820eaf44c3c9cddcad4d85933fca4"
+    },
+    {
+      "id": "method:Hooks::data_pack_files",
+      "hash": "5afb5f979864a9874c8f215b8dd6382c"
+    },
+    {
+      "id": "method:Hooks::datapack_sync",
+      "hash": "0fe50da2ade1d44683ded2db95563eba"
+    },
+    {
+      "id": "method:Hooks::register",
+      "hash": "aae1d439d18717ba92291997acaaf3ec"
+    },
+    {
+      "id": "method:Tags::key",
+      "hash": "a34a9cc46da1c503d56e810da95b11af"
+    },
+    {
+      "id": "method:prelude::ConfigHost::instance_dir",
+      "hash": "03a5541794252aac794609c9c60dabb7",
+      "reached_from": [
+        "trait:Host",
+        "trait:ServerHost"
+      ]
+    },
+    {
+      "id": "method:prelude::TagsHost::tags",
+      "hash": "e959075c1218af9675e8ab78c695c843",
+      "reached_from": [
+        "trait:Host",
+        "trait:ServerHost"
+      ]
+    },
+    {
+      "id": "part:item",
+      "hash": "e68d8751e1a6de7ec8d17e3356bead2f"
+    },
+    {
+      "id": "trait:Hooks",
+      "hash": "fb4e789435e197f585d6ad8af6888d00"
+    },
+    {
+      "id": "trait:Host",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:Registrar",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:ServerHost",
+      "hash": "f180869612de98e207238ace823c8407"
+    },
+    {
+      "id": "trait:Tags",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:prelude::ConfigHost",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:prelude::TagsHost",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "type:DataPackFilesEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "full",
+      "fields_hash": "43889ed8ce573ee1ac295ed2a7905416",
+      "fields": [
+        "files"
+      ],
+      "built_at": "src/lib.rs:8"
+    },
+    {
+      "id": "type:DataPackFilesEvent.files",
+      "hash": "26af859fd7c2541469c04019b4a56e55"
+    },
+    {
+      "id": "type:DatapackSyncEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "full",
+      "fields_hash": "b57cc99cf5811bd65dd79ced2206ecad",
+      "fields": [
+        "player",
+        "recipe_types"
+      ],
+      "built_at": "src/lib.rs:8"
+    },
+    {
+      "id": "type:DatapackSyncEvent.recipe_types",
+      "hash": "9467011ef92299ea5fe9d177e367b368"
+    },
+    {
+      "id": "type:DependencyKind",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:DependencyOrder",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Default",
+        "Deserialize",
+        "Eq",
+        "PartialEq",
+        "Serialize"
+      ]
+    },
+    {
+      "id": "type:DependencyOrder.None",
+      "hash": "a9e5fe0132d866176a7210c87554deb8"
+    },
+    {
+      "id": "type:Identifier",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Display",
+        "Eq",
+        "JavaKey",
+        "Ord",
+        "PartialEq",
+        "PartialOrd",
+        "TryFrom<String>"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:LoadedMods",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:PackageDependency",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:PackageInfo",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:PackageKind",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:PlayerRef",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "Fields",
+        "Hash",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:RegistrationContext",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "RegistrationContextNew"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:RegistrationReadError",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Display",
+        "Eq",
+        "Error",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:Side",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Default",
+        "Deserialize",
+        "Eq",
+        "PartialEq",
+        "Serialize"
+      ]
+    },
+    {
+      "id": "type:TagKey",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "Hash",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:instance_directory::InstanceDirectory",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ],
+      "paths": [
+        "InstanceDirectory"
+      ]
+    },
+    {
+      "id": "type:instance_directory::InstanceDirectory.Unix",
+      "hash": "61dc372bdaa73de9a366facc09bfea21"
+    },
+    {
+      "id": "type:instance_directory::InstanceDirectory.Windows",
+      "hash": "0559c0ad5e3718a5ea4941f0f0c599ff"
+    }
+  ]
+}

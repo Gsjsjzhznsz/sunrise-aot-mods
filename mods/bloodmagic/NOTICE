@@ -1,0 +1,13 @@
+This mod is a port to Sunrise of Blood Magic: Alchemical Wizardry by WayofTime (github.com/WayofTime/BloodMagic,
+branch 1.20.1, version 3.3.8-50), which is licensed under the Creative Commons Attribution 4.0 International
+License (https://creativecommons.org/licenses/by/4.0/). The Java mod also credits MystChonky, StellaNera, VT-14 and
+Wrincewind.
+
+Its assets and data (textures, block and item models, the altar's OBJ model, the English lang file, recipes, loot
+tables, tags and the sacrifice damage type) are copied from that repository by tools/make_fork_content.py.
+
+Changes made: the Java code is rewritten in Rust against Sunrise's mod API; the data is converted to Minecraft
+26.3's formats (recipe/, loot_table/, tags/block, `c:` common tags, item definitions under assets/<ns>/items, the
+`neoforge:obj` loader name); the life essence fluid's block and bucket take Sunrise's ids
+(bloodmagic:life_essence_fluid, bloodmagic:life_essence_fluid_bucket); recipes that need content not ported yet are
+left out. See README.md for what is ported and what is not.

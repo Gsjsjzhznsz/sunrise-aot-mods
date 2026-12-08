@@ -1,0 +1,11 @@
+id = "overflowingbars"
+name = "Overflowing Bars"
+version = "0.5.4"
+description = "Stacks health, armor and armor toughness into coloured rows with row counts instead of piling up vertically."
+license = "MPL-2.0"
+credits = "Original mod by Fuzs (MPL-2.0); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Fuzs", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

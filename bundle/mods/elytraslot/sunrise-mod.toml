@@ -1,0 +1,6 @@
+id = "elytraslot"
+name = "elytraslot"
+version = "0.4.1"
+side = "both"
+builtin = true
+default_enabled = false

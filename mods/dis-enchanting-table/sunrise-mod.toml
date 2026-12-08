@@ -1,0 +1,17 @@
+# Dis-Enchanting Table for Sunrise: the block's content in data/ and assets/, its behaviour in src/.
+id = "disenchanting_table"
+name = "Dis-Enchanting Table"
+version = "5.1.5"
+description = "A table that moves an item's enchantments onto a book, or splits an enchanted book in two."
+authors = ["Lupin", "Jason13", "arismoko"]
+license = "Unlicense"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/dis_enchanting_table"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

@@ -1,0 +1,8 @@
+id = "spider_man"
+name = "Spider-Man"
+version = "0.2.8"
+description = "Web swinging, zips, wall running and parkour."
+authors = ["wyddy7"]
+side = "client"
+builtin = true
+default_enabled = false

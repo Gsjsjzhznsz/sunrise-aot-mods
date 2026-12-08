@@ -1,0 +1,8 @@
+id = "bellsandwhistles"
+name = "Bells & Whistles"
+version = "0.3.0"
+description = "Bells & Whistles' decorative station, metro and train blocks for Horizon: 36 blocks — the andesite/brass/copper grab rails, bogie steps and door steps, the headlight, the ornate iron trapdoor, the station platform, the metro casing/panel/trapdoor/window set and eighteen pilots — with their block items, self-drop loot tables, 40 carried recipes (30 at a crafting table, 10 at a stonecutter), the climbable and mineable/pickaxe tags and one creative tab. The blocks copy vanilla templates (ladder, lever, iron trapdoor, carved pumpkin, end rod, iron block), because the original's Create classes do not exist here; the headlight therefore keeps a lever's powered state and toggles on right click, brass maps to gold so the brass and copper recipes stay distinct, and the nine Create-only polished-cut pilots have no recipe. There is no block entity, entity, menu, renderer, config or network code: the original mod at 0.4.7 ships none."
+authors = ["lev"]
+side = "both"
+builtin = true
+default_enabled = false

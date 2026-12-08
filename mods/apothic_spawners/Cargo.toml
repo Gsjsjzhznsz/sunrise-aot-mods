@@ -1,0 +1,16 @@
+[package]
+name = "mod-apothic_spawners"
+version = "0.1.0"
+edition = "2024"
+
+# `--cfg sunrise_next` builds against a Sunrise base newer than Dev ba1f24e (main c54c511928 or later): the
+# `spawner_active` hook (sunrise#6105) and `EntityTypeKey::category` (sunrise#6094) replace the fallbacks.
+[lints.rust]
+# `--cfg sunrise_6042`: a base with `LevelRef::check_spawn_rules` and `LightOverride` (PR sunrise#6259, in review),
+# for Ignore Light as Java's lying level.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(sunrise_next)", "cfg(sunrise_6042)"] }
+
+[dependencies]
+# The pinned SDK's API crate (`cargo sunrise-mod` fetches it into .sunrise/sdk/). Until Sunrise
+# publishes one, .sunrise/sdk/api is a link to a local sunrise-org/sunrise checkout.
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }

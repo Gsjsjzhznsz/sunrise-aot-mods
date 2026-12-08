@@ -1,0 +1,10 @@
+id = "coords_hud"
+name = "Coordinates HUD"
+version = "3.0.0"
+description = "Your coordinates and facing in a corner of the screen. /where puts them in chat, /coords hides or shows the box."
+license = "MIT"
+homepage = "https://github.com/horizon-rust/horizon-mods/tree/main/native/coords-hud"
+authors = ["Horizon"]
+side = "client"
+builtin = true
+default_enabled = false

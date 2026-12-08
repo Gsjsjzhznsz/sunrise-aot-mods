@@ -1,0 +1,11 @@
+id = "enhancedvisuals"
+name = "EnhancedVisuals"
+version = "1.0.4"
+description = "Blood with the original textures when you are hurt, a heartbeat and a red pulse at low health, explosion dust and ringing, and potion, fire, freezing, drowning and starving overlays, plus rain drops."
+license = "LGPL-3.0-only"
+credits = """NeoForge version by Sonicjumper. Ported to Horizon by chase0023. "Feel the pain!" is the original's."""
+homepage = "https://github.com/chase0023/enhanced-visuals-port"
+authors = ["CreativeMD", "AriaFreeze"]
+side = "client"
+builtin = true
+default_enabled = false

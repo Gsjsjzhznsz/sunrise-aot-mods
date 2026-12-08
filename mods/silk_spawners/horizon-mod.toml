@@ -1,0 +1,8 @@
+id = "silk_spawners"
+name = "Silk Spawners"
+version = "1.3.0"
+description = "A silk touch pickaxe picks up a spawner, mob and settings included. No rebuild: data and functions only."
+authors = ["verdanelf"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

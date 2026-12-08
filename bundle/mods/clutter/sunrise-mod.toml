@@ -1,0 +1,11 @@
+id = "clutter"
+name = "Clutter"
+version = "0.3.3"
+description = "Decorations by EmilSG: furniture you can sit on, candles, chandeliers and lamps that light up, curtains that open, cupboards, plushies, copper that weathers, silver and onyx, coral, plants and crops"
+license = "MIT"
+credits = "Original mod by EmilSG (MIT); ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["EmilSG", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

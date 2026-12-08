@@ -1,0 +1,11 @@
+Iron Chests for Sunrise is a port of Iron Chests by cpw (original idea by Lishid), from GT: New Horizons' 1.7.10
+fork (https://github.com/GTNewHorizons/ironchest, version 7.0, commit cee0e1216199f53a681c6baa702c8bdec64307f9),
+maintained by Alkalus and the GTNewHorizons contributors. It is released under the GNU General Public License,
+version 3 (see LICENSE), as the original is.
+
+Sunrise port: Joeypc6. The Rust code is a rewrite on Sunrise's mod API, written against the original's Java sources.
+The textures (chest models, block icons, screens, upgrade items) and the language files are the original mod's
+(cpw and contributors, GPL-3.0), unchanged; the language files are converted to 26.3's JSON keys. The W guide's
+pages are new to this port.
+
+Copyright (c) 2012 cpw. Copyright (c) 2016-2021 Alkalus. Port copyright (c) 2026 Joeypc6.

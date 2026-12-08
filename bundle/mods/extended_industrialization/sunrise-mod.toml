@@ -1,0 +1,23 @@
+id = "extended_industrialization"
+name = "Extended Industrialization"
+version = "0.1.2"
+description = """A port of Extended Industrialization 1.16.5 for Horizon: the modern_industrialization
+machine tier's LV machines. Slice 1 is the electric canning machine: a 32,000 FE buffer, two item
+input slots, two item output slots and the mod's two 16,000 mB tanks, running Modern Industrialization's
+CrafterComponent tick (a recipe costs eu * duration EU, the LV tier starts at 8 EU a tick and its
+earned overclock ticks speed it up without making it cheaper), over the jar's two water canning
+recipes — filling a glass bottle from 350 mB of water into a water bottle, and emptying a water bottle
+back into 350 mB and a glass bottle. Slice 2 is the LV/MV/HV solar panels: each generates from a
+photovoltaic cell of its own tier (32, 128 and 512 EU a tick, 12,000 ticks of life) at the day's
+sunlight efficiency, from a buffer of tier * 100 EU that gives FE through every face but the top, and
+grows nothing at night, under a covered sky, in rain or in a storm; the cell wears as it works and
+carries its wear on the item. Slice 3 is the bronze and steel solar boilers: a fuel-less boiler
+that turns water into steam at the day's sunlight efficiency (4 or 8 mB a tick, 16 mB of steam per
+mB of water), with 8- and 16-bucket water and steam tanks, a calcification component that costs up
+to two thirds after six hours of plain water and an axe that scrapes it off. The machine's own state
+is exposed through /extended_industrialization. The honey recipes, the rest of the canning machine's
+generated recipes, the multiblocks, the tesla network, the farmer and the tools are not ported yet."""
+authors = ["Swedz", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

@@ -1,0 +1,19 @@
+id = "sunnyevolution"
+name = "Sunny Evolution"
+version = "0.1.0-alpha.2"
+description = "Dragon-age tech for Sunrise: solarium ores and four material tiers, a giant multiblock energy vault, wireless energy nodes, fusion crafting, the stellar reactor, modular energy tools and armour, displacers and portals, item magnets, a steady spawner, the solarium chest, redstone devices, and the Eclipse Warden boss on its floating isle. Field guide included (GuideME). Written from a behaviour spec; art by brandon3055 and contributors (CC BY-NC-SA 4.0)."
+authors = ["Joeypc6", "Art and sounds: brandon3055 and contributors (CC BY-NC-SA 4.0)"]
+license = "LicenseRef-PolyForm-Shield-1.0.0-Sunrise AND CC-BY-NC-SA-4.0"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-12-02 (814d486).
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+[dependencies]
+# The field guide: pages are files (assets/sunnyevolution/ae2guide) that GuideME reads.
+guideme = { version = "^0.1", optional = true }

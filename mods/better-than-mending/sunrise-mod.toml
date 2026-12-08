@@ -1,0 +1,17 @@
+# Better Than Mending for Sunrise: native code in src/.
+id = "betterthanmending"
+name = "Better Than Mending"
+version = "0.5.5"
+description = "Sneak and use a damaged Mending item to repair it with your own experience."
+authors = ["legobmw99", "arismoko"]
+license = "GPL-3.0-only"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

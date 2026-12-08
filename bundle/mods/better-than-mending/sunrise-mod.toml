@@ -1,0 +1,11 @@
+id = "betterthanmending"
+name = "Better Than Mending"
+version = "0.5.5"
+description = "Sneak and use a damaged Mending item to repair it with your own experience."
+license = "GPL-3.0-only"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["legobmw99", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

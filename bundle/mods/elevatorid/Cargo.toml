@@ -1,0 +1,8 @@
+[package]
+name = "mod-elevatorid"
+version = "1.16.12"
+edition = "2024"
+
+[dependencies]
+# The pinned SDK's API crate (`cargo sunrise-mod` fetches it into .sunrise/sdk/).
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }

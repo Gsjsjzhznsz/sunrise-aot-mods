@@ -1,0 +1,10 @@
+id = "fireflies"
+name = "Fireflies"
+version = "0.1.5"
+description = "Fireflies that light up the night (in progress). Needs Sunrise Creatures."
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/mods/fireflies/README.md"
+authors = ["EAnathos"]
+side = "both"
+builtin = true
+default_enabled = false

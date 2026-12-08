@@ -1,0 +1,11 @@
+id = "clumps"
+name = "Clumps"
+version = "0.6.2"
+description = "Groups nearby experience orbs into a single orb carrying their summed value and removes the pickup delay."
+license = "MIT"
+credits = "Original mod and icon by Jaredlll08 (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Jaredlll08", "arismoko"]
+side = "server"
+builtin = true
+default_enabled = false

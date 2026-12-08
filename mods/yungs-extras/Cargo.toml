@@ -1,0 +1,14 @@
+[package]
+name = "mod-yungsextras"
+version = "0.3.6"
+edition = "2024"
+license = "LGPL-3.0-only"
+description = "YUNG's Extras for Sunrise: swamp and desert decorations"
+# Ported from: YUNG's Extras 1.21.1-NeoForge (YUNG-GANG/YUNGs-Extras, LGPL-3.0-only), Minecraft Java 1.21.1. The data files are the upstream mod's own,
+# upgraded to 26.3; the Rust is written from the behaviour read in the upstream source.
+# Cargo's name and version are not the mod's identity: sunrise-mod.toml is.
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .sunrise/sdk/ by any `cargo sunrise-mod` command.
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }

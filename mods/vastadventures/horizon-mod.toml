@@ -1,0 +1,13 @@
+id = "vastadventures"
+name = "Vast Adventures"
+version = "0.10.2"
+description = "Rarities and affixes on gear, gems and sockets, bosses, elites and dungeons, built from Apotheosis' MIT code and data."
+authors = ["voltzz900"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "0b14f8acfd97fa2c750e42795249dcc981178ca4"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

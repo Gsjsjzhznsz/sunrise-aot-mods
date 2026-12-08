@@ -1,0 +1,10 @@
+id = "sunny_ultimine"
+name = "Sunny Ultimine"
+version = "0.1.2"
+description = "Break whole ore veins, tunnels and stairways in one swing, apply tool actions across many blocks at once, and harvest crops in bulk. Built natively for Sunrise."
+license = "Beerware"
+homepage = "https://github.com/mathewneves/sunny-ultimine"
+authors = ["mathewneves"]
+side = "both"
+builtin = true
+default_enabled = false

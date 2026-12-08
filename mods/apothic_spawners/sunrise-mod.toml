@@ -1,0 +1,26 @@
+id = "apothic_spawners"
+name = "Apothic Spawners"
+version = "2.0.1"
+description = "Spawner modifiers, Silk Touch spawners, Capturing and more. A port of Apothic Spawners (Shadows_of_Fire, MIT) to Sunrise's mod API."
+authors = ["Sunrise port: Joeypc6", "Shadows_of_Fire"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+license = "MIT"
+license_url = "https://github.com/Joeypc6/ApothicSpawners-Sunrise/blob/main/LICENSE"
+credits = "Sunrise port by Joeypc6, based on Apothic Spawners by Shadows_of_Fire (Brennan Ward)."
+homepage = "https://github.com/Joeypc6/ApothicSpawners-Sunrise"
+issues = "https://github.com/Joeypc6/ApothicSpawners-Sunrise/issues"
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-11-24 (f8aa80e).
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+[dependencies]
+# The W guide's pages are files GuideME reads (assets/apothic_spawners/ae2guide); JEI's Spawner Modification
+# category (src/jei.rs); Jade's spawner line (src/jade.rs).
+guideme = { version = "^0.1", optional = true }
+jei = { version = "^0.5", optional = true }
+jade = { version = "^26", optional = true }

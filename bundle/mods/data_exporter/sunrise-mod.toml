@@ -1,0 +1,10 @@
+id = "data_exporter"
+name = "Data Exporter"
+version = "0.2.0"
+description = "Saves what happens in your game and your statistics to files on your computer, ready to analyze. Nothing is sent over the network."
+license = "MIT"
+homepage = "https://github.com/DylanGonzaloFerreyra/horizon-data-exporter"
+authors = ["DylanGonzaloFerreyra"]
+side = "both"
+builtin = true
+default_enabled = false

@@ -1,0 +1,15 @@
+id = "fast_totem"
+name = "fast totem"
+version = "1.0.0"
+license = "GPL-3.0-only"
+description = ""
+authors = []
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "94256510f74e6843754e0a93fd9e4da7e45b1056"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

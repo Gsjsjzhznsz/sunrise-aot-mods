@@ -1,0 +1,33 @@
+Avaritia for Sunrise is a port of Avaritia by SpitefulFox and TTFTCUTS, from GT: New Horizons' 1.7.10 fork
+(https://github.com/GTNewHorizons/Avaritia, tag 1.100, commit 8e87ad1e4d2bf6de7e5c55a196419524bdf8b8ee),
+maintained by the GTNewHorizons contributors. Original credits: Vazkii, Greg, brandon3055, vswe, Algorithm.
+It is released under the MIT licence (see LICENSE), as the original is.
+
+Sunrise port: nugwa. The Rust code is a rewrite on Sunrise's mod API, written against the original's Java
+sources. The textures, the sound and the language files are the original mod's (SpitefulFox and contributors,
+MIT), unchanged apart from format: the language files are converted to 26.3's JSON keys, and animated textures
+keep their .mcmeta files. The block and item models name Minecraft's own built-in models as parents and the items
+use the game's item templates by id; no Mojang texture, model or sound file is copied into this mod.
+
+The cosmic ("universium") shader (`shaders/universium.{vsh,fsh}`, copied into
+`assets/avaritia/shaders/core/universium.{vsh,fsh}`) derives from GTNHLib
+(https://github.com/GTNewHorizons/GTNHLib, tag 0.11.58, commit a90503090dc93af9d0c5c58cb0d20c611c815a18,
+assets/gtnhlib/shaders/avaritia/universium.{vert,frag}), which is licensed under the GNU Lesser General Public
+License, version 3 (see LICENSE-LGPL-3.0). Those shader files keep the LGPL-3.0; the rest of the mod stays MIT.
+
+Copyright (c) 2015-2018 Spiteful Fox. Port copyright (c) 2026 nugwa.
+
+Licences by file (SPDX: the package is `MIT AND LGPL-3.0-only`, as `sunrise-mod.toml` states):
+
+| Files | Licence | Source |
+| --- | --- | --- |
+| `src/`, `Cargo.toml`, `config/`, `data/`, `tools/`, `tests/`, docs | MIT (`LICENSE`) | the port (nugwa), written against the original's Java |
+| `assets/avaritia/` textures, sounds, language files, animation metadata | MIT (`LICENSE`) | the original mod (SpitefulFox and contributors, GT: New Horizons' fork); the `cosmic_*` overlay sprites and the star atlas are generated from the original's mask textures by `tools/make_cosmic.py` |
+| `shaders/universium.{vsh,fsh}`, `assets/avaritia/shaders/core/universium.{vsh,fsh}` | LGPL-3.0-only (`LICENSE-LGPL-3.0`) | GTNHLib, as above |
+| `shaders/void_core.*`, `shaders/void_halo.*` | MIT (`LICENSE`) | the port |
+| `icon.png` | MIT (`LICENSE`) | the original's Infinity Catalyst texture, scaled up by `tools/make_icon.py` |
+| `Cargo.lock` | each locked crate's own | the SDK's transitive crates; Avaritia's `Cargo.toml` declares no crates.io dependency of its own |
+
+No Minecraft game file, texture, model or sound is in this mod, and no table or value is generated from them. Block and
+item models name the game's built-in models and textures by resource id only. The vanilla item IDs in recipes and tags
+are names, and the game supplies what they mean.

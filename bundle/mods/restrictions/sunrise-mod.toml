@@ -1,0 +1,11 @@
+id = "restrictions"
+name = "Restrictions"
+version = "0.2.3"
+description = """A port of Restrictions for Horizon: the Attractor and Pusher blocks move every entity
+in front of them — mobs, dropped stacks, arrows, boats and experience orbs — `signal` cells deep,
+where the signal is the strongest neighbouring redstone level. The carried models, textures, language, recipes and loot travel in the same package as the
+code. One Way and One Way Wall need a per-entity collision shape the API does not have yet."""
+authors = ["McJty", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

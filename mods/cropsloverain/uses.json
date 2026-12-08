@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "made_for": "dd67b76ff23e28c6d8e21859df600d31572f81a0",
+  "entries": [
+    {
+      "id": "capability:registries",
+      "hash": "2d511d9adee14cb3f84921d93b664c15"
+    },
+    {
+      "id": "handle:BlockPos::new",
+      "hash": "ff4ee9faff730aa6f23f8ea2fd40049f"
+    },
+    {
+      "id": "handle:BlockState::block",
+      "hash": "8d027d482497b091963c426081d5b15c"
+    },
+    {
+      "id": "hook:crop_grow_pre",
+      "hash": "e30aa44965a491318c947131d49fef3b"
+    },
+    {
+      "id": "hook:crop_grow_pre.pos",
+      "hash": "0150cbcc8516c2fa55373cacf0878eb6"
+    },
+    {
+      "id": "hook:crop_grow_pre.result",
+      "hash": "3f4ed535933bb4e1f9679784a9a44581"
+    },
+    {
+      "id": "hook:crop_grow_pre.state",
+      "hash": "b4c28753ddccdff6e23e38c4aad1dd46"
+    },
+    {
+      "id": "macro:horizon_mod",
+      "hash": "dd5820eaf44c3c9cddcad4d85933fca4"
+    },
+    {
+      "id": "method:Hooks::crop_grow_pre",
+      "hash": "31cfb4a7fe0050070a763fd361a23064"
+    },
+    {
+      "id": "method:LevelHost::height",
+      "hash": "48393d2046708a5c00d465fe3d22b57e",
+      "reached_from": [
+        "trait:LevelRandomHost"
+      ]
+    },
+    {
+      "id": "method:LevelHost::is_raining_at",
+      "hash": "abfa677588e3d4f49e772b18a6a8df7c",
+      "reached_from": [
+        "trait:LevelRandomHost"
+      ]
+    },
+    {
+      "id": "method:LevelHost::raw_brightness",
+      "hash": "0d4226e5d7b72ad082be86e64a885b20",
+      "reached_from": [
+        "trait:LevelRandomHost"
+      ]
+    },
+    {
+      "id": "method:LevelHost::state_string",
+      "hash": "226cdfda44aebb9ebeb5fe0c31799515",
+      "reached_from": [
+        "trait:LevelRandomHost"
+      ]
+    },
+    {
+      "id": "part:block",
+      "hash": "b01d711e4da4a88887ab44f5b3e392b3"
+    },
+    {
+      "id": "trait:Hooks",
+      "hash": "fb4e789435e197f585d6ad8af6888d00"
+    },
+    {
+      "id": "trait:LevelHost",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:LevelRandomHost",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "type:BlockKey",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "Hash",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:BlockPos",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Default",
+        "Eq",
+        "Hash",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:BlockPos.x",
+      "hash": "e3d550aa4010ba6cf19b98c95839067c"
+    },
+    {
+      "id": "type:BlockPos.y",
+      "hash": "e3d550aa4010ba6cf19b98c95839067c"
+    },
+    {
+      "id": "type:BlockPos.z",
+      "hash": "e3d550aa4010ba6cf19b98c95839067c"
+    },
+    {
+      "id": "type:BlockState",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "From<BlockStateRecord>",
+        "Hash",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:CropGrowPreEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:CropGrowPreEvent.pos",
+      "hash": "8148db884986a083676fc361e7bd6b6d"
+    },
+    {
+      "id": "type:CropGrowPreEvent.result",
+      "hash": "a91f8057785a95c8af2acffb51f7b5ac"
+    },
+    {
+      "id": "type:CropGrowPreEvent.state",
+      "hash": "d7235564477ab77584e6ba6daf199350"
+    },
+    {
+      "id": "type:LevelDimension",
+      "hash": "7d76d028dda0a77f63e817d2db701c44",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:LevelKey",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Display",
+        "Eq",
+        "Hash",
+        "PartialEq",
+        "TryFrom<String>"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:TriState",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Default",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:TriState.Default",
+      "hash": "84c4f790eef2549843925b6d03b6a367"
+    },
+    {
+      "id": "type:TriState.True",
+      "hash": "84c4f790eef2549843925b6d03b6a367"
+    }
+  ]
+}

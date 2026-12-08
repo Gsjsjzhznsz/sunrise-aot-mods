@@ -1,0 +1,10 @@
+id = "cyclops"
+name = "Cyclops"
+version = "0.1.5"
+description = "A one-eyed giant shepherd at the mouths of caves (in progress). Needs Sunrise Creatures."
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/mods/cyclops/README.md"
+authors = ["EAnathos"]
+side = "both"
+builtin = true
+default_enabled = false

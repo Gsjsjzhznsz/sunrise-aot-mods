@@ -1,0 +1,21 @@
+id = "mysticalagradditions"
+name = "Mystical Agradditions"
+version = "0.2.1"
+description = """A port of Mystical Agradditions for Horizon: the six tier-6 crops of the parent
+Mystical Agriculture — nether star, dragon egg, gaia spirit, awakened draconium, neutronium and
+nitro crystal — with their seeds, essences and crux blocks, plus insanium essence and insanium
+farmland. Each crop grows through the wheat template's ages 0..7 on random ticks only while its
+own crux stands two blocks below it, bone meal is refused on every one of them, and a harvest
+drops the jar's own counts: one seed below age 7, and at age 7 one essence plus one seeds. A
+dying Wither leaves a withering soul on the jar's 35% chance, and a dying Ender Dragon leaves
+its eight dragon scales, which is what makes the dragon-scale and withering-soul recipes
+obtainable. The five recipes whose ingredients exist here are carried (two seed recipes, two
+crux recipes, and insanium farmland). The parent Mystical Agriculture mod is required for the
+essence-tier and seed-material items the recipes of the other four families name. This slice
+does not include the essence-coal chain, the apples, the paxels, the nether and end ores with
+their worldgen, the six molten fluids, the Tinkers' data, the config, the creative tab, the
+client tint and the farmland fall behaviour; all of them are recorded gaps."""
+authors = ["BlakeBr0", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

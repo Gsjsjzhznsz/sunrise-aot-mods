@@ -1,0 +1,41 @@
+id = "createaddition"
+name = "Create Crafts & Additions"
+version = "0.2.16"
+description = """Create's electric bridge, FE half: the two connectors with their spools and wire links (copper, gold, electrum and the festive wire, with the iron wire as the jar's own unwired item), the wire network that moves energy between them, the modular accumulator with its 3x3x5 multiblock tower and its comparator output, the redstone relay that bridges one wire network into another while powered, the small light connector whose lamp draws one FE a tick and lights while its network pays it, the creative generator that gives without limit and fills every neighbour each tick, the wires a broken connector drops (four of the wire's own kind, or copper's for the festive wire), the blocks the level removes when their support is broken (a connector or a flat relay, with the connector's own loot and four wires per wire it held), the brush/shears detach that takes a connector's wires out onto the ground (four of the wire's own kind, copper's for the festive wire, `links []` on the block that stays), and the lifecycle clears that drop an accumulator's comparator answer with its block, its chunk and its level (plus an in-progress spool selection with its level and its player). The client half is carried: the laid wires drawn on the jar's catenary and shaded by the jar's block/sky lightmap interpolation (a wire in the dark is dimmer than one in daylight), the wire being laid previewed from the selected connector's node to the player while a loaded spool is held (the second click clears it), and the accumulator's gauge needle swung by its fill (-180 degrees, on all four horizontal faces). Partial port: Create's kinetic network and the rotation half (motor, alternator, rolling mill, tesla coil) are not carried."""
+authors = ["MRH0 (upstream)", "Horizon native mod contributors"]
+# The SDK package (mod API 0.2): one flat .hmod carrying the code in src/ and the
+# connectors', accumulator's and relay's blockstates, models, textures, items, loot tables and lang in
+# assets/ and data/. The id is the resource namespace and the only identity.
+api = "0.2"
+# "both" is the installation side, not the hook's: an integrated server belongs to the client
+# installation, so a single-player world or a LAN host needs both. A dedicated server is "server".
+side = "both"
+# Required by the manifest schema. This port declares its four blocks in data/
+# (`data/createaddition/horizon/block/`); the field is the permission to add registry
+# entries, and the shared manifest's one allowed value.
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# The wire renderer. The render functions are native-route places, not `mod_api` hooks: they are
+# `horizon-mod-render`'s free functions, replaced by a HEAD mixin. The helpers are compiled into
+# a copy of the game's render module and call this package's own crate
+# (`createaddition::render`), which holds the geometry and the wire set the level pass fills.
+[[native.mixin]]
+id = "wire-world-drawn"
+target = "horizon_mod_render::render::world_drawn"
+kind = "HEAD"
+helper = "src/mixins/world_drawn.rs"
+bindings = [{ name = "world", ty = "&mut WorldDrawn<'_>", value = "&mut *world" }]
+
+# The wire's pass tests the world's depth, so it asks the renderer to keep it.
+[[native.mixin]]
+id = "wire-render-needs"
+target = "horizon_mod_render::render::render_needs"
+kind = "HEAD"
+helper = "src/mixins/render_needs.rs"
+bindings = [{ name = "needs", ty = "&mut RenderNeeds", value = "&mut *needs" }]
+

@@ -1,0 +1,11 @@
+id = "ironchest"
+name = "ironchest"
+version = "0.1.1"
+description = "A faithful, data-driven port of IronChest: eight tiered storage chests, nine upgrades, crystal item display and a DirtChest 9000 filter."
+license = "GPL-3.0-or-later"
+credits = "IronChests by cpw, ProgWML6 and GTNewHorizons contributors; Sunrise port by darkliro."
+homepage = "https://github.com/darkliro/ironchest-sunrise"
+authors = ["cpw", "GTNewHorizons", "Sunrise port contributors"]
+side = "both"
+builtin = true
+default_enabled = false

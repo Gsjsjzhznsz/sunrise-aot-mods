@@ -1,0 +1,17 @@
+# Mouse Wheelie for Sunrise: client-only native code in src/ using the typed mod API.
+id = "mousewheelie"
+name = "Mouse Wheelie"
+version = "0.5.4"
+description = "Scroll items between inventories, sort with the middle button, refill the hotbar."
+authors = ["Siphalor", "arismoko"]
+license = "Apache-2.0"
+credits = "Original mod by Siphalor (Apache-2.0); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

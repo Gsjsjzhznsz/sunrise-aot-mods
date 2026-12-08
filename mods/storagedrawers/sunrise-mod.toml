@@ -1,0 +1,23 @@
+id = "storagedrawers"
+name = "Storage Drawers"
+version = "2.3.0-alpha.1"
+description = "Compartmental storage: drawers that hold many stacks of one item each, compacting drawers, controllers, trim, framed drawers and upgrades. A 1:1 port of the GTNH fork of Storage Drawers (Justin Aquadro, GTNH Team; LGPL-3.0) to Sunrise."
+authors = ["Sunrise port: Joeypc6", "Justin Aquadro (jaquadro)", "GTNH Team"]
+side = "both"
+license = "LGPL-3.0-or-later"
+license_url = "https://github.com/Joeypc6/StorageDrawers-Sunrise/blob/main/LICENSE"
+credits = "Sunrise port by Joeypc6, based on Storage Drawers by Justin Aquadro and the GTNH Team's 1.7.10 fork (github.com/GTNewHorizons/StorageDrawers)."
+homepage = "https://github.com/Joeypc6/StorageDrawers-Sunrise"
+issues = "https://github.com/Joeypc6/StorageDrawers-Sunrise/issues"
+api = "0.2"
+capabilities = ["registries"]
+
+[dependencies]
+# The W guide (pages in assets/storagedrawers/ae2guide), drawn by the shared GuideME library when installed.
+guideme = { version = "^0.1", optional = true }
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-12-02 (814d486).
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

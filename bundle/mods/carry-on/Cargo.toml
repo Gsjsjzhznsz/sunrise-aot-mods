@@ -1,0 +1,14 @@
+[package]
+name = "mod-carryon"
+version = "0.5.7"
+edition = "2024"
+license = "LGPL-3.0-only"
+description = "Carry On for Sunrise: pick up chests, other block entities and mobs, and carry them"
+# Ported from: Carry On 2.1.2.7 (Tschipp/CarryOn, LGPL-3.0-only).
+# Cargo's name and version are not the mod's identity: sunrise-mod.toml is.
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .sunrise/sdk/ by any `cargo sunrise-mod` command.
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+serde_json = "1"

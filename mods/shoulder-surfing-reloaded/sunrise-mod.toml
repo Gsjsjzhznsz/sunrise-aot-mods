@@ -1,0 +1,17 @@
+# Shoulder Surfing Reloaded for Sunrise: client-only native code in src/ using the typed mod API.
+id = "shouldersurfing"
+name = "Shoulder Surfing Reloaded"
+version = "0.5.4"
+description = "An over-the-shoulder third-person camera with a decoupled view and a crosshair that follows what you act on."
+authors = ["Exopandora", "70CentsApple", "Celestia", "EchoEllet", "EminGT", "Estrecka", "Farenheith", "Fealtous", "Fyoncle", "IMS", "Kynarain", "mpustovoi", "Sabar", "TheLegendofSaram", "Xinyang-Gao", "yichifauzi", "arismoko"]
+license = "MIT"
+credits = "Original mod by Exopandora and contributors (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

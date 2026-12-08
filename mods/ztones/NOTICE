@@ -1,0 +1,12 @@
+Ztones for Sunrise
+Sunrise port: Copyright (c) 2026 Joeypc6. Released under the MIT licence (LICENSE).
+
+Based on Ztones-Unofficial by GT New Horizons (https://github.com/GTNewHorizons/Ztones-Unofficial),
+code Copyright (c) 2023 OneEyeMaker, MIT licence, a rewrite of the original Ztones mod by riciJak.
+
+The textures (art/redraw, copied into assets/ztones/textures) and the icon are new art made for this port, not taken
+from Ztones: they were drawn from text descriptions only, with no original pixels, and only the per-variant colours
+follow the original's. They are part of this port and under its MIT licence.
+
+The original Ztones textures and booster sound are riciJak's art (Ztones-Unofficial: "All right to assets are reserved
+by riciJak - author of original mod.") and are not included. The Booster plays a vanilla Minecraft sound instead.

@@ -1,0 +1,34 @@
+id = "rftoolsstorage"
+name = "RFTools Storage"
+version = "0.2.5"
+description = """RFTools Storage for Horizon: the modular storage block and the storage scanner. A
+storage module in the storage's card slot sets its capacity (tier 1: 100 slots, one item kind a slot,
+64 a slot), and the block stores nothing until it is locked. A right click opens the storage's own
+menu -- a 10 x 10 grid of its slots with the player's inventory beside it, the card slot that holds
+the module and a padlock on the panel; the grid takes a stack only while locked and only in a slot of
+its own kind, and the module can be put in or taken back out through its slot. While sneaking, a
+click is the quick path instead: a module in hand installs, a held stack inserts, an empty hand seals
+or gives a stack back. The storage scanner reads the inventories in a box around it and answers
+/rftoolsstorage scan <pos> with what they hold, from its own 50,000 FE buffer, at a radius of 1 to 20
+(/rftoolsstorage radius <pos> <n>). /rftoolsstorage info|lock remain the storage's readout and the
+operator's lock; every command needs an operator or a player within 8 blocks."""
+authors = ["McJty"]
+# A native mod: Rust in src/, compiled by the launcher against the game build [native] pins,
+# beside data/ and assets/. The id is the resource namespace and the only identity: Cargo's
+# package name and version are not the mod's.
+api = "0.2"
+# "both" is the installation side, not a hook's: an integrated server belongs to the client
+# installation, so a LAN host or a single-player world needs both.
+side = "both"
+# The one shared value every manifest carries ("May add blocks, items, mob effects and entity
+# types"): the block, the storage module item, the creative tab and the recipes are content
+# this package registers.
+capabilities = ["registries"]
+license = "MIT"
+homepage = "https://github.com/McJtyMods/RFToolsStorage"
+issues = "https://github.com/McJtyMods/RFToolsStorage/issues"
+
+[native]
+game = "26.3"
+horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

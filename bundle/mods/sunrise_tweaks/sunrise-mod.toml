@@ -1,0 +1,9 @@
+id = "sunrise_tweaks"
+name = "Sunrise Tweaks"
+version = "0.1.5"
+description = "A click menu of small client tweaks: Auto Tool, Autoclicker, Auto Eat, Fullbright, Light Overlay, Free Look, Easy Bridge and more."
+license = "MIT"
+authors = ["Galaxis_Boarder"]
+side = "client"
+builtin = true
+default_enabled = false

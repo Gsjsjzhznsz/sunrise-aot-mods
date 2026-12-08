@@ -1,0 +1,8 @@
+id = "vastdepths"
+name = "Vast Depths"
+version = "0.4.2"
+description = "Stellarite, infernium and voidium: three end-game metals from the deep overworld, the Nether and the End, with their tools and alloys. Needs Vast Ores."
+authors = ["voltzz900"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

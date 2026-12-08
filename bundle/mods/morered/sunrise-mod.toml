@@ -1,0 +1,11 @@
+id = "morered"
+name = "More Red"
+version = "0.2.3"
+description = """A port of More Red for Horizon: the logic gate plates (diode, NOT, AND/NAND, OR/NOR, XOR/XNOR,
+multiplexer, 2-input gates, latch, pulse gate), the bitwise channeled plates, the red alloy wire, the
+sixteen coloured network cables, the bundled cable with its relay plate, and the red-alloy wire posts
+with their spool. Content and behaviour are one flat package."""
+authors = ["Commoble (upstream)", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

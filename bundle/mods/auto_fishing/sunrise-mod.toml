@@ -1,0 +1,10 @@
+id = "auto_fishing"
+name = "LetMeFish"
+version = "1.1.2"
+description = "Automates fishing input: reels in on the bite and casts again, with break protection, inventory rod swapping and random delays. Many servers forbid automated fishing — check the rules first."
+license = "MIT"
+homepage = "https://github.com/SkyeSlav/horizon-auto-fishing"
+authors = ["SkyeSlav"]
+side = "client"
+builtin = true
+default_enabled = false

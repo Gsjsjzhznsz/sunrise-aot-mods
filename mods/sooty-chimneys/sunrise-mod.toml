@@ -1,0 +1,17 @@
+# Sooty Chimneys for Sunrise: native code in src/, blocks' data in data/, models and textures in assets/.
+id = "sootychimneys"
+name = "Sooty Chimneys"
+version = "0.6.4"
+description = "Spiritual successor to campfires!"
+authors = ["mortuusars", "arismoko"]
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

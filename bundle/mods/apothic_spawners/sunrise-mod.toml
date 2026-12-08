@@ -1,0 +1,11 @@
+id = "apothic_spawners"
+name = "Apothic Spawners"
+version = "2.0.1"
+description = "Spawner modifiers, Silk Touch spawners, Capturing and more. A port of Apothic Spawners (Shadows_of_Fire, MIT) to Sunrise's mod API."
+license = "MIT"
+credits = "Sunrise port by Joeypc6, based on Apothic Spawners by Shadows_of_Fire (Brennan Ward)."
+homepage = "https://github.com/Joeypc6/ApothicSpawners-Sunrise"
+authors = ["Sunrise port: Joeypc6", "Shadows_of_Fire"]
+side = "both"
+builtin = true
+default_enabled = false

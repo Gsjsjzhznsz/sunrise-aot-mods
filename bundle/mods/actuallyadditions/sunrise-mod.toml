@@ -1,0 +1,29 @@
+id = "actuallyadditions"
+name = "Actually Additions"
+version = "0.2.8"
+description = """A port of Actually Additions 1.3.26 for Horizon, slices 1-7: the Coal Generator, the Crusher, the
+state a broken machine keeps, the crafting chain's pieces, the Black Quartz Ore, and the Atomic
+Reconstructor's laser conversion — for blocks and for dropped items — with its redstone pulse mode.
+The generator turns any fuel the game's fuel table knows into 20 FE a tick, up to a 60,000 FE buffer that
+takes no inserts and gives 80 FE a call, and a fuelled generator pushes its FE to the machines beside it.
+The crusher spends 40 FE a tick and turns one input into its recipe's results in 100 ticks, reading the
+jar's own `actuallyadditions:crushing` files, with the second result rolled at its chance. Both buffers
+are real block energy capabilities another mod's cable can read. A broken machine keeps its FE,
+burn and progress on its own item (and never its inventory, which spills as vanilla does).
+The Iron Casing, the Basic Coil and the `c:cobblestones` tag make the Coal Generator's own recipe craft;
+the Iron Casing's own recipe crafts from `c:ingots/iron`, `c:rods/wooden` and the Black Quartz the
+world-generated ore drops (smelted, blasted or crushed).
+The Atomic Reconstructor is a facing machine with a 300,000 CF buffer, a lens slot, a 100-tick cycle and
+a ten-block beam: a 1,000 CF shot plus the converting recipe's own energy turns the blocks of the plane
+it hits into their `actuallyadditions:laser` results (redstone dust into a Restonia Crystal, sands into
+soul sand, a red mushroom into nether wart), and drops an item result at the block. The same beam then
+converts the dropped items in the box between the machine and the block it hit, as many of a stack as
+its buffer pays for, marking each result so it is never converted twice — which is how rotten flesh
+becomes leather and quartz a prismarine shard. The crystal closes the chain: the Crusher's own recipe
+now crafts.
+A redstone signal freezes the reconstructor's cycle; a click with the config's redstone configurator (a redstone torch by default) switches it to pulse mode, where one shot fires per rising edge and the cycle never free-runs, and the mode travels on the machine's broken item.
+Not yet ported: the GUI, the Double Crusher and the other machines, the rest of redstone control (only the reconstructor toggles), energy relays, the Empowerer and the empowered crystals, lens items, the booklet."""
+authors = ["Ellpeck", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

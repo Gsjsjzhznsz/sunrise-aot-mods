@@ -1,0 +1,9 @@
+id = "rreturn"
+name = "RReturn"
+version = "0.1.2"
+description = "Timeline-rewind native mod for Horizon"
+license = "GPL-3.0-only"
+authors = ["Reset171"]
+side = "both"
+builtin = true
+default_enabled = false

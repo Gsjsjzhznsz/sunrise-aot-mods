@@ -1,0 +1,11 @@
+id = "mcwdoors"
+name = "Macaw's Doors"
+version = "0.3.7"
+description = "239 doors in every wood and in glass, metal and themed styles, with door prints."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/macaws_doors"
+authors = ["Sketch Macaw", "Peachy Macaw", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

@@ -1,0 +1,11 @@
+id = "enchantmentdescriptions"
+name = "Enchantment Descriptions"
+version = "0.5.5"
+description = "Shows what each enchantment does, as a line under its name in item tooltips."
+license = "LGPL-2.1-only"
+credits = "Original mod by Darkhax (LGPL-2.1); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Darkhax", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

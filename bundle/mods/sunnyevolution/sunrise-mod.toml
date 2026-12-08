@@ -1,0 +1,9 @@
+id = "sunnyevolution"
+name = "Sunny Evolution"
+version = "0.1.0-alpha.2"
+description = "Dragon-age tech for Sunrise: solarium ores and four material tiers, a giant multiblock energy vault, wireless energy nodes, fusion crafting, the stellar reactor, modular energy tools and armour, displacers and portals, item magnets, a steady spawner, the solarium chest, redstone devices, and the Eclipse Warden boss on its floating isle. Field guide included (GuideME). Written from a behaviour spec; art by brandon3055 and contributors (CC BY-NC-SA 4.0)."
+license = "LicenseRef-PolyForm-Shield-1.0.0-Sunrise AND CC-BY-NC-SA-4.0"
+authors = ["Joeypc6", "Art and sounds: brandon3055 and contributors (CC BY-NC-SA 4.0)"]
+side = "both"
+builtin = true
+default_enabled = false

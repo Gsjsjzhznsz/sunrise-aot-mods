@@ -1,0 +1,13 @@
+id = "quarryplus"
+name = "QuarryPlus"
+version = "0.2.1"
+description = """Adds machines to make a big hole in your world. This slice is the Quarry: a bounded
+3 x 3 shaft dug from the top down, a 10,000 FE buffer that pays 25 FE per point of block hardness, and
+a nine-slot inventory that keeps the drops. Each target passes the server's protection rules (the
+world border and a dedicated server's spawn-protection radius, which stop the quarry at that block),
+the readout needs an operator or a player within 8 blocks, and one tick examines at most 64 targets.
+The block, its item, recipe, loot, models, textures and lang travel inside this package."""
+authors = ["Kotori316", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

@@ -1,0 +1,11 @@
+Jade for Sunrise
+
+This is an adapted version of Jade (https://github.com/Snownee/Jade) by Snownee, version 26.3.5 for Minecraft 26.3,
+shared under the same licence, Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (see LICENSE).
+
+Changes: Jade's behaviour rewritten in Rust on Sunrise's mod API (no original code runs); its assets
+(language files, GUI sprites, themes) are included unchanged under assets/jade. No Minecraft data ships with the
+mod: src/facts.rs asks the game for its block facts at runtime through Sunrise's host APIs.
+
+An unofficial port, not made or endorsed by the original authors. Noncommercial use only; adaptations must keep this
+licence.

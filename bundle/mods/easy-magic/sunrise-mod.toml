@@ -1,0 +1,11 @@
+id = "easymagic"
+name = "Easy Magic"
+version = "0.5.5"
+description = "Enchanting tables keep their items, reroll enchantments, accept lenient and chiseled bookshelves, and show chiseled bookshelf book tooltips."
+license = "MPL-2.0"
+credits = "Original mod by Fuzs (MPL-2.0); ported to Sunrise by lavoide and arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Fuzs", "lavoide", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

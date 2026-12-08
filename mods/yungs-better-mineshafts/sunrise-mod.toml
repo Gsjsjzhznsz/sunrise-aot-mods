@@ -1,0 +1,17 @@
+# YUNG's Better Mineshafts for Sunrise: native code in src/ with its data/ and assets/.
+id = "bettermineshafts"
+name = "YUNG's Better Mineshafts"
+version = "0.3.10"
+description = "Mineshafts redesigned: wide corridors, stairs and workstations, built from each biome's own wood and stone."
+authors = ["YUNGNICKYOUNG", "arismoko"]
+license = "LGPL-3.0-only"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/yungs_better_mineshafts"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

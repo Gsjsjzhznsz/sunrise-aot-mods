@@ -1,0 +1,17 @@
+# Comforts for Sunrise: sleeping bags, hammocks, and rope & nail.
+id = "comforts"
+name = "Comforts"
+version = "0.5.5"
+description = "Adds sleeping bags and hammocks for portability and daytime napping without resetting your spawn point."
+authors = ["Illusive Soulworks", "arismoko"]
+license = "LGPL-3.0-or-later"
+credits = "Block models and initial port assets by lavoide; ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

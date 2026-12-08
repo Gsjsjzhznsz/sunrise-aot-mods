@@ -1,0 +1,9 @@
+id = "chunksmith_bridge"
+name = "Chunksmith Bridge"
+version = "0.1.6"
+description = "Draws the distant terrain a Chunksmith server sends (meant for Distant Horizons / voxy) beyond your render distance, plus the chunks you have visited."
+license = "GPL-3.0-only"
+authors = ["Galaxis_Boarder"]
+side = "both"
+builtin = true
+default_enabled = false

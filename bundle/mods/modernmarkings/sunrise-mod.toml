@@ -1,0 +1,11 @@
+id = "modernmarkings"
+name = "Modern Markings"
+version = "0.4.2"
+description = "Floor and wall markings: lines, arrows, crossings, hazard stripes, letters, numbers, warning signs and voltage tiers. A port of GTNH's Modern Markings (GPL-3.0) to Sunrise."
+license = "GPL-3.0-only"
+credits = "Sunrise port by Joeypc6, based on Modern Markings by jurrejelle (GTNewHorizons' 1.7.10 backport) and AminoGlycoSide148 (the original mod and its art)."
+homepage = "https://github.com/Joeypc6/ModernMarkings-Sunrise"
+authors = ["Sunrise port: Joeypc6", "jurrejelle", "AminoGlycoSide148", "GTNewHorizons"]
+side = "both"
+builtin = true
+default_enabled = false

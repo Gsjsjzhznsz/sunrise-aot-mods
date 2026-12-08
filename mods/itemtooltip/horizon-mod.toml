@@ -1,0 +1,14 @@
+id = "itemtooltip"
+name = "Item Tooltip+"
+version = "0.2.1"
+description = "Adds the item id, durability and stack size to item tooltips."
+authors = ["Jorungandr"]
+license = "MIT"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "5ef7734fdd854add5efd6817178be3c988d8d050"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

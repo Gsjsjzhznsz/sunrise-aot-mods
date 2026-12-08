@@ -1,0 +1,12 @@
+id = "dynamictrees"
+name = "Dynamic Trees"
+version = "0.1.0"
+description = """Dynamic Trees for Horizon, slice 1: the oak. An oak acorn planted on soil
+grows through named stages over time — sprout, trunk, branches, canopy — into a tree whose
+trunk, branches and leaves are placed progressively and whose growth resumes after a
+relaunch. Every other species, the tree-pack API, the dendro pouch and the cell-kit solver are
+out of this slice."""
+authors = ["Ferreusveritas", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

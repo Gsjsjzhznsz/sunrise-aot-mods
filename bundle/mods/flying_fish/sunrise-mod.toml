@@ -1,0 +1,10 @@
+id = "flying_fish"
+name = "Flying Fish"
+version = "0.1.5"
+description = "Shoals of flying fish that burst out of warm seas and glide over the waves. Needs Sunrise Creatures."
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/mods/flying_fish/README.md"
+authors = ["EAnathos"]
+side = "both"
+builtin = true
+default_enabled = false

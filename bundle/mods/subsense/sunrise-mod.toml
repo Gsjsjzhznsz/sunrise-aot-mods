@@ -1,0 +1,9 @@
+id = "subsense"
+name = "SubSens"
+version = "2.0.1"
+description = "Allows even lower mouse sensitivity than vanilla, down to true zero."
+license = "MIT"
+authors = ["cakePhone", "ChikaraDude"]
+side = "client"
+builtin = true
+default_enabled = false

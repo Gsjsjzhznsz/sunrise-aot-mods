@@ -1,0 +1,16 @@
+id = "owo"
+name = "oωo"
+version = "0.13.2"
+description = "A UI library for mod authors: a layout tree of flow, grid, stack and scroll containers with labels, buttons, sliders, text boxes and dropdowns, XML UI models with templates, mod screens, overlays on existing screens, and HUD components."
+authors = ["glisco", "Wisp Forest", "Xmilon"]
+license = "MIT"
+credits = "Original by glisco and the Wisp Forest team; recreated for Sunrise"
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

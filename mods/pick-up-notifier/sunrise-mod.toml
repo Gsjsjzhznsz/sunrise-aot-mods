@@ -1,0 +1,17 @@
+# Pick Up Notifier for Sunrise: typed mod API port (client + optional server hooks).
+id = "pickupnotifier"
+name = "Pick Up Notifier"
+version = "0.5.5"
+description = "Be notified about all the things you've just collected: items, experience orbs, and arrows."
+authors = ["Fuzs", "arismoko"]
+license = "MPL-2.0"
+credits = "Original mod by Fuzs (MPL-2.0); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

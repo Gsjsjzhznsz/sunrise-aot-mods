@@ -1,0 +1,11 @@
+id = "storagedrawers"
+name = "Storage Drawers"
+version = "2.3.0-alpha.1"
+description = "Compartmental storage: drawers that hold many stacks of one item each, compacting drawers, controllers, trim, framed drawers and upgrades. A 1:1 port of the GTNH fork of Storage Drawers (Justin Aquadro, GTNH Team; LGPL-3.0) to Sunrise."
+license = "LGPL-3.0-or-later"
+credits = "Sunrise port by Joeypc6, based on Storage Drawers by Justin Aquadro and the GTNH Team's 1.7.10 fork (github.com/GTNewHorizons/StorageDrawers)."
+homepage = "https://github.com/Joeypc6/StorageDrawers-Sunrise"
+authors = ["Sunrise port: Joeypc6", "Justin Aquadro (jaquadro)", "GTNH Team"]
+side = "both"
+builtin = true
+default_enabled = false

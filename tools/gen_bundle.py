@@ -98,19 +98,72 @@ def gen_manifest_toml(mid: str, meta: dict) -> str:
 
 
 def rewrite_cargo_toml(text: str, site: str) -> tuple[str, bool]:
-    """SDK path 依赖改写为引擎仓库相对路径；返回 (改写后文本, 是否命中)。"""
-    if site == "sunrise":
-        pat = re.compile(r'sunrise-mod-api\s*=\s*\{[^}]*\}')
-        repl = 'sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }'
-    else:
-        # 依赖键必须是 `mod-api`：extern crate 名取决于依赖键而非包的 lib 名，
-        # Horizon 模组源码 `use mod_api::...` 要求键改名后仍是 mod_api。
-        pat = re.compile(r'horizon-mod-api\s*=\s*\{[^}]*\}')
-        repl = ('mod-api = { package = "sunrise-mod-api", '
-                'path = "../../../crates/sunrise-mod-api" }')
-    out, n = pat.subn(repl, text, count=1)
-    return out, n == 1
+    """SDK path 依赖（主依赖与 dev 依赖都算）改写为引擎仓库相对路径。
 
+    关键约束：同一依赖键（sunrise-mod-api）在 [dependencies] 与
+    [dev-dependencies] 里必须解析到同一个 canonical path——否则 cargo 直接
+    "has different source paths depending on the build target" 拒载整个
+    workspace（lete114_chop_pop 首个批量跑全败的根因）。SDK 旧路径
+    `.sunrise/sdk/api/crates/sunrise-mod-api` 也一并归一。
+    Horizon 键名语义：extern crate 名取决于依赖键——`use mod_api::...` 要求
+    键为 `mod-api`，crate 用 package = "sunrise-mod-api" 指名。
+    返回 (改写后文本, 是否命中)。
+    """
+    CANON = "../../../crates/sunrise-mod-api"
+    CANON_RT = "../../../crates/sunrise-mod-runtime"
+    hit = [0]
+
+    def repl(m: "re.Match") -> str:
+        key, block = m.group(1), m.group(0)
+        # SR_R18b: 任意 SDK 旧路径按 crate 名归一（horizon-mod-runtime 也有
+        # 模组引用；键名保留 → extern crate 名不变，package 指到引擎侧同源物）
+        # 保留 features / default-features / optional 等（去 path 与 package 键）
+        extras = []
+        for part in block[block.find("{") + 1 : block.rfind("}")].split(","):
+            part = part.strip()
+            if not part or part.startswith(("path", "package")):
+                continue
+            extras.append(part)
+        pm = re.search(r'path\s*=\s*"([^"]*)"', block)
+        if pm and ("/sdk/api/crates/" in pm.group(1) or "/.horizon/" in pm.group(1) or "/.sunrise/" in pm.group(1)):
+            p = pm.group(1)
+            if "mod-api" in p:
+                inner = 'path = "%s"' % CANON
+                if site == "horizon" and key != "mod-api":
+                    inner = 'package = "sunrise-mod-api", %s' % inner
+                if extras:
+                    inner += ", " + ", ".join(extras)
+                hit[0] += 1
+                return "%s = { %s }" % (key, inner)
+            if "mod-runtime" in p:
+                inner = 'package = "sunrise-mod-runtime", path = "%s"' % CANON_RT
+                hit[0] += 1
+                return "%s = { %s }" % (key, inner)
+            # 其余未知 SDK crate：不猜映射，保持原样（该模组随后会诚实 gen/编译失败），
+            # 但路径必须存在——不存在时 workspace 直接拒载，所以这里统一指到 api
+            # 目录之外的占位是不可能的：改为明确报错路径让错误可读。
+            inner = 'path = "%s"' % pm.group(1)
+            hit[0] += 1
+            return "%s = { %s }" % (key, inner)
+        if site == "horizon" and key != "mod-api":
+            # 依赖键统一 mod-api + package 指名（含 dev-dependencies 同键）
+            inner = 'package = "sunrise-mod-api", path = "%s"' % CANON
+            if extras:
+                inner += ", " + ", ".join(extras)
+            hit[0] += 1
+            return "mod-api = { %s }" % inner
+        inner = 'path = "%s"' % CANON
+        if extras:
+            inner += ", " + ", ".join(extras)
+        hit[0] += 1
+        return "%s = { %s }" % (key, inner)
+
+    out = re.sub(
+        r"(sunrise-mod-api|horizon-mod-api|mod-api|horizon-mod-runtime|sunrise-mod-runtime)\s*=\s*\{[^}]*\}",
+        repl,
+        text,
+    )
+    return out, hit[0] > 0
 
 def main() -> int:
     status = json.load(open(STATUS, encoding="utf-8"))
@@ -184,6 +237,19 @@ def main() -> int:
             rec["error"] = "Cargo.toml 未找到 SDK API path 依赖行"
             shutil.rmtree(dest)
             continue
+        # SR_R18b: 剥 [workspace] 表——SDK 独立工程自declare workspace root，
+        # 进引擎 workspace 当成员会 "multiple workspace roots" 全图拒载。
+        # （行级剥离：members = [] 里的方括号会骗过段落正则。）
+        _ws_lines, _skip = [], False
+        for _l in cargo_new.split("\n"):
+            if _l.strip() == "[workspace]":
+                _skip = True
+                continue
+            if _skip and _l.startswith("["):
+                _skip = False
+            if not _skip:
+                _ws_lines.append(_l)
+        cargo_new = "\n".join(_ws_lines)
         open(cargo_path, "w", encoding="utf-8").write(cargo_new)
         # 干净清单（id 用模组自身清单里的 id，不是站点 slug）
         open(os.path.join(dest, "sunrise-mod.toml"), "w", encoding="utf-8").write(

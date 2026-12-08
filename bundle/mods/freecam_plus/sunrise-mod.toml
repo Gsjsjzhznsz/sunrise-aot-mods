@@ -1,0 +1,9 @@
+id = "freecam_plus"
+name = "Freecam+"
+version = "2.0.1"
+description = "Fly the camera away from your body while your player stays perfectly still. WASD, Space and Shift move it, Ctrl goes faster and the mouse wheel changes the speed."
+license = "MIT"
+authors = ["_idom_"]
+side = "client"
+builtin = true
+default_enabled = false

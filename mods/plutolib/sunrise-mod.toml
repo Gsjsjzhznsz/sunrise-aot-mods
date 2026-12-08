@@ -1,0 +1,986 @@
+id = "pluto_lib"
+name = "PlutoLib"
+version = "1.0.0"
+api = "0.2"
+side = "both"
+license = "MIT"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# PlutoLib: Horizon's Fabric API. A trait mod (see docs/native-mods.md, "Trait mods"): the launcher links the
+# [api] package into the game, and mods that declare "pluto_lib" in [dependencies] call its API.
+[[native.module]]
+id = "pluto-host-world-reexport"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_host_world"
+source = "src/pluto-host-world-reexport.rs"
+visibility = "pub"
+
+# Re-export the single core-owned reload registry through the trait dependency.
+[[native.module]]
+id = "pluto-reload-registry-reexport"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "registries"
+source = "src/pluto-reload-registry-reexport.rs"
+visibility = "pub"
+
+# Owned reload registry context. Source-only; the native attachment guard stays closed.
+[[native.module]]
+id = "pluto-reload-registry-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_reload_registry"
+source = "src/pluto-reload-registry-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-entity-spawn-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_entity_spawn_access"
+source = "src/pluto-entity-spawn-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-mob-split"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_mob_split"
+source = "src/pluto-mob-split.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-spawn-placement"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_spawn_placement"
+source = "src/pluto-spawn-placement.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-entity-spawn-state-module"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_entity_spawn_state"
+source = "src/pluto-entity-spawn-state.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-block-entity-client-state-module"
+file = "crates/sunrise-client/src/lib.rs"
+name = "pluto_client_block_entity_state"
+source = "src/pluto-client-block-entity-state.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-block-entity-cache"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_block_entity_cache"
+source = "src/pluto-block-entity-cache.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-block-entity-cache-get"
+target = "sunrise_client::game::native_block_entity_draw::KeptGeometry::get"
+kind = "HEAD"
+helper = "src/pluto-block-entity-cache-get.rs"
+bindings = [
+ { name = "cache", ty = "&mut KeptGeometry", value = "&mut *self" },
+ { name = "pos", ty = "[i32; 3]", value = "pos" }
+]
+
+# Class attributes use native Instance transient sets; bridge scalar resistance
+# operations without writing a permanent modifier or replacing its base store.
+[[native.module]]
+id = "pluto-living-load-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_living_load_access"
+source = "src/pluto-living-load-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-living-entity-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_living_entity_access"
+source = "src/pluto-living-entity-access.rs"
+visibility = "pub"
+
+# Reuse the concrete loaded-block-entity tick pass, not window ticks that run
+# paused/on title screens. The helper rejects server calls explicitly.
+[[native.module]]
+id = "pluto-item-placement-access"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_item_placement_access"
+source = "src/pluto-item-placement-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-entity-type-access"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_entity_type_access"
+source = "src/pluto-entity-type-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-block-settings-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_block_settings_access"
+source = "src/pluto-block-settings-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-trade-pool"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_trade_pool"
+source = "src/pluto-trade-pool.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-trade-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_trade_access"
+source = "src/pluto-trade-access.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-trade-offers"
+target = "sunrise_client::game::trading::Game<'_>::offers_from_set"
+kind = "HEAD"
+cancellable = true
+helper = "src/pluto-trade-offers-head.rs"
+bindings = [
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "set", ty = "&str", value = "set" },
+ { name = "variant", ty = "&str", value = "variant" },
+ { name = "origin", ty = "[f64; 3]", value = "origin" }
+]
+
+# Item extension transport and Enderman gaze adapter; native site validation is
+# pending the native attachment review. The mandatory attachment guard also owns this boundary.
+[[native.module]]
+id = "pluto-item-behavior-access"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_item_behavior_access"
+source = "src/pluto-item-behavior-access.rs"
+visibility = "pub"
+
+# Shearing a snow golem or bogged asks the stack for SHEARS_HARVEST where vanilla
+# names the shears item; a granted stack runs the original body under the vanilla name.
+[[native.mixin]]
+id = "pluto-item-shear-mob"
+target = "sunrise_client::game::creatures::Game<'_>::interact_shear_mob"
+kind = "HEAD"
+cancellable = true
+helper = "src/pluto-item-shear-head.rs"
+bindings = [
+ { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+ { name = "index", ty = "usize", value = "index" },
+ { name = "shears", ty = "bool", value = "shears" }
+]
+
+# Shearing a saddle or equipment off a mob asks the stack the same question.
+[[native.module]]
+id = "pluto-contact-pending"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_contact_pending"
+source = "src/pluto-contact-pending.rs"
+visibility = "pub"
+
+# Concrete mob landing uses the same callbacks, preserving native fall/contact order.
+[[native.module]]
+id = "pluto-item-use"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_item_use"
+source = "src/pluto-item-use.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-item-use-plan"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_item_use_plan"
+visibility = "pub"
+source = "src/pluto-item-use-plan.rs"
+
+[[native.module]]
+id = "pluto-creative"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_creative"
+source = "src/pluto-creative.rs"
+visibility = "pub"
+
+# Block behaviours (BlockBehaviors): where a mod's block may stand, the state it is placed in and how its neighbours change it. The only
+# places in the game that ask the behaviours; the game side reads states with the game's own answers.
+[[native.module]]
+id = "pluto-block-facts"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_block_facts"
+source = "src/pluto-block-facts.rs"
+visibility = "pub"
+
+# The game's cooking recipes (the furnace family), kept published from the recipe table the
+# game is currently using (the startup table, a world's pack table after open or /reload, or a
+# server's synced table) so the recipe API's cooking lookup can answer what a furnace does to
+# an item. The creature tick refreshes the publication whenever the table in use changes.
+# The same tick also applies the brush strokes a mod ordered and ends the item uses a mod
+# ordered ended: the flushes in the game's brush and using_item modules apply what was
+# queued. One injection per place: all three callbacks run from this single head injection,
+# cooking first, and a use's strokes before its end.
+[[native.module]]
+id = "pluto-cooking-recipes"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_cooking_recipes"
+source = "src/pluto-cooking-recipes.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-sleeves-takeover-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_sleeves_takeover_access"
+source = "src/pluto-sleeves-takeover-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-item-cooldown"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_item_cooldown"
+source = "src/pluto-item-cooldown.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-release-cooldown-drain"
+target = "sunrise_client::game::item_use::Game<'_>::mod_release_using"
+kind = "RETURN"
+helper = "src/pluto-release-cooldown-drain.rs"
+bindings = [{ name = "value", ty = "()", value = "$value" }, { name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# A dig is worked out: the level's build range is published for the dig report the mods are
+# about to be asked for (dwarven reads the level's max build height).
+[[native.mixin]]
+id = "pluto-block-facts-head"
+target = "sunrise_client::game::native_hooks::player_break_speed::Game<'_>::native_player_break_speed"
+kind = "HEAD"
+helper = "src/pluto-block-facts-head.rs"
+bindings = [{ name = "game", ty = "&crate::game::Game<'_>", value = "&*self" }]
+
+[[native.module]]
+id = "pluto-block-access"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_block_access"
+source = "src/pluto-block-access.rs"
+visibility = "pub"
+
+# Structure planning and explicit plain-template placement. Registered marker
+# pieces are in progress and require the typed placement adapter and guard review.
+[[native.module]]
+id = "pluto-structure-access"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_structure_access"
+source = "src/pluto-structure-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "block-color-bridge"
+file = "crates/sunrise-client-render/src/lib.rs"
+name = "pluto_block_colors"
+source = "src/pluto-block-colors.rs"
+visibility = "pub"
+
+# Retextured blocks: a block entity's texture on its model. The face's own
+# tile layer is replaced with the texture block's particle layer, only on
+# faces the pure table names as retextured slots. The swap rides the STORE
+# of the `own` tile local (built from the second `face.layer as u16`
+# occurrence): rewriting that expression in place fails
+# E_UNSUPPORTED_CONTROL_FLOW in this closure-heavy body, while a variable
+# store in the same body is a proven seam (the block tint above). A
+# MODIFY_VARIABLE place is keyed by its variable (a selector on it is
+# rejected with E_SELECTOR), so this entry hooks `own`, not the tint
+# entry's `tint`. The first `face.layer as u16` occurrence feeds the
+# connected-texture pick and stays on the model's own sprite.
+[[native.mixin]]
+id = "pluto-block-particle-tint"
+target = "sunrise_client::game::block_particles::Game<'_>::particle_sprite"
+kind = "MODIFY_VARIABLE"
+variable = { name = "tint", ordinal = 0, at = "STORE" }
+require = 1
+ordinal = 0
+helper = "src/pluto-block-particle-tint.rs"
+bindings = [
+    { name = "value", ty = "u32", value = "$value" },
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "state", ty = "BlockStateId", value = "state" },
+    { name = "pos", ty = "[i32; 3]", value = "pos" },
+]
+
+# CombatTracker has private fields, derived Default and one explicit update
+# literal in mob_death_message. Constructor/type review remains native attachment gated.
+[[native.module]]
+id = "pluto-living-drops-access"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_living_drops"
+source = "src/pluto-living-drops.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-entity-kind"
+target = "sunrise_client::game::native_hooks::mob_kind"
+kind = "HEAD"
+cancellable = true
+helper = "src/pluto-entity-kind.rs"
+bindings = [{ name = "mob", ty = "&sunrise_client::mobs::Mob", value = "mob" }]
+
+# Passenger (riding) transport for the entity reach: a snapshot of who rides
+# whom plus a queue of mount/dismount requests, applied by the game's own
+# rider synchronisation. The seat helper answers for the local player as a
+# vehicle, which the game's own seat table does not cover.
+[[native.module]]
+id = "pluto-entity-ride-access"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_entity_ride_access"
+source = "src/pluto-entity-ride-access.rs"
+visibility = "pub"
+
+# Block experience reach: on the player's own break path the sampled
+# experience is asked of the block experience callbacks while it can still
+# change (the game's silk-touch rule applies to the answer). The break's
+# breaker is remembered from its break event (see `note_block_breaker`), so a
+# guest's break is credited; the removal path hears it through the same note.
+[[native.module]]
+id = "pluto-block-exp-access"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_block_exp_access"
+source = "src/pluto-block-exp-access.rs"
+visibility = "pub"
+
+# The seam sits on the store of sampled_xp: the sampled expression's only
+# use is that store, and an expression seam inside break_block_as_player is
+# an unsupported injection context (the body uses closures and ?), while the
+# store carries the same value at the same point — the provider is asked
+# while the amount can still change, before the silk-touch rule reads it.
+[[native.module]]
+id = "pluto-entity-climb-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_entity_climb_access"
+source = "src/pluto-entity-climb-access.rs"
+visibility = "pub"
+
+# Player teleport transport for the entity reach: a queue of player teleports,
+# applied by the game's own server teleport call at the head of its rider
+# synchronisation (the passenger transport's drain point).
+[[native.module]]
+id = "pluto-entity-ignite-access"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_entity_ignite_access"
+source = "src/pluto-entity-ignite-access.rs"
+visibility = "pub"
+
+# Mob off-hand stack edit transport for the entity reach: a queue of
+# custom-data edits of the stack in a mob's off hand, applied against the
+# mob itself through the host's own whole-stack read and write for that
+# slot at the head of its rider synchronisation (the passenger transport's
+# drain point), because the living handle's equipment read builds that
+# slot from the item id alone.
+[[native.module]]
+id = "pluto-mob-offhand-access"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_mob_offhand_access"
+source = "src/pluto-mob-offhand-access.rs"
+visibility = "pub"
+
+# One drain for the five entity transports above: PlutoLib hooks each place
+# once, so a single head injection on the rider synchronisation applies the
+# passenger, push, teleport, ignite and off-hand edit queues, in that order.
+[[native.module]]
+id = "pluto-entity-particles"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_entity_particles"
+source = "src/pluto-entity-particles.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-armor-layers"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_armor_layers"
+source = "src/pluto-armor-layers.rs"
+visibility = "pub"
+
+# A worn stack's own layers (a registered armor renderer) replace its equipment asset's list; the worn-armour resolver is a source edit
+# (direct host attachment) because the layer list is chosen inside the one function that also draws glint, trims and CIT.
+[[native.module]]
+id = "server-stopped-dispatch"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_server_stopped"
+source = "src/pluto-server-stopped.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "server-stopped-integrated"
+target = "sunrise_client::game::integrated::Game<'_>::run_integrated"
+kind = "RETURN"
+helper = "src/pluto-server-stopped-return.rs"
+bindings = [{ name = "value", ty = "Result<()>", value = "$value" }]
+
+[[native.mixin]]
+id = "server-stopped-dedicated"
+target = "sunrise_client::game::dedicated::Game<'_>::run_dedicated_with_setup"
+kind = "RETURN"
+helper = "src/pluto-server-stopped-dedicated-return.rs"
+bindings = [{ name = "value", ty = "Result<()>", value = "$value" }]
+
+# Optional dynamic slot positions. Shipped in the standalone PlutoLib bundle, not the legacy bundle.
+[[native.module]]
+id = "pluto-item-wear-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_item_wear_access"
+source = "src/pluto-item-wear-access.rs"
+visibility = "pub"
+
+# The local player's item wear reaches the same mod event a LAN player's does (the game's own hook skips the local player).
+[[native.module]]
+id = "pluto-mob-effect-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_mob_effect_access"
+source = "src/pluto-mob-effect-access.rs"
+visibility = "pub"
+
+# What a mod's entity-inside callback does to the entity inside its block, carried to where the game may change it.
+[[native.module]]
+id = "pluto-contact-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_contact_access"
+source = "src/pluto-contact-access.rs"
+visibility = "pub"
+
+# A mob hurts the player: the mods hear it with the mob's state and may put status effects on the mob (the armor's counter-attacks).
+[[native.module]]
+id = "pluto-player-hurt-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_player_hurt_access"
+source = "src/pluto-player-hurt-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-damage-facts-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_damage_facts_access"
+source = "src/pluto-damage-facts-access.rs"
+visibility = "pub"
+
+# A hit is opened on a living entity: the mods are told the health a mob victim has before the hit's hooks run.
+[[native.module]]
+id = "pluto-sky-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_sky_access"
+source = "src/pluto-sky-access.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-sky-celestial"
+target = "sunrise_client::game::frame_geometry::Game<'_>::celestial_geometry"
+kind = "HEAD"
+cancellable = true
+helper = "src/pluto-sky-celestial.rs"
+bindings = [{ name = "game", ty = "&crate::game::Game<'_>", value = "&*self" }, { name = "sky", ty = "&sunrise_client::environment::Sky", value = "sky" }, { name = "rain", ty = "f32", value = "rain" }]
+
+# A mob works out how far it sees the player (sneaking, invisibility, worn heads): the mods scale that range for the kind of mob that is looking.
+[[native.module]]
+id = "pluto-player-visibility-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_player_visibility_access"
+source = "src/pluto-player-visibility-access.rs"
+visibility = "pub"
+
+# The explosions a mod orders (the game has no mod call that sets one off; its own native_explode lives inside the game).
+[[native.module]]
+id = "pluto-explosion-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_explosion_access"
+source = "src/pluto-explosion-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-brush-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_brush_access"
+source = "src/pluto-brush-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-use-stop-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_use_stop_access"
+source = "src/pluto-use-stop-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-break-complete-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_break_complete_access"
+source = "src/pluto-break-complete-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-break-complete"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_break_complete"
+source = "src/pluto-break-complete.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-player-animate-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_player_animate_access"
+source = "src/pluto-player-animate-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-player-animate-flush"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_player_animate_flush"
+source = "src/pluto-player-animate-flush.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-break-context-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_break_context_access"
+source = "src/pluto-break-context-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-break-context"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_break_context"
+source = "src/pluto-break-context.rs"
+visibility = "pub(crate)"
+
+[[native.mixin]]
+id = "pluto-player-animate-tick"
+target = "sunrise_client::game::native_hooks::base::Game<'_>::native_player_tick_post"
+kind = "HEAD"
+helper = "src/pluto-player-tick-head.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" }]
+
+# The highlight's game-mode facts: the game's mode setter runs on every path that sets the local
+# mode (a world opening, /gamemode, a LAN mode), and no host read states it on the render path,
+# so this records the mode the setter leaves for the highlight transport to read as the frame's
+# block reach (4.5 in survival, 5.0 in creative).
+[[native.module]]
+id = "pluto-highlight-mode"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_highlight_mode"
+source = "src/pluto-highlight-mode.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-highlight-mode-head"
+target = "sunrise_client::game::game_mode::Game<'_>::set_mode"
+kind = "HEAD"
+helper = "src/pluto-highlight-mode-head.rs"
+bindings = [
+ { name = "mode", ty = "sunrise_command::args::GameMode", value = "mode" }
+]
+
+# Native inventory gates for the pure advancement/recipe forwarders in the
+# API package (hooks.rs, behind the `native-inventory-glue` feature). This is
+# the transport subset migrated from the retired pluto_native_creative
+# package: the shared inventory API crate, its client-library export, the
+# component/stack views the item-predicate boundary uses, and the
+# advancement event source/sink in the game module. The legacy package's
+# remaining boundaries stayed native-preserved under the retained guards at
+# that step. Owner decision, 2026-11-22: the crafting-match pair and the
+# advancement drain/trigger/index attachments are composed at the end of
+# this manifest under the reviewed bundle branches of the retained guards
+# (bundle_attachments in crafting-match-boundaries.json and
+# advancement-replacements.json). The station ingredient parser and recipe
+# placement stay native-preserved.
+# Rename record: the stack-storage module below is named `pluto_stack_store`
+# in this bundle, not the legacy `pluto_stack_storage` — that name is
+# reserved by the wire-snapshot guard for the native-preserved module, and
+# the copied component view references the module under its new name.
+
+[[native.module]]
+id = "pluto-inventory"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_inventory"
+source = "src/pluto-inventory-export.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "potion-facts"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_potions"
+source = "src/potion-facts.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-advancement-event-source"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_advancement_event_source"
+source = "src/pluto-advancement-event-source.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-crafting-special-files"
+target = "sunrise_client::game::native_hooks::base::Game<'_>::native_data_pack_files"
+kind = "HEAD"
+helper = "src/pluto-crafting-special-files-head.rs"
+bindings = [{ name = "files", ty = "&mut Vec<(String, Vec<u8>)>", value = "files" }]
+
+[[native.mixin]]
+id = "pluto-crafting-special-synced"
+target = "sunrise_client::game::native_recipes::Game<'_>::recipes_received_now"
+kind = "HEAD"
+helper = "src/pluto-crafting-special-synced-head.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "self" }]
+
+# Queued custom advancement events drain into the native sink each tick.
+[[native.module]]
+id = "pluto-advancement-function-source"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_advancement_function_source"
+source = "src/pluto-advancement-function-source.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-advancement-function-reward"
+target = "sunrise_client::game::functions::Game<'_>::run_advancement_reward_function"
+kind = "HEAD"
+cancellable = true
+helper = "src/pluto-advancement-function-reward-head.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "self" }, { name = "id", ty = "&str", value = "id" }]
+
+# Fancy hanging entities: item frame and armor stand variants registered
+# with PlutoLib's hanging registry run their variant behaviour over the
+# host's vanilla frame/stand state (the variant rides in the entity's kept
+# raw NBT). Unregistered items and entities keep the vanilla paths.
+# The transport module hangs off client_lib.rs, the sunrise-client-lib
+# crate root, not entry.rs: the from-NBT loader compiles in
+# sunrise-client-lib, whose crate root has no `entry` module (entry and
+# game exist only in the sunrise_client library crate). entity_nbt.rs
+# itself cannot take a support module (its top-level glob re-exports make
+# the weaver refuse with E_MODULE_CONFLICT), so the module sits at the
+# shared root: crate::pluto_hanging_access in the client library, and
+# sunrise_client_lib::pluto_hanging_access in the game crate through the
+# library's glob re-export - one instance, reachable from both contexts.
+[[native.module]]
+id = "pluto-hanging-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_hanging_access"
+source = "src/pluto-hanging-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-fishing-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_fishing_access"
+source = "src/pluto-fishing-access.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "pluto-fishing-holds-rod-head"
+target = "sunrise_client::game::fishing::Game<'_>::holds_rod"
+kind = "HEAD"
+cancellable = true
+helper = "src/pluto-fishing-holds-rod-head.rs"
+bindings = [
+ { name = "game", ty = "&sunrise_client::game::Game<'_>", value = "&*self" }
+]
+
+[[native.mixin]]
+id = "pluto-fishing-hit-head"
+target = "sunrise_client::game::fishing::Hook::hit_entity"
+kind = "HEAD"
+helper = "src/pluto-fishing-hit-head.rs"
+bindings = [
+ { name = "hook", ty = "&mut sunrise_client::game::fishing::Hook", value = "&mut *self" },
+ { name = "id", ty = "u32", value = "id" },
+ { name = "deflects", ty = "bool", value = "deflects" }
+]
+
+# The projectile spawn and flight tellings: the game's entity-tick telling does not cover projectiles (API 146), so
+# PlutoLib reaches into the game's own projectile list. The game-side pass lives in the creatures module; the API side
+# is asked through the entry-point sink.
+[[native.module]]
+id = "pluto-projectile-flight-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_projectile_flight_access"
+source = "src/pluto-projectile-flight-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-map-tick-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_map_tick_access"
+source = "src/pluto-map-tick-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-projectile-impact-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_projectile_impact_access"
+source = "src/pluto-projectile-impact-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-effect-icon-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_effect_icon_access"
+source = "src/pluto-effect-icon-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "pluto-throw-sound-access"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_throw_sound_access"
+source = "src/pluto-throw-sound-access.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "policy"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_component_bar"
+visibility = "pub"
+source = "src/policy.rs"
+
+[[native.mixin]]
+id = "component-bar"
+target = "sunrise_client::game::native_hooks::base::Game<'_>::native_item_bar"
+kind = "HEAD"
+helper = "src/bar.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+  { name = "stack", ty = "&ItemStack", value = "stack" },
+  { name = "bar", ty = "&mut Option<(i32, u32)>", value = "&mut *bar" },
+]
+
+# ==== merged from mixins/pluto_component_display_3a/sunrise-mod.toml ====
+[[native.module]]
+id = "page-core"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_paging"
+source = "src/paging.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "adapter"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_item_adapter"
+source = "src/adapter.rs"
+
+[[native.mixin]]
+id = "remote-use"
+target = "sunrise_client::game::remote::item_has_use"
+kind = "HEAD"
+cancellable = true
+helper = "src/remote.rs"
+bindings = [{ name = "info", ty = "&sunrise_items::items::ItemInfo", value = "info" }]
+
+[[native.mixin]]
+id = "client-custom-data"
+target = "sunrise_client::game::remote::connection::Game<'_>::to_network"
+kind = "HEAD"
+cancellable = true
+helper = "src/network-client.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+  { name = "source", ty = "&Option<ItemStack>", value = "s" },
+]
+
+# ==== merged from mixins/pluto_items_b2/sunrise-mod.toml ====
+[[native.module]]
+id = "items-b2-adapter"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_item_adapter_b2"
+source = "src/adapter.rs"
+[[native.module]]
+id = "movement-apply"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_movement"
+source = "src/movement-apply.rs"
+visibility = "pub"
+
+# ==== merged from mixins/pluto_native_creative/sunrise-mod.toml ====
+[[native.module]]
+id = "stack-cells"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_stack_cells"
+source = "src/stack-cells.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "nbt-storage"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_nbt_storage"
+source = "src/nbt-storage.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "rendering"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_render"
+source = "src/rendering.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "cloud-descriptor"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_cloud"
+source = "src/cloud-descriptor.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "lifecycle-readiness"
+file = "crates/sunrise-client/src/game/modding/native_lifecycle.rs"
+name = "pluto_lifecycle_readiness"
+visibility = "pub"
+source = "src/lifecycle-readiness.rs"
+
+[[native.module]]
+id = "fluid-facts"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_fluid_facts"
+source = "src/fluid-facts.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "fluid-read"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_fluid"
+source = "src/fluid-read.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "crafting-remainder"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_crafting_remainder"
+source = "src/crafting-remainder.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "stack-fluid"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_stack_fluid"
+source = "src/stack-fluid.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "host-stack-fluid"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_stack_fluid"
+source = "src/stack-fluid.rs"
+
+# Component-aware inventory events, backed by the shared inventory API facade.
+[[native.module]]
+id = "protection-runtime"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_protection_kernel"
+source = "src/protection-context.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "world-fluid-query"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_world_fluid_query"
+visibility = "pub"
+source = "src/world-fluid-query.rs"
+
+[[native.module]]
+id = "tag-graph"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_tag_graph"
+source = "src/tag-graph.rs"
+visibility = "pub"
+
+# Explicit synchronous event submission, with no automatic trigger hook.
+[[native.module]]
+id = "equipment-snapshot"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_equipment"
+source = "src/equipment-snapshot.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "damage-source-context"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_context"
+source = "src/damage-source-context.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "protection-contribution"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_protection_contribution"
+source = "src/protection-contribution.rs"
+visibility = "pub"
+
+# One shared semantic NBT/component converter for all native read adapters.
+[[native.module]]
+id = "recipe-book-preview-cells"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_preview_cells"
+source = "src/recipe-book-preview-cells.rs"
+visibility = "pub"
+
+# Saved knowledge is attached to the exact prepared ChunkMap, not global state.
+[[native.module]]
+id = "saved-book-state"
+file = "crates/sunrise-client-render/src/lib.rs"
+name = "pluto_saved_book_state"
+source = "src/saved-book-state.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "client-payload"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_client_payload"
+source = "src/client-payload.rs"
+visibility = "pub"
+
+[[native.mixin]]
+id = "client-payload-observed"
+target = "sunrise_client::game::native_hooks::client_packet::Game<'_>::native_client_packet"
+kind = "RETURN"
+helper = "src/client-payload-observed.rs"
+bindings = [{ name = "value", ty = "()", value = "$value" }, { name = "game", ty = "&Game<'_>", value = "&*self" }, { name = "packet", ty = "&ClientPacket<'_>", value = "packet" }]
+
+# Explicit recipe index operation only; no world ownership or lifecycle hook.
+[[native.module]]
+id = "terrain-bindings"
+file = "crates/sunrise-client-render/src/lib.rs"
+name = "pluto_terrain_bindings"
+source = "src/terrain-bindings.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "terrain-binding-host"
+file = "crates/sunrise-client-render/src/lib.rs"
+name = "pluto_terrain_binding_host"
+source = "src/terrain-binding-host.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "fluid-render-prepare"
+file = "crates/sunrise-client/src/game.rs"
+name = "pluto_fluid_render_prepare"
+source = "src/fluid-render-prepare.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "terrain-cell-geometry"
+file = "crates/sunrise-client-render/src/lib.rs"
+name = "pluto_terrain_cell_geometry"
+source = "src/terrain-cell-geometry.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "api"
+file = "crates/sunrise-world/src/lib.rs"
+name = "pluto_tool_rules"
+source = "src/rules.rs"
+visibility = "pub"
+
+[[native.module]]
+id = "tool-codec"
+file = "crates/sunrise-client/src/client_lib.rs"
+name = "pluto_tool_codec"
+source = "src/tool_codec.rs"
+visibility = "pub"

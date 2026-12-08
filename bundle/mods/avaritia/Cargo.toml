@@ -1,0 +1,37 @@
+[package]
+name = "mod-avaritia"
+version = "1.100.0-alpha.5"
+edition = "2024"
+license = "MIT AND LGPL-3.0-only"
+# What the .smod carries (`cargo sunrise-mod build` reads `exclude` like Cargo does): the native build needs only
+# src/, Cargo.toml/.lock, config/, assets/, data/ and the manifest. Everything below is repo-only: the Java originals
+# the generators read (orig/), the generators, in-game suites and their logs/screenshots (tools/, tests/), notes
+# and the parity tracker, the optional extras datapack, and the reference-clone placeholder (ref/).
+exclude = [
+    "/orig/",
+    "/tests/",
+    "/tools/",
+    "/docs/",
+    "/extras/",
+    "/ref/",
+    "/PARITY.md",
+    "/MAPPING.md",
+]
+
+[dependencies]
+# The pinned SDK's API crate (`cargo sunrise-mod` fetches it into .sunrise/sdk/).
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+# The built-in JEI this SDK ships (Sunrise Dev 814d486) is NOT linked: the sunrise-mods registry scanner allows only
+# the line above under `.sunrise/sdk` ("references the generated SDK outside its mod API crate"), so a release with
+# `builtin/jei` here fails its scan. The built-in plugin (src/panel.rs categories, the "+", Fractured Ore subtypes,
+# information pages) stays in the tree behind `cfg(avaritia_builtin_jei)`. To turn it back on (a local build, or once
+# the registry allows builtin crates): uncomment the next line and switch the cfg on (docs/jei-sunrise.md,
+# "Re-linking the built-in JEI"; `cargo sunrise-mod build` drops RUSTFLAGS, so that build needs the source switch).
+# jei = { path = ".sunrise/sdk/api/builtin/jei" }
+
+# `avaritia_builtin_jei` (off by default) compiles the built-in JEI plugin; it needs the commented `jei` line above.
+# `feature = "jei"` is the Cargo feature `cargo sunrise-mod` passes (`--cfg`) when the build links JEI-Sunrise as the
+# optional dependency `jei` (src/jei_sunrise.rs). A prebuilt build refuses a `[features]` table, so plain cargo
+# (`cargo test`) learns the name here.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("jei"))', 'cfg(avaritia_builtin_jei)'] }

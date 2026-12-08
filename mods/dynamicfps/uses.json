@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "made_for": "5ef7734fdd854add5efd6817178be3c988d8d050",
+  "entries": [
+    {
+      "id": "capability:registries",
+      "hash": "2d511d9adee14cb3f84921d93b664c15"
+    },
+    {
+      "id": "handle:SettingSpec::choice",
+      "hash": "81466e2b305cd0c8059ea2c6d1a46dde"
+    },
+    {
+      "id": "handle:SettingSpec::toggle",
+      "hash": "4c8c8a4e01aa1427da9214f6a8a508ae"
+    },
+    {
+      "id": "hook:framerate_limit",
+      "hash": "a8bfb96d83f7db7973ec8f2c7eaba5f7"
+    },
+    {
+      "id": "hook:framerate_limit.focused",
+      "hash": "8ecae071aa0d5c0a7bd752d3a887f583"
+    },
+    {
+      "id": "hook:framerate_limit.limit",
+      "hash": "f549d19ca9522f6c5b311488b8c2ea94"
+    },
+    {
+      "id": "hook:framerate_limit.minimized",
+      "hash": "8ecae071aa0d5c0a7bd752d3a887f583"
+    },
+    {
+      "id": "macro:horizon_mod",
+      "hash": "dd5820eaf44c3c9cddcad4d85933fca4"
+    },
+    {
+      "id": "method:Hooks::framerate_limit",
+      "hash": "c015ab1dd8b70735d4ee6c39b22be2bd"
+    },
+    {
+      "id": "method:Hooks::register",
+      "hash": "aae1d439d18717ba92291997acaaf3ec"
+    },
+    {
+      "id": "method:SettingsRegistrar::register_setting",
+      "hash": "8d3e54f79a1d83025acdd1683ac4a99a",
+      "reached_from": [
+        "trait:Registrar"
+      ]
+    },
+    {
+      "id": "method:prelude::ConfigClientHost::setting_bool",
+      "hash": "f1f07add510cd13559e412f4ec6ef461",
+      "reached_from": [
+        "trait:ClientHost"
+      ]
+    },
+    {
+      "id": "method:prelude::ConfigClientHost::setting_choice",
+      "hash": "1bfba80521b4ed31a3ef923ec3eb1e10",
+      "reached_from": [
+        "trait:ClientHost"
+      ]
+    },
+    {
+      "id": "trait:ClientHost",
+      "hash": "61a7d7c2aae004ff03e2ad1c845b864d"
+    },
+    {
+      "id": "trait:Hooks",
+      "hash": "fb4e789435e197f585d6ad8af6888d00"
+    },
+    {
+      "id": "trait:Registrar",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:SettingsRegistrar",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:prelude::ConfigClientHost",
+      "hash": "61a7d7c2aae004ff03e2ad1c845b864d"
+    },
+    {
+      "id": "type:FramerateLimitEvent",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "built": "none"
+    },
+    {
+      "id": "type:FramerateLimitEvent.focused",
+      "hash": "260916c219df60f6c1d1c85ca9e1ef33"
+    },
+    {
+      "id": "type:FramerateLimitEvent.limit",
+      "hash": "09e08264b099cd77b8827836d213dfd3"
+    },
+    {
+      "id": "type:FramerateLimitEvent.minimized",
+      "hash": "260916c219df60f6c1d1c85ca9e1ef33"
+    },
+    {
+      "id": "type:RegistrationContext",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "RegistrationContextNew"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:SettingError",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Display",
+        "Eq",
+        "Error",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:SettingKind",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Debug",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:SettingSpec",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "PartialEq"
+      ],
+      "built": "none"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+id = "moredragoneggs"
+name = "More Dragon Eggs"
+version = "0.2.0"
+description = """Vanilla places a dragon egg on the first ender-dragon kill only; this mod places one at
+the End exit podium on every kill after the first. With spawn_head = true in config/moredragoneggs.conf
+it also puts a dragon wall head beside the podium, facing the nearest player, on every kill."""
+authors = ["Darkere", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

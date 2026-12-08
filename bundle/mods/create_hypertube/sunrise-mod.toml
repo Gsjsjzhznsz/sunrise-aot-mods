@@ -1,0 +1,8 @@
+id = "create_hypertube"
+name = "Create: Hypertube"
+version = "0.2.1"
+description = "Ride through glass tubes between two entrances: a line of hypertubes joins along one axis, and an entrance pulls the player standing behind its mouth along the run at the original's minimum powered speed. Partial port: Create's kinetic network, the accelerators, junctions, curves and the client half are not carried."
+authors = ["Rok (PedroRok, upstream)", "Horizon native mod contributors"]
+side = "both"
+builtin = true
+default_enabled = false

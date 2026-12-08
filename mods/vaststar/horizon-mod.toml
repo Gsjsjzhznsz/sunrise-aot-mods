@@ -1,0 +1,8 @@
+id = "vaststar"
+name = "Vast Star"
+version = "0.1.1"
+description = "The last craft of the Vast family: five cores, a Star Seed and the Vast Star. Needs Vast Depths, Vast Ores, Vast Compressed and Vast Adventures."
+authors = ["voltzz900"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

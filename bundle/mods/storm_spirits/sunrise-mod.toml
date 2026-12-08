@@ -1,0 +1,10 @@
+id = "storm_spirits"
+name = "Storm Spirits"
+version = "0.2.2"
+description = "Spirits of living lightning, born in storms. Needs Sunrise Creatures."
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/mods/storm_spirits/README.md"
+authors = ["EAnathos"]
+side = "both"
+builtin = true
+default_enabled = false

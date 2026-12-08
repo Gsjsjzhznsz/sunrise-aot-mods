@@ -1,0 +1,19 @@
+# Falling Leaves for Sunrise: native code in src/ using the typed mod API.
+id = "fallingleaves"
+name = "Falling Leaves"
+version = "0.5.5"
+description = "Adds wind-driven falling leaf and snowflake particles from leaf blocks."
+authors = ["Fourmisain", "BrekiTomasson", "RandomMcSomethin", "arismoko"]
+license = "MIT"
+credits = "Original mod by Fourmisain, BrekiTomasson, and RandomMcSomethin (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+# Uses side = "both" because Sunrise's register_particle_type requires side = "both"
+# for code-defined particle providers (gap: sunrise-org/sunrise#5611).
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

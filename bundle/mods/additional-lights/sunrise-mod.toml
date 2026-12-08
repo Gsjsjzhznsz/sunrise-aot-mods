@@ -1,0 +1,11 @@
+id = "additional_lights"
+name = "Additional Lights"
+version = "3.1.11"
+description = "Lamps, torches, standing torches and fire pits made from vanilla materials, with soul and light wands."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/additional_lights"
+authors = ["mgen256", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

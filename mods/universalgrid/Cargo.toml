@@ -1,0 +1,17 @@
+[package]
+# Port of Universal Grid 1.21.1-0.3.2 (starforcraft/Universal-Grid, MIT).
+# Minecraft Java 1.21.1 NeoForge; the port targets Horizon 26.3 at the pins in
+# horizon-mod.toml. Cargo's name and version are not the mod's identity:
+# horizon-mod.toml is.
+name = "universalgrid"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+description = "Universal Grid's wireless grid item for Horizon"
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod`
+# command (the launcher builds against its own copy of the same build). Any other
+# registry dependency must be pinned with `horizon-launcher native-lock .` first.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }

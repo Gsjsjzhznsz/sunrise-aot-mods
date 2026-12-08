@@ -1,0 +1,11 @@
+id = "fallingleaves"
+name = "Falling Leaves"
+version = "0.5.5"
+description = "Adds wind-driven falling leaf and snowflake particles from leaf blocks."
+license = "MIT"
+credits = "Original mod by Fourmisain, BrekiTomasson, and RandomMcSomethin (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Fourmisain", "BrekiTomasson", "RandomMcSomethin", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

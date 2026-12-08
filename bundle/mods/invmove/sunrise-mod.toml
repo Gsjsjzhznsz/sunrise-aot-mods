@@ -1,0 +1,11 @@
+id = "invmove"
+name = "InvMove"
+version = "0.5.5"
+description = "Walk, jump, sneak and sprint while an inventory or other screen is open."
+license = "LGPL-3.0-only"
+credits = "Original mod by PieKing1215 (LGPL-3.0-only); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["PieKing1215", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

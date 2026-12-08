@@ -1,0 +1,11 @@
+id = "cutthrough"
+name = "Cut Through"
+version = "0.5.5"
+description = "Cleanly swing through blocks without a collision shape, like tall grass, to hit mobs without breaking the block."
+license = "MPL-2.0"
+credits = "Original mod by Fuzs (MPL-2.0); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Fuzs", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

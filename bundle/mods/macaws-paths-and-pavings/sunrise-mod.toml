@@ -1,0 +1,11 @@
+id = "mcwpaths"
+name = "Macaw's Paths and Pavings"
+version = "0.2.10"
+description = "315 paths, pavings, slabs and stairs in stone, brick, wood and soil styles."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/macaws_paths_and_pavings"
+authors = ["Sketch Macaw", "Peachy Macaw", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

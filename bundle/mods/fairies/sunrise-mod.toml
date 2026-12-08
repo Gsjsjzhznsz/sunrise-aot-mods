@@ -1,0 +1,10 @@
+id = "fairies"
+name = "Fairies"
+version = "0.1.7"
+description = "Shy glowing fairies that befriend you and lighten your step. Needs Sunrise Creatures."
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/mods/fairies/README.md"
+authors = ["EAnathos"]
+side = "both"
+builtin = true
+default_enabled = false

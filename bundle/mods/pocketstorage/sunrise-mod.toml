@@ -1,0 +1,13 @@
+id = "pocketstorage"
+name = "Pocket Storage"
+version = "0.2.5"
+description = """A port of Pocket Storage for Horizon: a tiered item that carries its own
+inventory. Tier 1 holds 8 kinds of item with up to 255 of each (tiers 2-4 are 16 x 4095,
+32 x 65535 and 64 x 1048575). Sneak + right-click a container deposits all but one of each
+held kind; sneak + left-click withdraws the kinds the unit already holds. The contents ride
+the stack's own pocketstorage:contents component, so a saved, thrown or picked-up unit keeps
+everything. /psu list|put|help stands in for the upstream screen this slice does not carry."""
+authors = ["Flanks255", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

@@ -1,0 +1,7 @@
+id = "fast_totem"
+name = "fast totem"
+version = "1.0.0"
+license = "GPL-3.0-only"
+side = "both"
+builtin = true
+default_enabled = false

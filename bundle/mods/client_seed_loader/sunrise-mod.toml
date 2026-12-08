@@ -1,0 +1,8 @@
+id = "client_seed_loader"
+name = "Client Seed Loader"
+version = "0.1.0"
+description = "Generate far terrain (LODs) on servers from a known seed. Client-side only."
+authors = ["Daniel Tsivkovski"]
+side = "client"
+builtin = true
+default_enabled = false

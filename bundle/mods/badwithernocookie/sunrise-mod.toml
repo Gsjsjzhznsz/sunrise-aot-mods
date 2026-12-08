@@ -1,0 +1,11 @@
+id = "badwithernocookie"
+name = "Bad Wither No Cookie - Reloaded"
+version = "0.5.3"
+description = "Silences loud global and mob sounds, with configurable toggles, Silence books for headwear, and operator commands."
+license = "MIT"
+credits = "Original mod by Kreezxil and Eleksploded (MIT); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Kreezxil", "Eleksploded", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

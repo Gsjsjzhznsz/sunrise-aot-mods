@@ -1,0 +1,14 @@
+id = "sunrise_zoom"
+name = "Sunrise Zoom"
+version = "0.1.1"
+description = "Replaces spyglass zoom or adds an optional animated, rebindable client zoom key with optional wheel magnification."
+authors = ["EAnathos"]
+license = "PolyForm-Noncommercial-1.0.0"
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "94256510f74e6843754e0a93fd9e4da7e45b1056"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

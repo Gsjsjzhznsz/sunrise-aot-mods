@@ -1,0 +1,19 @@
+id = "ironchest"
+name = "ironchest"
+version = "0.1.1"
+description = "A faithful, data-driven port of IronChest: eight tiered storage chests, nine upgrades, crystal item display and a DirtChest 9000 filter."
+authors = ["cpw", "GTNewHorizons", "Sunrise port contributors"]
+license = "GPL-3.0-or-later"
+license_url = "https://www.gnu.org/licenses/gpl-3.0.html"
+credits = "IronChests by cpw, ProgWML6 and GTNewHorizons contributors; Sunrise port by darkliro."
+homepage = "https://github.com/darkliro/ironchest-sunrise"
+issues = "https://github.com/darkliro/ironchest-sunrise/issues"
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

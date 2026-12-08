@@ -1,0 +1,9 @@
+id = "advplus"
+name = "Advancements+"
+version = "1.0.3"
+description = "A clearer Advancements screen with a full tree, search and filters, plus on-screen plaques in place of the stock toasts. Fully offline."
+license = "MIT"
+authors = ["Zekrenlight"]
+side = "client"
+builtin = true
+default_enabled = false

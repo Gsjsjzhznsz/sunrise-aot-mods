@@ -1,0 +1,10 @@
+id = "autologin"
+name = "LetMeIn"
+version = "1.2.2"
+description = "Logs you in on join when a password is saved and consent is given, and watches for login/register prompts in chat, in the action bar and on the boss bar, per server."
+license = "MIT"
+homepage = "https://github.com/SkyeSlav/horizon-autologin"
+authors = ["SkyeSlav"]
+side = "client"
+builtin = true
+default_enabled = false

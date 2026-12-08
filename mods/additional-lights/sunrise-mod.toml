@@ -1,0 +1,17 @@
+# Additional Lights for Sunrise: native code in src/ with its data/ and assets/.
+id = "additional_lights"
+name = "Additional Lights"
+version = "3.1.11"
+description = "Lamps, torches, standing torches and fire pits made from vanilla materials, with soul and light wands."
+authors = ["mgen256", "arismoko"]
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/additional_lights"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

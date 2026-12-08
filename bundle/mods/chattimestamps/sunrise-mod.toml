@@ -1,0 +1,9 @@
+id = "chattimestamps"
+name = "Chat Timestamps"
+version = "0.2.0"
+description = "Chat timestamps with six preset formats and optional hover. Port of PlagueTR/ChatTimestamps (MIT)."
+license = "MIT"
+authors = ["PlagueTR", "Jorungandr"]
+side = "client"
+builtin = true
+default_enabled = false

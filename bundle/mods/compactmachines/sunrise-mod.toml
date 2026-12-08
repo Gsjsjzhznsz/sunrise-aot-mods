@@ -1,0 +1,14 @@
+id = "compactmachines"
+name = "Compact Machines"
+version = "0.2.2"
+description = """A port of Compact Machines for Horizon: a machine block that owns a compact room you
+can enter and leave with the Personal Shrinking Device. A placed machine takes its room template
+(the jar's eight sizes, 3x3x3 up to 45x45x45) or the room code it was broken from; the device
+creates the room, moves you to its spawn inside a one-block shell, and brings you back to the
+machine. Rooms have a 12-character code, an owner and a site on the jar's 1024-block grid, and are
+persisted in `<world>/compactmachines/rooms.dat`. The compact dimension itself, the preview and
+upgrade screens, the keybinds, the PSD's own cooldown UI and the integrations are not ported."""
+authors = ["Davenonymous", "RobotGryphon", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

@@ -1,0 +1,8 @@
+id = "salvage"
+name = "Salvage"
+version = "1.2.0"
+description = "The all-recycling mod: smelt leather, wood, stone, diamond gear, bows, fishing rods, saddles and horse armour back into useful materials."
+authors = ["CGRLabs"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

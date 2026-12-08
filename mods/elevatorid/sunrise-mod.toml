@@ -1,0 +1,24 @@
+id = "elevatorid"
+name = "Elevator"
+version = "1.16.12"
+description = "Elevators: jump to go up, sneak to go down. A port of Elevator (VsnGamer, MIT) to Sunrise's mod API."
+authors = ["Sunrise port: Joeypc6", "VsnGamer"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+license = "MIT"
+license_url = "https://github.com/Joeypc6/Elevator-Sunrise/blob/main/LICENSE"
+credits = "Sunrise port by Joeypc6, based on Elevator by VsnGamer."
+homepage = "https://github.com/Joeypc6/Elevator-Sunrise"
+issues = "https://github.com/Joeypc6/Elevator-Sunrise/issues"
+
+[dependencies]
+# The W guide (pages in assets/elevatorid/ae2guide) and the /elevatorid commands menu (assets/elevatorid/commands),
+# drawn by the shared GuideME library when installed.
+guideme = { version = "^0.1", optional = true }
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-12-02 (814d486).
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

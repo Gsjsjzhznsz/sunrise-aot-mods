@@ -1,0 +1,40 @@
+# Flying Fish
+
+![](../../docs/models/flying_fish-flying_fish-front.png)
+
+A mod of the [Sunrise Creatures](../../README.md) series: shoals of flying fish in warm seas that burst out of the
+water and glide over the waves on their wing-like fins. **Requires**
+[Sunrise Creatures](https://playsunrise.net/mods/creature), the series' library.
+
+## Finding them
+
+Shoals of 4 to 10 swim just under the surface of lukewarm and warm oceans, all of one kind:
+
+- **Blue wings**, navy with pale blue wings, in lukewarm and warm oceans.
+- **Spotted wings**, olive with spotted wings, in lukewarm oceans.
+- **Sunset wings**, with orange wings, rare in warm oceans.
+
+In creative: the spawn egg (creative tab "Sunrise Creatures").
+
+## Gliding
+
+Come near a shoal, sail by in a boat or hit one, and the shoal takes off: each fish races up, bursts out of the water
+and glides a block or two above the waves for 10 to 20 blocks, sometimes beating its tail on a wave to glide on, then
+dives back in. Now and then one glides for no reason at all. Dolphins hunt them: a dolphin nearby chases a shoal, which
+flees through the air; a dolphin that catches one is happy and leads you to treasure, as if you had fed it. A
+gliding fish that runs into you bounces off and drops.
+
+## Catching and cooking
+
+Use a water bucket on a flying fish to catch it, then use the bucket on a block to let it out in water there: it keeps
+its kind and never wanders off for good. A flying fish that lands on the shore flops and dries out within 30 seconds:
+pick it up with a right-click. Flying fish drop raw flying fish, which cook in a furnace, a smoker or on a campfire. Fishing with a rod in
+lukewarm and warm oceans brings some up too, and cats and ocelots take them as they take cod.
+
+## Licence
+
+Required Notice: Copyright (c) 2026 EAnathos (https://github.com/EAnathos/sunrise-creatures)
+
+The code is under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
+The artwork (models, textures, icons, pictures) is the author's, all rights reserved, under the terms of
+[LICENSE-ART.md](https://github.com/EAnathos/sunrise-creatures/blob/main/LICENSE-ART.md). The sounds are CC0.

@@ -1,0 +1,11 @@
+id = "factory_blocks"
+name = "Factory Blocks"
+version = "1.4.9"
+description = "49 industrial decorative blocks: panels, grates, vents, fans, pipes and hazard stripes."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/factory_blocks_forge_fabric_neoforge"
+authors = ["slaincow", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

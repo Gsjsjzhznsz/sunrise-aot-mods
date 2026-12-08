@@ -1,0 +1,20 @@
+[package]
+# Port of Mekanism: Generators 10.7.19.85 (mekanism/Mekanism, MIT, commit
+# a00109e4856fd38b9c5b3dd7f22ce4a59cd65a80) to Horizon 26.3 at the pin in
+# horizon-mod.toml. Clean-room Rust rewrite from the mod's behaviour
+# (FINDINGS.md); local-only until publishing is approved, publishable under MIT
+# with this source.
+#
+# Cargo's name and version are not the mod's identity: horizon-mod.toml is.
+name = "mekanismgenerators"
+version = "0.2.2"
+edition = "2024"
+license = "MIT"
+description = "Mekanism: Generators for Horizon, slice 1: the Heat Generator"
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command (the
+# launcher builds against its own copy of the same build). Any other registry dependency must be
+# pinned with `horizon-launcher native-lock .` before building.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }

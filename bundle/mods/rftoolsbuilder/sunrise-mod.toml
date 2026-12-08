@@ -1,0 +1,16 @@
+id = "rftoolsbuilder"
+name = "RFTools Builder"
+version = "0.2.2"
+description = """RFTools Builder for Horizon: the Builder block and its shape cards. A card carries a
+shape (box, sphere, cylinder, capped cylinder, prism, cone, top and bottom dome, torus, heart),
+its size, its offset and whether it is solid or hollow; the Builder walks that shape from the top
+and places a block into each replaceable cell, at the jar's eight cells a tick, taking the block
+from a container above or below it. /rftoolsbuilder status reads a Builder's shape and progress
+back. The quarry, movers, shields, space chamber, composer, projector and scanner are not
+carried."""
+license = "MIT"
+homepage = "https://github.com/McJtyMods/RFToolsBuilder"
+authors = ["McJty"]
+side = "both"
+builtin = true
+default_enabled = false

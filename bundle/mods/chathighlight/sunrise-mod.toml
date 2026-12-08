@@ -1,0 +1,9 @@
+id = "chathighlight"
+name = "Chat Highlight"
+version = "0.2.0"
+description = "Highlights one of four built-in keyword packs in chat with a preset colour."
+license = "MIT"
+authors = ["Jorungandr"]
+side = "client"
+builtin = true
+default_enabled = false

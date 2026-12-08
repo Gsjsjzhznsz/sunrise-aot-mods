@@ -1,0 +1,8 @@
+id = "vastores"
+name = "Vast Ores"
+version = "0.4.1"
+description = "Ten metals, three gems and nine alloys, with dusts, plates, gears, rods and an ore hammer."
+authors = ["voltzz900"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

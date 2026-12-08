@@ -1,0 +1,11 @@
+id = "rftoolsbase"
+name = "RFToolsBase"
+version = "0.2.2"
+description = """RFToolsBase for Horizon: the Machine Infuser, a 60,000 FE machine that spends one
+dimensional shard and a level-dependent amount of energy to raise a machine item's infused level by
+one, up to 256; the machine frame/base family, the dimensional shard, and the carried block, item,
+model, texture, lang, recipe, loot and advancement files inside this package."""
+authors = ["McJty", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

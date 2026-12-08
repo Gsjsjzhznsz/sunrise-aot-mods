@@ -1,0 +1,19 @@
+[package]
+# Port of Mystical Agradditions 1.21.1-8.0.15 (BlakeBr0/MysticalAgradditions, MIT),
+# Minecraft Java 1.21.1 NeoForge; the port targets Horizon 26.3 at the pin in
+# horizon-mod.toml. Clean-room Rust rewrite from the mod's behaviour (FINDINGS.md);
+# local-only until publishing is approved, publishable under MIT with this source.
+#
+# Cargo's name and version are not the mod's identity: horizon-mod.toml is.
+name = "mysticalagradditions"
+version = "0.2.1"
+edition = "2024"
+license = "MIT"
+description = "Mystical Agradditions for Horizon: the six tier-6 crops, their crux-gated growth and their harvest"
+publish = false
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command (the
+# launcher builds against its own copy of the same build). Any other registry dependency must be
+# pinned with `horizon-launcher native-lock .` before building.
+horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }

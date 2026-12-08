@@ -1,0 +1,18 @@
+# Tom's Simple Storage for Sunrise: native code in src/ (typed mod API only, no [[native.mixin]] rows), blocks,
+# items, recipes and loot tables in data/, models, textures and translations in assets/.
+id = "toms_storage"
+name = "Tom's Simple Storage"
+version = "0.4.3"
+description = "Join chests into one network and reach all of it from a storage or crafting terminal, over cables, trims and wireless terminals."
+authors = ["tom5454", "lavoide", "arismoko"]
+license = "MIT"
+credits = "Original mod by tom5454 (MIT); first ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

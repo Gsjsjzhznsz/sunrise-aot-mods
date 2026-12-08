@@ -1,0 +1,11 @@
+id = "cropsloverain"
+name = "Crops Love Rain"
+version = "0.5.6"
+description = "Crops, saplings, sugar cane, bamboo and berries grow faster while it rains."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["ThePoultryMan", "lavoide", "arismoko"]
+side = "server"
+builtin = true
+default_enabled = false

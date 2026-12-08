@@ -1,0 +1,13 @@
+id = "laserio"
+name = "LaserIO"
+version = "0.2.2"
+description = """A port of LaserIO for Horizon: a laser node keeps one item card per side, an extract card
+moves up to its amount out of the inventory on its side every 20 ticks, and channels route it — it
+reaches only the insert cards on its own channel, while a laser connector relays for every channel;
+a channel no destination serves extracts nothing. The node, the connector, the item card, their
+models, textures, recipes and loot travel in this one package beside the code, so a single .hmod
+installs both halves."""
+authors = ["Direwolf20", "ErrorMikey", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

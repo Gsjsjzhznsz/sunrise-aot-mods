@@ -1,0 +1,9 @@
+id = "stellarsky"
+name = "Stellarsky"
+version = "1.0.0"
+description = "A real night sky: the pre-industrial, light-pollution-free sky — stars to about magnitude 7, the Milky Way with its dark bands, zodiacal light, airglow, and the black hole at Sagittarius A*."
+license = "MIT"
+authors = ["sofia-gros"]
+side = "both"
+builtin = true
+default_enabled = false

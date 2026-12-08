@@ -1,0 +1,17 @@
+# Universal Bone Meal for Sunrise: native code in src/, data in data/.
+id = "universalbonemeal"
+name = "Universal Bone Meal"
+version = "0.5.5"
+description = "Bone meal grows cactus, sugar cane, vines, nether wart, chorus, coral, flowers and more."
+authors = ["Fuzs", "arismoko"]
+license = "MPL-2.0"
+credits = "Ported to Sunrise by arismoko, after an earlier port by lavoide."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

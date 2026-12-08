@@ -1,0 +1,16 @@
+id = "gateways"
+name = "Gateways to Eternity"
+version = "0.2.1"
+description = """A port of Gateways to Eternity for Horizon: a gate pearl opens a gateway, the gateway runs
+its wave list, and each wave pays out when its mobs die. The slice carries one gateway,
+gateways:emerald_grove, with the jar's full four-wave list, its wave and completion rewards, the
+200-tick no-player grace period, out-of-leash re-placement, reward stacks split into fours that drop
+from the gateway, and the pearl's placement lift; /gateways open and /gateways list stand in for
+upstream's /open_gateway. There is no gateway entity yet, so no portal, boss bar, particles or
+sound; an open gateway does not survive a world reload; wave attribute modifiers, gear sets,
+entity_loot rewards, failure explosions, lives and the other seven gateway definitions are not
+carried."""
+authors = ["Shadows_of_Fire", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

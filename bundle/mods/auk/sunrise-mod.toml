@@ -1,0 +1,10 @@
+id = "auk"
+name = "Auk"
+version = "0.1.1"
+description = "The great auk, a large flightless seabird of cold shores that stands upright on the rocks, swims out to sea and dives for fish; befriend one with a fish. Needs Sunrise Creatures."
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/mods/auk/README.md"
+authors = ["EAnathos"]
+side = "both"
+builtin = true
+default_enabled = false

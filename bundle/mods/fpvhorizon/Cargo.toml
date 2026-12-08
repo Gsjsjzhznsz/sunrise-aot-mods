@@ -1,0 +1,8 @@
+[package]
+name = "mod-fpvhorizon"
+version = "1.2.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+horizon-mod-api = { package = "sunrise-mod-api", path = "../../../crates/sunrise-mod-api" }

@@ -1,0 +1,8 @@
+id = "silentgear"
+name = "Silent Gear"
+version = "0.2.0"
+description = "Assemble Silent Gear's pickaxe from its blueprint, a pickaxe head and a rod: the parts' material stats fold into one stat block (durability, harvest speed, enchantment value, harvest tier) that the assembled stack carries as a component, `/silentgear stats` reads back, and the item's tooltip shows. This slice has one gear and the iron stat block only: the pin reads tool stats from the item, not from the stack, so assembly refuses a combination whose folded stats the carried item cannot honour. The other tools and armour, traits, grading, salvage, compound parts and the blueprint book are not ported yet."
+authors = ["SilentChaos512 (upstream)", "Horizon native mod contributors"]
+side = "both"
+builtin = true
+default_enabled = false

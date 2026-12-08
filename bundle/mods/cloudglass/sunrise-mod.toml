@@ -1,0 +1,11 @@
+id = "cloudglass"
+name = "Cloud Glass"
+version = "1.1.6"
+description = "Sixteen see-through, walk-through cloud glass blocks, one per dye colour."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/cloud_glass"
+authors = ["Mrbysco", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

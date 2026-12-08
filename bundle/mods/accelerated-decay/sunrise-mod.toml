@@ -1,0 +1,11 @@
+id = "accelerateddecay"
+name = "Accelerated Decay"
+version = "0.5.5"
+description = "Unsupported leaves decay quickly after a tree is cut, five blocks per tick, persisted across reloads."
+license = "GPL-3.0-only"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["ErrorMikey", "lavoide", "arismoko"]
+side = "server"
+builtin = true
+default_enabled = false

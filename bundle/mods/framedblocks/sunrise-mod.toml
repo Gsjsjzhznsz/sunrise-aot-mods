@@ -1,0 +1,8 @@
+id = "framedblocks"
+name = "FramedBlocks"
+version = "0.2.2"
+description = "A framed cube whose camo is a real block state: right-click the frame with any block item to make that block its appearance, take it off again with the framed hammer, or place the frame with a block in your off hand to apply it immediately. The camo keeps its block state, so `/framedblocks camo <x> <y> <z> <state>` can set a stair's facing or a log's axis, and `/framedblocks camo <x> <y> <z>` reads back what the frame stores. It is saved with the world and drops beside the frame when you break it. This slice has the full-cube frame only; every other frame shape, the frame's own flags, the wrench's camo rotation and the camo applicator are not ported yet."
+authors = ["XFactHD (upstream)", "Horizon native mod contributors"]
+side = "both"
+builtin = true
+default_enabled = false

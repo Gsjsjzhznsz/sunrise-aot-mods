@@ -1,0 +1,11 @@
+id = "deepbore_quarry"
+name = "Deepbore Quarry"
+version = "0.4.6"
+description = "A machine that digs a square pit down to bedrock on furnace fuel and fills a chest beside it."
+license = "MIT"
+credits = "Ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/deepbore-quarry"
+authors = ["bioneisme", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

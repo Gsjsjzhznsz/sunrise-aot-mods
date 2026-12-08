@@ -1,0 +1,11 @@
+id = "simplylight"
+name = "Simply Light"
+version = "0.3.8"
+description = "160 light blocks in every dye colour: lamps, panels, slabs, bulbs, rods, posts and edge lights."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/simply_light"
+authors = ["Flanks255", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

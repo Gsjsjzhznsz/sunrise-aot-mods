@@ -1,0 +1,37 @@
+# Auk
+
+![](../../docs/models/auk-auk-front.png)
+
+A mod of the [Sunrise Creatures](../../README.md) series: the great auk, a large flightless seabird of cold shores that
+stands upright on the rocks, swims out to sea and dives for fish. Befriend one with a fish.
+**Requires** [Sunrise Creatures](https://playsunrise.net/mods/creature), the series' library.
+
+## Meeting one
+
+Great auks live in small groups of two to five on the gravel, stone, sand, snow and ice of stony shores, snowy beaches
+and frozen oceans. They are uncommon. In creative: the spawn egg (creative tab "Sunrise Creatures").
+
+An auk waddles about the shore, then by day takes to the water: it floats low on the waves, paddles off, and now and
+then dives under and comes back up with a fish it swallows. It comes back to land at night, or after a while at sea,
+and rests on the rocks. It is shy: a wild one runs or paddles away from a player within a few blocks, and from foxes
+and wolves, which hunt it.
+
+## Befriending
+
+Drop a raw cod or salmon near a wild auk. It waddles or swims over and eats it; each fish has a one in four chance to
+befriend it (hearts, or smoke when it didn't). Befriended, it follows you on land and on the water and never despawns.
+Right-click it empty-handed and it stays where it is, until you right-click it again. The library's **whistle** (G)
+also tells it to sit, wander about or follow you, one at a time or all of them.
+
+## What it leaves
+
+- Up to two feathers (more with Looting).
+- A raw auk, to cook in a furnace, a smoker or on a campfire (cooked already when it dies burning).
+
+## Licence
+
+Required Notice: Copyright (c) 2026 EAnathos (https://github.com/EAnathos/sunrise-creatures)
+
+The code is under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
+The artwork (models, textures, icons, pictures) is the author's, all rights reserved, under the terms of
+[LICENSE-ART.md](https://github.com/EAnathos/sunrise-creatures/blob/main/LICENSE-ART.md). The sounds are CC0.

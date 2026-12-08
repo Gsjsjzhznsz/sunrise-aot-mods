@@ -1,0 +1,15 @@
+[package]
+name = "mod-jade"
+version = "26.3.18"
+edition = "2024"
+
+[dependencies]
+# The pinned SDK's API crate (`cargo sunrise-mod` fetches it into .sunrise/sdk/). Until Sunrise
+# publishes one, .sunrise/sdk/api is a link to a local sunrise-org/sunrise checkout.
+sunrise-mod-api = { path = "../../../crates/sunrise-mod-api" }
+# JadeLanguages name classes (`jade.metadata` patterns, java.util.regex in Java).
+regex = "1"
+
+# `cargo sunrise-mod` builds with `feature = "<id>"` set for each optional dependency that is installed.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("guideme", "jei"))'] }

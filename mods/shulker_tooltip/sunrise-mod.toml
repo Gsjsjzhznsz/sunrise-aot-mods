@@ -1,0 +1,15 @@
+id = "shulker_tooltip"
+name = "Shulker Tooltip"
+version = "0.1.4"
+description = "Hold Ctrl over a shulker box to see its contents as a colour-matched 9x3 grid in the tooltip."
+authors = ["Galaxis_Boarder"]
+license = "MIT"
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

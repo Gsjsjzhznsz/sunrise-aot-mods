@@ -1,0 +1,11 @@
+id = "pickupnotifier"
+name = "Pick Up Notifier"
+version = "0.5.5"
+description = "Be notified about all the things you've just collected: items, experience orbs, and arrows."
+license = "MPL-2.0"
+credits = "Original mod by Fuzs (MPL-2.0); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Fuzs", "arismoko"]
+side = "client"
+builtin = true
+default_enabled = false

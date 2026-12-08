@@ -1,0 +1,11 @@
+id = "securecrops"
+name = "Secure Crops"
+version = "0.5.6"
+description = "Three game rules that keep farmland, and the crops on it, from being trampled."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["zekk051", "arismoko"]
+side = "server"
+builtin = true
+default_enabled = false

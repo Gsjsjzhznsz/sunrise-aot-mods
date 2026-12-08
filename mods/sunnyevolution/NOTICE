@@ -1,0 +1,13 @@
+Sunny Evolution
+Copyright Joeypc6. Code (src/, tools/, Cargo.toml, sunrise-mod.toml, the generated data/ and the lang and guide text in
+tools/static/): PolyForm Shield 1.0.0 with the Sunrise Additional Terms 1.0 (LICENSE.txt).
+
+Art and sounds: Draconic Evolution by brandon3055 and contributors (https://github.com/Draconic-Inc/Draconic-Evolution),
+CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/). Non-commercial; changed versions share-alike.
+  Covers the images, texture animation files, sounds and sounds.json under assets/sunnyevolution/ that CREDITS-ART.md
+  lists as copied, our changed copies of them, and icon.png (made from the copied radiant core picture). Those files are
+  NOT under LICENSE.txt. Changes are listed in CREDITS-ART.md.
+Sunny Evolution was written from a behaviour description; no Draconic Evolution code (All Rights Reserved) is included.
+
+Required Notice: Copyright Joeypc6 (Sunny Evolution)
+Licensor Line of Business: Sunny Evolution, a mod for Sunrise (https://github.com/sunrise-org/sunrise)

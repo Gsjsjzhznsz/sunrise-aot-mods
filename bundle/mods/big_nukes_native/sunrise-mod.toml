@@ -1,0 +1,9 @@
+id = "big_nukes_native"
+name = "Big Nukes"
+version = "0.4.1"
+description = "Bombs whose shockwave rolls across the land: craters, fallout, sirens and bunkers."
+license = "MIT"
+authors = ["bioneisme"]
+side = "both"
+builtin = true
+default_enabled = false

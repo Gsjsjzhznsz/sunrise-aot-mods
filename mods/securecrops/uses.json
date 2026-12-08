@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "made_for": "dd67b76ff23e28c6d8e21859df600d31572f81a0",
+  "entries": [
+    {
+      "id": "capability:registries",
+      "hash": "2d511d9adee14cb3f84921d93b664c15"
+    },
+    {
+      "id": "hook:farmland_trample",
+      "hash": "76c297f914efb14a44ab1a55c7b9aaa6"
+    },
+    {
+      "id": "hook:farmland_trample.cancelled",
+      "hash": "c43c32edb6be858cf9b6b7bbf9e946c7"
+    },
+    {
+      "id": "macro:horizon_mod",
+      "hash": "dd5820eaf44c3c9cddcad4d85933fca4"
+    },
+    {
+      "id": "method:Hooks::farmland_trample",
+      "hash": "f0762fcb0ac0690482e5c5cb98cb1c6c"
+    },
+    {
+      "id": "trait:Hooks",
+      "hash": "fb4e789435e197f585d6ad8af6888d00"
+    },
+    {
+      "id": "trait:LoopContext",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "type:FarmlandTrampleEvent",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "built": "none"
+    },
+    {
+      "id": "type:FarmlandTrampleEvent.cancelled",
+      "hash": "ba9b4f4196935b641475b81adbda0864"
+    },
+    {
+      "id": "type:runtime::Flow",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ],
+      "paths": [
+        "Flow"
+      ]
+    },
+    {
+      "id": "type:runtime::Flow.Cancel",
+      "hash": "f488e2c444326318e38e0b73e3ee5ebb"
+    }
+  ]
+}

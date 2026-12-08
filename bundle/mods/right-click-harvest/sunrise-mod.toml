@@ -1,0 +1,11 @@
+id = "rightclickharvest"
+name = "Right Click Harvest"
+version = "0.5.6"
+description = "Right-click a grown crop to harvest and replant it."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Jamalam", "lavoide", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

@@ -1,0 +1,27 @@
+Applied Energistics 2 for Sunrise is a port of Applied Energistics 2 15.4.14 by TeamAppliedEnergistics
+(https://github.com/AppliedEnergistics/Applied-Energistics-2). AE2's code is under the GNU Lesser General Public License
+v3.0, and this port is a modified version under the same licence (LICENSE, and COPYING.GPL-3.0 for the GPL-3.0 it
+builds on). The Rust code is a rewrite for Sunrise; no original Java code runs. AE2's textures, models, sounds and
+guide are under Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported
+(https://creativecommons.org/licenses/by-nc-sa/3.0/), as in the original.
+
+The Sunrise port of Applied Energistics 2 is by Joeypc6. This build is a fork of that port and bundles Sunrise ports of
+four AE2 addons in the same .smod. Each is a Rust rewrite for Sunrise; no original Java code runs. Each addon's code
+stays under its own licence, and the ported versions are modified versions under the same licence:
+
+- ME Requester (merequester) by AlmostReliable (https://github.com/AlmostReliable/merequester). GNU Lesser General
+  Public License v3.0 only (LGPL-3.0-only); text in LICENSES/Merequester-LGPL-3.0.txt.
+- Applied Mekanistics (appmek) by ramidzkh and TeamAppliedEnergistics
+  (https://github.com/AppliedEnergistics/Applied-Mekanistics). Code under the GNU Lesser General Public License v3.0 or
+  later (LGPL-3.0-or-later), text in LICENSES/AppliedMekanistics-LGPL-3.0.txt; assets under CC BY-NC-SA 3.0.
+- AdvancedAE (advanced_ae) by pedroksl, with base models and textures by Jm3 (https://github.com/pedroksl/AdvancedAE).
+  GNU Lesser General Public License v3.0. Its forge/1.20.1 branch ships no LICENSE file and declares LGPL-3.0 in its
+  mod_license metadata; the text in LICENSES/AdvancedAE-LGPL-3.0.md is the main branch's LICENSE.md.
+- ExtendedAE (extendedae) by GlodBlock, with textures and models by Sea_Kerman
+  (https://github.com/GlodBlock/ExtendedAE). GNU Lesser General Public License v3.0; text in
+  LICENSES/ExtendedAE-LGPL-3.0.txt.
+
+The GNU GPL v3.0 that the LGPL builds on is in COPYING.GPL-3.0. Because this .smod ships assets under Creative Commons
+Attribution-NonCommercial-ShareAlike 3.0 Unported (text in LICENSES/CC-BY-NC-SA-3.0.txt), the whole .smod may be shared
+and adapted only for non-commercial purposes, with attribution, and under the same licence. LICENSES/README.md lists
+where each licence text was taken from.

@@ -1,0 +1,8 @@
+id = "guard_villagers"
+name = "Guard Villagers"
+version = "0.8.0"
+description = "Every village gains extra guards: armed villagers added on top of the farmers, smiths and traders it already had. Strike one and the others come running."
+authors = ["CGRLabs"]
+side = "both"
+builtin = true
+default_enabled = false

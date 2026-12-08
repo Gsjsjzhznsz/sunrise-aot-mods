@@ -1,0 +1,3 @@
+Apothic Spawners for Sunrise is a port of Apothic Spawners by Shadows_of_Fire (Brennan Ward), released under the MIT
+License (see LICENSE). The Rust code is a rewrite on Sunrise's mod API that follows the original 2.0.1 release; the
+textures, recipes, advancements, loot tables and language files are the original mod's.

@@ -1,0 +1,19 @@
+id = "guideme"
+name = "GuideME"
+version = "0.1.5"
+description = "AE2's guidebook as a shared library for Sunrise: every mod's pages from assets/<ns>/ae2guide, W over an item to open its page, 3D scenes you can turn, translated pages."
+authors = ["Sunrise port: Joeypc6", "AppliedEnergistics2 team (guidebook)"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+license = "LGPL-3.0-only"
+license_url = "https://github.com/Joeypc6/GuideME-Sunrise/blob/main/LICENSE"
+credits = "Sunrise port by Joeypc6 of the guidebook from Applied Energistics 2 (AppliedEnergistics2 team, LGPL-3.0)."
+homepage = "https://github.com/Joeypc6/GuideME-Sunrise"
+issues = "https://github.com/Joeypc6/GuideME-Sunrise/issues"
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-11-26 (ba1f24e), like the mods that use it.
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

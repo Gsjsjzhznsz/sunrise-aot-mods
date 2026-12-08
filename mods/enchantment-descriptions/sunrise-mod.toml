@@ -1,0 +1,17 @@
+# Enchantment Descriptions for Sunrise: client-only native code in src/ using the typed mod API.
+id = "enchantmentdescriptions"
+name = "Enchantment Descriptions"
+version = "0.5.5"
+description = "Shows what each enchantment does, as a line under its name in item tooltips."
+authors = ["Darkhax", "arismoko"]
+license = "LGPL-2.1-only"
+credits = "Original mod by Darkhax (LGPL-2.1); ported to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

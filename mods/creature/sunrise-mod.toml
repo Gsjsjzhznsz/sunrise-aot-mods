@@ -1,0 +1,17 @@
+id = "creature"
+name = "Sunrise Creatures"
+version = "0.4.7"
+description = "The library of the Sunrise Creatures mods. Needed by every mod of the series."
+authors = ["EAnathos"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/common/README.md"
+issues = "https://github.com/EAnathos/sunrise-creatures/issues"
+
+# The whole series is pinned to the same Sunrise build (docs/SUNRISE-ISSUES.md, "Moving the pin").
+[native]
+game = "26.3"
+sunrise = "94256510f74e6843754e0a93fd9e4da7e45b1056"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

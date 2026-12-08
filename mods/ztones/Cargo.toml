@@ -1,0 +1,8 @@
+[package]
+name = "mod-ztones"
+version = "1.0.0-alpha.1"
+edition = "2024"
+
+[dependencies]
+# The pinned SDK's API crate (`cargo sunrise-mod` fetches it into .sunrise/sdk/).
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }

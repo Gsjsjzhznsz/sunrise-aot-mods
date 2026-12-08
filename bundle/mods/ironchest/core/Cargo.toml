@@ -1,0 +1,16 @@
+[package]
+name = "ironchest-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Pure Rust domain logic for the Sunrise IronChest port (no game dependencies)"
+
+[lib]
+name = "ironchest_core"
+path = "src/lib.rs"
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"

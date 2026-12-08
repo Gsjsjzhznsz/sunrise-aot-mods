@@ -1,0 +1,23 @@
+id = "jei"
+name = "JEI"
+version = "0.5.8"
+description = "Just Enough Items on Sunrise: the item list and search in the game's own panel, R/U recipes and uses, the recipe window, \"+\" transfer and bookmarks, with a data-driven API for other mods' recipe categories."
+authors = ["Sunrise port: Joeypc6", "mezz"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+license = "MIT"
+license_url = "https://github.com/sunrise-org/jei/blob/main/LICENSE"
+credits = "Sunrise port by Joeypc6, based on Just Enough Items by mezz (MIT)."
+homepage = "https://github.com/sunrise-org/jei"
+issues = "https://github.com/sunrise-org/jei/issues"
+
+[dependencies]
+# W over an item in the panel or the recipe window opens its guide page when GuideME is installed.
+guideme = { version = "^0.1", optional = true }
+
+[native]
+game = "26.3"
+# Validation SDK from the Sunrise standalone JEI cutover (sunrise-org/sunrise#7998).
+sunrise = "83d68d2e1570250f45b851062b69469d739fe6a2"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

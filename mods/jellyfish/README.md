@@ -1,0 +1,38 @@
+# Jellyfish
+
+![](../../docs/models/jellyfish-jellyfish-front.png)
+
+A mod of the [Sunrise Creatures](../../README.md) series: jellyfish drifting in blooms through the oceans, pulsing
+slowly and trailing long tentacles that sting what brushes them. **Requires**
+[Sunrise Creatures](https://playsunrise.net/mods/creature), the series' library.
+
+## Finding them
+
+Blooms of 3 to 8 drift in the oceans, a few blocks under the surface by day and nearer to it at night:
+
+- **Moon jellies**, pale lilac, in every ocean: a mild sting.
+- **Sea nettles**, amber with red stripes, in lukewarm and warm oceans: a sting that poisons.
+- **Glow jellies**, deep blue, in deep oceans: they glow, rising toward the surface at night, and their sting makes you
+  glow.
+
+In creative: the spawn egg (creative tab "Sunrise Creatures").
+
+## Stings
+
+Touch one and it stings, at most once a second. A boat keeps you safe, and so does a turtle shell. Sea turtles hunt
+them: a turtle nearby swims to a jellyfish and eats it.
+
+## Buckets and jelly
+
+Use a water bucket on a jellyfish to catch it, then use the bucket on a block to let it out in water there, to fill an
+aquarium: it keeps its kind and never wanders off for good. Out of water a jellyfish flops and dries out within a
+minute. Jellyfish drop jelly, which crafts into slime balls, and glow jellies glow jelly, which crafts into glow ink
+sacs.
+
+## Licence
+
+Required Notice: Copyright (c) 2026 EAnathos (https://github.com/EAnathos/sunrise-creatures)
+
+The code is under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
+The artwork (models, textures, icons, pictures) is the author's, all rights reserved, under the terms of
+[LICENSE-ART.md](https://github.com/EAnathos/sunrise-creatures/blob/main/LICENSE-ART.md). The sounds are CC0.

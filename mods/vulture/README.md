@@ -1,0 +1,58 @@
+# Vulture
+
+![](../../docs/models/vulture-vulture-front.png)
+
+A mod of the [Sunrise Creatures](../../README.md) series: a desert vulture you tame with raw chicken, saddle and fly like
+a plane, with two chests and talons. **Requires** [Sunrise Creatures](https://playsunrise.net/mods/creature), the series' library.
+
+## Finding one
+
+Vultures live in deserts, badlands and savannas, where they soar in circles high up and land on the highest ground
+around. In creative: the spawn egg (creative tab "Sunrise Creatures") or `/summon vulture:vulture`.
+
+They are neutral: hit one and it dives at you from the air, with the vultures nearby. They drop feathers and meat (raw,
+or cooked when they burn). They also drop ordinary feathers.
+
+## Taming
+
+Throw raw chicken near it (Q): it walks to the meat and eats it, and one time in four it is yours (hearts). A tamed
+vulture follows you in the air and lands near you, and defends you. Each vulture has its own health and speed.
+
+Its owner's right-click:
+
+- a **saddle** puts it on; then right-click to ride it;
+- a **chest** adds one (two at most, saddle needed);
+- raw meat heals it, or makes a baby grow faster;
+- rotten flesh makes two grown vultures want a baby, which takes after both parents;
+- anything else: sit or follow.
+
+**Sneak + right-click** opens its screen: the saddle, sit / follow, and the chests' slots. The library's **whistle** (G) also tells it to sit, wander about or follow you, one at a time or all of them.
+
+## Flying
+
+It always flies forward and goes where you look, banking into its turns.
+
+| Key | Effect |
+|---|---|
+| Look left / right | Bank and turn |
+| A / D | Steer left / right |
+| Space (held) | Climb; takes off from the ground |
+| Sneak (held) | Descend |
+| W | Flap, up to cruising speed |
+| (nothing) | Glide, slowly losing height |
+| S | Brake; on the ground, back up slowly |
+| R ("Special ability" in Controls) | Talons: catch the small creature below, let it go |
+| Sneak on the ground | Get off |
+
+## Credits
+
+Its sounds are made from [CC0](https://creativecommons.org/publicdomain/zero/1.0/) recordings from
+[freesound.org](https://freesound.org) (hissing geese, wings, a vulture imitation).
+
+## Licence
+
+Required Notice: Copyright (c) 2026 EAnathos (https://github.com/EAnathos/sunrise-creatures)
+
+The code is under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0).
+The artwork (models, textures, icons, pictures) is the author's, all rights reserved, under the terms of
+[LICENSE-ART.md](https://github.com/EAnathos/sunrise-creatures/blob/main/LICENSE-ART.md). The sounds are CC0.

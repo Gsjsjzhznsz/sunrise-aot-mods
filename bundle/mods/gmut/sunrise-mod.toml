@@ -1,0 +1,16 @@
+id = "gmut"
+name = "Gravitational Modulating Additional Unit"
+version = "0.2.1"
+description = """A port of Gravitational Modulating Additional Unit for Horizon: the unit item and the
+vertical-speed setting it keeps. The item stores one of five steps (off, low, medium, high and ultra,
+1.0x to 3.0x) in its own per-stack gmut:vertical_speed component; a right click (back while sneaking)
+and /gmut mode|next|prev set and cycle it, and /gmut info reports the placement, the stored step and
+the MekaSuit gate. The stored step is a setting only: this port does not change the player's velocity,
+gravity, flight, field of view or sound, and flight is never granted. Those effects need a worn
+MekaSuit carrying a working gravitational modulating unit, and Mekanism is not ported at this pin, so
+the gate is always needs_gravitational_modulating_unit. The jar's recipe and its advancement are not
+carried: their Mekanism ingredients do not exist here, so the item is give/creative only."""
+authors = ["gisellevonbingen", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

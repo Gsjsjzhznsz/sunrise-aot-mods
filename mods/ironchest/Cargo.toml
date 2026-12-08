@@ -1,0 +1,19 @@
+[package]
+name = "mod-ironchest"
+version = "0.1.1"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "mod_ironchest"
+path = "src/lib.rs"
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .sunrise/sdk/ by any `cargo sunrise-mod` command. Any other
+# registry dependency is pinned in Cargo.lock by `cargo sunrise-mod build`.
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
+ironchest-core = { path = "core" }
+log = "0.4"
+
+[dev-dependencies]
+serde_json = "1"

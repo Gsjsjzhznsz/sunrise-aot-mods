@@ -1,0 +1,10 @@
+id = "elephant"
+name = "Elephant"
+version = "0.1.1"
+description = "A savanna elephant to tame, ride with a friend and load with chests. Needs Sunrise Creatures."
+license = "PolyForm-Noncommercial-1.0.0 AND LicenseRef-SunriseCreatures-Art"
+homepage = "https://github.com/EAnathos/sunrise-creatures/blob/main/mods/elephant/README.md"
+authors = ["EAnathos"]
+side = "both"
+builtin = true
+default_enabled = false

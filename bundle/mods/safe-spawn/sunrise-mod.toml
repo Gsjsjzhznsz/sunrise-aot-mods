@@ -1,0 +1,11 @@
+id = "safespawn"
+name = "SafeSpawn"
+version = "0.5.5"
+description = "New players never start standing in water, lava, fire or on leaves: they're moved to the nearest safe ground."
+license = "CC0-1.0"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Tokimi", "CozyStudios", "arismoko"]
+side = "server"
+builtin = true
+default_enabled = false

@@ -1,0 +1,8 @@
+id = "repeatable_trial_vaults"
+name = "Repeatable Trial Vaults"
+version = "0.2.0"
+description = "Consume a key to be able to use another trial vault: a trial key on a vault that already rewarded you clears you from its rewarded list, so the same player can loot it again."
+authors = ["Buuz135 (upstream)", "Horizon native mod contributors"]
+side = "both"
+builtin = true
+default_enabled = false

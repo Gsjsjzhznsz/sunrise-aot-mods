@@ -1,0 +1,19 @@
+id = "pneumaticcraft"
+name = "PneumaticCraft: Repressurized"
+version = "0.2.1"
+description = """A port of PneumaticCraft: Repressurized for Horizon, slice 1: the flux compressor turns Forge
+Energy into compressed air and the pneumatic dynamo turns it back. The compressor spends 40 FE a tick
+for 16 mL of air at 100 % heat efficiency into a 10,000 mL tier-two handler, the dynamo needs more than
+15 bar and spends 100 mL a tick for FE, and two such machines facing each other are a valid
+PneumaticCraft pressure connection, so each tick the higher-pressure handler sends the lower-pressure
+one to its volume share. A block that reaches no other handler leaks (pressure * 40) + 20 mL a tick,
+the heat exchanger uses upstream's efficiency formula, and every rate and the block's active state come
+from the mod's own numbers. The pressure tubes (basic, reinforced and advanced) carry the air between
+them: each is its own 1,000 mL or 4,000 mL handler, a tube sends to every lower-pressure neighbour its
+share of the air by volume, a dead end vents (pressure * 40) + 20 mL a tick, and the six connections are
+on the block state. Upgrades, tube modules, the wrench, camouflage, tube junctions, menus, the
+overpressure explosion, the other machine families and crafting recipes are not ported yet."""
+authors = ["TeamPneumatic", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

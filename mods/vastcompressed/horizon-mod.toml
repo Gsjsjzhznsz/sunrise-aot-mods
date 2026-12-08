@@ -1,0 +1,8 @@
+id = "vastcompressed"
+name = "Vast Compressed"
+version = "0.1.1"
+description = "Blocks packed nine at a time, from I (9 blocks) to IX (387,420,489), and back."
+authors = ["voltzz900"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]

@@ -1,0 +1,23 @@
+id = "backpack"
+name = "Backpack"
+version = "2.6.18-alpha.1"
+description = "Backpacks in three sizes and sixteen colours, workbench backpacks that craft from what they hold, an ender backpack, and a worn backpack slot with auto-pickup. A 1:1 port of GT: New Horizons' Backpack mod (Eydamos, LGPL-3.0) to Sunrise."
+authors = ["Sunrise port: Joeypc6", "Eydamos", "GTNewHorizons"]
+api = "0.2"
+side = "both"
+license = "LGPL-3.0-only"
+license_url = "https://github.com/Joeypc6/Backpack-Sunrise/blob/main/LICENSE"
+credits = "Sunrise port by Joeypc6 of Backpack by Eydamos (GT: New Horizons' fork, github.com/GTNewHorizons/Minecraft-Backpack-Mod), licensed under the GNU LGPL 3.0. Original credits: MightyPork (Backpacks for 1.2.5), Simsala123 and SentientXIII (icons), Ivanovsky (model)."
+homepage = "https://github.com/Joeypc6/Backpack-Sunrise"
+issues = "https://github.com/Joeypc6/Backpack-Sunrise/issues"
+capabilities = ["registries"]
+
+[dependencies]
+# The W guide (assets/backpack/ae2guide), drawn by the shared GuideME library when installed.
+guideme = { version = "^0.1", optional = true }
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-12-02 (814d486).
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

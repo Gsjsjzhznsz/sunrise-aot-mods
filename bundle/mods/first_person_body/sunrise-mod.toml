@@ -1,0 +1,11 @@
+id = "first_person_body"
+name = "First Person Body"
+version = "2.0.6"
+description = "See your own body in first person: look down to see your legs and feet."
+license = "MIT"
+credits = "Inspired by tr7zw's First-person Model; none of its code."
+homepage = "https://github.com/selfmonoraque5/first-person-body"
+authors = ["selfmonoraque5"]
+side = "client"
+builtin = true
+default_enabled = false

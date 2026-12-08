@@ -1,0 +1,73 @@
+Sunny Lyrics
+Copyright Joeypc6. PolyForm Shield 1.0.0 with the Sunrise Additional Terms 1.0 (LICENSE.txt).
+
+Cat art by xmilon (Sunrise team), from Sunrise (The Sunrise contributors), used with permission.
+  assets/sunnylyrics/textures/gui/cat/*.png are rendered from the Sunrise launcher's cat (src/cat.rs, ported from
+  sunrise-org/sunny frontend/site/art/cat.ts).
+  The animations are rendered from the same launcher cat (its poses, actions and walk). The twelve extra coats
+  (Ragdoll, black cat, tuxedo, calico, ginger, British Shorthair, odd-eyed white, Maine Coon, Sphynx, Snowshoe,
+  Persian, Norwegian Forest) and the long-hair fluff are Sunny Lyrics' additions to the Sunrise cat art: the same
+  cat with our colours, markings and fur.
+  Required Notice: Copyright The Sunrise contributors (https://github.com/sunrise-org/sunrise-launcher)
+  Licence: PolyForm Shield 1.0.0 (https://polyformproject.org/licenses/shield/1.0.0)
+
+Kopuz support follows Kopuz's public API description (https://github.com/Kopuz-org/kopuz, EUPL-1.2). No Kopuz code is
+included.
+
+Lyric fonts (assets/sunnylyrics/font/*.ttf), unmodified but for the glyph copies below, each under its own licence (assets/sunnylyrics/font/licenses, *.ofl.txt and marker.license.txt):
+  neon.ttf         Tilt Neon, Copyright The Tilt Project Authors. SIL Open Font License 1.1.
+  neon_script.ttf  Neonderthaw, Copyright The Neonderthaw Project Authors. SIL Open Font License 1.1.
+  arcade.ttf       Press Start 2P, Copyright 2012 The Press Start 2P Project Authors. SIL Open Font License 1.1.
+  terminal.ttf     VT323, Copyright The VT323 Project Authors. SIL Open Font License 1.1.
+  pixel.ttf        Silkscreen, Copyright 2001 The Silkscreen Project Authors. SIL Open Font License 1.1.
+  sign.ttf         Bungee, Copyright The Bungee Project Authors. SIL Open Font License 1.1.
+  retro.ttf        Righteous, Copyright 2011 Brian J. Bonislawsky DBA Astigmatic (AOETI). SIL Open Font License 1.1.
+  handwritten.ttf  Pacifico, Copyright The Pacifico Project Authors. SIL Open Font License 1.1.
+  marker.ttf       Permanent Marker, Copyright Font Diner. Apache License 2.0.
+  space.ttf        Orbitron, Copyright The Orbitron Project Authors. SIL Open Font License 1.1.
+  From Google Fonts (https://github.com/google/fonts).
+
+Fallback fonts for Arabic, Cyrillic, Japanese and Chinese lyrics (assets/sunnylyrics/font/ar_*, cyr_*, cjk_*, zh_*.ttf),
+each under the SIL Open Font License 1.1 (its text in assets/sunnylyrics/font/licenses/<file>.ofl.txt), from Google
+Fonts (https://github.com/google/fonts). Changes: static instances cut from variable fonts (Changa, Lemonada, Marhey,
+Noto Kufi Arabic, Exo 2, Tiny5, Comfortaa Bold); Arabic presentation-form cmap entries added that point at each font's
+own glyphs (Marhey, Lemonada, Katibeh, Lalezar, Changa; no outlines changed); the Japanese, Chinese, Tiny5 and Pangolin
+files subset to the characters used. The bold Comfortaa instance is renamed "Sunny Fallback Rounded", as the Reserved
+Font Name requires; Comfortaa, Marck Script and Russo One are otherwise shipped unmodified.
+Glyph copies (2026-12-06): in every Arabic font, DotGothic16, Reggae One, RocknRoll One, Yomogi, Neonderthaw
+(neon_script) and Bungee (sign), each character that shared a glyph with another now has its own glyph, a one-part
+reference to the same outline, so the game finds every character; Changa, Katibeh, Lalezar, Lemonada and Marhey also
+gain an isolated hamza (U+FE80) referencing their own hamza. No outlines changed.
+  ar_amiri          Amiri, Copyright 2010-2022 The Amiri Project Authors.
+  ar_changa         Changa, Copyright 2018 The Changa Project Authors.
+  ar_katibeh        Katibeh, Copyright 2015, 2016 KB-Studio, Lasse Fister, Eduardo Tunni.
+  ar_lalezar        Lalezar, Copyright 2015 The Lalezar Project Authors.
+  ar_lemonada       Lemonada, Copyright 2011 The Lemonada Project Authors.
+  ar_marhey         Marhey, Copyright 2022 The Marhey Project Authors.
+  ar_notokufi(_heavy) Noto Kufi Arabic, Copyright 2022 The Noto Project Authors.
+  cjk_delagothicone Dela Gothic One, Copyright 2020 The Dela Gothic Project Authors.
+  cjk_dotgothic16   DotGothic16, Copyright 2020 The DotGothic16 Project Authors.
+  cjk_mochiypopone  Mochiy Pop One, Copyright 2020 The Mochiypop Project Authors.
+  cjk_reggaeone     Reggae One, Copyright 2020 The Reggae Project Authors.
+  cjk_rocknrollone  RocknRoll One, Copyright 2020 The RocknRoll Project Authors.
+  cjk_yomogi        Yomogi, Copyright 2020 The Yomogi Project Authors.
+  cjk_zenmarugothic Zen Maru Gothic, Copyright 2021 The Zen Maru Gothic Project Authors.
+  cyr_comfortaa     Comfortaa, Copyright 2011 The Comfortaa Project Authors, Reserved Font Name "Comfortaa".
+  cyr_sunnyrounded_bold  "Sunny Fallback Rounded", a bold instance of Comfortaa (same copyright).
+  cyr_exo2          Exo 2, Copyright 2013 The Exo 2 Project Authors.
+  cyr_marckscript   Marck Script, Copyright (c) 2011 Denis Masharov & Marck Fogel, Reserved Font Name "Marck Script".
+  cyr_pangolin      Pangolin, Copyright 2016 The Pangolin Project Authors.
+  cyr_russoone      Russo One, Copyright (c) 2011-2012 Jovanny Lemonad, Reserved Font Name "Russo".
+  cyr_tiny5         Tiny5, Copyright 2022-2024 The Tiny5 Project Authors.
+  zh_longcang       Long Cang, Copyright 2018 The Long Cang Project Authors.
+  zh_zcoolkuaile    ZCOOL KuaiLe, Copyright 2018 The ZCOOL KuaiLe Project Authors.
+  zh_zcoolqingkehuangyou ZCOOL QingKe HuangYou, Copyright 2018 The ZCOOL QingKe HuangYou Project Authors.
+
+GNU Unifont 17.0.01 glyph metrics. Copyright 1998-2014 Roman Czyborra, 2007-2019 Paul Hardy, 2004-2013 Qianqian Fang,
+2013-2014 Andrew Miller, 2017-2019 David Corbett, 2018 Johnnie Weaver, Jungshik Shin, Luis Alejandro Gonzalez Miranda,
+and other contributors (individual contributors hold copyright in many glyphs). Dual-licensed under the SIL Open Font
+License 1.1 or the GNU GPL v2 or later with the font embedding exception; used here under the SIL OFL 1.1.
+  https://unifoundry.com/unifont/
+  src/logic/arabic_metrics.rs holds each glyph's first ink column and ink width, measured by
+  tools/make_arabic_metrics.py from the Unifont the game ships (minecraft:font/unifont.zip). No glyph bitmaps are
+  included. Licence text: assets/sunnylyrics/font/licenses/unifont.ofl.txt.

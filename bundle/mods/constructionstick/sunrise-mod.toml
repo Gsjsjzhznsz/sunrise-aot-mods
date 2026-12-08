@@ -1,0 +1,12 @@
+id = "constructionstick"
+name = "Construction Sticks"
+version = "0.2.5"
+description = """A port of Construction Sticks for Horizon: a construction stick right-clicked on a
+block fills the face's plane with copies of the clicked block, bounded by the stick's tier
+(3/9/27/128/1024 blocks), its remaining durability and the player's supply, paying one item of the
+block's kind and one durability per placed block. The angel, destruction and replacement modes, the upgrade
+templates, the battery and the options screen/undo are not ported yet."""
+authors = ["Mrbysco", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

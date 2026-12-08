@@ -1,0 +1,11 @@
+id = "mythicupgrades"
+name = "Mythic Upgrades"
+version = "0.3.4"
+description = "Eight gems and necoium with their ores and crystal geodes, and armour sets and tools that each have their own effect."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["TriQue", "lavoide", "arismoko"]
+side = "both"
+builtin = true
+default_enabled = false

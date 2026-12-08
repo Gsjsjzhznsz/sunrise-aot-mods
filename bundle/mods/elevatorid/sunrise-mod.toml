@@ -1,0 +1,11 @@
+id = "elevatorid"
+name = "Elevator"
+version = "1.16.12"
+description = "Elevators: jump to go up, sneak to go down. A port of Elevator (VsnGamer, MIT) to Sunrise's mod API."
+license = "MIT"
+credits = "Sunrise port by Joeypc6, based on Elevator by VsnGamer."
+homepage = "https://github.com/Joeypc6/Elevator-Sunrise"
+authors = ["Sunrise port: Joeypc6", "VsnGamer"]
+side = "both"
+builtin = true
+default_enabled = false

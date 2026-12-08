@@ -1,0 +1,11 @@
+id = "preferredgamerules"
+name = "Preferred Gamerules"
+version = "0.5.5"
+description = "New worlds start with the game rules you prefer, set once in a config file."
+license = "MIT"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+authors = ["Estecka", "arismoko"]
+side = "server"
+builtin = true
+default_enabled = false

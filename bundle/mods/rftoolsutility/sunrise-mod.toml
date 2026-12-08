@@ -1,0 +1,17 @@
+id = "rftoolsutility"
+name = "RFTools Utility"
+version = "0.2.7"
+description = """A port of RFTools Utility for Horizon: the tank, a 32,000 mB fluid tank that holds
+one fluid at a time, takes and gives a bucket on a right click, exposes the fluid
+capability on every face and shows its fill level through the jar's own nine textures;
+the crafter in its three tiers, a 50,000 FE crafting machine that runs 2, 4 or 8 taught
+3x3 recipes from its buffer, chains one recipe's result into the next, and takes
+automation on every face; the spawner, which spawns the mob its carried spawner
+recipe names on the block's facing side for that recipe's own RF cost and its three
+matter amounts, out of a 200,000 FE buffer and three matter stores; and the matter beamer,
+which carries that recipe's own materials into the store each one feeds, 2,000 FE a block
+through a wrench-linked spawner."""
+authors = ["McJty", "Horizon native mod contributors"]
+side = "both"
+builtin = true
+default_enabled = false

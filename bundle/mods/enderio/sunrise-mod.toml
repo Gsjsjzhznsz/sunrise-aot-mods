@@ -1,0 +1,15 @@
+id = "enderio"
+name = "Ender IO"
+version = "0.2.2"
+description = """A port of Ender IO for Horizon: slice 1, the item conduit. A conduit joins another conduit or
+any block with an item container on the touching side, shows its six connections as the block's own
+state properties, keeps a per-side extract/insert configuration in its block entity, and moves up to
+four items every twenty ticks from each extracting side into the network's inserting sides, and each
+side's extraction obeys its own redstone control (always active, active with or without a signal,
+or never active, the default). Filters, speed tiers, priority, dye channels, the conduit screen,
+facades, the wrench and probe, the energy/fluid/redstone conduits and every machine are not ported
+yet."""
+authors = ["CrazyPants", "tterrag", "HenryLoenwind", "MatthiasM", "CyanideX", "EpicSquid"]
+side = "both"
+builtin = true
+default_enabled = false

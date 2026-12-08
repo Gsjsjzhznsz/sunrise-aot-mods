@@ -1,0 +1,17 @@
+# SafeSpawn for Sunrise: native code in src/.
+id = "safespawn"
+name = "SafeSpawn"
+version = "0.5.5"
+description = "New players never start standing in water, lava, fire or on leaves: they're moved to the nearest safe ground."
+authors = ["Tokimi", "CozyStudios", "arismoko"]
+license = "CC0-1.0"
+credits = "Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko."
+homepage = "https://github.com/arismoko/sunrise-ports"
+side = "server"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "ba1f24e4ad41246b558230aa665539dc768b1287"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

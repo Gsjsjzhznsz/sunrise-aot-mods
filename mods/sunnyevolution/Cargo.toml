@@ -1,0 +1,10 @@
+[package]
+name = "mod-sunnyevolution"
+version = "0.1.0-alpha.2"
+edition = "2024"
+
+[dependencies]
+# The pinned SDK's API crate (`cargo sunrise-mod` fetches it into .sunrise/sdk/).
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
+# Messages into the game log (eprintln from a native mod does not reach it).
+log = "0.4"

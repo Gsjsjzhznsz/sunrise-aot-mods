@@ -1,0 +1,26 @@
+id = "stepcrafter"
+name = "Step Crafter"
+version = "0.2.11"
+description = """A port of Step Crafter for Horizon: the Step Crafter machine and its Step Requester.
+
+The Step Crafter is a block entity that keeps a configured resource in stock. It is told a target
+item, resolves that item's own crafting recipe into its step pattern, and then crafts one step at a
+time out of the ingredients stocked in its 27-slot inventory: it starts when the stock of the target
+falls below the configured minimum and keeps going until the maximum is reached (upstream's
+`StepCrafterNetworkNode.doWork` rule). Each step leaves what its ingredients leave, as a crafting grid
+does: a cake recipe's three milk buckets come back as three buckets. The stock is the machine's own
+inventory, because a Horizon mod cannot join a Refined Storage network.
+
+The Step Requester keeps filtered items stocked *through* the Step Crafters beside it: each filter
+entry has its own minimum, maximum and batch, and when the stock of that entry's item falls below its
+minimum the requester asks the crafter that maintains it for batches of the item until the maximum is
+reached (upstream's `StepRequesterNetworkNode.doWork` rule), and reports a refusal it cannot serve.
+Both are configured in game on their own panels and by command: the Step Crafter's panel holds its
+27 stock slots, a target cell and the minimum/maximum buttons, and the Step Requester's 45 filter
+cells each hold a resource, a minimum, a maximum and a batch. The Step Crafter Manager,
+the Step Requester Manager, the Step Crafting Monitor, the sixteen colour variants, the slot upgrade,
+the energy buffer and the requester's eight upgrade slots are not ported yet."""
+authors = ["Ultramega", "AdLf0208"]
+side = "both"
+builtin = true
+default_enabled = false

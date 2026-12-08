@@ -1,0 +1,33 @@
+# A port of Universal Grid 1.21.1-0.3.2 (MIT, © Ultramega) for Horizon. The jar's
+# whole contents are two items, their models/textures/lang and one shaped recipe.
+# This package is the core family the mod exists for: the Wireless Universal Grid
+# binds to a placed Refined Storage grid and opens that grid's network listing from
+# any distance, 5 FE to open and 5 FE per withdrawal/deposit out of a 1,000 FE
+# buffer. The universal part — choosing between the wireless grid, the wireless
+# crafting grid and the wireless autocrafting monitor — is a named gap: the parent
+# port ships none of those three items' behaviour (see notes.md, family table).
+id = "universalgrid"
+name = "Universal Grid"
+version = "0.2.0"
+description = """A port of Universal Grid for Horizon: two items, the Wireless Universal Grid and
+its creative variant, carried with their models, textures and five locales. The core mechanic is the
+item's: bind it to a placed Refined Storage grid, then use it from any distance to open that grid's
+54-slot network listing and withdraw from or deposit into the network, at upstream's Refined Storage
+costs (1,000 FE buffer, 5 FE per open and per transfer). The creative variant opens without energy.
+The grid-type selector, the keybinds and the radial menu are blocked on three parent items the
+Refined Storage ports do not ship, and the item's own recipe is not carried because it names them."""
+authors = ["Ultramega", "AdLf0208"]
+# A native package: Rust in src/, compiled by the launcher against the game build [native] pins,
+# beside the carried assets/ and data/. The id is the resource namespace and the only identity.
+api = "0.2"
+# The installation side: the item is used on the server and the view is a menu; single player's
+# integrated server belongs to the client installation.
+side = "both"
+# The one shared value every manifest carries ("May add blocks, items, mob effects and entity
+# types"); this mod declares its two items in data/universalgrid/horizon/item/.
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

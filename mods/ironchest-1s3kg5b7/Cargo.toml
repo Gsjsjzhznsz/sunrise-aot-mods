@@ -1,0 +1,9 @@
+[package]
+name = "mod-ironchest"
+version = "7.0.0-alpha.2"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+# The pinned SDK's API crate (`cargo sunrise-mod` fetches it into .sunrise/sdk/).
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
