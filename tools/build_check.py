@@ -58,12 +58,17 @@ def run(cmd: list[str], cwd: str, timeout: int = 1500) -> tuple[int, str]:
 
 
 def error_tail(out: str, crate: str) -> str:
-    """取该 crate 的 error 段尾（最多 3 条 × 200 字）。"""
+    """取该 crate 的 error 段尾：error 行 + Caused by 链（最多 8 段 × 220 字）。
+
+    只抓 error 行会丢掉 Caused by（workspace 拒载类错误的真因全在链里），
+    第十八轮三次全败都栽在这个盲区上。
+    """
     lines = [l for l in out.splitlines() if l.strip()]
-    hits = [l for l in lines if l.startswith("error")]
+    hits = [l for l in lines if l.startswith("error") or l.startswith("Caused by:")
+            or (l.startswith("  ") and ":" in l and "failed" in l.lower())]
     if not hits:
         hits = lines[-3:]
-    return " | ".join(h[:200] for h in hits[-3:])
+    return " | ".join(h.strip()[:220] for h in hits[-8:])
 
 
 def failed_crates_from(out: str) -> set[str]:
