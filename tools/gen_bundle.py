@@ -334,6 +334,22 @@ def main() -> int:
         # 集成副本
         dest = os.path.join(BUNDLE, "mods", mid)
         shutil.copytree(mod_dir, dest, ignore=shutil.ignore_patterns("page", "*.sigstore.json", "mod.wasm"))
+        # SR_R24: Horizon 站模组使用 #[mod_api::horizon_mod] / #[horizon_mod_api::horizon_mod]，
+        # 归一为 sunrise-mod-api 的 #[mod_api::sunrise_mod]，解锁批量 E0433 失败。
+        src_dir = os.path.join(dest, "src")
+        if os.path.isdir(src_dir):
+            for _root, _dirs, _files in os.walk(src_dir):
+                for _fn in _files:
+                    if not _fn.endswith(".rs"):
+                        continue
+                    _fp = os.path.join(_root, _fn)
+                    try:
+                        _txt = open(_fp, encoding="utf-8").read()
+                        _new = re.sub(r"#\[(?:mod_api|horizon_mod_api)::horizon_mod\]", "#[mod_api::sunrise_mod]", _txt)
+                        if _new != _txt:
+                            open(_fp, "w", encoding="utf-8").write(_new)
+                    except Exception:
+                        pass
         # SR_R18g: 剥模组自带 Cargo.lock——workspace 只认顶层 lock；成员 lock 无
         # checksum 的 registry 条目会触发 cargo "failed to find X in path source"
         # 内部错误（本地空缓存复现；CI 有缓存侥幸掩盖）。原样保留 Cargo.lock 的
