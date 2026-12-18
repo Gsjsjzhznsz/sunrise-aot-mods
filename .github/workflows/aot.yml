@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "0 21 * * 1" # 每周一 21:00 UTC 拉新版本
+    - cron: "0 21 * * *" # 每天 21:00 UTC 自动检查新模组与更新
 
 concurrency:
   group: aot-${{ github.ref }}
@@ -46,9 +46,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.AOT_TOKEN }}
         run: |
           if [ "${{ inputs.site }}" = "all" ] || [ "${{ inputs.site }}" = "" ]; then
-            python3 tools/fetch_mods.py
+            python3 tools/fetch_mods.py --auto-sync --check-updates
           else
-            python3 tools/fetch_mods.py --site "${{ inputs.site }}"
+            python3 tools/fetch_mods.py --auto-sync --check-updates --site "${{ inputs.site }}"
           fi
 
       - uses: actions/upload-artifact@v4
