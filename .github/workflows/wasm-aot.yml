@@ -46,7 +46,7 @@ jobs:
       - name: Checkout sunrise-aot-mods
         uses: actions/checkout@v4
         with:
-          token: ${{ secrets.AOT_TOKEN || github.token }}
+          token: ${{ github.token }}
 
       - name: Refresh upstream mod indexes (Sunrise + Horizon)
         run: python3 tools/fetch_index.py
@@ -132,7 +132,7 @@ jobs:
 
       - name: Publish WASM AOT .smod assets to GitHub Release (wasm-aot-latest)
         env:
-          GH_TOKEN: ${{ secrets.AOT_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="wasm-aot-latest"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
