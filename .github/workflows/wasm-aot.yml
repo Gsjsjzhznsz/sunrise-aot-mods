@@ -1,0 +1,171 @@
+name: Daily Sunrise WASM AOT
+
+on:
+  schedule:
+    # 每天 04:00 CST (20:00 UTC) 自动检查新模组与模组更新，并编译 Sunrise 26.3 WASM AOT `.smod`
+    - cron: "0 20 * * *"
+  workflow_dispatch:
+    inputs:
+      site:
+        description: "编译站点 (sunrise | horizon | all)"
+        required: false
+        default: "sunrise"
+        type: choice
+        options:
+          - sunrise
+          - horizon
+          - all
+      only:
+        description: "仅编译指定 slug（逗号分隔，留空表示全部）"
+        required: false
+        default: ""
+        type: string
+      force:
+        description: "强制重编（忽略已有引擎 commit + 源码缓存）"
+        required: false
+        default: false
+        type: boolean
+      retry_failed:
+        description: "重试此前失败的模组"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: sunrise-wasm-aot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  wasm-aot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout sunrise-aot-mods
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.AOT_TOKEN || github.token }}
+
+      - name: Refresh upstream mod indexes (Sunrise + Horizon)
+        run: python3 tools/fetch_index.py
+
+      - name: Sync new mods & fetch upstream updates
+        run: |
+          python3 tools/fetch_mods.py --site sunrise --auto-sync --check-updates
+          python3 tools/fetch_mods.py --site horizon --auto-sync --check-updates
+
+      - name: Checkout Quartz Launcher & Sunrise engine submodule
+        uses: actions/checkout@v4
+        with:
+          repository: Gsjsjzhznsz/Rust-Minecraft-Launcher
+          ref: main
+          submodules: recursive
+          path: _launcher
+
+      - name: Apply Quartz sunrise-embed.patch to third_party/sunrise
+        working-directory: _launcher/third_party/sunrise
+        run: |
+          if [ -f ../../scripts/sunrise-embed.patch ]; then
+            git apply --check ../../scripts/sunrise-embed.patch && git apply ../../scripts/sunrise-embed.patch
+          fi
+
+      - name: Read pinned Sunrise Rust toolchain
+        id: rust_ver
+        run: |
+          VER=$(tr -d '[:space:]' < _launcher/third_party/sunrise/tools/ci/rust-version)
+          echo "version=${VER:-1.99.1}" >> "$GITHUB_OUTPUT"
+          echo "Pinned Rust toolchain: ${VER:-1.99.1}"
+
+      - name: Install Rust toolchain (${{ steps.rust_ver.outputs.version }} + rust-src + wasm32)
+        run: |
+          VER="${{ steps.rust_ver.outputs.version }}"
+          rustup toolchain install "$VER" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          rustup default "$VER"
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo registry & cargo-sunrise-mod build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            _tool_target
+            _wasm_mod_target
+          key: wasm-aot-${{ runner.os }}-${{ steps.rust_ver.outputs.version }}-${{ hashFiles('_launcher/third_party/sunrise/Cargo.lock') }}
+          restore-keys: |
+            wasm-aot-${{ runner.os }}-${{ steps.rust_ver.outputs.version }}-
+
+      - name: Build cargo-sunrise-mod CLI
+        working-directory: _launcher/third_party/sunrise
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/_tool_target
+        run: |
+          cargo build --locked --release -p cargo-sunrise-mod
+          ls -lh "${{ github.workspace }}/_tool_target/release/cargo-sunrise-mod"
+
+      - name: Compile Sunrise mods to WASM AOT .smod
+        run: |
+          SITE="${{ inputs.site || 'sunrise' }}"
+          ARGS=(
+            --engine "${{ github.workspace }}/_launcher/third_party/sunrise"
+            --tool "${{ github.workspace }}/_tool_target/release/cargo-sunrise-mod"
+            --out "${{ github.workspace }}/_dist_wasm_aot"
+            --target-dir "${{ github.workspace }}/_wasm_mod_target"
+            --repo "${{ github.repository }}"
+            --release-tag "wasm-aot-latest"
+            --site "$SITE"
+          )
+          if [ -n "${{ inputs.only }}" ]; then
+            ARGS+=(--only "${{ inputs.only }}")
+          fi
+          if [ "${{ inputs.force }}" = "true" ]; then
+            ARGS+=(--force)
+          fi
+          if [ "${{ inputs.retry_failed }}" = "true" ]; then
+            ARGS+=(--retry-failed)
+          fi
+          python3 tools/build_wasm_aot.py "${ARGS[@]}"
+
+      - name: Publish WASM AOT .smod assets to GitHub Release (wasm-aot-latest)
+        env:
+          GH_TOKEN: ${{ secrets.AOT_TOKEN || github.token }}
+        run: |
+          TAG="wasm-aot-latest"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "Sunrise 26.3 WASM AOT Mods (Latest)" \
+              --notes "每日自动同步并预编译的 Sunrise 26.3 WASM AOT 模组（供 Quartz Launcher iOS/Android 移动端免 JIT 直跑）。"
+          fi
+          shopt -s nullglob
+          FILES=(_dist_wasm_aot/*.smod)
+          if [ ${#FILES[@]} -gt 0 ]; then
+            echo "Uploading ${#FILES[@]} .smod asset(s) to $TAG..."
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            echo "No newly built .smod files to upload this run."
+          fi
+          if [ -f wasm-aot-index.json ]; then
+            gh release upload "$TAG" wasm-aot-index.json --clobber
+          fi
+
+      - name: Clean temporary checkout & build dirs before commit
+        run: |
+          rm -rf _launcher _tool_target _wasm_mod_target _dist_wasm_aot
+
+      - name: Commit updated mod sources, indexes & WASM AOT report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sites.json mods.json status.json mods/ wasm-aot-index.json wasm-aot-status.json WASM-AOT-REPORT.md
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          TOTAL=$(python3 -c 'import json; d=json.load(open("wasm-aot-index.json")); print(d.get("total", 0))' 2>/dev/null || echo 0)
+          git commit -m "chore(wasm-aot): daily mod sync & WASM AOT build (${TOTAL} mods)"
+          git pull --rebase origin main || true
+          git push origin main

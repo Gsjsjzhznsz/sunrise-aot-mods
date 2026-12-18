@@ -150,6 +150,59 @@ def fetch_one(entry: dict, sunrise_by_id: dict,
         return mid, rec, str(e)
 
 
+def sync_allowlist(allow: dict, sites: dict, site_filter: str | None) -> int:
+    """自动将 sites.json 中新出现的 sunrise / horizon 模组追加进 mods.json（保留已有条目与 enabled 开关）。"""
+    mods_list = allow.setdefault("mods", [])
+    existing = {(m.get("id"), m.get("site", "sunrise")) for m in mods_list}
+    added = 0
+    if site_filter in (None, "sunrise"):
+        for p in sites.get("sunrise", {}).get("projects", []):
+            mid = p.get("id")
+            if not mid or (mid, "sunrise") in existing:
+                continue
+            # 跳过纯资源包/光影包
+            if p.get("kind") in ("resourcepack", "shader", "shaderpack"):
+                continue
+            mods_list.append({"id": mid, "site": "sunrise", "enabled": True})
+            existing.add((mid, "sunrise"))
+            added += 1
+    if site_filter in (None, "horizon"):
+        for p in sites.get("horizon", {}).get("projects", []):
+            slug = p.get("slug")
+            if not slug or not p.get("download") or (slug, "horizon") in existing:
+                continue
+            if p.get("kind") == "assets":
+                continue
+            mods_list.append({"id": slug, "site": "horizon", "enabled": True})
+            existing.add((slug, "horizon"))
+            added += 1
+    if added > 0:
+        mods_list.sort(key=lambda x: (x.get("site", "sunrise"), x.get("id", "")))
+        json.dump(allow, open(ALLOW, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        print(f"[fetch_mods] 自动发现 {added} 个新模组并写入 mods.json", flush=True)
+    return added
+
+
+def needs_update(entry: dict, rec: dict, sunrise_by_id: dict, horizon_by_id: dict) -> bool:
+    """检查已抓取模组是否有上游新版本（仅在 --check-updates 启用时调用）。"""
+    mid, site = entry["id"], entry.get("site", "sunrise")
+    if site == "horizon":
+        p = horizon_by_id.get(mid) or {}
+        latest_url = p.get("download") or ""
+        return bool(latest_url and latest_url != rec.get("source_url", ""))
+    # sunrise：通过 GitHub Releases API 比对最新 .smod URL
+    p = sunrise_by_id.get(mid)
+    if not p or not p.get("repository"):
+        return False
+    try:
+        plan = sunrise_release(mid, p.get("mod_id") or mid, p.get("repository"), p.get("repo_path", "."))
+        if "error" in plan:
+            return False
+        return plan["url"] != rec.get("source_url", "")
+    except Exception:
+        return False
+
+
 def main() -> int:
     allow = load_json(ALLOW, {"mods": []})
     sites = load_json(SITES, {})
@@ -158,11 +211,18 @@ def main() -> int:
     horizon_by_id = {p["slug"]: p for p in sites.get("horizon", {}).get("projects", [])}
 
     force = "--force" in sys.argv
+    auto_sync = "--auto-sync" in sys.argv
+    check_updates = "--check-updates" in sys.argv
     site_filter = None
     if "--site" in sys.argv:
         site_filter = sys.argv[sys.argv.index("--site") + 1]
-    ok = fail = skip = 0
+
+    if auto_sync:
+        sync_allowlist(allow, sites, site_filter)
+
+    ok = fail = skip = updated = 0
     todo: list[dict] = []
+    candidates_for_update: list[tuple[dict, dict]] = []
     for entry in allow.get("mods", []):
         mid, site = entry["id"], entry.get("site", "sunrise")
         if site_filter and site != site_filter:
@@ -173,12 +233,28 @@ def main() -> int:
             skip += 1
             continue
         rec = status["mods"].get(mid, {})
-        # 已过抓取阶段的状态（fetched/gen-ok/built-ok/build-failed）都受保护：
-        # 只有 --force 或上一轮是 fetch-failed/gen-failed 才重抓。
         if rec.get("state") in ("fetched", "gen-ok", "gen-failed", "built-ok", "build-failed") and not force:
-            skip += 1
+            if check_updates:
+                candidates_for_update.append((entry, rec))
+            else:
+                skip += 1
             continue
         todo.append(entry)
+
+    if candidates_for_update:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [
+                (entry, ex.submit(needs_update, entry, rec, sunrise_by_id, horizon_by_id))
+                for entry, rec in candidates_for_update
+            ]
+            for entry, fut in futs:
+                if fut.result():
+                    print(f"[fetch_mods] 检测到上游更新：{entry['id']} ({entry.get('site', 'sunrise')})", flush=True)
+                    todo.append(entry)
+                    updated += 1
+                else:
+                    skip += 1
     # 批量扩容后是几百个条目：线程池并行（8 workers；GitHub API 限流 5000/h
     # 充裕，dl.playhorizon.dev 直连）。结果统一合并回 status。
     if todo:
