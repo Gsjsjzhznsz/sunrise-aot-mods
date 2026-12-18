@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "storagedrawers:block/drawers_comp_side_2",
+    "down": "storagedrawers:block/drawers_comp_side",
+    "up": "storagedrawers:block/drawers_comp_side",
+    "north": "storagedrawers:block/drawers_comp_side_2",
+    "south": "storagedrawers:block/drawers_comp_side_2",
+    "east": "storagedrawers:block/drawers_comp_side_2",
+    "west": "storagedrawers:block/drawers_comp_side_2"
+  }
+}

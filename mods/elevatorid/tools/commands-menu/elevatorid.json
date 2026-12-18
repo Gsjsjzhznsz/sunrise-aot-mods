@@ -1,0 +1,15 @@
+{
+ "ns": "elevatorid",
+ "icon": "elevatorid:elevator_white",
+ "title": {
+  "en_us": "Elevator Commands",
+  "es_es": "Comandos de Elevator",
+  "de_de": "Elevator-Befehle"
+ },
+ "intro": {
+  "en_us": "Elevator adds no commands of its own: everything it does is in its blocks and items. Press W over one of them for its guide page.",
+  "es_es": "Elevator no añade comandos propios: todo lo que hace está en sus bloques y objetos. Pulsa W sobre uno de ellos para ver su página de la guía.",
+  "de_de": "Elevator fügt keine eigenen Befehle hinzu: alles steckt in seinen Blöcken und Gegenständen. Drücke W über einem davon für seine Guide-Seite."
+ },
+ "commands": []
+}

@@ -1,0 +1,50 @@
+{
+  "items": {
+    "elevatorid:elevator_white": "elevator.md",
+    "elevatorid:elevator_orange": "elevator.md",
+    "elevatorid:elevator_magenta": "elevator.md",
+    "elevatorid:elevator_light_blue": "elevator.md",
+    "elevatorid:elevator_yellow": "elevator.md",
+    "elevatorid:elevator_lime": "elevator.md",
+    "elevatorid:elevator_pink": "elevator.md",
+    "elevatorid:elevator_gray": "elevator.md",
+    "elevatorid:elevator_light_gray": "elevator.md",
+    "elevatorid:elevator_cyan": "elevator.md",
+    "elevatorid:elevator_purple": "elevator.md",
+    "elevatorid:elevator_blue": "elevator.md",
+    "elevatorid:elevator_brown": "elevator.md",
+    "elevatorid:elevator_green": "elevator.md",
+    "elevatorid:elevator_red": "elevator.md",
+    "elevatorid:elevator_black": "elevator.md"
+  },
+  "titles": {
+    "elevator.md": "Elevator",
+    "camouflage.md": "Camouflage",
+    "directional.md": "Directional Elevators"
+  },
+  "parents": {
+    "camouflage.md": "elevator.md",
+    "directional.md": "elevator.md"
+  },
+  "positions": {
+    "elevator.md": "0",
+    "camouflage.md": "10",
+    "directional.md": "20"
+  },
+  "icons": {
+    "elevator.md": "elevatorid:elevator_white",
+    "camouflage.md": "elevatorid:elevator_white",
+    "directional.md": "elevatorid:elevator_white"
+  },
+  "categories": {},
+  "titles_de_de": {
+    "elevator.md": "Aufzug",
+    "camouflage.md": "Tarnung",
+    "directional.md": "Gerichtete Aufzüge"
+  },
+  "titles_es_es": {
+    "elevator.md": "Ascensor",
+    "camouflage.md": "Camuflaje",
+    "directional.md": "Ascensores direccionales"
+  }
+}

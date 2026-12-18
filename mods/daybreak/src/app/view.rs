@@ -20,17 +20,13 @@ impl Rows {
     }
 }
 #[derive(Clone, Copy, Default)]
-struct Look {
-    icon: bool,
-    fill: bool,
-    plain: bool,
+pub(super) struct Look {
+    pub(super) icon: bool,
+    pub(super) fill: bool,
+    pub(super) plain: bool,
 }
 
-pub(super) fn clock(time: i64, h24: bool) -> String {
-    let minutes = (time + 6000).rem_euclid(24000) * 60 / 1000;
-    let (h, m) = (minutes / 60, minutes % 60);
-    if h24 { format!("{h}:{m:02}") } else { format!("{}:{m:02} {}", (h + 11) % 12 + 1, if h < 12 { "am" } else { "pm" }) }
-}
+pub(super) use crate::clock::clock;
 pub(super) fn left(ticks: i32) -> String {
     let s = ticks.saturating_add(19) / 20;
     match ticks {
@@ -53,6 +49,21 @@ fn corners(p: &mut Painter, [x, y, w, h]: [f32; 4], c: u32, a: f32) {
         p.fill(if right { cx - 5. } else { cx }, if low { cy - 1. } else { cy }, 5., 1., c, a);
         p.fill(if right { cx - 1. } else { cx }, if low { cy - 5. } else { cy + 1. }, 1., 4., c, a);
     }
+}
+const SKULL: &[&str] = &[".#####.", "#######", "#..#..#", "#######", ".##.##.", ".#.#.#."];
+/// A waypoint's diamond, centred, with a light upper half.
+fn gem(p: &mut Painter, x: f32, y: f32, c: u32, a: f32, lit: f32) {
+    let rows = [1., 3., 5., 7., 5., 3., 1.];
+    for (i, n) in rows.into_iter().enumerate() {
+        p.fill(x - n / 2. - 0.5, y - 4. + i as f32, n + 1., 2., INK, a * 0.55);
+    }
+    for (i, n) in rows.into_iter().enumerate() {
+        p.fill(x - n / 2., y - 3.5 + i as f32, n, 1., if i < 3 { mix(c, 0xFF_FFFF, 0.35) } else { c }, a);
+    }
+    p.fill(x - 0.5, y - 0.5, 1., 1., 0xFF_FFFF, lit * a);
+}
+fn metres(d: f64) -> String {
+    format!("{} m", d.round() as i64)
 }
 fn part(of: Id, what: &str) -> Id {
     nth(of, id(what) as usize)
@@ -98,14 +109,14 @@ impl Unfold {
 
 impl App {
     // ---- Controls ------------------------------------------------------------
-    fn switch(&self, p: &mut Painter, id: Id, x: f32, y: f32, on: bool, z: Zone) {
+    pub(super) fn switch(&self, p: &mut Painter, id: Id, x: f32, y: f32, on: bool, z: Zone) {
         let hover = p.m.ease(part(id, "h"), f32::from(u8::from(z.hover)), 24.);
         let t = p.m.spring(part(id, "t"), f32::from(u8::from(on)), 4.6, 0.52);
         let press = p.m.ease(part(id, "p"), f32::from(u8::from(z.held)), 60.);
         switch(p, x, y, on, t, hover, press);
     }
     /// A small text button. Returns its width and whether it was pressed.
-    fn button(&mut self, p: &mut Painter, id: Id, x: f32, y: f32, label: &str, show: bool, look: Look) -> (f32, bool) {
+    pub(super) fn button(&mut self, p: &mut Painter, id: Id, x: f32, y: f32, label: &str, show: bool, look: Look) -> (f32, bool) {
         let a = p.m.ease(part(id, "v"), f32::from(u8::from(show)), 22.);
         let w = p.width(label) + if look.icon { 22. } else { 12. };
         if a < 0.02 {
@@ -132,7 +143,7 @@ impl App {
         p.pop();
         (w, z.hit)
     }
-    fn choices(&mut self, p: &mut Painter, rid: Id, right: f32, items: &[&str], f: usize, o: usize) {
+    pub(super) fn choices(&mut self, p: &mut Painter, rid: Id, right: f32, items: &[&str], f: usize, o: usize) {
         let now = self.doc.val[f][o] as usize;
         let widths: Vec<f32> = items.iter().map(|i| p.width(i) + 12.).collect();
         let w: f32 = widths.iter().sum();
@@ -154,7 +165,7 @@ impl App {
         }
     }
     #[allow(clippy::too_many_arguments)]
-    fn slider(&mut self, p: &mut Painter, rid: Id, right: f32, w: f32, [min, max, step]: [i16; 3], f: usize, o: usize) {
+    pub(super) fn slider(&mut self, p: &mut Painter, rid: Id, right: f32, w: f32, [min, max, step]: [i16; 3], f: usize, o: usize) {
         let (x, cid) = (right - w, nth(rid, 0));
         let z = p.zone(cid, x - 4., 0., w + 8., 15.);
         if z.hit {
@@ -171,7 +182,7 @@ impl App {
             }
         }
         if z.up {
-            self.remember(self.before);
+            self.remember(self.before, self.book.clone());
         }
         let to = f32::from(self.doc.val[f][o] - min) / span;
         let t = p.m.spring(part(cid, "t"), to, if z.held { 14. } else { 7. }, 0.85);
@@ -186,7 +197,7 @@ impl App {
         p.fill(cx - tw / 2., 7.5 + th / 2., tw, 1., INK, 0.8);
         p.plate(cx - tw / 2., 7.5 - th / 2., tw, th, SNOW, 1.);
     }
-    fn inks(&mut self, p: &mut Painter, rid: Id, right: f32, f: usize, o: usize) {
+    pub(super) fn inks(&mut self, p: &mut Painter, rid: Id, right: f32, f: usize, o: usize) {
         let (x, now) = (right - INKS.len() as f32 * 14. + 2., self.doc.val[f][o] as usize);
         let ring = p.m.spring(part(rid, "ring"), now as f32, 7., 0.7);
         p.outline(x + ring * 14. - 2., 0., 14., 15., SNOW, 1.);
@@ -203,23 +214,24 @@ impl App {
             }
         }
     }
-    fn keycap(&mut self, p: &mut Painter, rid: Id, right: f32) {
-        let label = if self.binding { "Press a key".to_owned() } else { self.key_label.clone() };
+    fn keycap(&mut self, p: &mut Painter, rid: Id, right: f32, k: usize) {
+        let asking = self.binding == Some(k);
+        let label = if asking { "Press a key".to_owned() } else { self.keys[k].label.clone() };
         let (cid, tw) = (nth(rid, 0), p.width(&label));
         let w = p.m.spring(part(cid, "w"), tw + 14., 7., 0.8);
         let x = right - w;
         let z = p.zone(cid, x, -2., w, 17.);
         let h = p.m.ease(part(cid, "h"), f32::from(u8::from(z.hover)), 24.);
-        let down = p.m.spring(part(cid, "d"), f32::from(u8::from(z.held || self.binding)), 10., 0.55) * 2.;
+        let down = p.m.spring(part(cid, "d"), f32::from(u8::from(z.held || asking)), 10., 0.55) * 2.;
         p.plate(x, 1., w, 14., INK, 1.);
-        p.plate(x, down - 1., w, 14., if self.binding { AMBER } else { mix(DUSK, LINE, h) }, 1.);
-        if !self.binding {
+        p.plate(x, down - 1., w, 14., if asking { AMBER } else { mix(DUSK, LINE, h) }, 1.);
+        if !asking {
             p.fill(x + 1., down - 1., w - 2., 1., LINE, 0.9);
         }
-        let c = if self.binding { INK } else { SNOW };
+        let c = if asking { INK } else { SNOW };
         p.clip(x + 2., -2., w - 4., 19., |p| p.text(&label, x + w / 2. - tw / 2., 2. + down, c, 1.));
         if z.hit {
-            self.binding = !self.binding;
+            self.binding = (!asking).then_some(k);
             self.play(Snd::Click);
         }
     }
@@ -243,15 +255,25 @@ impl App {
             p.fill(w - 3., y, 2., len, LINE, 0.55 + (self.bar * 3.).min(0.45));
         }
     }
-    fn list(&mut self, p: &mut Painter, w: f32, h: f32) {
-        let query = self.query.trim().to_lowercase();
-        let found = find(&query);
+    pub(super) fn list(&mut self, p: &mut Painter, w: f32, h: f32) {
+        let text = self.query.trim();
+        let empty = text.is_empty();
+        let (found, bits): (Vec<usize>, [u32; COUNT]) = if empty {
+            ((0..COUNT).collect(), [0; COUNT])
+        } else {
+            let hits = crate::search::search(text, false);
+            let mut bits = [0u32; COUNT];
+            for h in &hits {
+                bits[h.feature] = h.name_bits;
+            }
+            (hits.iter().map(|h| h.feature).collect(), bits)
+        };
         let mut at = [None; COUNT];
         let mut heads: Vec<(&str, f32)> = Vec::new();
         let mut y = 5.;
         for &i in &found {
             let group = FEATURES[i].group;
-            if query.is_empty() && heads.last().is_none_or(|g| g.0 != group) {
+            if empty && heads.last().is_none_or(|g| g.0 != group) {
                 y += if y > 5. { 5. } else { 0. };
                 heads.push((group, y));
                 y += 12.;
@@ -304,16 +326,26 @@ impl App {
                 p.fill(11., 18., 10. - hop * 1.5, 1., INK, 0.35 + 0.25 * hop);
                 p.icon(f.icon, 8., 2. - hop * 2.2, lerp(0.5, 1., on));
                 let c = mix(mix(ASH, SNOW, on), SNOW, e);
-                match f.name.to_lowercase().find(&query).filter(|_| !query.is_empty()) {
-                    Some(s) => {
-                        let mut x = 29.;
-                        for (t, c) in [(&f.name[..s], c), (&f.name[s..s + query.len()], AMBER), (&f.name[s + query.len()..], c)] {
-                            p.text(t, x, 6., c, 1.);
-                            x += if t.is_empty() { 0. } else { p.width(t) + 1. };
+                let b = bits[i];
+                if b == 0 {
+                    p.text(f.name, 29., 6., c, 1.);
+                } else {
+                    let mut x = 29.;
+                    let mut a = 0;
+                    while a < f.name.len() {
+                        let m = b >> a & 1 == 1;
+                        let mut e = a + 1;
+                        while e < f.name.len() && (b >> e & 1 == 1) == m {
+                            e += 1;
                         }
+                        let part = &f.name[a..e];
+                        p.text(part, x, 6., if m { AMBER } else { c }, 1.);
+                        x += p.width(part) + 1.;
+                        a = e;
                     }
-                    None => p.text(f.name, 29., 6., c, 1.),
                 }
+                let new = p.m.ease(part(rid, "new"), f32::from(u8::from(self.fresh[i])), 12.);
+                p.fill(33. + p.width(f.name), 8., 3., 3., AMBER, new * (0.75 + 0.25 * (p.m.now * 4.).sin()));
                 p.pop();
                 if !f.fixed {
                     let z = if live { p.zone(sid, w - 32., 1., 30., 18.) } else { Zone::default() };
@@ -342,10 +374,11 @@ impl App {
         self.scrollbar(p, w, h, y + 4., scroll);
         self.row_hover = hover;
     }
-    fn detail(&mut self, p: &mut Painter, w: f32, h: f32) {
+    fn detail(&mut self, p: &mut Painter, world: &World, w: f32, h: f32) {
         let i = self.sel;
         let (f, right, fid) = (&FEATURES[i], w - 12., nth(OPT, i));
-        let reset = self.doc.changed(i) || (i == SETTINGS && self.key_changed);
+        let keys: Vec<usize> = f.opts.iter().filter_map(|o| if let Kind::Key(k) = o.kind { Some(k) } else { None }).filter(|&k| self.keys[k].changed).collect();
+        let reset = self.doc.changed(i) || !keys.is_empty();
         let buttons = p.m.spring(id("buttons"), f32::from(u8::from(reset || !self.undo.is_empty())), 6., 0.9);
         let foot = h - 2. - 19. * buttons.clamp(0., 1.);
         let mut rows = Rows { n: 0., y: 10., t: self.sel_t, dir: self.dir };
@@ -373,6 +406,17 @@ impl App {
             rows.end(p, lines.len() as f32 * 10. + 9.);
             for (n, o) in f.opts.iter().enumerate() {
                 let rid = nth(fid, n + 1);
+                match o.kind {
+                    Kind::Spots => {
+                        self.spot_rows(p, &mut rows, world, w);
+                        continue;
+                    }
+                    Kind::Death => {
+                        self.death_rows(p, &mut rows, world, w);
+                        continue;
+                    }
+                    _ => {}
+                }
                 rows.start(p);
                 let height = self.option(p, rid, i, n, o, w);
                 rows.end(p, height);
@@ -389,9 +433,7 @@ impl App {
         let x = right + 4. - p.width(&label) - 12.;
         if self.button(p, part(fid, "reset"), x, h - 19., &label, reset, Look::default()).1 {
             self.change(|d| d.reset(i));
-            if i == SETTINGS && self.key_changed {
-                self.acts.push(Act::ResetKey);
-            }
+            self.acts.extend(keys.into_iter().map(Act::ResetKey));
             self.play(Snd::Off);
         }
     }
@@ -421,7 +463,7 @@ impl App {
         let need = match o.kind {
             Kind::Toggle => 20.,
             Kind::Ink => 84.,
-            Kind::MenuKey => p.width(&self.key_label) + 14.,
+            Kind::Key(k) => p.width(&self.keys[k].label) + 14.,
             Kind::Pick(items) => items.iter().map(|i| p.width(i) + 12.).sum(),
             _ => 46. + room,
         };
@@ -444,21 +486,21 @@ impl App {
             }
             Kind::Pick(items) => self.choices(p, rid, edge, items, f, n),
             Kind::Ink => self.inks(p, rid, edge, f, n),
-            Kind::MenuKey => self.keycap(p, rid, edge),
+            Kind::Key(k) => self.keycap(p, rid, edge, k),
             Kind::Range { min, max, step, .. } => {
                 let sw = if under { right - room - 14. } else { (right - room - 20. - label).min(80.) };
                 let held = p.ptr.active == nth(rid, 0);
                 p.text(&value, right - p.width(&value), 4., if held { AMBER } else { SNOW }, 1.);
                 self.slider(p, rid, right - room, sw, [min, max, step], f, n);
             }
-            Kind::Presets => {}
+            Kind::Presets | Kind::Spots | Kind::Death => {}
         }
         p.pop();
         if under { 32. } else { 19. }
     }
     /// Switches flip one after another, so you can see what changed.
     pub(super) fn start_from(&mut self, preset: usize) {
-        self.undo.push(self.doc);
+        self.undo.push((self.doc, self.book.clone()));
         self.jobs = (0..COUNT).filter(|&i| self.doc.on[i] != PRESETS[preset].on[i]).enumerate().map(|(n, i)| (n as f32 * 0.06, i, PRESETS[preset].on[i])).collect();
         self.play(Snd::Click);
     }
@@ -467,7 +509,7 @@ impl App {
             return;
         }
         let w = (p.w * 0.46).round().clamp(304., 392.).min(p.w - 8.);
-        let h = (p.h * 0.54).clamp(190., 236.).round().min(p.h - 16.);
+        let h = (p.h * 0.54).clamp(190., 256.).round().min(p.h - 16.);
         let (x, y) = (((p.w - w) / 2.).round(), ((p.h - h) / 2. - 8.).round().max(4.));
         let time = world.time.rem_euclid(24000) as f32;
         // Title and body both need the whole menu, one after the other.
@@ -479,7 +521,7 @@ impl App {
                 let mut this = this.borrow_mut();
                 this.list(p, LIST, h);
                 p.shift(LIST, 0.);
-                this.detail(p, w - LIST, h);
+                this.detail(p, world, w - LIST, h);
                 p.pop();
             },
             |p, a| this.borrow_mut().title(p, a, w, time),
@@ -519,6 +561,180 @@ impl App {
                 self.play(Snd::Click);
             }
         }
+    }
+
+    /// The waypoints: click a diamond for its next colour, a name to change it.
+    fn spot_rows(&mut self, p: &mut Painter, rows: &mut Rows, world: &World, w: f32) {
+        let right = w - 12.;
+        if self.book.spots.is_empty() {
+            rows.start(p);
+            let lines = p.wrap("No waypoints in this world yet. Stand somewhere worth finding again, then mark it.", w - 24.);
+            for (n, line) in lines.iter().enumerate() {
+                p.text(line, 12., n as f32 * 10., SNOW, 0.85);
+            }
+            rows.end(p, lines.len() as f32 * 10. + 4.);
+        }
+        for n in 0..self.book.spots.len() {
+            let Some(spot) = self.book.spots.get(n).cloned() else { break };
+            let sid = nth(id("spot"), spot.id);
+            let naming = self.naming.as_ref().filter(|e| e.0 == spot.id).map(|e| e.1.clone());
+            rows.start(p);
+            let over = p.ptr.active == 0 && p.inside(8., -2., w - 16., 16.);
+            if over {
+                self.spot_hover = Some(spot.id);
+            }
+            let e = p.m.ease(part(sid, "h"), f32::from(u8::from(over && naming.is_none())), 26.);
+            let pop = p.m.spring_from(part(sid, "pop"), 1., 5., 0.6, 0.);
+            p.shift(0., (1. - pop) * -5.);
+            p.plate(8., -2., w - 16., 16., DUSK, e * 0.8);
+            let z = p.zone(part(sid, "gem"), 8., -2., 15., 16.);
+            let g = p.m.spring(part(sid, "gem-h"), f32::from(u8::from(z.hover)), 8., 0.4);
+            gem(p, 16., 6. - g * 1.5, INKS[usize::from(spot.ink) % INKS.len()], 1., e);
+            if z.hit {
+                self.change_book(|b| b.spots[n].ink = (spot.ink + 1) % INKS.len() as u8);
+                self.play(Snd::Click);
+                p.m.kick(part(sid, "gem-h"), -16.);
+            }
+            if let Some(name) = naming {
+                let z = p.zone(part(sid, "field"), 22., -2., w - 30., 16.);
+                self.kept |= z.hit;
+                p.plate(22., -2., w - 30., 16., INK, 1.);
+                p.text(&name, 26., 2., SNOW, 1.);
+                let caret = if p.m.now * 1.8 % 2. < 1.2 || self.typed < 0.4 { 1. } else { 0. };
+                let cx = p.m.spring(part(sid, "caret"), if name.is_empty() { 0. } else { p.width(&name) + 1. }, 12., 0.9);
+                p.fill(26. + cx, 1., 1., 9., AMBER, caret);
+                if name.is_empty() {
+                    p.text(&spot.name, 29., 2., ASH, 0.6);
+                }
+            } else {
+                let cut = right - 48.;
+                let z = p.zone(part(sid, "name"), 23., -2., cut - 23., 16.);
+                let u = p.m.ease(part(sid, "name-h"), f32::from(u8::from(z.hover)), 26.);
+                p.clip(23., -3., cut - 23., 18., |p| {
+                    p.text(&spot.name, 26., 2., SNOW, 1.);
+                    p.fill(26., 11., p.width(&spot.name) * u, 1., LINE, 1.);
+                });
+                if z.hit {
+                    self.finish_naming();
+                    (self.naming, self.kept, self.typed) = (Some((spot.id, spot.name.clone())), true, 0.);
+                    self.play(Snd::Click);
+                }
+                let far = spot.at.distance(world.eye, &world.dimension).map_or_else(|| dimension_name(&spot.at.dimension), |d| if d < 2.5 { "Here".into() } else { metres(d) });
+                p.text(&far, right - 4. - p.width(&far), 2., ASH, 1. - e);
+                let z = p.zone(part(sid, "remove"), cut, -2., 48., 16.);
+                let k = p.m.ease(part(sid, "remove-h"), f32::from(u8::from(z.hover)), 26.);
+                p.text("Remove", right - 4. - p.width("Remove"), 2., mix(ASH, EMBER, k), e);
+                if z.hit {
+                    self.change_book(|b| _ = b.spots.remove(n));
+                    self.play(Snd::Off);
+                }
+            }
+            p.pop();
+            rows.end(p, 16.);
+        }
+        rows.start(p);
+        if self.button(p, id("mark"), 12., 4., "Mark this spot", true, Look { fill: true, ..Look::default() }).1 {
+            self.want_mark = true;
+        }
+        rows.end(p, 26.);
+        self.at_rows(p, rows, w);
+    }
+    /// One coordinate box. Clicking it puts the caret there.
+    fn xyz_field(&mut self, p: &mut Painter, k: usize, x: f32, w: f32, hint: bool) {
+        let fid = nth(id("coords"), k);
+        let z = p.zone(fid, x, 0., w, 16.);
+        let focus = self.xyz_at == Some(k);
+        let h = p.m.ease(part(fid, "h"), f32::from(u8::from(z.hover || focus)), 24.);
+        let bad = self.xyz_bad(k);
+        p.plate(x, 0., w, 16., INK, 1.);
+        let edge = if bad { EMBER } else { mix(LINE, AMBER, f32::from(u8::from(focus)) * h) };
+        p.outline(x, 0., w, 16., edge, if focus { 1. } else { 0.55 + 0.45 * h });
+        let text = self.xyz[k].clone();
+        p.clip(x + 2., -2., w - 4., 20., |p| {
+            if text.is_empty() {
+                if hint {
+                    p.text(["X", "Y", "Z"][k], x + 4., 4., ASH, 0.55);
+                }
+            } else {
+                p.text(&text, x + 4., 4., if bad { EMBER } else { SNOW }, 1.);
+            }
+            if focus {
+                let blink = if p.m.now * 1.8 % 2. < 1.2 || self.typed < 0.4 { 1. } else { 0. };
+                p.fill(x + 5. + p.width(&text), 3., 1., 10., AMBER, blink);
+            }
+        });
+        if z.hit {
+            self.xyz_at = Some(k);
+            self.typed = 0.;
+            self.play(Snd::Click);
+        }
+    }
+    fn paste_button(&mut self, p: &mut Painter, x: f32, w: f32) {
+        let pid = id("paste");
+        let z = p.zone(pid, x, 0., w, 16.);
+        let h = p.m.ease(part(pid, "h"), f32::from(u8::from(z.hover)), 24.);
+        p.plate(x, 1., w, 15., mix(DUSK, LINE, h), 1.);
+        p.text("Paste", x + (w - p.width("Paste")) / 2., 4. + f32::from(u8::from(z.held)), mix(ASH, SNOW, h), 1.);
+        if z.hit {
+            let clip = self.clip.clone();
+            if self.paste(clip.as_deref()) { self.play(Snd::Click); } else { self.play(Snd::Off); }
+        }
+    }
+    /// A new waypoint where the numbers say: three boxes, Paste, and Add waypoint.
+    fn at_rows(&mut self, p: &mut Painter, rows: &mut Rows, w: f32) {
+        let inner = w - 24.;
+        let widths = [p.width("000000000") + 8., p.width("000000") + 8., p.width("000000000") + 8.];
+        let paste_w = p.width("Paste") + 10.;
+        let wide = widths.iter().sum::<f32>() + 4. + paste_w <= inner;
+        if wide {
+            rows.start(p);
+            let mut x = 12.;
+            for (k, width) in widths.into_iter().enumerate() {
+                self.xyz_field(p, k, x, width, true);
+                x += width + 2.;
+            }
+            self.paste_button(p, x + 2., paste_w);
+            rows.end(p, 18.);
+            rows.start(p);
+            if self.button(p, id("addat"), 12., 4., "Add waypoint", self.xyz_value().is_some(), Look { fill: true, ..Look::default() }).1 {
+                self.want_add = true;
+            }
+            rows.end(p, 26.);
+        } else {
+            for k in 0..3 {
+                rows.start(p);
+                p.text(["X", "Y", "Z"][k], 12., 4., ASH, 1.);
+                self.xyz_field(p, k, 22., inner - 10., false);
+                rows.end(p, 18.);
+            }
+            rows.start(p);
+            self.paste_button(p, 12., paste_w);
+            if self.button(p, id("addat"), 16. + paste_w, 4., "Add waypoint", self.xyz_value().is_some(), Look { fill: true, ..Look::default() }).1 {
+                self.want_add = true;
+            }
+            rows.end(p, 26.);
+        }
+    }
+    fn death_rows(&mut self, p: &mut Painter, rows: &mut Rows, world: &World, w: f32) {
+        rows.start(p);
+        let found = self.death(world).cloned();
+        let Some(at) = found else {
+            p.text("Nothing to go back for.", 12., 0., SNOW, 0.85);
+            rows.end(p, 15.);
+            return;
+        };
+        let [x, y, z] = at.pos;
+        let far = at.distance(world.eye, &world.dimension).map_or_else(|| format!("in the {}", dimension_name(&at.dimension)), |d| format!("{} away", metres(d)));
+        p.bits(12., 1., SKULL, EMBER, 1.);
+        p.text(&format!("{x} {y} {z}"), 24., 0., SNOW, 1.);
+        p.text(&far, w - 12. - p.width(&far), 0., ASH, 1.);
+        rows.end(p, 13.);
+        rows.start(p);
+        if self.button(p, id("forget"), 12., 0., "Remove the mark", true, Look { plain: true, ..Look::default() }).1 {
+            self.change_book(|b| b.settled = Some(at));
+            self.play(Snd::Off);
+        }
+        rows.end(p, 23.);
     }
 
     // ---- First run -----------------------------------------------------------------
@@ -583,6 +799,95 @@ impl App {
         );
     }
 
+    // ---- In the world ------------------------------------------------------------------
+    /// Waypoints and the last death, far ones first so near ones stay on top.
+    pub(super) fn markers(&mut self, p: &mut Painter, world: &World) {
+        let mut all: Vec<(f64, Id, At, String, u32, bool, bool)> = Vec::new();
+        for s in &self.book.spots {
+            if let Some(d) = s.at.distance(world.eye, &world.dimension) {
+                let point = self.spot_hover == Some(s.id) || self.row_hover == Some(SPOTS);
+                all.push((d, nth(id("marker"), s.id), s.at.clone(), s.name.clone(), INKS[usize::from(s.ink) % INKS.len()], false, point));
+            }
+        }
+        if let Some((d, at)) = self.death(world).and_then(|at| Some((at.distance(world.eye, &world.dimension)?, at.clone()))) {
+            all.push((d, id("grave"), at, "You died here".into(), EMBER, true, self.row_hover == Some(DEATH) || self.sel == DEATH && self.open));
+        }
+        all.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let middle = [p.w / 2., p.h / 2.];
+        // With the menu open you look with the mouse, as long as it is not on something.
+        let look = if self.open || self.card { if p.ptr.idle() { p.ptr.at } else { AWAY } } else { middle };
+        let place = |p: &Painter, at: &At| {
+            let [x, y, z] = at.pos.map(f64::from);
+            p.project([x + 0.5, y + 1.3, z + 0.5])
+        };
+        // Only the one you look at opens, so names never cover each other.
+        let off = |q: [f32; 2]| (look[0] - q[0]).hypot(look[1] - q[1]);
+        let seen = all.iter().filter(|m| self.shown(if m.5 { DEATH } else { SPOTS }) && m.0 > 2.);
+        let aim = seen.filter_map(|m| Some((off(place(p, &m.2)?), m.1))).filter(|m| m.0 < 24.).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1);
+        for (d, mid, at, name, c, grave, point) in all {
+            let on = self.shown(if grave { DEATH } else { SPOTS });
+            let v = p.m.spring_from(part(mid, "v"), f32::from(u8::from(on)), 4.5, 0.6, 0.);
+            let Some([x, y]) = place(p, &at) else { continue };
+            // Fades away as you arrive, so it never covers what you came for.
+            let a = v.clamp(0., 1.) * ((d - 1.5) / 3.).clamp(0., 1.) as f32;
+            if a < 0.02 || x < -200. || x > p.w + 8. || y < -20. || y > p.h + 20. {
+                continue;
+            }
+            let want = point || self.doc.get(SPOTS, "names") == 1 || aim == Some(mid);
+            let u = p.m.spring(part(mid, "u"), f32::from(u8::from(want)), 5.5, 0.75);
+            let hop = p.m.spring(part(mid, "hop"), if point { 3. } else { 0. }, 5., 0.4);
+            let far = metres(d);
+            let (nw, fw) = (p.width(&name), p.width(&far));
+            let w = nw + fw + 25.;
+            p.push(x, y - (1. - v) * 26. - hop, 1., a);
+            if u > 0.03 {
+                p.clip(-7., -8., 7. + w * u.clamp(0., 1.), 16., |p| {
+                    p.plate(-6., -7., w, 14., NIGHT, 0.82);
+                    p.text(&name, 8., -3.5, SNOW, u);
+                    p.text(&far, 13. + nw, -3.5, ASH, u);
+                });
+            }
+            if grave {
+                p.bits(-2.5, -2., SKULL, INK, 0.6);
+                p.bits(-3.5, -3., SKULL, c, 1.);
+            } else {
+                gem(p, 0., 0., c, 1., u);
+            }
+            p.pop();
+        }
+    }
+    /// Saturation, as a thin bar over the food the game draws.
+    pub(super) fn hunger(&mut self, p: &mut Painter, world: &World) {
+        let Some(food) = world.food else { return };
+        let shown = if self.shown(HUNGER) { 1. } else if self.row_hover == Some(HUNGER) { 0.55 } else { 0. };
+        let v = p.m.spring_from(id("hunger"), shown, 5., 0.8, 0.);
+        let s = p.m.spring(id("hunger-s"), food.saturation.clamp(0., 20.), 3., 1.);
+        if v < 0.02 {
+            return;
+        }
+        let a = v.clamp(0., 1.);
+        let (right, y) = (p.w / 2. + 91., p.h - 41.);
+        let bar = |s: f32| 81. * s / 20. * a;
+        p.fill(right - 81., y, 81., 1., INK, 0.5 * a);
+        let gain = food.gain.filter(|_| self.doc.is(HUNGER, "preview"));
+        let pulse = 0.35 + 0.35 * (p.m.now * 5.).sin();
+        if let Some((level, saturation)) = gain {
+            p.fill(right - bar(saturation), y, bar(saturation), 1., AMBER, pulse * a);
+            for i in 0..10 {
+                let (have, will) = ((food.level - i * 2).clamp(0, 2), (level - i * 2).clamp(0, 2));
+                if will > have {
+                    let icon = if will == 2 { "gui/sprites/hud/food_full" } else { "gui/sprites/hud/food_half" };
+                    p.texture(icon, 9, right - 9. - i as f32 * 8., p.h - 39., 9., pulse * a, 0xFF_FFFF);
+                }
+            }
+        }
+        p.fill(right - bar(s), y, bar(s), 1., AMBER, a);
+        if self.row_hover == Some(HUNGER) || self.open && self.sel == HUNGER {
+            let c = if self.sel == HUNGER { AMBER } else { SNOW };
+            corners(p, [right - 84., p.h - 44., 87., 17.], c, a);
+        }
+    }
+
     // ---- On screen --------------------------------------------------------------------
     /// Draws what an element says, or only measures it.
     fn content(&self, p: &mut Painter, world: &World, i: usize, c: u32, dry: bool) -> [f32; 2] {
@@ -632,6 +937,127 @@ impl App {
                 }
                 [w, 8.]
             }
+            COMPASS => {
+                const W: f32 = 172.;
+                const SEEN: f32 = 80.;
+                let marks = d.is(COMPASS, "marks");
+                if !dry {
+                    // Where a direction is on the strip, and how clear: it fades toward the ends.
+                    let spot = |way: f32| {
+                        let off = (way - world.yaw + 180.).rem_euclid(360.) - 180.;
+                        (W / 2. + off / SEEN * (W / 2. - 4.), 1. - (off.abs() / SEEN).powi(3))
+                    };
+                    for n in 0..24 {
+                        let (x, a) = spot(n as f32 * 15.);
+                        if a <= 0. {
+                            continue;
+                        }
+                        match n {
+                            0 | 6 | 12 | 18 => {
+                                let t = ["S", "W", "N", "E"][n / 6];
+                                p.text_sh(t, x - p.width(t) / 2., 0., c, a);
+                            }
+                            3 | 9 | 15 | 21 => {
+                                let t = ["SW", "NW", "NE", "SE"][n / 6];
+                                p.text_sh(t, x - p.width(t) / 2., 0., ASH, a * 0.8);
+                            }
+                            _ => p.fill(x - 0.5, 2., 1., 4., ASH, a * 0.5),
+                        }
+                    }
+                    p.fill(W / 2. - 0.5, 9., 1., if marks { 7. } else { 2. }, AMBER, 1.);
+                    let way = |at: &At| {
+                        let (x, z) = (f64::from(at.pos[0]) + 0.5 - world.eye[0], f64::from(at.pos[2]) + 0.5 - world.eye[2]);
+                        ((-x).atan2(z).to_degrees() as f32, x.hypot(z))
+                    };
+                    let here = |at: &At| at.dimension == world.dimension;
+                    if marks && self.shown(SPOTS) {
+                        let mut near: Vec<_> = self.book.spots.iter().filter(|s| here(&s.at)).map(|s| (way(&s.at), s.ink)).filter(|s| s.0.1 > 2.).collect();
+                        near.sort_by(|a, b| b.0.1.total_cmp(&a.0.1));
+                        for ((way, _), ink) in near {
+                            let (x, a) = spot(way);
+                            if a > 0. {
+                                gem(p, x, 13., INKS[usize::from(ink) % INKS.len()], a, 0.);
+                            }
+                        }
+                    }
+                    // The way back to your things stays in view, at the end you should turn to.
+                    if marks && self.shown(DEATH) && let Some(at) = self.death(world).filter(|at| here(at)) {
+                        let (x, a) = spot(way(at).0);
+                        p.bits(x.clamp(4., W - 4.) - 3.5, 10., SKULL, EMBER, a.max(0.6));
+                    }
+                }
+                [W, if marks { 17. } else { 11. }]
+            }
+            SUPPLIES => {
+                // Nothing to count yet: show what it would look like.
+                let sample = world.supplies.is_empty() && !d.is(SUPPLIES, "free");
+                let mut rows: Vec<(Option<usize>, &str, String, u32)> = Vec::new();
+                for s in &world.supplies {
+                    rows.push((Some(s.item), "", s.count.to_string(), if s.count == 0 { EMBER } else { c }));
+                }
+                if sample {
+                    rows.extend([(None, "item/arrow", "64".into(), c), (None, "block/torch", "32".into(), c)]);
+                }
+                if d.is(SUPPLIES, "free") {
+                    let (text, c) = if world.free == 0 { ("Full".to_owned(), EMBER) } else { (format!("{} free", world.free), c) };
+                    rows.push((None, "item/bundle", text, c));
+                }
+                let mut w = 0_f32;
+                for (n, (item, icon, text, c)) in rows.iter().enumerate() {
+                    let y = n as f32 * 17.;
+                    w = w.max(21. + p.width(text));
+                    if !dry {
+                        match item {
+                            Some(item) => p.item(*item, 0., y, 16.),
+                            None => p.icon(icon, 0., y, 1.),
+                        }
+                        say(p, text, 21., y + 4., *c, 1.);
+                    }
+                }
+                [w, rows.len() as f32 * 17. - 1.]
+            }
+            PICKS => {
+                let names = d.is(PICKS, "names");
+                let stay = f32::from(d.get(PICKS, "stay"));
+                let last = self.feed.iter().all(|f| f.age >= stay);
+                // Icon, name, count, how much of the line is there, and how far the count hops.
+                let mut rows: Vec<(Result<usize, &str>, &str, u32, f32, f32)> = Vec::new();
+                for f in &self.feed {
+                    // The last ones fold away with the whole list.
+                    let v = out_cubic(f.age / 0.18) * if last { 1. } else { 1. - out_cubic((f.age - stay) / 0.3) };
+                    rows.push((Ok(f.item), &f.name, f.count, if p.m.reduced { 1. } else { v }, if p.m.reduced { 0. } else { 1. - out_cubic(f.bump / 0.25) }));
+                }
+                if rows.is_empty() {
+                    rows.extend([(Err("block/oak_log"), "Oak Log", 3, 1., 0.), (Err("block/cobblestone"), "Cobblestone", 12, 1., 0.)]);
+                }
+                let (mut w, mut y) = (0_f32, 0.);
+                for (item, name, count, v, hop) in rows {
+                    let count = format!("+{count}");
+                    let tw = p.width(&count);
+                    w = w.max(21. + tw + if names { 5. + p.width(name) } else { 0. });
+                    if !dry {
+                        p.push((1. - v) * -12., y, 1., v);
+                        match item {
+                            // Items cannot fade, so they come once the line is nearly there.
+                            Ok(n) if v > 0.6 => p.item(n, 0., -hop * 2., 16.),
+                            Ok(_) => {}
+                            Err(icon) => p.icon(icon, 0., 0., 1.),
+                        }
+                        say(p, &count, 21., 4. - hop * 2., mix(c, AMBER, hop), 1.);
+                        if names {
+                            say(p, name, 26. + tw, 4., ASH, 1.);
+                        }
+                        p.pop();
+                    }
+                    y += 17. * v;
+                }
+                if dry {
+                    w = p.m.ease(id("picks-w"), w, 22.);
+                } else {
+                    w = p.m.peek(id("picks-w")).unwrap_or(w);
+                }
+                [w, (y - 1.).max(0.)]
+            }
             SPEED => {
                 let mut w = say(p, &world.fps.to_string(), 0., 0., c, 1.);
                 w = say(p, "fps", w + 4., 0., ASH, 1.);
@@ -662,6 +1088,7 @@ impl App {
                 }
                 [w, rows.len() as f32 * 17. - 1.]
             }
+            KEYSTROKES | ATTACK | PACE | LIGHT_LEVEL | USE => crate::hud::content(i, p, world, d, c, dry),
             _ => {
                 let sample = [Effect { name: "Speed II".into(), icon: Some("mob_effect/speed".into()), ticks: 1880 }, Effect { name: "Fire Resistance".into(), icon: Some("mob_effect/fire_resistance".into()), ticks: 4200 }];
                 let rows = if world.effects.is_empty() { &sample[..] } else { &world.effects[..] };
@@ -683,16 +1110,19 @@ impl App {
             }
         }
     }
+    /// What the game itself draws there: effect icons in the top right corner, boss bars at the top.
+    fn taken(anchor: [f32; 2], world: &World) -> f32 {
+        if anchor == [1., 0.] { world.icons } else if anchor == [0.5, 0.] { world.bars } else { 0. }
+    }
     /// Elements hanging on the same corner keep 2 pixels apart, however tall they get. Sizes are last frame's.
-    pub(super) fn stack(&self, icons: f32) -> [f32; ELEMENTS] {
+    pub(super) fn stack(&self, world: &World) -> [f32; ELEMENTS] {
         let place = &self.doc.place;
         let mut order: Vec<usize> = (0..ELEMENTS).filter(|&i| self.rects[i].is_some() && self.drag != Some(i) && place[i].anchor[1] != 0.5).collect();
         order.sort_by(|&a, &b| place[a].offset[1].total_cmp(&place[b].offset[1]));
         let (mut push, mut placed) = ([0.; ELEMENTS], Vec::<([f32; 2], [f32; 4])>::new());
         for i in order {
             let (Place { anchor, offset: [x, y] }, Some([_, _, w, h])) = (place[i], self.rects[i]) else { continue };
-            // The game's own effect icons sit in the top right corner.
-            let mut at = y + if anchor == [1., 0.] { icons } else { 0. };
+            let mut at = y + Self::taken(anchor, world);
             for &(a, [px, py, pw, ph]) in &placed {
                 if a == anchor && x < px + pw && px < x + w && at < py + ph + 2. && py < at + h {
                     at = py + ph + 2.;
@@ -714,8 +1144,16 @@ impl App {
         let says = match i {
             GEAR => !world.gear.is_empty(),
             EFFECTS => !world.effects.is_empty(),
+            SUPPLIES => !world.supplies.is_empty() || d.is(SUPPLIES, "free"),
+            PICKS => self.feed.iter().any(|f| f.age < f32::from(d.get(PICKS, "stay"))),
+            ATTACK => world.attack < 0.999 || !d.is(ATTACK, "hide"),
+            USE => world.item_use.is_some(),
+            LIGHT_LEVEL => world.light.is_some(),
             _ => true,
         };
+        // Folding away with nothing left to say: the plate stays as it was, without its sample.
+        let hovered = self.open && self.row_hover == Some(i);
+        let blank = !says && !arranging && (i != PICKS || self.feed.is_empty()) && !hovered;
         let on = self.shown(i) && (says || arranging);
         let v = p.m.spring_from(part(eid, "v"), f32::from(u8::from(on)), 4.6, 0.78, 0.);
         let ghost = p.m.ease(part(eid, "ghost"), f32::from(u8::from(!on && self.open && self.row_hover == Some(i))), 18.);
@@ -723,7 +1161,10 @@ impl App {
             self.rects[i] = None;
             return;
         }
-        let [cw, ch] = self.content(p, world, i, c, true);
+        if !blank {
+            self.size[i] = self.content(p, world, i, c, true);
+        }
+        let [cw, ch] = self.size[i];
         let (pw, ph) = (cw + pad * 2., ch + pad * 2.);
         let (w, h) = (pw * scale, ph * scale);
         let Place { anchor: [ax, ay], offset: [ox, oy] } = d.place[i];
@@ -763,7 +1204,9 @@ impl App {
         }
         if z.up {
             if self.drag.take().is_some() {
-                self.drop_at(p, i, [tx, ty - if tx + w / 2. > p.w * 2. / 3. && ty + h / 2. < p.h / 3. { world.icons } else { 0. }], [w, h]);
+                let third = |v: f32, full: f32| if v < full / 3. { 0. } else if v > full * 2. / 3. { 1. } else { 0.5 };
+                let anchor = [third(tx + w / 2., p.w), third(ty + h / 2., p.h)];
+                self.drop_at(p, i, [tx, ty - Self::taken(anchor, world)], [w, h]);
             } else {
                 self.query.clear();
                 self.play(Snd::Click);
@@ -781,7 +1224,9 @@ impl App {
                 p.plate(0., 0., pw, ph, NIGHT, 0.78);
             }
             p.shift(pad, pad);
-            this.content(p, world, i, c, false);
+            if !blank {
+                this.content(p, world, i, c, false);
+            }
             p.pop();
             p.pop();
         };
@@ -842,7 +1287,7 @@ impl App {
         self.doc.place[i] = place;
         self.doc.moved = true;
         self.before.moved = true;
-        self.remember(self.before);
+        self.remember(self.before, self.book.clone());
         self.guide = [None; 2];
         self.play(Snd::Drop);
     }

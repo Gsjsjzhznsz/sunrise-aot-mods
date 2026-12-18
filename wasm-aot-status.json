@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-18T17:37:47.497722+00:00",
+  "updated_at": "2026-12-18T23:20:36.020810+00:00",
   "engine_commit": "8be3979f6c5c",
   "mods": {
     "accelerated-decay": {
@@ -334,9 +334,9 @@
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
-      "source_sha256": "c7944bb8f56141bc92fab19ef2ab5d2428af0032885d8c1595a8bfe4b8b99f61",
+      "source_sha256": "4195b629c3d2700e9e159f184559e4d57e5c280558011c773d006937f611574a",
       "error": "error: ./Cargo.toml: TOML parse error at line 11, column 2",
-      "built_at": "2026-12-18T17:37:44.578615+00:00"
+      "built_at": "2026-12-18T23:20:36.020382+00:00"
     },
     "deepbore-quarry": {
       "site": "sunrise",

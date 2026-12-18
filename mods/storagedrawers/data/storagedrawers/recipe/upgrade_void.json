@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "x": "minecraft:obsidian",
+    "y": "minecraft:stick",
+    "z": "storagedrawers:upgrade_template"
+  },
+  "pattern": [
+    "yyy",
+    "xzx",
+    "yyy"
+  ],
+  "result": {
+    "id": "storagedrawers:upgrade_void"
+  }
+}

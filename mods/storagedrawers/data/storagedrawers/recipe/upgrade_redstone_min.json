@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "x": "minecraft:redstone",
+    "y": "minecraft:stick",
+    "z": "storagedrawers:upgrade_template"
+  },
+  "pattern": [
+    "yyy",
+    "yzy",
+    "xxx"
+  ],
+  "result": {
+    "id": "storagedrawers:upgrade_redstone_min"
+  }
+}

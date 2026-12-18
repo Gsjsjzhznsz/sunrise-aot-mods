@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "x": "minecraft:slime_ball",
+    "y": "minecraft:paper"
+  },
+  "pattern": [
+    " x ",
+    "yyy"
+  ],
+  "result": {
+    "id": "storagedrawers:tape"
+  }
+}

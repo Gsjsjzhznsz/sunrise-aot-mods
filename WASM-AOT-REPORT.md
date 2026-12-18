@@ -1,6 +1,6 @@
 # Sunrise 26.3 WASM AOT 构建报告
 
-- 更新时间：`2026-12-18T17:37:47.498100+00:00`
+- 更新时间：`2026-12-18T23:20:36.021241+00:00`
 - Sunrise 引擎提交：`8be3979f6c5c`
 - Release：`https://github.com/Gsjsjzhznsz/sunrise-aot-mods/releases/tag/wasm-aot-latest`
 - 成功编译：**0** 个 | 失败/跳过：**138** 个

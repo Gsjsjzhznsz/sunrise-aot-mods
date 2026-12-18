@@ -1,0 +1,116 @@
+{
+  "template": "minecraft:oak_planks",
+  "properties": {
+    "hardness": 5,
+    "explosion_resistance": 5,
+    "sounds": "minecraft:oak_planks",
+    "occludes": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east",
+        "up",
+        "down"
+      ]
+    },
+    "rotation": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    "upgrade": {
+      "type": "enum",
+      "values": [
+        "none",
+        "iron",
+        "gold",
+        "obsidian",
+        "diamond",
+        "emerald",
+        "ruby",
+        "tanzanite"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "rotation": "0",
+    "upgrade": "none"
+  },
+  "shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "north": [
+        [
+          0,
+          0,
+          0.5,
+          1,
+          1,
+          1
+        ]
+      ],
+      "south": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          0.5
+        ]
+      ],
+      "west": [
+        [
+          0.5,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "east": [
+        [
+          0,
+          0,
+          0,
+          0.5,
+          1,
+          1
+        ]
+      ],
+      "up": [
+        [
+          0,
+          0,
+          0,
+          1,
+          0.5,
+          1
+        ]
+      ],
+      "down": [
+        [
+          0,
+          0.5,
+          0,
+          1,
+          1,
+          1
+        ]
+      ]
+    }
+  }
+}

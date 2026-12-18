@@ -1,0 +1,10 @@
+{
+  "parent": "storagedrawers:block/drawer_template_full",
+  "textures": {
+    "front": "storagedrawers:block/drawers_comp_front_0_ind1",
+    "trim": "storagedrawers:block/drawers_comp_trim",
+    "ud": "storagedrawers:block/drawers_comp_side",
+    "we": "storagedrawers:block/drawers_comp_side_2",
+    "s": "storagedrawers:block/drawers_comp_side_2"
+  }
+}

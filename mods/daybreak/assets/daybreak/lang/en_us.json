@@ -1,1 +1,7 @@
-{ "daybreak.key.menu": "Open Daybreak" }
+{
+  "daybreak.key.menu": "Open Daybreak",
+  "daybreak.key.mark": "Mark this spot",
+  "daybreak.key.zoom": "Zoom",
+  "daybreak.key.bright": "Fullbright",
+  "daybreak.key.light": "Safe light"
+}

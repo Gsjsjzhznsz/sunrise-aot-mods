@@ -1,0 +1,9 @@
+{
+  "parent": "storagedrawers:block/drawer_overlay_template_half",
+  "textures": {
+    "ov_s": "storagedrawers:block/overlay_gold",
+    "ov_trim": "storagedrawers:block/overlay_gold_trim",
+    "ov_ud": "storagedrawers:block/overlay_gold_h",
+    "ov_we": "storagedrawers:block/overlay_gold_v"
+  }
+}

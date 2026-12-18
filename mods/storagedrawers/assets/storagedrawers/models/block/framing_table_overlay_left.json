@@ -1,0 +1,33 @@
+{
+  "parent": "minecraft:block/block",
+  "render_type": "minecraft:translucent",
+  "textures": {
+    "ov": "storagedrawers:block/overlay/shading_worktable_left",
+    "particle": "storagedrawers:block/base/base_oak"
+  },
+  "elements": [
+    {
+      "from": [
+        1,
+        16.01,
+        1
+      ],
+      "to": [
+        16,
+        16.01,
+        15
+      ],
+      "faces": {
+        "up": {
+          "uv": [
+            1,
+            1,
+            16,
+            15
+          ],
+          "texture": "#ov"
+        }
+      }
+    }
+  ]
+}

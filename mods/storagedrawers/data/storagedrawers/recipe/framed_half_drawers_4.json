@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "x": "minecraft:stick",
+    "y": "minecraft:chest",
+    "z": "#minecraft:wooden_slabs"
+  },
+  "pattern": [
+    "yxy",
+    "xzx",
+    "yxy"
+  ],
+  "result": {
+    "count": 4,
+    "id": "storagedrawers:framed_half_drawers_4"
+  }
+}

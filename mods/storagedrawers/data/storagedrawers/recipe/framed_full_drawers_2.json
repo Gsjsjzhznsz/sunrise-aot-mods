@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "x": "minecraft:stick",
+    "y": "minecraft:chest",
+    "z": "#minecraft:planks"
+  },
+  "pattern": [
+    "xyx",
+    "xzx",
+    "xyx"
+  ],
+  "result": {
+    "count": 2,
+    "id": "storagedrawers:framed_full_drawers_2"
+  }
+}

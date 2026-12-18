@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:oak_planks",
+  "properties": {
+    "hardness": 5,
+    "explosion_resistance": 5,
+    "sounds": "minecraft:oak_planks",
+    "render_shape": "ENTITYBLOCK_ANIMATED"
+  }
+}

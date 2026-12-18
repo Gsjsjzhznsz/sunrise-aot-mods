@@ -1,6 +1,6 @@
 id = "daybreak"
 name = "Daybreak"
-version = "0.1.0"
+version = "0.6.0"
 description = "What you need on screen, in one menu that is nice to use"
 authors = ["StripedSilver"]
 license = "MIT"
@@ -13,5 +13,15 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-sunrise = "94256510f74e6843754e0a93fd9e4da7e45b1056"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# Fullbright. The game has no hook for the lightmap's brightness, so this raises the brightness (its gamma option)
+# the renderer draws the world's lightmap with. Only on this screen: the option itself, the server and other players
+# never see it. Runs when a frame has just been drawn, so the raised brightness shows from the next one.
+[[native.mixin]]
+id = "fullbright"
+target = "sunrise_client_gameplay::game::native_hooks::render_frame_post::crate::game::ClientGame::finish_render_frame"
+kind = "HEAD"
+helper = "src/mixins/fullbright.rs"
+bindings = [{ name = "game", ty = "&mut crate::game::ClientGame<'_>", value = "&mut *self" }]

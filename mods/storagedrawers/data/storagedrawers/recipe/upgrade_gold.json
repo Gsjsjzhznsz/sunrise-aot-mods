@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "x": "minecraft:gold_ingot",
+    "y": "minecraft:stick",
+    "z": "storagedrawers:upgrade_template"
+  },
+  "pattern": [
+    "xyx",
+    "yzy",
+    "xyx"
+  ],
+  "result": {
+    "id": "storagedrawers:upgrade_gold"
+  }
+}

@@ -105,6 +105,12 @@ impl Motion {
         }
         s.x
     }
+    /// Puts a value at `x` at once, still, as if it had always been there.
+    pub fn jump(&mut self, id: Id, x: f32) {
+        let frame = self.frame;
+        let v = self.value(id, x);
+        (v.x, v.v, v.seen) = (x, 0., frame);
+    }
     pub fn kick(&mut self, id: Id, speed: f32) {
         if !self.reduced && let Some(s) = self.values.get_mut(&id) {
             s.v += speed;

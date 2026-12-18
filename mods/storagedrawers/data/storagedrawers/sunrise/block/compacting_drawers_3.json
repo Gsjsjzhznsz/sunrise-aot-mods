@@ -1,0 +1,72 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 5,
+    "explosion_resistance": 5,
+    "sounds": "minecraft:stone",
+    "requires_tool": true
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east",
+        "up",
+        "down"
+      ]
+    },
+    "rotation": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    "upgrade": {
+      "type": "enum",
+      "values": [
+        "none",
+        "iron",
+        "gold",
+        "obsidian",
+        "diamond",
+        "emerald",
+        "ruby",
+        "tanzanite"
+      ]
+    },
+    "front": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2"
+      ]
+    },
+    "ind": {
+      "type": "enum",
+      "values": [
+        "off",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "rotation": "0",
+    "upgrade": "none",
+    "front": "0",
+    "ind": "off"
+  }
+}

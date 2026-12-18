@@ -71,6 +71,17 @@ function img(id, x, y, w, h, a = 1, src) {
   src ? ctx.drawImage(IMG[id], ...src, x0, y0, x1 - x0, y1 - y0) : ctx.drawImage(IMG[id], x0, y0, x1 - x0, y1 - y0);
 }
 
+// Mockup-only asset preparation. The game does both itself: a texture drawn with a tint colour
+// (Canvas::texture's argb), and the menu blur behind a screen. Nothing here draws to the screen.
+function tinted(id, src, color) {
+  const im = IMG[src], c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d');
+  g.drawImage(im, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = hex(color); g.fillRect(0, 0, c.width, c.height); IMG[id] = c;
+}
+function blurred(id, src, r) {
+  const im = IMG[src], c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d');
+  g.filter = `blur(${r}px)`; g.drawImage(im, -r * 2, -r * 2, c.width + r * 4, c.height + r * 4); IMG[id] = c;
+}
+
 // Motion. Two tools only: springs for things that move, eases for things that tint.
 let dt = 0, now = 0, tick = 0, reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SP = new Map();

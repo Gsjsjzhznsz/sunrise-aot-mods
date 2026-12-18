@@ -1,0 +1,48 @@
+{
+  "template": "minecraft:oak_planks",
+  "properties": {
+    "hardness": 5,
+    "explosion_resistance": 5,
+    "sounds": "minecraft:oak_planks"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east",
+        "up",
+        "down"
+      ]
+    },
+    "rotation": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    "upgrade": {
+      "type": "enum",
+      "values": [
+        "none",
+        "iron",
+        "gold",
+        "obsidian",
+        "diamond",
+        "emerald",
+        "ruby",
+        "tanzanite"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "rotation": "0",
+    "upgrade": "none"
+  }
+}
