@@ -243,7 +243,7 @@ def main() -> int:
 
     if candidates_for_update:
         from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=8) as ex:
+        with ThreadPoolExecutor(max_workers=3) as ex:
             futs = [
                 (entry, ex.submit(needs_update, entry, rec, sunrise_by_id, horizon_by_id))
                 for entry, rec in candidates_for_update

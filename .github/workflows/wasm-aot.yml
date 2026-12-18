@@ -52,9 +52,11 @@ jobs:
         run: python3 tools/fetch_index.py
 
       - name: Sync new mods & fetch upstream updates
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python3 tools/fetch_mods.py --site sunrise --auto-sync --check-updates
-          python3 tools/fetch_mods.py --site horizon --auto-sync --check-updates
+          python3 tools/fetch_mods.py --site sunrise --auto-sync --check-updates --workers 2 || true
+          python3 tools/fetch_mods.py --site horizon --auto-sync --check-updates --workers 2 || true
 
       - name: Checkout Quartz Launcher & Sunrise engine submodule
         uses: actions/checkout@v4
