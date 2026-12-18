@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "north": "advanced_ae:block/hz/quantum_internal_11",
+    "south": "advanced_ae:block/hz/quantum_internal_7",
+    "east": "advanced_ae:block/hz/quantum_internal_7",
+    "west": "advanced_ae:block/hz/quantum_internal_11",
+    "up": "advanced_ae:block/hz/quantum_internal_6",
+    "down": "advanced_ae:block/hz/quantum_internal_5",
+    "particle": "advanced_ae:block/hz/quantum_internal_11"
+  }
+}

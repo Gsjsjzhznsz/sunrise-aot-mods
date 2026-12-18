@@ -1,30 +1,13 @@
 <p align="center">
-  <img src="icon.png" alt="Universal Viewer (Sunrise mod)" width="256">
+  <img src="icon.png" alt="Universal Viewer" width="256">
 </p>
 
-<h1 align="center">Universal Viewer (Sunrise mod)</h1>
+<h1 align="center">Universal Viewer</h1>
 
 <p align="center">
-  Lihat isi map, shulker box, dan bundle tanpa membukanya, untuk Sunrise (Minecraft Java 26.3 versi Rust).<br>
+  Lihat isi map, shulker box, dan bundle tanpa membukanya, untuk Horizon (Minecraft Java 26.3 versi Rust).<br>
   Sepenuhnya di sisi client, jadi jalan di server mana pun, termasuk server vanilla.
 </p>
-
-## Preview
-
-<table>
-  <tr>
-    <td width="50%"><img src="page/1.png" alt="Gambar map di slot dan tooltip"><br><sub>Gambar map di slot chest dan tooltip map, lengkap dengan ID, skala, dan status lock.</sub></td>
-    <td width="50%"><img src="page/5.png" alt="Tooltip map di menu server"><br><sub>Tooltip map di menu server; baris dari server, seperti harga, tetap tampil.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="page/2.png" alt="Isi bundle dengan Shift"><br><sub>Tahan Shift untuk melihat isi shulker box atau bundle sebagai grid.</sub></td>
-    <td width="50%"><img src="page/6.png" alt="Daftar isi dengan Alt"><br><sub>Tahan Alt untuk melihat isinya sebagai daftar, dari item yang paling banyak.</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="page/3.png" alt="Ingatan ender chest"><br><sub>Isi ender chest terakhir kali dibuka, dilihat dari item ender chest.</sub></td>
-    <td width="50%"><img src="page/4.png" alt="Kotak cari"><br><sub>Kotak cari: slot yang cocok diberi garis, sisanya digelapkan.</sub></td>
-  </tr>
-</table>
 
 ## Fitur
 
@@ -57,21 +40,29 @@
 
 ## Persyaratan
 
-- Sunrise launcher dengan Dev **814d486** (2 Desember 2026). Mod ini memakai mixin untuk membaca data map,
-  dan mixin terikat ke build game yang dituju, jadi Nightly lain butuh mod yang sudah dipindah ke build itu.
+- Horizon launcher **0.2.73** atau lebih baru
+- Instance di Nightly **f1bb66f** (22 November 2026). Mod ini memakai mixin untuk membaca data map, dan mixin terikat
+  ke build game yang dituju, jadi Nightly lain butuh mod yang sudah dipindah ke build itu.
 - Mod native dikompilasi di komputer kamu dan berjalan dengan hak akses yang sama seperti game, tanpa sandbox.
   Baca source-nya dulu kalau perlu.
 
 ## Pasang
 
-1. Taruh `universal_viewer.smod` di folder `sunrise-native-mods` instance kamu (di samping `options.txt`).
-2. Di launcher, pilih instance di Nightly yang sesuai, klik **Build**, dan setujui peringatan trust. Build pertama
-   bisa lama karena launcher mengunduh toolchain Rust, SDK, dan source engine untuk mixin.
+Universal Viewer sudah terdaftar di registry Horizon: cari **Universal Viewer** di daftar mod launcher atau di
+[playhorizon.dev/mods](https://playhorizon.dev/mods), pasang, lalu klik **Build**.
+
+Atau langsung dari GitHub:
+
+1. Di launcher, buka **Mods**, lalu bagian *Add a native mod from GitHub*.
+2. Tempel `https://github.com/Aiken1609/uni-viewer` dan klik **Add from GitHub**.
+3. Pilih instance di Nightly yang sesuai, klik **Build**, dan setujui peringatan trust. Build pertama bisa lama
+   karena launcher mengunduh toolchain Rust, SDK, dan source engine untuk mixin.
+4. Tunggu sampai **Installing the build** selesai, lalu mainkan instance itu dengan versi `native-...` hasil build.
 
 Alternatif lewat terminal:
 
 ```
-sunrise-launcher native-build . --instance "NamaInstance" --trust-native-code
+horizon-launcher native-build . --instance "NamaInstance" --trust-native-code
 ```
 
 ## Cara pakai
@@ -116,8 +107,8 @@ kiri maupun kanan sama-sama berlaku. Hint di tooltip ikut menampilkan tombol yan
 ## Untuk pengembang
 
 ```
-sunrise-mod.toml           manifest, pin build Sunrise, dan baris mixin
-Cargo.toml                 depends on sunrise-mod-api
+horizon-mod.toml           manifest, pin build Horizon, dan baris mixin
+Cargo.toml                 depends on horizon-mod-api
 src/lib.rs                 hook ke game, cache map, dan semua tampilan
 src/mixins/vanilla_map.rs  mixin yang menyalin paket map vanilla di client
 assets/universal_viewer/lang/  teks pengaturan (en_us, id_id)
@@ -128,11 +119,11 @@ Data map dibaca lewat mixin di `remote_map_item_data`, karena API mod belum bisa
 Sebagai cadangan, mod juga punya payload opsional untuk meminta gambar map ke server yang memasang mod ini.
 Server hanya menjawab untuk map yang bisa dilihat pemain itu (di inventory-nya atau di menu yang sedang dia buka,
 termasuk di dalam shulker atau bundle di sana), paling banyak 10 jawaban per detik per pemain.
-Manifest-nya memakai `side = "client"`: server Sunrise yang tidak memasang mod ini tetap menerima pemain yang
+Manifest-nya memakai `side = "client"`: server Horizon yang tidak memasang mod ini tetap menerima pemain yang
 memakainya, karena hanya mod `side = "both"` yang dicocokkan saat join. Bagian server di atas tetap jalan di
 singleplayer dan di server yang ikut memasang mod ini.
-Untuk pindah build, ganti `sunrise = "..."` di `sunrise-mod.toml` dengan commit Nightly tujuan (atau
-`cargo sunrise-mod update`), lalu pastikan target mixin masih ada di build itu.
+Untuk pindah build, ganti `horizon = "..."` di `horizon-mod.toml` dengan commit Nightly tujuan (atau
+`cargo horizon-mod update`), lalu pastikan target mixin masih ada di build itu.
 
 ## Lisensi
 

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "P": "ae2:pattern_provider",
+    "R": "minecraft:redstone",
+    "E": "minecraft:ender_pearl",
+    "L": "ae2:logic_processor"
+  },
+  "pattern": [
+    "PR",
+    "EL"
+  ],
+  "result": {
+    "id": "advanced_ae:small_adv_pattern_provider"
+  },
+  "show_notification": true
+}

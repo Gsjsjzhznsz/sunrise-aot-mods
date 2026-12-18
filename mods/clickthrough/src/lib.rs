@@ -1,4 +1,4 @@
-//! ClickThrough for Sunrise.
+//! ClickThrough as a sandboxed WebAssembly mod.
 //!
 //! Right-click a wall sign, wall hanging sign, or wall banner attached to a
 //! container to open the container, on either logical side: the server hook
@@ -12,13 +12,15 @@
 //! hit never counts as the destination hit), the player must be within
 //! vanilla reach and may use both blocks, the container must sit inside the
 //! world border, and a chest with a redstone conductor above it stays shut.
-//! The checks below do not cover every vanilla container restriction.
+//! Anything the mod cannot verify falls through to vanilla.
 //!
-//! Item frames and glow item frames are redirected only when Sunrise exposes
-//! the acting player's server context. Otherwise clicks retain vanilla behavior.
+//! Item frames are deliberately not redirected: the entity hook carries no
+//! player handle and the mod API exposes no way to resolve the clicking
+//! player's eye position on that path, so the destination ray the container
+//! requires cannot be built. Frame clicks keep vanilla behavior.
 use mod_api::{
-    self, BlockFace, ClipBlock, ClipFluid, EntityInteractEvent, Flow, GameMode, Hand, Hooks,
-    HostSide, InteractionResult, LevelRef, PlayerRef, RightClickBlockEvent, ServerHost, TriState,
+    self, BlockFace, ClipBlock, ClipFluid, Flow, GameMode, Hand, HostSide, Hooks, InteractionResult,
+    LevelRef, PlayerRef, RightClickBlockEvent, ServerHost, TriState,
 };
 
 /// Ray length for the validation rays: past any legitimate interaction, so
@@ -38,84 +40,8 @@ fn reach_for(game_mode: Option<GameMode>) -> f64 {
 #[derive(Default)]
 struct Mod;
 
-#[mod_api::sunrise_mod]
+#[mod_api::horizon_mod]
 impl Hooks for Mod {
-    fn entity_interact(
-        &self,
-        host: HostSide<'_>,
-        event: &mut EntityInteractEvent<'_>,
-    ) -> Option<InteractionResult> {
-        let HostSide::Server(host) = host else {
-            return None;
-        };
-        if event.hand != Hand::Main
-            || !matches!(
-                event.kind,
-                "minecraft:item_frame" | "minecraft:glow_item_frame"
-            )
-        {
-            return None;
-        }
-        let player = host.players().acting_player()?;
-        if !player_clear(host, player) {
-            return None;
-        }
-        let level = player.level(host)?;
-        let frame = host.entity(u32::try_from(event.entity).ok()?)?;
-        let eye = player.entity().eye_position(host)?;
-        let direction = player.entity().view_vector(host)?;
-        let reach = reach_for(player.game_mode(host));
-        let end = std::array::from_fn(|i| eye[i] + direction[i] * reach);
-        let hit = level
-            .ray_trace_entities(host, eye, end, 0.0, Some(player.entity()))?
-            .into_iter()
-            .next()?;
-        if hit.entity != frame {
-            return None;
-        }
-        let block_hit = level.clip(host, eye, hit.location, ClipBlock::Outline, ClipFluid::None)?;
-        if !block_hit.miss || block_hit.world_border || !within_reach(eye, hit.location, reach) {
-            return None;
-        }
-        let frame_pos = frame.position(host)?;
-        let (marker, container, face) = frame_support(frame_pos)?;
-        if !is_container_at(host, level, container) {
-            return None;
-        }
-        let border = level.world_border(host)?;
-        let [x, _, z] = block_center(container);
-        if !(border[0] <= x && x <= border[2] && border[1] <= z && z <= border[3]) {
-            return None;
-        }
-        let hit = level.clip(
-            host,
-            hit.location,
-            block_center(container),
-            ClipBlock::Outline,
-            ClipFluid::None,
-        )?;
-        if hit.miss
-            || hit.world_border
-            || hit.block != container
-            || !within_reach(eye, hit.location, reach)
-        {
-            return None;
-        }
-        if !may_use(host, player, marker, face, event.stack)
-            || !may_use(host, player, container, hit.face, event.stack)
-        {
-            return None;
-        }
-        if !container_unblocked(host, level, container) {
-            return None;
-        }
-        let entity = host.block_entity(level, container)?;
-        if player.open_menu(host, entity) != Ok(true) {
-            return None;
-        }
-        Some(InteractionResult::Success)
-    }
-
     fn right_click_block(&self, host: HostSide<'_>, event: &mut RightClickBlockEvent<'_>) -> Flow {
         let HostSide::Server(host) = host else {
             // Let the click through to the server; only the server redirects.
@@ -213,7 +139,7 @@ fn is_container_at(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> boo
 /// player is within vanilla reach of the destination, may use both blocks
 /// (held stack or empty hand alike), the container sits inside the world
 /// border, and a chest with a redstone conductor above it stays shut.
-/// The checks below do not cover every vanilla container restriction.
+/// Anything the mod cannot verify falls through to vanilla.
 #[allow(clippy::too_many_arguments)]
 fn destination_clear(
     host: &mut dyn ServerHost,
@@ -295,104 +221,17 @@ fn destination_clear(
             return false;
         }
     }
-    if !container_unblocked(host, level, container) {
+    // A chest with a redstone conductor above it stays shut. (A cat sitting
+    // on the chest cannot be seen through the mod API: no entity enumeration
+    // or sitting query exists, so that case falls through to vanilla, which
+    // also refuses it.)
+    if is_chest_at(host, level, container)
+        && level.is_redstone_conductor(host, [container[0], container[1] + 1, container[2]])
+            == Some(true)
+    {
         return false;
     }
     true
-}
-
-/// Derive the attachment block from the center of a vanilla item-frame box.
-fn frame_support(center: [f64; 3]) -> Option<([i32; 3], [i32; 3], BlockFace)> {
-    if center
-        .iter()
-        .any(|v| !v.is_finite() || *v < i32::MIN as f64 + 2.0 || *v > i32::MAX as f64 - 2.0)
-    {
-        return None;
-    }
-    let marker = center.map(|v| v.floor() as i32);
-    let frac = std::array::from_fn::<_, 3, _>(|i| center[i] - f64::from(marker[i]));
-    let mut normal = [0; 3];
-    for i in 0..3 {
-        if (frac[i] - 0.03125).abs() < 0.0001 {
-            normal[i] = 1;
-        } else if (frac[i] - 0.96875).abs() < 0.0001 {
-            normal[i] = -1;
-        } else if (frac[i] - 0.5).abs() > 0.0001 {
-            return None;
-        }
-    }
-    if normal.iter().filter(|&&v| v != 0).count() != 1 {
-        return None;
-    }
-    let container = std::array::from_fn(|i| marker[i] - normal[i]);
-    Some((marker, container, face_of(normal)?))
-}
-
-fn chest_partner_step(kind: &str, facing: &str) -> Option<[i32; 3]> {
-    let [x, _, z] = face_normal(facing)?;
-    match kind {
-        "left" => Some([-z, 0, x]),
-        "right" => Some([z, 0, -x]),
-        _ => None,
-    }
-}
-
-fn chest_half_unblocked(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
-    let above = [pos[0], pos[1] + 1, pos[2]];
-    if level.is_redstone_conductor(host, above) != Some(false) {
-        return false;
-    }
-    let min = above.map(f64::from);
-    let max = min.map(|v| v + 1.0);
-    let Some(entities) = level.entities_in(host, min, max) else {
-        return false;
-    };
-    for entity in entities {
-        let Some(kind) = entity.kind(host) else {
-            return false;
-        };
-        if kind.id(host) == "minecraft:cat" {
-            return false;
-        }
-    }
-    true
-}
-
-fn container_unblocked(host: &dyn ServerHost, level: LevelRef, container: [i32; 3]) -> bool {
-    if !is_chest_at(host, level, container) {
-        return true;
-    }
-    if !chest_half_unblocked(host, level, container) {
-        return false;
-    }
-    let Some(kind) = level.block_property(host, container, "type") else {
-        return false;
-    };
-    if kind == "single" {
-        return true;
-    }
-    let Some(facing) = level.block_property(host, container, "facing") else {
-        return false;
-    };
-    let Some(step) = chest_partner_step(&kind, &facing) else {
-        return false;
-    };
-    let other = std::array::from_fn(|i| container[i] + step[i]);
-    let Some(own) = level.block_state(host, container) else {
-        return false;
-    };
-    let Some(partner) = level.block_state(host, other) else {
-        return false;
-    };
-    let opposite = if kind == "left" { "right" } else { "left" };
-    // Only a matching second half is combined by the game's menu provider.
-    if own.block().id(host) != partner.block().id(host)
-        || level.block_property(host, other, "type").as_deref() != Some(opposite)
-        || level.block_property(host, other, "facing").as_deref() != Some(&facing)
-    {
-        return true;
-    }
-    chest_half_unblocked(host, level, other)
 }
 
 /// Whether the player may use the block at `pos` clicked on `face`: the
@@ -495,41 +334,4 @@ fn within_reach(eye: [f64; 3], point: [f64; 3], reach: f64) -> bool {
         .map(|d| d * d)
         .sum::<f64>()
         <= reach * reach
-}
-
-#[cfg(test)]
-mod frame_tests {
-    use super::*;
-
-    #[test]
-    fn attachment_geometry_covers_every_face_and_negative_coordinates() {
-        for (offset, expected) in [
-            ([0.5, 0.03125, 0.5], [0, -1, 0]),
-            ([0.5, 0.96875, 0.5], [0, 1, 0]),
-            ([0.5, 0.5, 0.03125], [0, 0, -1]),
-            ([0.5, 0.5, 0.96875], [0, 0, 1]),
-            ([0.03125, 0.5, 0.5], [-1, 0, 0]),
-            ([0.96875, 0.5, 0.5], [1, 0, 0]),
-        ] {
-            let base = [-7, 64, 11];
-            let center = std::array::from_fn(|i| f64::from(base[i]) + offset[i]);
-            let (marker, support, _) = frame_support(center).unwrap();
-            assert_eq!(marker, base);
-            assert_eq!(support, std::array::from_fn(|i| base[i] + expected[i]));
-        }
-    }
-    #[test]
-    fn double_chest_partner_follows_facing_and_half() {
-        assert_eq!(chest_partner_step("left", "north"), Some([1, 0, 0]));
-        assert_eq!(chest_partner_step("right", "north"), Some([-1, 0, 0]));
-        assert_eq!(chest_partner_step("left", "east"), Some([0, 0, 1]));
-        assert_eq!(chest_partner_step("single", "north"), None);
-        assert_eq!(chest_partner_step("left", "up"), None);
-    }
-    #[test]
-    fn malformed_centers_are_refused() {
-        assert!(frame_support([0.5, 0.5, 0.5]).is_none());
-        assert!(frame_support([f64::NAN, 0.5, 0.03125]).is_none());
-        assert!(frame_support([0.03125, 0.03125, 0.5]).is_none());
-    }
 }

@@ -6,7 +6,7 @@ use crate::api::menu::{
     PartScreen, client_part_setting, fit_text, register_part_screen, register_screen_input, send_part_setting, translate,
 };
 use mod_api::*;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The server's cap on a setting's bytes.
 const MAX_BYTES: usize = 256;
@@ -163,8 +163,16 @@ impl Editor {
 
 static EDITOR: Mutex<Option<Editor>> = Mutex::new(None);
 
+fn editor() -> MutexGuard<'static, Option<Editor>> {
+    EDITOR.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn with<R>(f: impl FnOnce(&mut Editor) -> R) -> Option<R> {
-    EDITOR.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(f)
+    editor().as_mut().map(f)
+}
+
+pub(super) fn client_forget() {
+    *editor() = None;
 }
 
 fn send(writes: Writes) {
@@ -174,7 +182,7 @@ fn send(writes: Writes) {
 }
 
 fn open(form: &'static Form) -> MenuScreenLayout {
-    *EDITOR.lock().unwrap_or_else(|e| e.into_inner()) = Some(Editor::open(form));
+    *editor() = Some(Editor::open(form));
     layout(form.window.height, form.window.cards)
 }
 
@@ -305,6 +313,15 @@ mod tests {
         for c in text.chars() {
             assert!(editor.typed(c, &unset));
         }
+    }
+
+    #[test]
+    fn client_forget_drops_the_editor_and_its_unsent_text() {
+        let mut dirty = Editor::open(&TAG_FORM);
+        type_all(&mut dirty, "a");
+        *editor() = Some(dirty);
+        client_forget();
+        assert!(editor().is_none());
     }
 
     #[test]

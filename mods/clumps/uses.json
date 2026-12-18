@@ -1,86 +1,30 @@
 {
-  "schema": 3,
-  "made_for": "ba1f24e4ad41246b558230aa665539dc768b1287",
+  "schema": 1,
+  "made_for": "f1bb66f353cf67f2aa4665293fc75c8d91186fc7",
   "entries": [
     {
       "id": "capability:registries",
       "hash": "2d511d9adee14cb3f84921d93b664c15"
     },
     {
-      "id": "fn:content::resource_util::contains",
-      "hash": "36bf63448355bc9a2202ae18e5aacc8f"
-    },
-    {
-      "id": "handle:EntityRef::id",
-      "hash": "5af9e82784ecd9d0166ae45d5b4a4952"
-    },
-    {
-      "id": "handle:EntityRef::kill",
-      "hash": "537d0edf1d06598fda36cfc4a10903ba"
-    },
-    {
-      "id": "handle:ExperienceOrbRef::count",
-      "hash": "2d5072070fb17cededab631ac917ffda"
-    },
-    {
-      "id": "handle:ExperienceOrbRef::entity",
-      "hash": "83e413453503624e8dc3b859dd8a2ce7"
-    },
-    {
-      "id": "handle:ExperienceOrbRef::set_count",
-      "hash": "cae455c71b14bb9e2c10f59513ae5604"
-    },
-    {
-      "id": "handle:ExperienceOrbRef::set_value",
-      "hash": "9c3ab43394aff069ac18b60c7707e2f8"
-    },
-    {
-      "id": "handle:ExperienceOrbRef::value",
-      "hash": "ed07c3f6e083ae8172aa57bda1ec8dd0"
-    },
-    {
-      "id": "handle:Host::post",
-      "hash": "43fac71ecae014723876292e422a098d",
-      "reached_from": [
-        "trait:ServerHost"
-      ]
-    },
-    {
-      "id": "handle:PlayerRef::entity",
-      "hash": "bb9da59df3639efa50aec35827ae35b9"
-    },
-    {
-      "id": "handle:PlayerRef::exp_cooldown",
-      "hash": "3ecfe7626b299a576b6846ff21b6a432"
-    },
-    {
-      "id": "handle:PlayerRef::give_experience_points",
-      "hash": "5dae7e4910a5ff3e114fde51ae3fb353"
-    },
-    {
-      "id": "handle:PlayerRef::repair_items_with_xp",
-      "hash": "20b7c486c33c9293291ad54536b3a0af"
+      "id": "handle:PlayerRef::dimension",
+      "hash": "3a171c9b480b946aff051d25aafc0b9c"
     },
     {
       "id": "handle:PlayerRef::set_exp_cooldown",
-      "hash": "8a11f58cfe95a13f41fab5b02747cb1f"
-    },
-    {
-      "id": "handle:ServerHost::post",
-      "hash": "6f05e3e1e216ae721dadc947802ca922"
+      "hash": "68e9454c879f526337b90709211d0f44"
     },
     {
       "id": "hook:experience_orb_can_merge",
-      "hash": "e30aa44965a491318c947131d49fef3b",
-      "version": 1
+      "hash": "e30aa44965a491318c947131d49fef3b"
     },
     {
       "id": "hook:experience_orb_can_merge.can_merge",
       "hash": "3f16eb0a0b084cc9164372792363fa70"
     },
     {
-      "id": "hook:experience_orb_can_merge.from",
-      "hash": "3e99433981fd77b6071202ae7c41326d"
+      "id": "hook:experience_orb_can_merge.dimension",
+      "hash": "e72079779100b009416aaa01a35bc6a8"
     },
     {
       "id": "hook:experience_orb_can_merge.from_value",
@@ -96,16 +40,11 @@
     },
     {
       "id": "hook:experience_orb_merge",
-      "hash": "236965df1ff213c3cffe0b2b87f30181",
-      "version": 3
+      "hash": "236965df1ff213c3cffe0b2b87f30181"
     },
     {
-      "id": "hook:experience_orb_merge.cancelled",
-      "hash": "a040c70ce15e8cf7eead2c35e2a28bde"
-    },
-    {
-      "id": "hook:experience_orb_merge.from",
-      "hash": "72ea8d658cac345cb2b7a26727e6a8eb"
+      "id": "hook:experience_orb_merge.dimension",
+      "hash": "791de4d18fc48aab5d8e654b5f2c319d"
     },
     {
       "id": "hook:experience_orb_merge.from_count",
@@ -129,112 +68,62 @@
     },
     {
       "id": "hook:pickup_xp",
-      "hash": "236965df1ff213c3cffe0b2b87f30181",
-      "version": 2
+      "hash": "236965df1ff213c3cffe0b2b87f30181"
     },
     {
-      "id": "hook:pickup_xp.cancelled",
-      "hash": "8b52d2ec112aaec11312f4e8c7af72cc"
+      "id": "hook:pickup_xp.count",
+      "hash": "53b957964245cb990843cbb912e08e1a"
     },
     {
-      "id": "hook:pickup_xp.orb",
-      "hash": "9b1798aa9d33a1f88df5b27b09d1b9e5"
+      "id": "hook:pickup_xp.dimension",
+      "hash": "158908529a952a4585785bf0f35f452d"
     },
     {
       "id": "hook:pickup_xp.player",
       "hash": "9d897bf3335a167e13607babf018a270"
     },
     {
-      "id": "hook:player_exp_cooldown_change",
-      "hash": "e30aa44965a491318c947131d49fef3b",
-      "version": 1
+      "id": "hook:pickup_xp.value",
+      "hash": "ac704ac665158bcad98ececb239dc97d"
     },
     {
-      "id": "hook:player_exp_cooldown_change.player",
-      "hash": "472f59e375423d639bbc1810aecec827"
-    },
-    {
-      "id": "hook:player_exp_cooldown_change.ticks",
-      "hash": "d9aa006e21c1b466bc9311c76c61488f"
-    },
-    {
-      "id": "hook:server_tick",
-      "hash": "e30aa44965a491318c947131d49fef3b",
-      "version": 1
-    },
-    {
-      "id": "hook:server_tick.phase",
-      "hash": "35045b411e77824e07b3cd8e0a1cdfed"
-    },
-    {
-      "id": "macro:sunrise_mod",
+      "id": "macro:horizon_mod",
       "hash": "dd5820eaf44c3c9cddcad4d85933fca4"
     },
     {
       "id": "method:Hooks::experience_orb_can_merge",
-      "hash": "744aef5e66f28126bae86b7e248309a2"
+      "hash": "92717291f3062439aac3c3cf6ef93c65"
     },
     {
       "id": "method:Hooks::experience_orb_merge",
-      "hash": "6aef282987571fab72e0970a7b9b6c2f"
+      "hash": "3cf3090d125752e9bfda84484a389106"
     },
     {
       "id": "method:Hooks::pickup_xp",
-      "hash": "fbf82b9d88061ca39bc34ba1646f5192"
+      "hash": "e939a938727ea126d88a111450ab51b1"
     },
     {
-      "id": "method:Hooks::player_exp_cooldown_change",
-      "hash": "7608132eb1f8d6c2afc0fefda8e7b6a5"
-    },
-    {
-      "id": "method:Hooks::server_tick",
-      "hash": "1978409e8e1e48edb930b8102aa86b92"
-    },
-    {
-      "id": "method:Players::server_players",
-      "hash": "fcfb220dc4ef2da37fe7654ef85a6ab2"
-    },
-    {
-      "id": "method:prelude::EntitiesHost::entity",
-      "hash": "27a3ef51fa74571100216d05f512bbe2",
+      "id": "method:prelude::ConfigHost::dimension",
+      "hash": "d2c63683418fa9dfedd6fa94f02ba74f",
       "reached_from": [
         "trait:Host",
         "trait:ServerHost"
       ]
     },
     {
-      "id": "method:prelude::EntitiesServerHost::experience_orb",
-      "hash": "9d0cd38325d5dc435cfa22047b96dba3",
+      "id": "method:prelude::EntitiesServerHost::set_experience_orb",
+      "hash": "c368b81d89bb6580ec0797308f759ab7",
       "reached_from": [
         "trait:ServerHost"
       ]
     },
     {
       "id": "method:prelude::PlayersHost::player",
-      "hash": "8ed8bd5694dd7f9e23bad95b700220d4",
+      "hash": "17d58c70c379efb80725f99428a4eb6d",
       "reached_from": [
         "trait:Host",
         "trait:ServerHost"
       ]
-    },
-    {
-      "id": "method:prelude::ServicesServerHost::players",
-      "hash": "98c2ada304f2e49fc198c607747afe27",
-      "reached_from": [
-        "trait:ServerHost"
-      ]
-    },
-    {
-      "id": "part:entity",
-      "hash": "39de1e7c3068d335c26f010c56ec5a04"
-    },
-    {
-      "id": "trait:Event",
-      "hash": "affdd27412b7740c9610090dc1ebb216"
-    },
-    {
-      "id": "trait:EventSide",
-      "hash": "c6164689165047d30eb6c7c48612bc6e"
     },
     {
       "id": "trait:Hooks",
@@ -245,23 +134,11 @@
       "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
     },
     {
-      "id": "trait:Players",
-      "hash": "f180869612de98e207238ace823c8407"
-    },
-    {
-      "id": "trait:PostsTo",
-      "hash": "308feefd8f3f9b497cd97417fcff2886"
-    },
-    {
-      "id": "trait:ResourceHandler",
-      "hash": "2636057c78963753052bcfbeac16e62e"
-    },
-    {
       "id": "trait:ServerHost",
       "hash": "f180869612de98e207238ace823c8407"
     },
     {
-      "id": "trait:prelude::EntitiesHost",
+      "id": "trait:prelude::ConfigHost",
       "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
     },
     {
@@ -273,50 +150,6 @@
       "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
     },
     {
-      "id": "trait:prelude::ServicesServerHost",
-      "hash": "f180869612de98e207238ace823c8407"
-    },
-    {
-      "id": "type:Authority",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Eq",
-        "PartialEq"
-      ]
-    },
-    {
-      "id": "type:ComponentId",
-      "hash": "4ea2ff897957788f427a70b5ebcd6910",
-      "impls": [
-        "Clone",
-        "Debug",
-        "Eq",
-        "Hash",
-        "PartialEq"
-      ],
-      "built": "none"
-    },
-    {
-      "id": "type:EntityRef",
-      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Eq",
-        "From<LivingRef>",
-        "From<PlayerRef>",
-        "Hash",
-        "PartStateHolder",
-        "PartialEq",
-        "Sealed"
-      ],
-      "built": "none"
-    },
-    {
       "id": "type:ExperienceOrbCanMergeEvent",
       "hash": "b85c928b116ba7e2e6348f4381fa8060",
       "built": "none"
@@ -326,8 +159,8 @@
       "hash": "9108c79d138d54a82d126dd7fb0fc835"
     },
     {
-      "id": "type:ExperienceOrbCanMergeEvent.from",
-      "hash": "0d5d3bfa16269df7cd0cafe9f9f0a7e8"
+      "id": "type:ExperienceOrbCanMergeEvent.dimension",
+      "hash": "be05e57d595fae9a7ab689ab703fb3c3"
     },
     {
       "id": "type:ExperienceOrbCanMergeEvent.from_value",
@@ -347,12 +180,8 @@
       "built": "none"
     },
     {
-      "id": "type:ExperienceOrbMergeEvent.cancelled",
-      "hash": "f998685c82b418b05497928352953b12"
-    },
-    {
-      "id": "type:ExperienceOrbMergeEvent.from",
-      "hash": "8e77626f7d6edac4ad48f36c4d3699ee"
+      "id": "type:ExperienceOrbMergeEvent.dimension",
+      "hash": "43fcc962e02c110c83635a2b22bb994d"
     },
     {
       "id": "type:ExperienceOrbMergeEvent.from_count",
@@ -375,66 +204,18 @@
       "hash": "19fc647c277a5afe764047755487c463"
     },
     {
-      "id": "type:ExperienceOrbRef",
+      "id": "type:Identifier",
       "hash": "4ea2ff897957788f427a70b5ebcd6910",
       "impls": [
         "Clone",
-        "Copy",
         "Debug",
+        "Display",
         "Eq",
-        "Hash",
-        "PartialEq"
-      ],
-      "built": "none"
-    },
-    {
-      "id": "type:ExperienceOrbWriteError",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Eq",
+        "JavaKey",
+        "Ord",
         "PartialEq",
-        "backend::NoBackend"
-      ]
-    },
-    {
-      "id": "type:LevelReadError",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Eq",
-        "PartialEq",
-        "backend::NoBackend"
-      ]
-    },
-    {
-      "id": "type:LevelWriteError",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Debug",
-        "Eq",
-        "From<LevelReadError>",
-        "From<block::block_metadata::BlockStateError>",
-        "From<item::item_stack::StackWriteError>",
-        "PartialEq",
-        "backend::NoBackend"
-      ]
-    },
-    {
-      "id": "type:LifecycleContext",
-      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Eq",
-        "From<LifecycleContext>",
-        "PartialEq"
+        "PartialOrd",
+        "TryFrom<String>"
       ],
       "built": "none"
     },
@@ -444,29 +225,20 @@
       "built": "none"
     },
     {
-      "id": "type:PickupXpEvent.cancelled",
-      "hash": "749f136bd095e75cde77a78ad42b5cf4"
+      "id": "type:PickupXpEvent.count",
+      "hash": "e3b12789c8a7cc60695a3c7f81477857"
     },
     {
-      "id": "type:PickupXpEvent.orb",
-      "hash": "18daebc1161b724c1b77c7986f1f25dd"
+      "id": "type:PickupXpEvent.dimension",
+      "hash": "3037e937455911f4414e92c37a4cb25f"
     },
     {
       "id": "type:PickupXpEvent.player",
       "hash": "88e90078851057b42c98bfff960c88b9"
     },
     {
-      "id": "type:PlayerExpCooldownChangeEvent",
-      "hash": "b85c928b116ba7e2e6348f4381fa8060",
-      "built": "none"
-    },
-    {
-      "id": "type:PlayerExpCooldownChangeEvent.player",
-      "hash": "0e3aba0939bfaefeedf2eeba72cf327f"
-    },
-    {
-      "id": "type:PlayerExpCooldownChangeEvent.ticks",
-      "hash": "d14ba3dd89de4d8f5761daf13990bd03"
+      "id": "type:PickupXpEvent.value",
+      "hash": "bd6ac6e15ebca8c2bb2e6edb55c01395"
     },
     {
       "id": "type:PlayerRef",
@@ -483,94 +255,6 @@
       "built": "none"
     },
     {
-      "id": "type:ServerTickEvent",
-      "hash": "b85c928b116ba7e2e6348f4381fa8060",
-      "built": "none"
-    },
-    {
-      "id": "type:ServerTickEvent.phase",
-      "hash": "89e8bca980bbd4fbbebc21b002293825"
-    },
-    {
-      "id": "type:ServerTickPhase",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Eq",
-        "PartialEq"
-      ]
-    },
-    {
-      "id": "type:ServerTickPhase.ServerTickEnd",
-      "hash": "8579d57f72ccd2c2ca48807f4d1c8f2a"
-    },
-    {
-      "id": "type:TickId",
-      "hash": "4ea2ff897957788f427a70b5ebcd6910",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Eq",
-        "PartialEq"
-      ],
-      "built": "none"
-    },
-    {
-      "id": "type:WorldEpoch",
-      "hash": "4ea2ff897957788f427a70b5ebcd6910",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Eq",
-        "Hash",
-        "PartialEq"
-      ],
-      "built": "none"
-    },
-    {
-      "id": "type:block::block_metadata::BlockStateError",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Copy",
-        "Debug",
-        "Display",
-        "Eq",
-        "Error",
-        "From<StateError>",
-        "PartialEq",
-        "backend::NoBackend"
-      ]
-    },
-    {
-      "id": "type:item::item_stack::StackError",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Debug",
-        "Display",
-        "Eq",
-        "Error",
-        "PartialEq"
-      ]
-    },
-    {
-      "id": "type:item::item_stack::StackWriteError",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Debug",
-        "Eq",
-        "From<text::TextFormError>",
-        "PartialEq",
-        "backend::NoBackend"
-      ]
-    },
-    {
       "id": "type:runtime::Flow",
       "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
       "impls": [
@@ -578,12 +262,7 @@
         "Copy",
         "Debug",
         "Eq",
-        "EventOutcome",
-        "Outcome",
         "PartialEq"
-      ],
-      "paths": [
-        "Flow"
       ]
     },
     {
@@ -593,19 +272,6 @@
     {
       "id": "type:runtime::Flow.Continue",
       "hash": "f488e2c444326318e38e0b73e3ee5ebb"
-    },
-    {
-      "id": "type:text::TextFormError",
-      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
-      "impls": [
-        "Clone",
-        "Debug",
-        "Display",
-        "Eq",
-        "Error",
-        "PartialEq",
-        "backend::NoBackend"
-      ]
     }
   ]
 }

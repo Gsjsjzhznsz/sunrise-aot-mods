@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "merequester:block/hz_part/requester_terminal_item"
+  }
+}

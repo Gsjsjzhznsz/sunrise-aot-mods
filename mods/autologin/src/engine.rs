@@ -1,4 +1,4 @@
-//! LetMeIn & Auto Register for Horizon: detects login/register prompts in
+//! Auto Login & Auto Register for Horizon: detects login/register prompts in
 //! incoming chat and logs you in with the saved password for that server, or
 //! registers you with a generated password and saves it.
 //!
@@ -14,8 +14,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const ID: &str = "autologin";
-pub const NAME: &str = "LetMeIn";
-pub const VERSION: &str = "1.2.1";
+pub const NAME: &str = "Auto Login";
+pub const VERSION: &str = "1.1.8";
 pub const DESCRIPTION: &str = "Logs you in on join when a password is saved and consent is given, and watches for login/register prompts in chat, in the action bar and on the boss bar, per server.";
 
 /// Settings keys, one file per key under the mod's data folder.
@@ -493,7 +493,7 @@ pub fn tick(key: Option<(&str, &str)>) -> TickOut {
             } else if !s.asked_legacy {
                 s.asked_legacy = true;
                 out.lines.push(format!(
-                    "A saved password is stored for {server}. Allow auto-login here? /autologin allow"
+                    "[AutoLogin] A saved password is stored for {server}. Allow auto-login here? /autologin allow"
                 ));
             }
         }
@@ -516,7 +516,7 @@ pub fn tick(key: Option<(&str, &str)>) -> TickOut {
                     } else if !s.asked_legacy {
                         s.asked_legacy = true;
                         out.lines.push(format!(
-                            "A saved password is stored for {server}. Allow auto-login here? /autologin allow"
+                            "[AutoLogin] A saved password is stored for {server}. Allow auto-login here? /autologin allow"
                         ));
                     }
                     break;
@@ -529,7 +529,7 @@ pub fn tick(key: Option<(&str, &str)>) -> TickOut {
                         s.asked_register = true;
                         s.register_prompt = Some(stamp);
                         out.lines.push(format!(
-                            "This server asks you to register. Allow LetMeIn to register and log in on {server}? /autologin allow"
+                            "[AutoLogin] This server asks you to register. Allow Auto Login to register and log in on {server}? /autologin allow"
                         ));
                     }
                     break;
@@ -570,12 +570,12 @@ pub fn tick(key: Option<(&str, &str)>) -> TickOut {
             if cfg.show_debug {
                 out.lines.push(if joined_with_password {
                     format!(
-                        "Saved password for {server}; logging in in {}s.",
+                        "[AutoLogin] Saved password for {server}; logging in in {}s.",
                         if cfg.use_delay { cfg.delay_seconds } else { 0 },
                     )
                 } else {
                     format!(
-                        "Saw a {} prompt on {server}; sending in {}s.",
+                        "[AutoLogin] Saw a {} prompt on {server}; sending in {}s.",
                         if login { "login" } else { "register" },
                         if cfg.use_delay { cfg.delay_seconds } else { 0 },
                     )
@@ -629,7 +629,7 @@ pub fn tick(key: Option<(&str, &str)>) -> TickOut {
                         s.set_password(server, player, &password, persist);
                         if cfg.show_debug && !persist {
                             out.lines.push(
-                                "Registered with a generated password, but autosave is off: it will not survive a restart."
+                                "[AutoLogin] Registered with a generated password, but autosave is off: it will not survive a restart."
                                     .to_string(),
                             );
                         }
@@ -713,7 +713,6 @@ const HELP: &[&str] = &[
     "/autologin toggle login|register - auto-detect on/off",
     "/autologin status - this server, saved password, consent, patterns",
     "/al - short for /autologin",
-    "/lmi - short for /autologin",
 ];
 
 /// A command the player typed, without its slash. None when it is not one
@@ -723,10 +722,7 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
     let mut words = line.split_whitespace();
     let first = words.next()?;
     // /al is a short alias for /autologin.
-    let first = match first {
-        "al" | "lmi" => "autologin",
-        _ => first,
-    };
+    let first = if first == "al" { "autologin" } else { first };
     if first != "autologin" && first != "autoregister" {
         return None;
     }
@@ -734,7 +730,7 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
     let mut s = state();
     if first == "autoregister" {
         let Some((server, player)) = key else {
-            out.lines.push("Not on a server.".to_string());
+            out.lines.push("[AutoLogin] Not on a server.".to_string());
             return Some(out);
         };
         let password = generate_password(&s.config);
@@ -745,7 +741,7 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
         s.attempted = true;
         out.send = Some(render_template(&s.config.register_template, &password));
         out.lines.push(format!(
-            "Registered on {server} with a new password: {password}{}",
+            "[AutoLogin] Registered on {server} with a new password: {password}{}",
             if persist {
                 " (saved)"
             } else {
@@ -759,7 +755,7 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
     match args.as_slice() {
         [] => {
             let Some((server, player)) = key else {
-                out.lines.push("Not on a server.".to_string());
+                out.lines.push("[AutoLogin] Not on a server.".to_string());
                 return Some(out);
             };
             let saved = s.password(server, player).map(|p| p.to_string());
@@ -770,49 +766,49 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
                     s.grant_consent(server, player);
                     out.send = Some(render_template(&s.config.login_template, &pw));
                     out.lines
-                        .push(format!("Logging in on {server}..."));
+                        .push(format!("[AutoLogin] Logging in on {server}..."));
                 }
                 None => out.lines.push(format!(
-                    "No saved password for {server} - use /autologin set <password>."
+                    "[AutoLogin] No saved password for {server} - use /autologin set <password>."
                 )),
             }
         }
         ["help"] => out.lines.extend(HELP.iter().map(|l| l.to_string())),
         ["allow"] => {
             let Some((server, player)) = key else {
-                out.lines.push("Not on a server.".to_string());
+                out.lines.push("[AutoLogin] Not on a server.".to_string());
                 return Some(out);
             };
             if s.has_consent(server, player) {
                 out.lines.push(format!(
-                    "Auto-login is already allowed on {server}."
+                    "[AutoLogin] Auto-login is already allowed on {server}."
                 ));
             } else {
                 s.grant_consent(server, player);
                 out.lines.push(format!(
-                    "Allowed on {server}: it will log in and register automatically from now on."
+                    "[AutoLogin] Allowed on {server}: it will log in and register automatically from now on."
                 ));
             }
         }
         ["status"] => {
             let server = key.map(|(s, _)| s).unwrap_or("<none>");
             let saved = key.is_some_and(|(srv, ply)| s.password(srv, ply).is_some());
-            out.lines.push(format!("Server: {server}"));
+            out.lines.push(format!("[AutoLogin] Server: {server}"));
             out.lines.push(format!(
-                "Saved password: {}",
+                "[AutoLogin] Saved password: {}",
                 if saved { "yes" } else { "no" }
             ));
             let consented = key.is_some_and(|(srv, ply)| s.has_consent(srv, ply));
             out.lines.push(format!(
-                "Consent: {}",
+                "[AutoLogin] Consent: {}",
                 if consented { "yes" } else { "no" }
             ));
             out.lines.push(format!(
-                "Patterns: login \"{}\", register \"{}\"",
+                "[AutoLogin] Patterns: login \"{}\", register \"{}\"",
                 s.config.login_pattern, s.config.register_pattern
             ));
             out.lines.push(format!(
-                "Auto-detect: login {}, register {}; delay {}s",
+                "[AutoLogin] Auto-detect: login {}, register {}; delay {}s",
                 on_off(s.config.autodetect_login),
                 on_off(s.config.autodetect_register),
                 s.config.delay_seconds,
@@ -820,7 +816,7 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
         }
         ["set", rest @ ..] => {
             let Some((server, player)) = key else {
-                out.lines.push("Not on a server.".to_string());
+                out.lines.push("[AutoLogin] Not on a server.".to_string());
                 return Some(out);
             };
             let password = rest.join(" ");
@@ -835,11 +831,11 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
                         s.set_password(server, player, &password, true);
                         s.grant_consent(server, player);
                         out.lines
-                            .push(format!("Password saved for {server}."));
+                            .push(format!("[AutoLogin] Password saved for {server}."));
                     } else {
                         s.staged = None;
                         out.lines.push(
-                            "The passwords don't match - nothing saved. Start again with /autologin set <password>."
+                            "[AutoLogin] The passwords don't match - nothing saved. Start again with /autologin set <password>."
                                 .to_string(),
                         );
                     }
@@ -848,13 +844,13 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
             }
             if !password_ok(&password) {
                 out.lines.push(
-                    "That password cannot be saved: use 1-128 characters, no | or line breaks."
+                    "[AutoLogin] That password cannot be saved: use 1-128 characters, no | or line breaks."
                         .to_string(),
                 );
             } else {
                 s.staged = Some((server.to_string(), player.to_string(), password));
                 out.lines.push(format!(
-                    "Save this password for {server}? Type /autologin set <password> again to confirm."
+                    "[AutoLogin] Save this password for {server}? Type /autologin set <password> again to confirm."
                 ));
             }
         }
@@ -862,42 +858,42 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
             let text = rest.join(" ");
             if text.is_empty() {
                 out.lines.push(
-                    "Give the prompt text, e.g. /autologin pattern login please login"
+                    "[AutoLogin] Give the prompt text, e.g. /autologin pattern login please login"
                         .to_string(),
                 );
             } else if *which == "login" {
                 s.config.login_pattern = text.clone();
                 s.queue_config();
                 out.lines
-                    .push(format!("Login pattern: \"{text}\""));
+                    .push(format!("[AutoLogin] Login pattern: \"{text}\""));
             } else {
                 s.config.register_pattern = text.clone();
                 s.queue_config();
                 out.lines
-                    .push(format!("Register pattern: \"{text}\""));
+                    .push(format!("[AutoLogin] Register pattern: \"{text}\""));
             }
         }
         ["delay", n] => match n.parse::<u64>() {
             Ok(n) if n <= 30 => {
                 s.config.delay_seconds = n;
                 s.queue_config();
-                out.lines.push(format!("Login delay: {n}s"));
+                out.lines.push(format!("[AutoLogin] Login delay: {n}s"));
             }
             _ => out
                 .lines
-                .push("Delay is 0-30 seconds.".to_string()),
+                .push("[AutoLogin] Delay is 0-30 seconds.".to_string()),
         },
         ["toggle", which] if *which == "login" || *which == "register" => {
             if *which == "login" {
                 s.config.autodetect_login = !s.config.autodetect_login;
                 out.lines.push(format!(
-                    "Auto-login: {}",
+                    "[AutoLogin] Auto-login: {}",
                     on_off(s.config.autodetect_login)
                 ));
             } else {
                 s.config.autodetect_register = !s.config.autodetect_register;
                 out.lines.push(format!(
-                    "Auto-register: {}",
+                    "[AutoLogin] Auto-register: {}",
                     on_off(s.config.autodetect_register)
                 ));
             }
@@ -905,7 +901,7 @@ pub fn command(key: Option<(&str, &str)>, line: &str) -> Option<CommandOut> {
         }
         _ => {
             out.lines
-                .push("Unknown - /autologin help lists the commands.".to_string());
+                .push("[AutoLogin] Unknown - /autologin help lists the commands.".to_string());
         }
     }
     Some(out)
@@ -1134,7 +1130,7 @@ mod tests {
         assert!(
             lines
                 .iter()
-                .any(|l| l.contains("Allow LetMeIn to register"))
+                .any(|l| l.contains("Allow Auto Login to register"))
         );
         // Twenty more lines drain the prompt out of `recent` (cap 16).
         for i in 0..20 {
@@ -1481,7 +1477,7 @@ mod tests {
         assert_eq!(
             lines
                 .iter()
-                .filter(|l| l.contains("Allow LetMeIn to register"))
+                .filter(|l| l.contains("Allow Auto Login to register"))
                 .count(),
             1
         );

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "S": "#ae2:smart_cable",
+    "Q": "ae2:quantum_link",
+    "E": "ae2:engineering_processor",
+    "W": "extendedae:wireless_connect"
+  },
+  "pattern": [
+    "SQS",
+    "EWE",
+    "SES"
+  ],
+  "result": {
+    "id": "extendedae:wireless_hub",
+    "count": 1
+  }
+}

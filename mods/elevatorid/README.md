@@ -1,70 +1,70 @@
-# Elevator for Sunrise
+# ElevatorMod for Horizon
 
-![Elevator mod icon](docs/site/icon.png)
+Sixteen coloured elevator blocks and the ride between them, for Horizon (Minecraft 26.3) as one
+flat SDK package: `horizon-mod.toml` + `Cargo.toml` + `src/` + `assets/` + `data/`.
 
-![Coloured, directional and camouflaged elevators on a stone platform](docs/site/1-elevators.jpg)
+Ported from **ElevatorMod 1.21.1-1.11.4** (`VsnGamer/ElevatorMod`, MIT) — a clean-room Rust
+rewrite from the upstream source read for behaviour only; the sixteen blocks, their recipes,
+loot, tags, models, textures and translations are carried from the jar unchanged.
 
-Elevator 1.16.6 (VsnGamer, MIT) as a native [Sunrise](https://playsunrise.net) mod (Minecraft Java 26.3): Hooks and
-Parts only, no mixins and no `[[inject]]`. It moved from the Horizon port (`Joeypc6/Elevator-Horizon`, then the
-arismoko/horizon fork) on 2026-11-26. Its logic was checked against the decompiled 1.16.6 jar
-and the Horizon port.
-The textures, models, sounds, recipes and language files are the original mod's.
+## What it does
 
-## Release compatibility
+- **Jump on an elevator** to ride the column up to the nearest elevator **of the same colour**
+  above you; **sneak** to ride it down to the nearest one below. Another colour's landing in the
+  column is skipped, so a public and a private floor can share a column.
+- The destination is the top of the target block, x/z centred on it, and your view is kept.
+- A target whose cell above suffocates is skipped and the scan continues past it, up to the
+  upstream default range of 384 blocks; the origin is the first elevator at most 6 blocks below
+  your feet.
+- Both edges come from the server's own reports (`player_jump`, `player_toggle_sneak`), so a jump
+  clipped by a low ceiling still rides, and holding jump does not climb repeatedly (a 10-tick
+  cooldown).
+- Spectators do not ride.
 
-- `v1.16.12` targets Sunrise Dev `814d486`. Its parity audit (`PARITY.md`) finds 49 of 54 features the same as Java
-  (91%), from scripted in-game tests on Windows.
-- `v1.16.11` targets Sunrise Dev `ba1f24e`.
-- GuideME (`^0.1`) is optional: it draws the W guide and the `/elevatorid` commands menu.
+## What it does not do yet
+
+Camouflage (a block applied to an elevator), the per-block options screen and its
+directional/arrow state, the XP cost, mob spawning, the teleport sound and particles, and the
+`serverconfig` file (the defaults above are constants). The block template is opaque, so an
+elevator looks right but is not `noOcclusion`. See `notes.md` for the full gap list and the
+upstream-defect rulings.
+
+## Build and verify
+
+The pinned SDK is fetched into `.horizon/sdk/` by any `cargo horizon-mod` command (gitignored),
+and the manifest pins the game build, Horizon and mixins commits.
+
+```sh
+cargo test                                          # 15 tests: the planner and the travel queue
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check                                   # not --all: that formats the fetched SDK
+rm -f Cargo.lock                                    # a packed lock changes the artifact
+cargo horizon-mod build                             # -> target/horizon-mod/elevatorid.hmod
+cargo horizon-mod check elevatorid.hmod
+cargo horizon-mod fits elevatorid.hmod --build nightly
+```
+
+A game carrying the mod is built by the launcher, which compiles `src/` against the pinned
+build: `horizon-launcher native-build ports/elevatorid --instance <i> --trust-native-code`.
+`tools/e2e.sh` then drives the jump/sneak scenario with `GAME=` pointing at that build (and
+`CONTROL_GAME=` at an unmodified build for the differential). It needs the prepared 26.3
+resources and `jq`.
 
 ## Layout
 
-- `sunrise-mod.toml`, `Cargo.toml`, `src/`: the mod.
-  - `lib.rs`: hooks and Parts (the elevator block and block entity, the options menu), the teleport payload.
-  - `logic.rs`: `ElevatorBlockBase`, `ElevatorBlockEntityBase`, `ElevatorHandler`, `TeleportPacket`: camouflage
-    (state, shapes, light, signal), riding, the options' buttons.
-  - `camo.rs`: `ElevatorBakedModel`, `ColorCamoElevator`: drawing the camouflage and its particles.
-  - `screen.rs`: `ElevatorScreen` (the options), drawn and clicked on the client.
-  - `config.rs`: `config/elevatorid-common.toml`, the Java mod's keys. `commands_menu.rs`: `/elevatorid`.
-- `assets/`, `data/` (content under `data/elevatorid/sunrise/`): generated from the jar by
-  `tools/make_fork_content.py` (with `make_content.py`, `guide_index.py` and `commands-menu/`). The guide's German and
-  Spanish pages (`assets/elevatorid/ae2guide/_de_de`, `_es_es`) are written by hand and kept by the generator.
-
-## Build and test
-
-`cargo sunrise-mod check` compiles against the pinned SDK (fetched into `.sunrise/sdk`), `cargo test --lib` runs the
-unit tests, `cargo sunrise-mod build` packs `target/sunrise-mod/elevatorid.smod`.
-
-## How it maps onto Sunrise
-
-- **Riding.** The client sees a jump or sneak press over an elevator (`client_tick_post`) and sends the typed
-  `elevatorid:teleport` payload with its origin and direction only. The server checks the player (alive, not a
-  spectator, within `activationRange` of the origin, an elevator with room on top), finds the destination itself (the
-  next elevator within `range`, the same colour with `sameColor`), charges XP and teleports.
-- **Camouflage.** The block entity keeps `held_id` as the Java mod saves it. Applying one publishes its outline and
-  collision on the block entity (`BlockEntityRef::set_shapes`, the block declares `shapes_from_block_entity`), sets the
-  `light` property to the state's own emission and the signal for a redstone block. The held block's state is the
-  game's placement rule (`LevelRef::state_for_placement`). It is drawn by the block entity renderer
-  (`DrawContext::block`). It is fitted to its neighbours when applied and when one changes
-  (`LevelRef::update_from_neighbour_shapes`).
-- **Options.** The menu's screen (`register_menu_screen`) sends button ids; the server's `menu_button` changes the
-  block (directional, arrow, facing, remove camouflage).
-
-## Differences from the Java mod
-
-- The camouflage is drawn by the block entity renderer, not baked into the chunk mesh: no ambient occlusion and no
-  face culling against neighbours. Grass and the leaves of the seven tinted trees take the biome's colour; other
-  tinted blocks keep their default one.
-- Sprint and landing particles over a camouflage appear one tick late.
-- A camouflage follows its neighbours (`updateShape`: a fence camouflage connects) one tick after they change, not in
-  the same update: the `update_shape` hook's level is read-only, so the block entity's tick fits it
-  (`LevelRef::update_from_neighbour_shapes`).
-- Whether mobs may spawn on a camouflage reads `BlockStates::is_valid_spawn` for the mob's type (sunrise#6312).
-
-## Authors
-
-Joeypc6 (the Sunrise port), VsnGamer (Elevator).
+| Path | What it is |
+|---|---|
+| `horizon-mod.toml` | the only manifest: id, version, `api = "0.2"`, side, capabilities, `[native]` pins |
+| `Cargo.toml` | one crate; the only dependency is `horizon-mod-api` from `.horizon/sdk/` |
+| `src/lib.rs` | the one `#[mod_api::horizon_mod] impl Hooks` |
+| `src/support.rs` | the glue: the travel queue, the column reads, the teleport |
+| `src/runtime.rs` | the pure planner and its tests (byte-identical to the retired bundle's) |
+| `assets/elevatorid/`, `data/elevatorid/` | the carried content: 16 blocks, items, models, textures, recipes, loot, tags, lang |
+| `tools/e2e.sh` | the in-game scenario |
+| `notes.md`, `VALIDATION.md`, `REPIN-AUDIT.md` | the port's history, evidence and gaps |
+| `LICENSE`, `LICENSE-NOTICE.md` | MIT text with the original copyright, and where it was read |
 
 ## Licence
 
-MIT, as the original. See `LICENSE` and `NOTICE`.
+MIT. `LICENSE` keeps the original `Copyright (c) 2016 Vasco (ElevatorMod)` beside the port's own.
+Local-only until the maintainer approves publishing (ARCHITECTURE.md §8).

@@ -1,0 +1,5525 @@
+//! Create's minecart contraptions: the cart assembler (`CartAssemblerBlock`,
+//! `CartAssemblerBlockEntity`, `CartAssemblerBlockItem`), the contraptions carts carry
+//! (`MountedContraption`, `OrientedContraptionEntity`), their items (`MinecartContraptionItem`)
+//! and couplings (`MinecartCouplingItem`, `CouplingHandler`, `CouplingPhysics`,
+//! `MinecartController`). The rules are `create_engine::cart`'s, `mounted`'s and `coupling`'s.
+//! A saved general entity rides the cart and owns the carried structure. The overworld keeps
+//! ordinary couplings and assembler modes. A cart handle is only a level-scoped live index;
+//! unloading or removing a rider never leaves a second copy of its payload there.
+//!
+//! A contraption's storage blocks ride with their items (the contraptions subsystem's mounted
+//! storage), which a furnace cart burns coal from (not a vault's or dispenser's), and its glue
+//! goes back with it, turned as its blocks are. Its blocks take clicks as a moving structure's
+//! do (`contraptions::draw::use_key`): its contraption controls turn their kind of actor off
+//! (`/create_debug controls` clicks them too, at the cart's block), its levers, doors, deployers
+//! and depots work. Couplings are drawn by clients (`coupling_draw`). The assembler's movement
+//! mode is set on its value box (`interaction::values`), or `/create_debug carts mode`.
+//!
+//! A contraption's actors (drills, saws, harvesters, ploughs, rollers, deployers) work as it
+//! rides (`tick_cart_actors`), dropping into its storage blocks and then into a chest
+//! minecart's own inventory (`addExtraInventories`).
+
+use super::super::net;
+use super::super::server::{ServerLevel, update_all};
+use super::super::states;
+use super::super::subsystem::Subsystem;
+use super::super::world::{level_id, level_index, with_world};
+use super::super::world_data::WorldData;
+use super::coupling_draw;
+use super::structure::turned_state;
+use crate::glue::contraptions::actors::{
+    Mounted as CarriedStorage, Stored, restore_storage, take_storage_at,
+};
+use crate::glue::contraptions::colliders;
+use crate::glue::contraptions::found;
+use crate::glue::names::Named as _;
+use crate::glue::owned::LevelLists as _;
+use crate::platform::{
+    AttachmentCodec, AttachmentDescriptor, AttachmentHolder, AttachmentKey, AttachmentQueries,
+    BlockPart, BlockState, CanFitInsideContainerItemsEvent, ClientHost, CodecContext, Compound,
+    EntityInteractEvent, EntityJoinLevelEvent, EntityPart, EntityRef, EntitySpawn, EntityUuid,
+    Flow, GeneralEntityCategory, GeneralEntityTickEvent, GeneralSavePolicy, Holder, Host, HostSide,
+    HostTransaction, InteractionResult, ItemKey, ItemPart, ItemStack, LoopContext,
+    MinecartPassEvent, Registrar, RegistrationContext, RemovalReason, ServerHost, SoundSource,
+    SpawnBody, SubmitCustomGeometryEvent, Tag, Text, UseItemOnEvent, UseOnEvent,
+};
+use create_engine::Block;
+use create_engine::cart::{self, Assembler, RailType};
+use create_engine::coupling::{self, Body, Couplings};
+use create_engine::glue::Glue;
+use create_engine::kinetics::{Axis, Dir};
+use create_engine::mounted::{self, Mode, Mounted, RailShape};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, RwLock};
+
+pub const CONTRAPTION: &str = "create:contraption";
+
+/// The issued attachment keys of the rider's structure, motion and pending drops.
+#[derive(Clone)]
+struct Keys {
+    payload: AttachmentKey<RiderPayload>,
+    motion: AttachmentKey<RiderMotion>,
+    drops: AttachmentKey<Vec<PendingDrop>>,
+}
+
+static KEYS: RwLock<Option<Keys>> = RwLock::new(None);
+
+fn keys() -> Option<Keys> {
+    KEYS.read().ok()?.clone()
+}
+
+/// Ordinary couplings and assembler settings.
+static SAVED: WorldData = WorldData::new("create:minecart_contraptions", "minecarts.nbt");
+
+/// The rider's structure: as loaded, until a tick decodes it, then the live one, encoded when
+/// the rider is saved (`writeAdditional`).
+#[derive(Clone)]
+enum RiderPayload {
+    Saved(Compound),
+    Live(Arc<OnCart>),
+}
+
+fn encode_rider(
+    payload: &RiderPayload,
+    ctx: &CodecContext,
+) -> Result<Option<Compound>, crate::platform::AttachmentError> {
+    Ok(Some(match payload {
+        RiderPayload::Saved(saved) => saved.clone(),
+        RiderPayload::Live(on) => encode_payload(
+            on,
+            |id| ctx.block_state_string(super::car_state(id)?),
+            |item| ctx.item_key_id(item).map(str::to_owned),
+        ),
+    }))
+}
+
+fn decode_rider(
+    saved: &Compound,
+    _: &CodecContext,
+) -> Result<RiderPayload, crate::platform::AttachmentError> {
+    Ok(RiderPayload::Saved(saved.clone()))
+}
+
+#[derive(Clone)]
+enum RiderMotion {
+    Saved(f32),
+    Live(Arc<OnCart>),
+}
+
+fn encode_motion(
+    motion: &RiderMotion,
+    _: &CodecContext,
+) -> Result<Option<Compound>, crate::platform::AttachmentError> {
+    let yaw = match motion {
+        RiderMotion::Saved(yaw) => *yaw,
+        RiderMotion::Live(on) => on.m.turn.yaw,
+    };
+    Ok(Some(Compound::from([(
+        "Yaw".into(),
+        Tag::Float(yaw.to_bits()),
+    )])))
+}
+
+fn decode_motion(
+    saved: &Compound,
+    _: &CodecContext,
+) -> Result<RiderMotion, crate::platform::AttachmentError> {
+    match get(saved, "Yaw") {
+        Some(Tag::Float(bits)) => Ok(RiderMotion::Saved(crate::glue::finite_f32(f32::from_bits(
+            *bits,
+        )))),
+        _ => Err(crate::platform::AttachmentError::Decode),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct PendingDrop {
+    pos: [i32; 3],
+    stack: Compound,
+}
+
+#[allow(clippy::ptr_arg)]
+fn encode_drops(
+    drops: &Vec<PendingDrop>,
+    _: &CodecContext,
+) -> Result<Option<Compound>, crate::platform::AttachmentError> {
+    let rows = drops
+        .iter()
+        .map(|drop| {
+            let mut row = drop.stack.clone();
+            row.insert("Pos".into(), Tag::IntArray(drop.pos.to_vec()));
+            Tag::Compound(row)
+        })
+        .collect();
+    Ok(Some(Compound::from([("Drops".into(), Tag::List(rows))])))
+}
+
+fn decode_drops(
+    saved: &Compound,
+    _: &CodecContext,
+) -> Result<Vec<PendingDrop>, crate::platform::AttachmentError> {
+    let Some(Tag::List(rows)) = get(saved, "Drops") else {
+        return Err(crate::platform::AttachmentError::Decode);
+    };
+    Ok(rows
+        .iter()
+        .filter_map(|row| {
+            let Tag::Compound(row) = row else { return None };
+            let mut stack = row.clone();
+            let Some(Tag::IntArray(pos)) = stack.remove(&"Pos".into()) else {
+                return None;
+            };
+            Some(PendingDrop {
+                pos: pos.try_into().ok()?,
+                stack,
+            })
+        })
+        .collect())
+}
+
+/// Declare the attachments once and keep their issued keys.
+fn register_attachments(r: &mut dyn Registrar) {
+    SAVED.register(r);
+    let payload = r.register_attachment_type(
+        AttachmentDescriptor::new("create:cart_rider", || RiderPayload::Saved(Compound::new()))
+            .serialize(AttachmentCodec {
+                encode: encode_rider,
+                decode: decode_rider,
+            }),
+    );
+    let motion = r.register_attachment_type(
+        AttachmentDescriptor::new("create:cart_rider_motion", || RiderMotion::Saved(0.0))
+            .serialize(AttachmentCodec {
+                encode: encode_motion,
+                decode: decode_motion,
+            }),
+    );
+    let drops = r.register_attachment_type(
+        AttachmentDescriptor::new("create:cart_rider_drops", Vec::new).serialize(AttachmentCodec {
+            encode: encode_drops,
+            decode: decode_drops,
+        }),
+    );
+    match (payload, motion, drops) {
+        (Ok(payload), Ok(motion), Ok(drops)) => {
+            if let Ok(mut keys) = KEYS.write() {
+                *keys = Some(Keys {
+                    payload,
+                    motion,
+                    drops,
+                });
+            }
+        }
+        (payload, motion, drops) => {
+            crate::create_log!(
+                "[create] declaring cart attachments: {:?}",
+                [payload.err(), motion.err(), drops.map(|_| ()).err()]
+            );
+        }
+    }
+}
+
+fn payload(host: &mut dyn ServerHost, rider: EntityRef) -> Option<Arc<OnCart>> {
+    let keys = keys()?;
+    let holder = Holder::Entity(rider.id());
+    let motion = keys
+        .motion
+        .get_existing(host, holder, |v| v.cloned())
+        .ok()
+        .flatten();
+    if let Some(RiderMotion::Live(on)) = motion {
+        return Some(on);
+    }
+    let saved = match keys
+        .payload
+        .get_existing(host, holder, |v| v.cloned())
+        .ok()
+        .flatten()?
+    {
+        RiderPayload::Live(on) => return Some(on),
+        RiderPayload::Saved(saved) => saved,
+    };
+    let mut on = decode_payload(host, &saved, |name| super::car_of_text(host, name))?;
+    if let Some(RiderMotion::Saved(yaw)) = motion {
+        on.m.turn = mounted::Orientation::at(yaw);
+    }
+    let on = Arc::new(on);
+    if let Err(e) = keys.motion.set(host, holder, RiderMotion::Live(on.clone())) {
+        crate::create_log!("[create] caching cart rider motion: {e:?}");
+    }
+    Some(on)
+}
+
+fn save_rider(host: &mut dyn ServerHost, rider: EntityRef, on: Arc<OnCart>) -> bool {
+    let Some(keys) = keys() else {
+        return false;
+    };
+    let holder = Holder::Entity(rider.id());
+    let result = host.transaction(|host, _| {
+        keys.payload
+            .set(host, holder, RiderPayload::Live(on.clone()))?;
+        keys.motion.set(host, holder, RiderMotion::Live(on))
+    });
+    if let Err(e) = result {
+        crate::create_log!("[create] saving cart rider: {e:?}");
+        return false;
+    }
+    true
+}
+
+/// A cart as a tick reads it.
+#[derive(Clone, Debug)]
+struct Cart {
+    entity: EntityRef,
+    uuid: u128,
+    kind: String,
+    pos: [f64; 3],
+    velocity: [f64; 3],
+    push: [f64; 3],
+    fuel: i32,
+}
+
+impl Cart {
+    fn read(host: &mut dyn ServerHost, entity: EntityRef) -> Option<Cart> {
+        let kind = entity.kind(host).map(|k| k.name(host))?;
+        if !kind.ends_with("minecart") {
+            return None;
+        }
+        let minecart = host.minecart(entity)?;
+        Some(Cart {
+            entity,
+            uuid: entity.uuid(host)?,
+            pos: entity.position(host)?,
+            velocity: entity.delta_movement(host).unwrap_or_default(),
+            push: minecart.push(host).unwrap_or_default(),
+            fuel: minecart.fuel(host).unwrap_or(0),
+            kind,
+        })
+    }
+
+    fn occupied(&self, host: &dyn Host) -> bool {
+        self.entity.is_vehicle(host) == Some(true)
+    }
+}
+
+/// A cart this module follows: where it is and where it was the tick before.
+#[derive(Clone, Copy, Debug)]
+struct Known {
+    dim: usize,
+    entity: EntityRef,
+    rider: Option<EntityRef>,
+    pos: [f64; 3],
+    prev: [f64; 3],
+}
+
+/// The `OrientedContraptionEntity`'s payload. `cart` and `link` are meaningful only on
+/// a rider, not on a packed item.
+#[derive(Clone, Debug, PartialEq)]
+struct OnCart {
+    cart: u128,
+    m: Mounted,
+    link: Option<coupling::Link>,
+    /// Its storage blocks' items (`MountedStorageManager`): each block's offset and slots.
+    storage: CarriedStorage,
+    /// The glue that held it (`Contraption.superglue`), in offsets from its anchor.
+    glue: Vec<Glue>,
+    /// What its other block entities and the engine kept for its blocks
+    /// (`StructureBlockInfo.nbt`), as `actors::held_to_nbt` saves it.
+    held: Option<Tag>,
+    /// Its actors (drills, saws, harvesters, ploughs, rollers, deployers) and what they work
+    /// on (`MovementContext`), made again from its blocks when it loads.
+    carried: create_engine::actors::Carried,
+}
+
+impl OnCart {
+    fn paired_cart(&self) -> Option<u128> {
+        self.link.map(|link| {
+            if link.main == self.cart {
+                link.connected
+            } else {
+                link.main
+            }
+        })
+    }
+}
+
+/// The offset a chest minecart's own inventory is lent to its contraption's actors under
+/// (`MountedContraption.addExtraInventories`: after the storage blocks).
+const CART_INVENTORY: [i32; 3] = [i32::MIN, i32::MIN, i32::MIN];
+
+/// `AbstractContraptionEntity.tickActors` for the contraptions on carts of `lv`, turned as
+/// players see them (`OrientedContraptionEntity`: about its anchor's centre half a block over
+/// its cart, `Y(angle - base) Z(pitch) Y(base)`): each actor works where it is. Their drops go
+/// into its storage blocks, then into a chest minecart's own inventory, else to the ground.
+fn tick_cart_actors(lv: &mut ServerLevel<'_>, nc: &Cart, on: &mut OnCart) {
+    use crate::glue::contraptions::actors;
+    if !on.carried.actors.is_empty() {
+        let dim = lv.dim;
+        let uuid = nc.uuid;
+        let pose = mounted::pose(nc.pos, on.m.initial, &on.m.turn);
+        let (pivot, turns) = (pose.centre, pose.turns);
+        // The cart's own items (a chest minecart's), lent after the storage blocks.
+        let items = nc
+            .entity
+            .capability(lv.host, &crate::platform::ENTITY_ITEMS, ())
+            .filter(|_| nc.kind == "minecraft:chest_minecart");
+        let before: Vec<Option<ItemStack>> = match &items {
+            Some(items) => {
+                let host = &mut *lv.host;
+                (0..items.size(host))
+                    .map(|i| {
+                        let r = items.resource(host, i)?;
+                        r.to_stack(items.amount(host, i))
+                    })
+                    .collect()
+            }
+            None => Vec::new(),
+        };
+        let key = held_key(uuid);
+        let mut lent = on.storage.clone();
+        if items.is_some() {
+            lent.push((CART_INVENTORY, before.clone().into()));
+        }
+        actors::lend_storage(dim, key, lent);
+        // The block data the cart keeps (its deployers' hands, its tanks) is lent the same way.
+        actors::storage_from_nbt(lv, key, on.held.as_ref());
+        // `damageEntities` leaves the cart carrying the structure alone.
+        let stalled = actors::on_vehicle(&[nc.entity.id()], || {
+            actors::tick_posed_actors(lv, key, &mut on.carried, pivot, &turns)
+        });
+        on.carried.stalled = stalled;
+        // Storage first: `held_to_nbt` saves what is lent under the key, and the storage is
+        // the cart's own.
+        let mut back = actors::lent_back(dim, key);
+        let held = actors::held_to_nbt(lv, key);
+        if on.held.is_some() {
+            on.held = held;
+        }
+        let after = back
+            .iter()
+            .position(|(o, _)| *o == CART_INVENTORY)
+            .map(|i| back.remove(i).1);
+        if back != on.storage {
+            on.storage = back;
+        }
+        // What the actors put into the cart's own inventory goes into it, and what they used
+        // from it comes out, all or none.
+        if let (Some(items), Some(after)) = (&items, after) {
+            let result = crate::platform::HostTransaction::transaction(&mut *lv.host, |h, tx| {
+                for i in 0..before.len().max(after.len()) {
+                    let (taken, put) = net_change(
+                        before.get(i).and_then(Option::as_ref),
+                        after.get(i).and_then(Option::as_ref),
+                    );
+                    if let Some(stack) = taken {
+                        let r = crate::platform::ItemResource::of(&stack);
+                        let got = items.extract_at(h, tx, i, &r, stack.count());
+                        if got.map_err(|_| ())? != stack.count() {
+                            return Err(());
+                        }
+                    }
+                    if let Some(stack) = put {
+                        let r = crate::platform::ItemResource::of(&stack);
+                        let kept = items.insert_at(h, tx, i, &r, stack.count());
+                        if kept.map_err(|_| ())? != stack.count() {
+                            return Err(());
+                        }
+                    }
+                }
+                Ok::<(), ()>(())
+            });
+            if let Err(e) = result {
+                crate::create_log!(
+                    "[create] writing the actors' changes to the cart's inventory: {e:?}"
+                );
+            }
+        }
+    }
+}
+
+/// `PortableStorageInterfaceBlockEntity.canTransfer`: a contraption an interface is connected to
+/// lends its storage to the logistics that follow this tick, actors or not. `Carts::write_entities`
+/// takes it back and saves it before the level tick ends, so no save sees the storage without
+/// what the transfers did.
+fn lend_to_interfaces(lv: &mut ServerLevel<'_>, riders: &[Arc<OnCart>]) {
+    use crate::glue::contraptions::actors;
+    for on in riders {
+        if on.storage.is_empty() && on.held.is_none() {
+            continue;
+        }
+        let key = held_key(on.cart);
+        if !actors::interface_holds(lv.dim, key) {
+            continue;
+        }
+        let Some(rider) = CARTS.with_borrow(|c| c.known.get(&on.cart).and_then(|k| k.rider)) else {
+            continue;
+        };
+        actors::lend_storage(lv.dim, key, on.storage.clone());
+        actors::storage_from_nbt(lv, key, on.held.as_ref());
+        CARTS.with_borrow_mut(|c| c.lent.push((lv.dim, on.cart, rider)));
+    }
+}
+
+/// What interfaces did to the storage lent by `lend_to_interfaces` goes back into `on`.
+fn reclaim_lent(lv: &ServerLevel<'_>, on: &mut OnCart) {
+    let Some((storage, held)) = crate::glue::contraptions::actors::take_lent(lv, held_key(on.cart))
+    else {
+        return;
+    };
+    if !storage.is_empty() {
+        on.storage = storage;
+    }
+    if on.held.is_some() {
+        on.held = held;
+    }
+}
+
+/// What a slot of a chest minecart lost and gained while its contraption's actors worked on it,
+/// as (taken out, put in): the net of the stack that was there and the one that is, with the
+/// components of the stacks it comes from. A different stack takes the old one out whole.
+fn net_change(
+    was: Option<&ItemStack>,
+    now: Option<&ItemStack>,
+) -> (Option<ItemStack>, Option<ItemStack>) {
+    match (was, now) {
+        (Some(w), Some(n)) if w.is_stackable_with(n) => match n.count().cmp(&w.count()) {
+            std::cmp::Ordering::Greater => (None, n.clone().shrink(w.count())),
+            std::cmp::Ordering::Less => (w.clone().shrink(n.count()), None),
+            std::cmp::Ordering::Equal => (None, None),
+        },
+        _ => (was.cloned(), now.cloned()),
+    }
+}
+
+/// What the contraption on the cart in block `key` of level `dim` carries (its actors, controls
+/// and the kinds turned off), for a click on its contraption controls, with the cart and where
+/// each block is (by the cart's block: a cart's contraption turns with it); None for no such
+/// cart.
+pub(crate) fn take_cart_carried(
+    lv: &mut ServerLevel<'_>,
+    key: [i32; 3],
+) -> Option<(
+    EntityRef,
+    create_engine::actors::Carried,
+    crate::glue::contraptions::actors::Place,
+)> {
+    let rider = rider_at(lv, key)?;
+    let on = payload(lv.host, rider)?;
+    let place = move |o: [i32; 3]| [key[0] + o[0], key[1] + o[1], key[2] + o[2]];
+    Some((rider, on.carried.clone(), Box::new(place)))
+}
+
+/// Where the cart carrying the structure of `rider` is and the offsets of its blocks.
+pub(crate) fn cart_blocks(
+    lv: &mut ServerLevel<'_>,
+    rider: EntityRef,
+) -> Option<([f64; 3], Vec<[i32; 3]>)> {
+    let pos = CARTS.with_borrow(|c| {
+        c.known
+            .values()
+            .find(|known| known.dim == lv.dim && known.rider == Some(rider))
+            .map(|known| known.pos)
+    })?;
+    let on = payload(lv.host, rider)?;
+    Some((pos, on.m.blocks.iter().map(|(o, _)| *o).collect()))
+}
+
+/// The block of the cart whose contraption's rider is entity `rider` on this level, and that
+/// rider.
+pub(crate) fn cart_key_of(lv: &ServerLevel<'_>, rider: u32) -> Option<([i32; 3], EntityRef)> {
+    CARTS.with_borrow(|c| {
+        c.known.values().find_map(|known| {
+            let r = known
+                .rider
+                .filter(|r| known.dim == lv.dim && r.id() == rider)?;
+            Some((known.pos.map(|v| v.floor() as i32), r))
+        })
+    })
+}
+
+/// The rider carrying the contraption of the cart in block `key`.
+fn rider_at(lv: &ServerLevel<'_>, key: [i32; 3]) -> Option<EntityRef> {
+    CARTS.with_borrow(|c| {
+        c.known.values().find_map(|known| {
+            (known.dim == lv.dim && known.pos.map(|v| v.floor() as i32) == key)
+                .then_some(known.rider)
+                .flatten()
+        })
+    })
+}
+
+/// The blocks of the structure `rider` carries on a cart, with their states, by offset.
+pub(crate) fn cart_states(
+    lv: &mut ServerLevel<'_>,
+    rider: EntityRef,
+) -> Option<Vec<([i32; 3], BlockState)>> {
+    let on = payload(lv.host, rider)?;
+    Some(
+        on.m.blocks
+            .iter()
+            .filter_map(|(o, s)| Some((*o, super::car_state(*s)?)))
+            .collect(),
+    )
+}
+
+/// The blocks of the structure `rider` carries on a cart at these offsets are now these states
+/// (`setContraptionBlockData`): the rider keeps them, and its clients get them.
+pub(crate) fn set_cart_states(
+    lv: &mut ServerLevel<'_>,
+    rider: EntityRef,
+    changed: &[([i32; 3], BlockState)],
+) {
+    let Some(mut on) = payload(lv.host, rider) else {
+        return;
+    };
+    let m = Arc::make_mut(&mut on);
+    for (at, s) in changed {
+        if let Some(e) = m.m.blocks.iter_mut().find(|(o, _)| o == at) {
+            e.1 = super::car_id(*s);
+        }
+    }
+    save_rider(lv.host, rider, on);
+}
+
+/// `f` on what the block entities of the structure `rider` carries on a cart hold, lent under
+/// the key it gives `f` as its actors' ticks lend it; kept by the rider again after, and sent
+/// to its clients.
+pub(crate) fn with_cart_held<R>(
+    lv: &mut ServerLevel<'_>,
+    rider: EntityRef,
+    f: impl FnOnce(&mut ServerLevel<'_>, [i32; 3]) -> R,
+) -> Option<R> {
+    use crate::glue::contraptions::actors;
+    let mut on = payload(lv.host, rider)?;
+    let (dim, lent) = (lv.dim, held_key(on.cart));
+    actors::lend_storage(dim, lent, on.storage.clone());
+    actors::storage_from_nbt(lv, lent, on.held.as_ref());
+    let r = f(lv, lent);
+    let back = actors::lent_back(dim, lent);
+    let held = actors::held_to_nbt(lv, lent);
+    let m = Arc::make_mut(&mut on);
+    m.storage = back;
+    m.held = held;
+    save_rider(lv.host, rider, on);
+    actors::mark_dirty(dim, lent);
+    Some(r)
+}
+
+/// The blocks (offsets and states) of the contraption `rider` carries.
+pub(crate) fn cart_structure(
+    host: &mut dyn ServerHost,
+    rider: EntityRef,
+) -> Option<Vec<([i32; 3], u32)>> {
+    Some(payload(host, rider)?.m.blocks.clone())
+}
+
+/// `f` on the storage blocks' items of the contraption `rider` carries.
+pub(crate) fn with_cart_storage<R>(
+    host: &mut dyn ServerHost,
+    rider: EntityRef,
+    f: impl FnOnce(&CarriedStorage) -> R,
+) -> Option<R> {
+    Some(f(&payload(host, rider)?.storage))
+}
+
+/// The tanks of the contraption `rider` carries, controller by controller.
+pub(crate) fn cart_tanks(
+    host: &mut dyn ServerHost,
+    rider: EntityRef,
+) -> Option<Vec<create_engine::tank::Multi>> {
+    let on = payload(host, rider)?;
+    Some(crate::glue::contraptions::actors::held_tanks(
+        on.held.as_ref(),
+    ))
+}
+
+/// Those tanks written ([`with_cart_held`]).
+pub(crate) fn set_cart_tanks(
+    host: &mut dyn ServerHost,
+    rider: EntityRef,
+    tanks: &[create_engine::tank::Multi],
+) {
+    let dim = CARTS.with_borrow(|c| {
+        c.known
+            .values()
+            .find(|known| known.rider == Some(rider))
+            .map(|known| known.dim)
+    });
+    let Some(dimension) = dim.and_then(super::super::world::level_id) else {
+        return;
+    };
+    if let Some(mut lv) = ServerLevel::new(host, &dimension) {
+        with_cart_held(&mut lv, rider, |lv, key| {
+            crate::glue::contraptions::actors::set_carried_tanks(lv.dim, key, tanks);
+        });
+    }
+}
+
+/// The key the contraption of `rider` is lent under to this tick's logistics
+/// (`lend_to_interfaces`), while it is.
+pub(crate) fn cart_lent(rider: EntityRef) -> Option<(usize, [i32; 3])> {
+    CARTS.with_borrow(|c| {
+        c.lent
+            .iter()
+            .find(|(.., r)| *r == rider)
+            .map(|&(dim, cart, _)| (dim, held_key(cart)))
+    })
+}
+
+/// Whether a contraption's key is one of a cart's ([`held_key`]).
+pub(crate) fn is_cart_key(key: [i32; 3]) -> bool {
+    key[0] == CART_KEY
+}
+
+/// The rider carrying the cart's contraption `key` ([`held_key`]) names in level `dim`.
+pub(crate) fn cart_rider(dim: usize, key: [i32; 3]) -> Option<EntityRef> {
+    CARTS.with_borrow(|c| {
+        c.known
+            .iter()
+            .find(|(uuid, known)| known.dim == dim && held_key(**uuid) == key)
+            .and_then(|(_, known)| known.rider)
+    })
+}
+
+/// The storage blocks' items of the contraption `rider` carries, kept on it.
+pub(crate) fn set_cart_storage(
+    host: &mut dyn ServerHost,
+    rider: EntityRef,
+    storage: CarriedStorage,
+) -> bool {
+    let Some(mut on) = payload(host, rider) else {
+        return false;
+    };
+    Arc::make_mut(&mut on).storage = storage;
+    save_rider(host, rider, on)
+}
+
+/// What [`take_cart_carried`] took, changed by its controls, goes back to the same rider.
+pub(crate) fn put_cart_carried(
+    lv: &mut ServerLevel<'_>,
+    rider: EntityRef,
+    carried: create_engine::actors::Carried,
+) {
+    if let Some(mut on) = payload(lv.host, rider) {
+        if on.carried == carried {
+            return;
+        }
+        Arc::make_mut(&mut on).carried = carried;
+        save_rider(lv.host, rider, on);
+    }
+}
+
+/// The x of every [`held_key`].
+const CART_KEY: i32 = i32::MIN + 2;
+
+/// The key a cart's contraption's block data is carried under while it is put back.
+fn held_key(uuid: u128) -> [i32; 3] {
+    [CART_KEY, (uuid >> 32) as i32, uuid as i32]
+}
+
+/// A cart assembler's block entity: its cooldown, its mode (`movementMode`) and the cart that
+/// passed it since its last tick (`cartToAssemble`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Station {
+    cooldown: Assembler,
+    mode: Mode,
+    cart: Option<EntityRef>,
+}
+
+#[derive(Default)]
+struct State {
+    /// Carts followed, by UUID.
+    known: HashMap<u128, Known>,
+    couplings: Couplings,
+    stations: HashMap<(usize, [i32; 3]), Station>,
+    /// Assemblers with a cart to handle or cooling down.
+    busy: Vec<(usize, [i32; 3])>,
+    /// A player's first click with a coupling (`CouplingHandlerClient.selectedCart`).
+    selected: HashMap<u128, (crate::platform::PlayerRef, EntityRef)>,
+    /// The players' couplings each level's players were last told of (`coupling_draw`), and
+    /// when.
+    told: HashMap<usize, (Vec<(u32, u32)>, i64)>,
+    /// Riders whose storage is lent to interfaces until `write_entities`: level, cart, rider.
+    lent: Vec<(usize, u128, EntityRef)>,
+    /// The motion each cart had when its coupling's other cart went missing
+    /// (`MinecartController.StallData`), given back when it comes back.
+    stalled: HashMap<u128, [f64; 3]>,
+    /// The server is stopping: its levels' carts all leave without being removed
+    /// (`server_stopping`).
+    closing: bool,
+    /// The carts that leave with the player logging out on them, until the next tick: they come
+    /// back with the player.
+    leaving: HashSet<u128>,
+    /// The saved data was read.
+    loaded: bool,
+    dirty: bool,
+}
+
+impl State {
+    /// The one test a level tick makes while nothing is on a cart.
+    fn idle(&self) -> bool {
+        self.known.is_empty() && self.couplings.is_empty() && self.busy.is_empty()
+    }
+}
+
+/// A rail's shape, and whether it is an activator rail and powered.
+pub(super) type RailFacts = (RailShape, bool, bool);
+
+thread_local! {
+    static CARTS: RefCell<State> = RefCell::new(State::default());
+    /// Rail facts by block state: its shape, and whether it is an activator rail and powered.
+    static RAILS: RefCell<HashMap<BlockState, Option<RailFacts>>> =
+        RefCell::new(HashMap::new());
+}
+
+pub struct Carts;
+
+static END_ROD: std::sync::OnceLock<crate::platform::ParticleKey> = std::sync::OnceLock::new();
+static DUST: std::sync::OnceLock<crate::platform::ParticleKey> = std::sync::OnceLock::new();
+/// The rail items by `RailType::ALL` order, requested at registration.
+static RAIL_ITEMS: std::sync::OnceLock<[crate::platform::ItemKey; 5]> = std::sync::OnceLock::new();
+
+impl Subsystem for Carts {
+    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+        if let Err(e) = r.declare_general_entity(
+            "contraption",
+            GeneralEntityCategory::Misc,
+            16.0,
+            16.0,
+            None,
+            GeneralSavePolicy::Save,
+            false,
+            false,
+            true,
+            Some(crate::platform::PushReaction::IgnoreEntity),
+            5,
+            3,
+            1,
+            &[],
+        ) {
+            crate::create_log!("[create] cart contraption type was refused: {e:?}");
+        }
+        register_attachments(r);
+        r.entity_part(CONTRAPTION, ContraptionRider);
+        let _ = END_ROD.set(r.particle_key("minecraft:end_rod"));
+        let _ = DUST.set(r.particle_key("minecraft:dust"));
+        let _ = RAIL_ITEMS.set(RailType::ALL.map(|kind| r.item_key(kind.item())));
+        states::block_part(r, Block::CartAssembler, AssemblerBlock);
+        let item = r.item_key("create:cart_assembler");
+        r.item_part(item, AssemblerItem);
+        for name in [
+            "create:minecart_contraption",
+            "create:furnace_minecart_contraption",
+            "create:chest_minecart_contraption",
+        ] {
+            let item = r.item_key(name);
+            r.item_part(item, ContraptionItem);
+        }
+    }
+
+    fn world_closed(&self) {
+        CARTS.with_borrow_mut(|c| *c = State::default());
+        RAILS.with_borrow_mut(HashMap::clear);
+    }
+
+    /// Nothing is saved over data that was not read yet.
+    fn world_save_start(&self, overworld: &mut ServerLevel<'_>) {
+        if !CARTS.with_borrow(|c| c.loaded) {
+            load(overworld);
+        }
+        if CARTS.with_borrow(|c| c.dirty && c.loaded) {
+            save(overworld);
+        }
+    }
+
+    fn server_stopping(&self) {
+        CARTS.with_borrow_mut(|c| c.closing = true);
+    }
+
+    fn register_commands(
+        &self,
+        _host: &mut dyn ServerHost,
+        commands: &mut Vec<crate::platform::Command>,
+    ) {
+        commands.push(crate::platform::Command::op(
+            "create_debug carts <args:text>",
+            2,
+        ));
+        commands.push(crate::platform::Command::op(
+            "create_debug station <args:text>",
+            2,
+        ));
+        commands.push(crate::platform::Command::op("create_debug railway", 2));
+    }
+
+    fn run_mod_command(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::glue::subsystem::CommandCall<'_>,
+    ) -> Flow {
+        if super::station_screen::debug_command(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
+        if super::conductor::debug_command(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
+        debug_command(host, event)
+    }
+
+    /// `ControllerRailBlock.onWrenched` (no sound: it places the turned rail and notifies), and
+    /// the cart assembler's `onWrenched` and `onSneakWrenched`.
+    fn wrench_used(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        player: crate::platform::PlayerRef,
+        pos: [i32; 3],
+        block: Block,
+        _clicked: Dir,
+        _point: [f64; 3],
+        sneaking: bool,
+    ) -> bool {
+        match block {
+            Block::CartAssembler => wrench_assembler(lv, player, pos, sneaking),
+            Block::ControllerRail if !sneaking => wrench_controller_rail(lv, pos),
+            _ => return false,
+        }
+        true
+    }
+
+    fn standalone_models(&self, models: &mut Vec<String>) {
+        models.extend(coupling_draw::MODELS.iter().map(|m| (*m).to_owned()));
+    }
+
+    fn models_baked(&self, host: &mut dyn ClientHost) {
+        coupling_draw::models_baked(&*host);
+    }
+
+    fn server_message(&self, _host: &mut dyn ClientHost, channel: &str, data: &[u8]) -> bool {
+        if channel != coupling_draw::CHANNEL {
+            return false;
+        }
+        coupling_draw::server_message(data);
+        true
+    }
+
+    fn client_tick(&self, host: &mut dyn ClientHost) {
+        coupling_draw::tick(&*host);
+    }
+
+    fn client_reset(&self) {
+        coupling_draw::reset();
+    }
+
+    fn submit_custom_geometry(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut SubmitCustomGeometryEvent<'_>,
+    ) {
+        coupling_draw::submit_custom_geometry(host, event);
+    }
+
+    /// An assembler gone from the world forgets its mode.
+    fn block_changed(
+        &self,
+        dim: usize,
+        pos: [i32; 3],
+        old: u32,
+        new: u32,
+        _: crate::platform::BlockUpdateFlags,
+    ) {
+        if assembler(old).is_some() && assembler(new).is_none() {
+            CARTS.with_borrow_mut(|c| {
+                if c.stations.remove(&(dim, pos)).is_some() {
+                    c.busy.retain(|b| *b != (dim, pos));
+                    c.dirty = true;
+                }
+            });
+        }
+    }
+
+    fn entity_join_level(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut EntityJoinLevelEvent<'_>,
+    ) -> Flow {
+        if event.kind.ends_with("minecart")
+            && let Some(dim) = level_index(event.dimension)
+            && let Some(uuid) = event.subject.uuid(host)
+        {
+            CARTS.with_borrow_mut(|c| {
+                if c.couplings.carts.contains_key(&uuid) {
+                    c.known.insert(
+                        uuid,
+                        Known {
+                            dim,
+                            entity: event.subject,
+                            rider: None,
+                            pos: event.pos,
+                            prev: event.pos,
+                        },
+                    );
+                }
+            });
+        }
+        Flow::Continue
+    }
+
+    /// `CapabilityMinecartController.onEntityDeath`: a cart that left its level really gone
+    /// lets go of its couplings.
+    fn entity_leave_level(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::EntityLeaveLevelEvent<'_>,
+    ) {
+        if !event.kind.ends_with("minecart") {
+            return;
+        }
+        let Some(mut lv) = ServerLevel::new(host, event.dimension) else {
+            return;
+        };
+        cart_left(&mut lv, event.entity);
+    }
+
+    /// A column left the level: its carts are no longer followed until admission.
+    fn chunk_unload(&self, dim: usize, chunk: [i32; 2]) {
+        CARTS.with_borrow_mut(|c| {
+            let inside = |p: [f64; 3]| {
+                (p[0].floor() as i32) >> 4 == chunk[0] && (p[2].floor() as i32) >> 4 == chunk[1]
+            };
+            c.known.retain(|_, k| k.dim != dim || !inside(k.pos));
+        });
+    }
+
+    fn level_tick(&self, lv: &mut ServerLevel<'_>) {
+        level_tick(lv);
+    }
+
+    /// What interfaces moved in or out of the storage lent this tick is the rider's saved storage.
+    fn write_entities(&self, lv: &mut ServerLevel<'_>) {
+        let lent = CARTS.with_borrow_mut(|c| {
+            if c.lent.is_empty() {
+                return Vec::new();
+            }
+            let mine: Vec<_> = c
+                .lent
+                .iter()
+                .filter(|(dim, ..)| *dim == lv.dim)
+                .map(|&(_, cart, rider)| (cart, rider))
+                .collect();
+            c.lent.retain(|(dim, ..)| *dim != lv.dim);
+            mine
+        });
+        for (cart, rider) in lent {
+            let Some(before) = payload(lv.host, rider) else {
+                let _ = crate::glue::contraptions::actors::take_lent(lv, held_key(cart));
+                continue;
+            };
+            let mut on = (*before).clone();
+            reclaim_lent(lv, &mut on);
+            if on != *before {
+                save_rider(lv.host, rider, Arc::new(on));
+            }
+        }
+    }
+
+    fn entity_interact(
+        &self,
+        host: HostSide,
+        event: &mut EntityInteractEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        interact_entity(host, event)
+    }
+
+    /// `CartAssemblerBlock.getDrops`: a broken assembler's drops include its rail. Any break that
+    /// reaches the drops (a player's, a piston's, water's) gets it, and a cancelled break gets none.
+    fn block_drops(
+        &self,
+        _level: &dyn crate::platform::LevelHost,
+        event: &mut crate::platform::BlockDropsEvent<'_>,
+    ) -> Flow {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if let Some(drop) = assembler_rail_drop(event.state, pos)
+            && let Err(error) = event.drops.push(drop)
+        {
+            crate::create_log!("[create] the assembler's rail drop was refused: {error:?}");
+        }
+        Flow::Continue
+    }
+}
+
+/// `ControllerRailBlock.onWrenched`: the controller rail at `pos` turned by the wrench
+/// (`create_engine::rail::wrenched`) to the first turn `isStableWith` accepts, then
+/// `placeAndNotify`.
+fn wrench_controller_rail(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    use crate::platform::{BlockFace, NeighbourUpdate, SupportType};
+    use create_engine::rail::{Rail, Shape, wrenched};
+    let Some(state) = lv.block_state(pos) else {
+        return;
+    };
+    let host = &*lv.host;
+    let (Some(shape), Some(backwards)) = (
+        super::property(host, state, "shape").and_then(|s| Shape::read(&s)),
+        super::property(host, state, "backwards"),
+    ) else {
+        return;
+    };
+    let rail = Rail {
+        shape,
+        backwards: backwards == "true",
+        power: 0,
+    };
+    let rigid = |p: [i32; 3]| {
+        lv.level
+            .block_face_sturdy(host, p, BlockFace::Up, SupportType::Rigid)
+            == Some(true)
+    };
+    // `isStableWith`.
+    let stable = |s: Shape| {
+        let o = s.pointing().offset();
+        rigid([pos[0], pos[1] - 1, pos[2]])
+            && (!s.ascending() || rigid([pos[0] + o[0], pos[1], pos[2] + o[2]]))
+    };
+    let Some(next) = wrenched(rail, stable) else {
+        return;
+    };
+    let backwards = if next.backwards { "true" } else { "false" };
+    let Some(placed) = super::with_props(
+        host,
+        state,
+        &[("shape", next.shape.name()), ("backwards", backwards)],
+    ) else {
+        return;
+    };
+    // `placeAndNotify`.
+    if lv.set_state(pos, placed, update_all()) {
+        let above = [pos[0], pos[1] + 1, pos[2]];
+        let below = [pos[0], pos[1] - 1, pos[2]];
+        let ascending = next.shape.ascending().then_some(above);
+        for at in std::iter::once(below).chain(ascending) {
+            let _ =
+                lv.level
+                    .update_neighbors(&mut *lv.host, at, placed, NeighbourUpdate::Neighbours);
+        }
+    }
+}
+
+/// `create_debug carts list` (the contraptions on carts, couplings and assembler modes) and
+/// `create_debug carts mode <x> <y> <z> <0|1|2>` (an assembler's mode, as its board sets it), for
+/// tests.
+fn debug_command(
+    host: &mut dyn ServerHost,
+    event: &mut crate::glue::subsystem::CommandCall<'_>,
+) -> Flow {
+    let cmd = event.command;
+    if cmd
+        .literals
+        .iter()
+        .map(String::as_str)
+        .ne(["create_debug", "carts"])
+    {
+        return Flow::Continue;
+    }
+    let args = match cmd.argument("args") {
+        Some(crate::platform::CommandArgumentValue::String(s)) => s.clone(),
+        _ => String::new(),
+    };
+    let words: Vec<&str> = args.split_whitespace().collect();
+    let line = match words.as_slice() {
+        ["mode", x, y, z, m] => {
+            let p = [x, y, z].map(|v| v.parse::<i32>().unwrap_or(0));
+            let dim = match event.source {
+                crate::platform::CommandSource::Player { player, .. } => player
+                    .dimension(&*host)
+                    .and_then(|d| level_index(&d.to_string())),
+                _ => None,
+            }
+            .unwrap_or(0);
+            set_assembler_mode(dim, p, m.parse().unwrap_or(0));
+            format!("assembler {p:?} mode {}", assembler_mode(dim, p))
+        }
+        _ => {
+            let dim = match event.source {
+                crate::platform::CommandSource::Player { player, .. } => player
+                    .dimension(&*host)
+                    .and_then(|d| level_index(&d.to_string())),
+                _ => None,
+            }
+            .unwrap_or(0);
+            let mut out = Vec::new();
+            for (uuid, rider) in indexed_riders(dim) {
+                let Some(on) = payload(host, rider) else {
+                    continue;
+                };
+                let stored: u32 = on
+                    .storage
+                    .iter()
+                    .flat_map(|(_, slots)| slots.iter().flatten())
+                    .map(ItemStack::count)
+                    .sum();
+                out.push(format!("cart {:08x} {} blocks mode {} initial {:?} yaw {:.1} coupled {} actors {} stored {stored}",
+                    (uuid >> 96) as u32, on.m.blocks.len(), on.m.mode.name(), on.m.initial,
+                    on.m.turn.yaw, on.link.is_some(), on.carried.actors.len()));
+            }
+            CARTS.with_borrow(|c| {
+                for l in c.couplings.carts.values().filter_map(|x| x.leading) {
+                    out.push(format!(
+                        "coupling {:08x}-{:08x} length {} contraption {}",
+                        (l.main >> 96) as u32,
+                        (l.connected >> 96) as u32,
+                        l.length,
+                        l.contraption
+                    ));
+                }
+                for ((d, p), s) in &c.stations {
+                    out.push(format!("assembler {d} {p:?} mode {}", s.mode.name()));
+                }
+            });
+            if out.is_empty() {
+                "no carts".to_owned()
+            } else {
+                out.join("; ")
+            }
+        }
+    };
+    let _ = host.commands().feedback(Text::literal(line), false);
+    Flow::Cancel
+}
+
+/// The assembler at `pos`'s mode (`movementMode`, `ScrollOptionBehaviour.get`).
+pub fn assembler_mode(dim: usize, pos: [i32; 3]) -> i32 {
+    CARTS.with_borrow(|c| {
+        c.stations
+            .get(&(dim, pos))
+            .map_or(0, |s| s.mode.index() as i32)
+    })
+}
+
+/// A pick on the assembler's value box (`ScrollOptionBehaviour.setValue`): the mode the next
+/// contraption it assembles takes.
+pub fn set_assembler_mode(dim: usize, pos: [i32; 3], value: i32) {
+    let Some(mode) = Mode::from_index(value) else {
+        return;
+    };
+    CARTS.with_borrow_mut(|c| {
+        c.stations.entry((dim, pos)).or_default().mode = mode;
+        c.dirty = true;
+    });
+}
+
+fn assembler(state: u32) -> Option<create_engine::parts::StateInfo> {
+    with_world(|w| {
+        let (b, info) = w.table.get(state)?;
+        (b == Block::CartAssembler).then_some(*info)
+    })
+    .flatten()
+}
+
+/// The one `kind` rail an assembler broken at `pos` drops, popped from its centre.
+fn rail_drop(kind: RailType, pos: [i32; 3]) -> Option<crate::platform::ItemDrop> {
+    let index = RailType::ALL.iter().position(|k| *k == kind)?;
+    let item = *RAIL_ITEMS.get()?.get(index)?;
+    let [x, y, z] = pos.map(|v| f64::from(v) + 0.5);
+    Some(crate::platform::ItemDrop::new(
+        ItemStack::of(item),
+        [x, y, z],
+        [0.0, 0.2, 0.0],
+        10,
+    ))
+}
+
+/// The rail drop of `state` when it is a cart assembler (its `rail_type`, a powered rail for a
+/// state that has none, as everywhere else in this module).
+fn assembler_rail_drop(state: BlockState, pos: [i32; 3]) -> Option<crate::platform::ItemDrop> {
+    let info = states::id(state).and_then(assembler)?;
+    rail_drop(info.rail_type.unwrap_or(RailType::PoweredRail), pos)
+}
+
+/// One of item `id`.
+fn item_stack(host: &dyn Host, id: &str, count: u32) -> Option<ItemStack> {
+    let key = host.item_key(&crate::platform::Identifier::parse(id).ok()?)?;
+    ItemStack::new(key, count)
+}
+
+/// A rail block's shape, and whether it is an activator rail and powered (`BlockTags.RAILS`:
+/// vanilla's rails and Create's rail blocks), read once per state.
+fn rail_at(lv: &ServerLevel<'_>, p: [i32; 3]) -> Option<RailFacts> {
+    rail_facts(&*lv.host, lv.block_state(p)?)
+}
+
+/// The rail facts of `state`, on either side.
+pub(super) fn rail_facts(host: &dyn Host, state: BlockState) -> Option<RailFacts> {
+    if let Some(known) = RAILS.with_borrow(|r| r.get(&state).copied()) {
+        return known;
+    }
+    let facts = super::state_parts(host, state).and_then(|(name, props)| {
+        let rail = matches!(
+            name.as_str(),
+            "minecraft:rail"
+                | "minecraft:powered_rail"
+                | "minecraft:detector_rail"
+                | "minecraft:activator_rail"
+                | "create:controller_rail"
+                | "create:cart_assembler"
+        );
+        if !rail {
+            return None;
+        }
+        let prop = |k: &str| props.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        let shape = RailShape::read(prop("shape")?)?;
+        let powered = prop("powered") == Some("true");
+        Some((shape, name == "minecraft:activator_rail", powered))
+    });
+    RAILS.with_borrow_mut(|r| r.insert(state, facts));
+    facts
+}
+
+/// `AbstractMinecart.getCurrentRailPosition`: the cart's block, or the one below when that is a
+/// rail.
+fn rail_under(lv: &ServerLevel<'_>, pos: [f64; 3]) -> Option<RailFacts> {
+    let p = pos.map(|v| v.floor() as i32);
+    rail_at(lv, [p[0], p[1] - 1, p[2]]).or_else(|| rail_at(lv, p))
+}
+
+fn status(host: &mut dyn ServerHost, player: Option<crate::platform::PlayerRef>, text: &str) {
+    if let Some(p) = player {
+        super::action_bar(host, p, Text::literal(text));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The assembler block
+
+/// The assembler's part: the carts that pass it, and clicks on it.
+struct AssemblerBlock;
+
+#[crate::platform::sunrise_part]
+impl BlockPart for AssemblerBlock {
+    /// `onMinecartPass`: a cart Create may load (`canAssembleTo`) is handled at its next tick
+    /// (`assembleNextTick`: the first cart to pass since then).
+    fn minecart_pass(&self, host: &mut dyn ServerHost, event: &mut MinecartPassEvent) {
+        let Some(kind) = event.entity.kind(&*host).map(|k| k.name(&*host)) else {
+            return;
+        };
+        if !cart::can_assemble_to(&kind) {
+            return;
+        }
+        let Some(dim) = event
+            .entity
+            .level(&*host)
+            .and_then(|l| level_index(l.dimension().id(&*host)?))
+        else {
+            return;
+        };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        CARTS.with_borrow_mut(|c| {
+            let s = c.stations.entry((dim, pos)).or_default();
+            if s.cart.is_none() {
+                s.cart = Some(event.entity);
+            }
+            if !c.busy.contains(&(dim, pos)) {
+                c.busy.push((dim, pos));
+            }
+        });
+    }
+
+    /// `CartAssemblerBlock.useItemOn`: another rail type's item swaps the rail it stands in
+    /// for. The wrench is `WrenchItem.useOn`'s (`wrench_used`), which a sneaking click reaches
+    /// too: the game skips a block's `useItemOn` for a sneaking player holding an item.
+    fn use_item_on(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let host = match host {
+            HostSide::Server(host) => host,
+            HostSide::Client(host) => return predict_rail_swap(host, event),
+        };
+        swap_rail(host, event.state, event.click)
+    }
+}
+
+/// `CartAssemblerBlock.useItemOn` on the server.
+pub(in crate::glue) fn swap_rail(
+    host: &mut dyn ServerHost,
+    state: BlockState,
+    click: &crate::platform::BlockClick<'_>,
+) -> Option<InteractionResult> {
+    let stack = click.stack?;
+    let item = stack.item().name(&*host);
+    let player = crate::glue::clicker(&*host, click)?;
+    let dimension = click.dimension.key().id().to_owned();
+    let mut lv = ServerLevel::new(host, &dimension)?;
+    let info = assembler(lv.block(click.pos))?;
+    let kind = RailType::from_item(&item)?;
+    let previous = info.rail_type.unwrap_or(RailType::PoweredRail);
+    if kind == previous {
+        return None;
+    }
+    let next = super::with_props(&*lv.host, state, &[("rail_type", kind.name())])?;
+    // Nothing is spent or given back for a swap the level refused, and a rail that could
+    // not be taken from the hand leaves the assembler as it was.
+    if !lv.set_state(click.pos, next, update_all()) {
+        return Some(InteractionResult::Fail);
+    }
+    let creative = player.is_creative(&*lv.host) == Some(true);
+    if !crate::glue::items::use_one(lv.host, player, click.hand) {
+        lv.set_state(click.pos, state, update_all());
+        return Some(InteractionResult::Fail);
+    }
+    if !creative
+        && let Some(back) = item_stack(&*lv.host, previous.item(), 1)
+        && let Err(e) = player.give_stack(lv.host, back)
+    {
+        crate::create_log!("[create] giving back the assembler's rail: {e:?}");
+    }
+    let at = click.pos.map(|v| f64::from(v) + 0.5);
+    lv.level.play_sound(
+        &mut *lv.host,
+        "minecraft:entity.item.pickup",
+        at,
+        SoundSource::Players,
+        1.0,
+        1.0,
+        None,
+    );
+    Some(InteractionResult::SuccessServer)
+}
+
+/// `CartAssemblerBlock.useItemOn` answers SUCCESS on the client too for another rail's item, so
+/// the client does not place that rail against the assembler before the server answers.
+fn predict_rail_swap(
+    host: &mut dyn ClientHost,
+    event: &UseItemOnEvent<'_>,
+) -> Option<InteractionResult> {
+    let kind = RailType::from_item(&event.click.stack?.item().name(&*host))?;
+    let previous = super::super::client_state(&*host, event.state)?
+        .1
+        .rail_type
+        .unwrap_or(RailType::PoweredRail);
+    (kind != previous).then_some(InteractionResult::Success)
+}
+
+/// `CartAssemblerBlock.onWrenched` and `onSneakWrenched` on the assembler at `pos`.
+fn wrench_assembler(
+    lv: &mut ServerLevel<'_>,
+    player: crate::platform::PlayerRef,
+    pos: [i32; 3],
+    sneaking: bool,
+) {
+    let (Some(state), Some(info)) = (lv.block_state(pos), assembler(lv.block(pos))) else {
+        return;
+    };
+    let east_west = info.rail != Some(create_engine::rail::Shape::NorthSouth);
+    let shape = |ew: bool| if ew { "east_west" } else { "north_south" };
+    if sneaking {
+        // `onSneakWrenched`: the assembler to the player (`getDropsNoRail`), its rail stays.
+        let kind = info.rail_type.unwrap_or(RailType::PoweredRail);
+        let Some(base) = super::default_state(&*lv.host, kind.item()) else {
+            return;
+        };
+        let mut props = vec![("shape", shape(east_west))];
+        if kind == RailType::ControllerRail {
+            props.push(("backwards", if info.backwards { "true" } else { "false" }));
+        }
+        let Some(rail) = super::with_props(&*lv.host, base, &props) else {
+            return;
+        };
+        let creative = player.is_creative(&*lv.host) == Some(true);
+        let Some(stack) = item_stack(&*lv.host, "create:cart_assembler", 1) else {
+            return;
+        };
+        // Create gives the drops first; a refused give leaves the assembler (and its mode) as it is.
+        if !creative && let Err(e) = player.give_stack(lv.host, stack) {
+            crate::create_log!("[create] giving the wrenched cart assembler: {e:?}");
+            return;
+        }
+        lv.set_state(pos, rail, update_all());
+        return;
+    }
+    let (ew, backwards) = cart::wrenched(east_west, info.backwards);
+    let backwards = if backwards { "true" } else { "false" };
+    if let Some(s) = super::with_props(
+        &*lv.host,
+        state,
+        &[("shape", shape(ew)), ("backwards", backwards)],
+    ) && lv.set_state(pos, s, update_all())
+    {
+        // `world.updateNeighborsAt(pos.below(), this)`.
+        let _ = lv.level.update_neighbors(
+            &mut *lv.host,
+            [pos[0], pos[1] - 1, pos[2]],
+            s,
+            crate::platform::NeighbourUpdate::Neighbours,
+        );
+    }
+}
+
+/// `CartAssemblerBlockItem.tryPlaceAssembler`: on a straight flat rail of a kind it takes, the
+/// rail becomes an assembler holding it.
+struct AssemblerItem;
+
+#[crate::platform::sunrise_part]
+impl ItemPart for AssemblerItem {
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        let player = host.player(event.player)?;
+        let dimension = player
+            .level(&*host)?
+            .dimension()
+            .id(&*host)
+            .map(str::to_owned)?;
+        let mut lv = ServerLevel::new(host, &dimension)?;
+        Some(if place_assembler(&mut lv, player, event.hand, event.pos) {
+            InteractionResult::SuccessServer
+        } else {
+            InteractionResult::Fail
+        })
+    }
+}
+
+/// Whether the assembler was placed: the rail written, the item taken from `hand` (outside
+/// creative) and the sound played. A rail that cannot be written or an item that cannot be
+/// taken leaves the rail as it was.
+fn place_assembler(
+    lv: &mut ServerLevel<'_>,
+    player: crate::platform::PlayerRef,
+    hand: crate::platform::Hand,
+    pos: [i32; 3],
+) -> bool {
+    let Some(state) = lv.block_state(pos) else {
+        return false;
+    };
+    let Some((name, props)) = super::state_parts(&*lv.host, state) else {
+        return false;
+    };
+    let prop = |k: &str| props.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let shape = prop("shape").unwrap_or_default();
+    let backwards =
+        (name == "create:controller_rail").then(|| prop("backwards").is_some_and(|v| v == "true"));
+    let yaw = player.entity().rotation(&*lv.host).map_or(0.0, |r| r[0]);
+    let facing = create_engine::place::horizontal_direction(yaw);
+    let Some((kind, east_west, backwards)) = cart::placed_on(&name, &shape, backwards, facing)
+    else {
+        if RailType::from_item(&name).is_none() {
+            status(
+                lv.host,
+                Some(player),
+                "Place your Cart Assembler on a rail block",
+            );
+        }
+        return false;
+    };
+    let Some(placed) = lv
+        .host
+        .block_state_default(states::key(Block::CartAssembler))
+        .and_then(|base| {
+            super::with_props(
+                &*lv.host,
+                base,
+                &[
+                    (
+                        "shape",
+                        if east_west {
+                            "east_west"
+                        } else {
+                            "north_south"
+                        },
+                    ),
+                    ("rail_type", kind.name()),
+                    ("backwards", if backwards { "true" } else { "false" }),
+                ],
+            )
+        })
+    else {
+        return false;
+    };
+    if !lv.set_state(pos, placed, update_all()) {
+        return false;
+    }
+    if !crate::glue::items::use_one(lv.host, player, hand) {
+        lv.set_state(pos, state, update_all());
+        return false;
+    }
+    lv.level.play_sound(
+        &mut *lv.host,
+        "minecraft:block.stone.place",
+        pos.map(|v| f64::from(v) + 0.5),
+        SoundSource::Blocks,
+        1.0,
+        1.0,
+        None,
+    );
+    true
+}
+
+/// `CartAssemblerBlockEntity.tick` of the assembler at `pos`, at its turn in the block-entity walk
+/// ([`create_engine::world::EntityTurn::CartAssembler`]); nothing for one with no cart that is not
+/// cooling down. At most one cart every 8 ticks (`assemblyCooldown`), assembled onto or taken off
+/// by the rail type and power (`getActionForCart`), then sent on, braked or left as the action
+/// says.
+pub fn assembler_turn(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let dim = lv.dim;
+    if !CARTS.with_borrow(|c| c.busy.contains(&(dim, pos))) {
+        return;
+    }
+    let handle = CARTS.with_borrow_mut(|c| {
+        let s = c.stations.entry((dim, pos)).or_default();
+        let cart = s.cart.take();
+        let act = s.cooldown.tick(cart.is_some());
+        if s.cooldown.since >= cart::COOLDOWN && !act {
+            c.busy.retain(|b| *b != (dim, pos));
+            if s.mode == Mode::Rotate {
+                c.stations.remove(&(dim, pos));
+            }
+        }
+        act.then_some(cart).flatten()
+    });
+    let Some(entity) = handle else { return };
+    let Some(info) = assembler(lv.block(pos)) else {
+        return;
+    };
+    let Some(nc) = Cart::read(lv.host, entity) else {
+        return;
+    };
+    let carrying = rider_of(lv, &nc).is_some();
+    let rail = info.rail_type.unwrap_or(RailType::PoweredRail);
+    let action = cart::action(rail, info.powered, carrying || nc.occupied(&*lv.host));
+    let axis = if info.rail == Some(create_engine::rail::Shape::NorthSouth) {
+        Axis::Z
+    } else {
+        Axis::X
+    };
+    if action.assembles() {
+        assemble(lv, pos, axis, info.backwards, &nc);
+    }
+    if action.disassembles() {
+        disassemble_at(lv, axis, info.backwards, &nc);
+    }
+    // `getMotionDirection`: the way the cart moves along the rail.
+    let v = nc.velocity;
+    let facing = if axis == Axis::X {
+        if v[0] < 0.0 { Dir::West } else { Dir::East }
+    } else if v[2] < 0.0 {
+        Dir::North
+    } else {
+        Dir::South
+    };
+    let centre = [
+        f64::from(pos[0]) + 0.5 - nc.pos[0],
+        f64::from(pos[1]) + 0.5 - nc.pos[1],
+        f64::from(pos[2]) + 0.5 - nc.pos[2],
+    ];
+    // `CartAssemblerBlockEntity.tryAssemble`: conductors beside the rail turn the cart.
+    if let Some(motion) = cart::cart_motion(
+        action,
+        axis,
+        info.backwards,
+        v,
+        facing,
+        |d| {
+            let offset = d.offset();
+            let at = [0, 1, 2].map(|i| pos[i] + offset[i]);
+            lv.level.is_redstone_conductor(&*lv.host, at) == Some(true)
+        },
+        centre,
+    ) {
+        let _ = nc.entity.set_delta_movement(lv.host, motion);
+    }
+}
+
+/// The minecarts of `lv` in the block at `p`'s column of space, near it.
+fn carts_near(lv: &mut ServerLevel<'_>, p: [i32; 3], skip: u128) -> Vec<Cart> {
+    let lo = [
+        f64::from(p[0]) - 1.0,
+        f64::from(p[1]) - 1.0,
+        f64::from(p[2]) - 1.0,
+    ];
+    let hi = [
+        f64::from(p[0]) + 2.0,
+        f64::from(p[1]) + 2.0,
+        f64::from(p[2]) + 2.0,
+    ];
+    let found = lv.level.entities_in(&*lv.host, lo, hi).unwrap_or_default();
+    found
+        .into_iter()
+        .filter_map(|e| Cart::read(lv.host, e))
+        .filter(|c| c.uuid != skip)
+        .collect()
+}
+
+/// `MountedContraption.testSecondaryCartAssembler`: an assembler at `p` in line with the anchor
+/// (along x or z) with a cart Create may load in its block (the first cart there, as long as
+/// it is one of those) stands in for a second anchor; the cart is the contraption's
+/// `connectedCart`.
+fn secondary_cart(p: [i32; 3], anchor: [i32; 3], carts: &[Cart]) -> Option<&Cart> {
+    let in_line = p[1] == anchor[1] && (p[0] == anchor[0] || p[2] == anchor[2]);
+    if !in_line {
+        return None;
+    }
+    let half = 0.49;
+    let first = carts.iter().find(|c| {
+        c.pos[0] + half > f64::from(p[0])
+            && c.pos[0] - half < f64::from(p[0] + 1)
+            && c.pos[2] + half > f64::from(p[2])
+            && c.pos[2] - half < f64::from(p[2] + 1)
+            && c.pos[1] + 0.7 > f64::from(p[1])
+            && c.pos[1] < f64::from(p[1] + 1)
+    })?;
+    cart::can_assemble_to(&first.kind).then_some(first)
+}
+
+/// Resident rider handles in this level. Callers still check the rider's actual vehicle.
+fn indexed_riders(dim: usize) -> Vec<(u128, EntityRef)> {
+    CARTS.with_borrow(|c| {
+        c.known
+            .iter()
+            .filter(|(_, k)| k.dim == dim)
+            .filter_map(|(&uuid, k)| Some((uuid, k.rider?)))
+            .collect()
+    })
+}
+
+fn rider_of(lv: &ServerLevel<'_>, cart: &Cart) -> Option<EntityRef> {
+    CARTS
+        .with_borrow(|c| {
+            c.known
+                .get(&cart.uuid)
+                .filter(|known| known.dim == lv.dim && known.entity == cart.entity)
+                .and_then(|known| known.rider)
+        })
+        .filter(|rider| rider.vehicle(&*lv.host) == Some(cart.entity))
+}
+
+fn linked_rider(lv: &mut ServerLevel<'_>, cart: u128) -> Option<EntityRef> {
+    live_links(lv)
+        .into_iter()
+        .find_map(|(rider, _, link)| (link.main == cart || link.connected == cart).then_some(rider))
+}
+
+fn live_links(lv: &mut ServerLevel<'_>) -> Vec<(EntityRef, Arc<OnCart>, coupling::Link)> {
+    let mut links = Vec::new();
+    for (uuid, rider) in indexed_riders(lv.dim) {
+        let Some(on) = payload(lv.host, rider) else {
+            continue;
+        };
+        if let Some(link) = on.link
+            && let Some(cart) = lv.level.entity_by_uuid(&*lv.host, EntityUuid(uuid))
+            && rider.vehicle(&*lv.host) == Some(cart)
+        {
+            links.push((rider, on, link));
+        }
+    }
+    links
+}
+
+struct CouplingEdit {
+    link: coupling::Link,
+    ordinary: Couplings,
+    reversed: Vec<(EntityRef, Arc<OnCart>)>,
+}
+
+impl CouplingEdit {
+    fn apply(self, host: &mut dyn ServerHost) -> coupling::Link {
+        for (rider, on) in self.reversed {
+            save_rider(host, rider, on);
+        }
+        CARTS.with_borrow_mut(|c| {
+            if c.couplings != self.ordinary {
+                c.couplings = self.ordinary;
+                c.dirty = true;
+            }
+        });
+        self.link
+    }
+}
+
+/// Check the link and plan any chain reversals without publishing them yet.
+fn prepare_coupling(
+    lv: &mut ServerLevel<'_>,
+    a: u128,
+    b: u128,
+    distance: f64,
+    contraption: bool,
+) -> Result<CouplingEdit, coupling::Refused> {
+    let mut merged = CARTS.with_borrow(|c| c.couplings.clone());
+    let links = live_links(lv);
+    for &(_, _, link) in &links {
+        merged.carts.entry(link.main).or_default().leading = Some(link);
+        merged.carts.entry(link.connected).or_default().connected = Some(link);
+    }
+    merged.try_couple(a, b, distance, contraption, |uuid| {
+        lv.level
+            .entity_by_uuid(&*lv.host, EntityUuid(uuid))
+            .is_some()
+    })?;
+    let link = merged.get(a).leading.ok_or(coupling::Refused::Silent)?;
+    let reversed = links
+        .into_iter()
+        .filter_map(|(rider, mut on, before)| {
+            let after = merged.get(before.main).connected?;
+            if !after.contraption || after.main != before.connected {
+                return None;
+            }
+            Arc::make_mut(&mut on).link = Some(after);
+            Some((rider, on))
+        })
+        .collect();
+    merged.carts.retain(|_, c| {
+        c.leading = c.leading.filter(|l| !l.contraption);
+        c.connected = c.connected.filter(|l| !l.contraption);
+        !c.is_empty()
+    });
+    Ok(CouplingEdit {
+        link,
+        ordinary: merged,
+        reversed,
+    })
+}
+
+fn anchor_state(host: &dyn Host, axis: &str) -> Option<BlockState> {
+    let base = host.block_state_default(states::key(Block::MinecartAnchor))?;
+    super::with_props(host, base, &[("axis", axis)])
+}
+
+fn is_anchor(id: u32) -> bool {
+    super::car_state(id).is_some_and(|s| s.block() == states::key(Block::MinecartAnchor))
+}
+
+/// `CartAssemblerBlockEntity.assemble`: the structure above the assembler (`MountedContraption`)
+/// leaves the world and rides the cart, facing the assembler's way (`getHorizontalDirection`).
+/// With a second assembler in it holding a cart, both carts are set on their assemblers'
+/// centres and coupled (`tryToCoupleCarts` with no player: a contraption's coupling), and the
+/// contraption spans them, facing from the first to the second.
+fn assemble(lv: &mut ServerLevel<'_>, pos: [i32; 3], axis: Axis, backwards: bool, nc: &Cart) {
+    use crate::glue::contraptions::actors;
+    let taken = rider_of(lv, nc).is_some() || linked_rider(lv, nc.uuid).is_some();
+    if taken || nc.occupied(&*lv.host) {
+        return;
+    }
+    let axis_name = if axis == Axis::Z { "z" } else { "x" };
+    let Some(anchor) = anchor_state(&*lv.host, axis_name) else {
+        return;
+    };
+    let anchor_id = super::car_id(anchor);
+    let gathered = {
+        let lv_ref = &*lv;
+        cart::gather(pos, anchor_id, |p| {
+            // The contraptions' search (storage blocks ride), the state in this module's
+            // numbering.
+            let mut f = found(lv_ref, p)?;
+            f.state = super::car_id(crate::glue::contraptions::captured(
+                &*lv_ref.host,
+                lv_ref.block_state(p)?,
+            ));
+            // `Contraption.moveBlock`: "cart assemblers attach themselves" to the block above.
+            let below = [p[0], p[1] - 1, p[2]];
+            if lv_ref
+                .block_state(below)
+                .is_some_and(|s| assembler(super::car_id(s)).is_some())
+            {
+                f.glued |= Dir::Down.bit();
+            }
+            if assembler(f.state).is_some() {
+                // `movementAllowed`: another assembler moves only as a second anchor; whether
+                // it holds a cart is tested below.
+                f.movable = p != pos;
+            }
+            Some(f)
+        })
+    };
+    let Ok(Some(mut blocks)) = gathered else {
+        return;
+    };
+    // `capture`: other assemblers become anchors, the first holding a cart gives the
+    // connected one.
+    let mut connected: Option<(Cart, [i32; 3])> = None;
+    for (o, s) in blocks.iter_mut().filter(|(o, _)| *o != [0, 0, 0]) {
+        let Some(info) = assembler(*s) else { continue };
+        let p = [pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]];
+        let carts = carts_near(lv, p, nc.uuid);
+        let Some(second) = secondary_cart(p, pos, &carts) else {
+            // `testSecondaryCartAssembler` failed: the assembler can't move.
+            return;
+        };
+        if connected.is_none() {
+            connected = Some((second.clone(), p));
+        }
+        let ns = info.rail == Some(create_engine::rail::Shape::NorthSouth);
+        if let Some(a) = anchor_state(&*lv.host, if ns { "z" } else { "x" }) {
+            *s = super::car_id(a);
+        }
+    }
+    let Some(air) = super::default_state(&*lv.host, "minecraft:air") else {
+        return;
+    };
+    // A refused join or mount must not take any blocks or their contents out of the world.
+    let Some(rider) = board_contraption(lv, nc) else {
+        return;
+    };
+    let mut initial = cart::horizontal_direction(axis, backwards);
+    // The carts' coupling and places, set once the blocks have left the world.
+    let mut meeting = None;
+    if let Some((other, p)) = &connected {
+        let centre = |b: [i32; 3]| {
+            [
+                f64::from(b[0]) + 0.5,
+                f64::from(b[1]),
+                f64::from(b[2]) + 0.5,
+            ]
+        };
+        let (here, there) = (centre(pos), centre(*p));
+        let d = [0, 1, 2].map(|k| there[k] - here[k]);
+        let distance = d.iter().map(|v| v * v).sum::<f64>().sqrt();
+        if linked_rider(lv, other.uuid).is_some() {
+            rider.remove(lv.host, RemovalReason::Discarded);
+            return;
+        }
+        let Ok(edit) = prepare_coupling(lv, nc.uuid, other.uuid, distance, true) else {
+            rider.remove(lv.host, RemovalReason::Discarded);
+            return;
+        };
+        meeting = Some((edit, other.entity, other.uuid, here, there));
+        initial = coupling::dir_from_y_rot(d[2].atan2(d[0]).to_degrees());
+    }
+    // `MountedStorageManager`: the storage blocks' items ride with the contraption.
+    let mut storage: CarriedStorage = Vec::new();
+    // A storage block whose items could not be taken stays standing with them, as a block that
+    // refuses to go.
+    let mut kept_standing = HashSet::new();
+    for (o, _) in blocks.iter().filter(|(o, _)| *o != [0, 0, 0]) {
+        let p = [pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]];
+        match take_storage_at(lv, p) {
+            Some(Ok(items)) => storage.push((*o, items)),
+            Some(Err(())) => {
+                kept_standing.insert(p);
+            }
+            None => {}
+        }
+    }
+    // `Contraption.superglue`: the glue holding its blocks leaves the world with them, and its
+    // contraption controls' settings with their blocks (turning their kinds off).
+    let (mut extras, original_glue) = actors::carry_extras(lv, pos, &blocks, |p| p == pos);
+    // What their block entities and the engine keep for its other blocks rides too.
+    let key = held_key(nc.uuid);
+    let taken_parts = actors::carry_held(lv, key, pos, &blocks);
+    // `removeBlocksFromWorld`: anchors stay. A block that refuses to go stays standing.
+    let cells: Vec<([i32; 3], u32)> = blocks
+        .iter()
+        .filter(|(o, s)| *o != [0, 0, 0] && !is_anchor(*s))
+        .map(|(o, s)| ([pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]], *s))
+        .collect();
+    let refused = super::remove_car_cells(lv, &cells, air, &kept_standing, "contraption assembly");
+    // What the standing blocks gave up goes back to them, and the cart carries only what
+    // left the world.
+    crate::glue::contraptions::drop_refused_for(
+        lv,
+        key,
+        pos,
+        &refused,
+        &taken_parts,
+        &mut blocks,
+        &mut extras,
+    );
+    actors::return_refused_stored(lv, pos, &refused, &mut storage);
+    {
+        use crate::glue::contraptions::{colliders::Owner, moving_seats};
+        let seats = moving_seats::seats_among(
+            &*lv.host,
+            blocks.iter().map(|(o, s)| (*o, super::car_state(*s))),
+        );
+        let on = moving_seats::Boarding::Owner(Owner::Cart(nc.entity.id()));
+        moving_seats::boarding(lv, on, pos, seats);
+    }
+    let held = actors::held_to_nbt(lv, key);
+    if !refused.is_empty() && blocks.iter().all(|(o, s)| *o == [0, 0, 0] || is_anchor(*s)) {
+        // Nothing left the world: its glue goes back and no contraption rides the cart.
+        actors::return_original_glue(lv, &mut extras, original_glue);
+        rider.remove(lv.host, RemovalReason::Discarded);
+        return;
+    }
+    let glue = std::mem::take(&mut extras.glue);
+    let link = meeting.map(|(edit, other, uuid, here, there)| {
+        let link = edit.apply(lv.host);
+        nc.entity.teleport_to(lv.host, here, None);
+        other.teleport_to(lv.host, there, None);
+        CARTS.with_borrow_mut(|c| {
+            c.known.insert(
+                uuid,
+                Known {
+                    dim: lv.dim,
+                    entity: other,
+                    rider: None,
+                    pos: there,
+                    prev: there,
+                },
+            );
+        });
+        link
+    });
+    let dim = lv.dim;
+    let mode = CARTS.with_borrow(|c| {
+        c.stations
+            .get(&(dim, pos))
+            .map(|s| s.mode)
+            .unwrap_or_default()
+    });
+    let carried = actors::with_extras(
+        actors::structure_actors(&*lv.host, &blocks, super::car_state),
+        &extras,
+    );
+    crate::glue::advancements::assembled(lv, pos, &blocks);
+    let m = Mounted::new(blocks, mode, initial);
+    // A furnace cart's push is zeroed (`PushX`, `PushZ` saved as 0 and loaded back).
+    if nc.kind == "minecraft:furnace_minecart"
+        && let Some(minecart) = lv.host.minecart(nc.entity)
+    {
+        minecart.set_push(lv.host, [0.0; 3]);
+    }
+    let on = OnCart {
+        cart: nc.uuid,
+        m,
+        link,
+        storage,
+        glue,
+        held,
+        carried,
+    };
+    if !save_rider(lv.host, rider, Arc::new(on.clone())) {
+        // The blocks left the world around `pos`, so they return there, whatever the cart's
+        // position has become (`put_back` takes the origin from the block `at` is in).
+        let at = [
+            f64::from(pos[0]) + 0.5,
+            f64::from(pos[1]),
+            f64::from(pos[2]) + 0.5,
+        ];
+        put_back(lv, rider, at, on);
+        return;
+    }
+    CARTS.with_borrow_mut(|c| {
+        c.known.insert(
+            nc.uuid,
+            Known {
+                dim,
+                entity: nc.entity,
+                rider: Some(rider),
+                pos: nc.pos,
+                prev: nc.pos,
+            },
+        );
+    });
+    // The carts' own level tick is over: the new contraption stands solid and is drawn from this
+    // tick on, as the entity Create adds here is.
+    if let Some(nc) = Cart::read(lv.host, nc.entity) {
+        place_cart(lv, rider, &nc, &on);
+        show_cart(lv, rider, &nc, &on);
+    }
+}
+
+/// `CartAssemblerBlockEntity.disassemble`: the contraption, turned to the assembler's way, goes
+/// back into the world (`disassembleCart`: a furnace cart's push set from its motion, `PushZ`
+/// from x and `PushX` from z as Create writes them). A contraption on a coupling waits until
+/// its other cart is on an assembler that disassembles too, keeps its turn, and its coupling
+/// goes.
+fn disassemble_at(lv: &mut ServerLevel<'_>, axis: Axis, backwards: bool, nc: &Cart) {
+    let Some(rider) = rider_of(lv, nc) else {
+        return;
+    };
+    let Some(on) = payload(lv.host, rider) else {
+        return;
+    };
+    let mut on = (*on).clone();
+    if let Some(other) = on.paired_cart() {
+        let Some(other) = lv
+            .level
+            .entity_by_uuid(&*lv.host, EntityUuid(other))
+            .and_then(|e| Cart::read(lv.host, e))
+        else {
+            return;
+        };
+        let b = other.pos.map(|v| v.floor() as i32);
+        let Some(info) = assembler(lv.block(b)) else {
+            return;
+        };
+        let rail = info.rail_type.unwrap_or(RailType::PoweredRail);
+        if !cart::action(rail, info.powered, other.occupied(&*lv.host)).disassembles() {
+            return;
+        }
+    } else {
+        on.m.turn.yaw = mounted::y_rot(cart::horizontal_direction(axis, backwards));
+    }
+    put_back(lv, rider, nc.pos, on);
+    if nc.kind == "minecraft:furnace_minecart"
+        && let Some(minecart) = lv.host.minecart(nc.entity)
+    {
+        let v = nc.velocity;
+        minecart.set_push(lv.host, [v[2], 0.0, v[0]]);
+    }
+}
+
+/// `OrientedContraptionEntity.startRiding`: take an actual passenger slot before moving blocks
+/// or spending a contraption item. The game owns the rider's lifetime across chunk reloads.
+fn board_contraption(lv: &mut ServerLevel<'_>, cart: &Cart) -> Option<EntityRef> {
+    let rider = lv.level.spawn_entity(
+        lv.host,
+        CONTRAPTION,
+        cart.pos,
+        &EntitySpawn::new(SpawnBody::General),
+    )?;
+    if rider.start_riding(lv.host, cart.entity, false).is_ok() {
+        return Some(rider);
+    }
+    rider.remove(lv.host, RemovalReason::Discarded);
+    None
+}
+
+struct ContraptionRider;
+
+#[crate::platform::sunrise_part]
+impl EntityPart for ContraptionRider {
+    fn general_entity_tick(&self, event: &mut GeneralEntityTickEvent<'_>) {
+        let Some(rider) = event.subject.with_view(|v| v.handle()) else {
+            return;
+        };
+        let host = event.subject.host();
+
+        colliders::apply_to(host, rider);
+        let Some(dimension) = rider
+            .level(host)
+            .and_then(|level| level.dimension().id(host).map(str::to_owned))
+        else {
+            return;
+        };
+        let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+            return;
+        };
+        let Some(keys) = keys() else {
+            return;
+        };
+        if keys.drops.has(lv.host, Holder::Entity(rider.id())) == Ok(true) {
+            return;
+        }
+        let Some(on) = payload(lv.host, rider) else {
+            rider.remove(lv.host, RemovalReason::Discarded);
+            return;
+        };
+        let vehicle = rider.vehicle(&*lv.host);
+        if vehicle.is_none() && rider.is_passenger(&*lv.host) != Some(false) {
+            // An off-level retained vehicle has no resident handle but is not a dismount.
+            return;
+        }
+        let cart = vehicle.and_then(|entity| Cart::read(lv.host, entity));
+        let Some(cart) = cart.filter(|cart| cart.uuid == on.cart) else {
+            // `OrientedContraptionEntity.stopRiding` disassembles at the rider's own anchor.
+            // Only this entity owns that payload, regardless of the cart's current passengers.
+            if let Some(at) = rider.position(&*lv.host) {
+                put_back(&mut lv, rider, at, (*on).clone());
+            }
+            return;
+        };
+        CARTS.with_borrow_mut(|c| {
+            let k = c.known.entry(cart.uuid).or_insert(Known {
+                dim: lv.dim,
+                entity: cart.entity,
+                rider: None,
+                pos: cart.pos,
+                prev: cart.pos,
+            });
+            if k.dim != lv.dim || k.entity != cart.entity {
+                *k = Known {
+                    dim: lv.dim,
+                    entity: cart.entity,
+                    rider: None,
+                    pos: cart.pos,
+                    prev: cart.pos,
+                };
+            }
+            k.rider = Some(rider);
+        });
+        if let Some(other_uuid) = on.paired_cart()
+            && !CARTS.with_borrow(|c| c.known.get(&other_uuid).is_some_and(|k| k.dim == lv.dim))
+            && let Some(other) = lv.level.entity_by_uuid(&*lv.host, EntityUuid(other_uuid))
+            && let Some(pos) = other.position(&*lv.host)
+        {
+            CARTS.with_borrow_mut(|c| {
+                c.known.insert(
+                    other_uuid,
+                    Known {
+                        dim: lv.dim,
+                        entity: other,
+                        rider: None,
+                        pos,
+                        prev: pos,
+                    },
+                )
+            });
+        }
+    }
+}
+
+/// `AbstractContraptionEntity.disassemble`: each block where the contraption's turn (to the
+/// nearest quarter) puts it, above the block the cart is in (`addBlocksToWorld`); a block whose
+/// place is taken drops. Anchors are not placed (`customBlockPlacement`). Storage blocks take
+/// back what they carried (dropped where none went back). Its actors stop first
+/// (`Contraption.stop`).
+fn put_back(lv: &mut ServerLevel<'_>, rider: EntityRef, at: [f64; 3], mut on: OnCart) {
+    use crate::glue::contraptions::actors;
+    reclaim_lent(lv, &mut on);
+    let m = &on.m;
+    let origin = [
+        at[0].floor() as i32,
+        (at[1] + 0.5).floor() as i32,
+        at[2].floor() as i32,
+    ];
+    let (quarter, blocks) = mounted::placed_back(&m.blocks, mounted::y_rot(m.initial), m.turn.yaw);
+    let key = held_key(on.cart);
+    let world_pos = |o: [i32; 3]| create_engine::pos::saturating_add(origin, o);
+    let place = |o| world_pos(create_engine::contraption::rotate(o, quarter, Axis::Y));
+    let blocks: Vec<_> = blocks
+        .into_iter()
+        .filter_map(|(o, state)| {
+            if is_anchor(state) {
+                return None;
+            }
+            Some((
+                world_pos(o),
+                turned_state(&*lv.host, super::car_state(state)?, quarter, Axis::Y),
+            ))
+        })
+        .collect();
+    let planned: HashSet<_> = blocks.iter().map(|(p, _)| *p).collect();
+    actors::expect_cart_held(lv, key, on.held.as_ref(), place, |p| planned.contains(&p));
+    // `Contraption.stop`: its actors stop before what it held goes back, their cracks gone and
+    // deployers letting go of what they broke (the deployers' state is the staged held data).
+    let mut carried = on.carried;
+    carried.glue = on.glue;
+    actors::cancel_actors(lv, key, &mut carried);
+    // `addBlocksToWorld` (`Contraption.java:1104-1206`), as every contraption puts its blocks
+    // back: sturdy blocks fitted first, then brittle ones; what is in the way breaks, and a block
+    // that can't land drops (delivered with the cart's other drops).
+    let numbered: Vec<([i32; 3], u32)> = blocks
+        .iter()
+        .map(|&(p, s)| (p, crate::glue::contraptions::num(s)))
+        .collect();
+    let (written, dropped) =
+        crate::glue::contraptions::put_back_blocks_keeping_drops(lv, &numbered);
+    let mut drops = Vec::new();
+    let mut placed = HashMap::new();
+    for (p, state) in blocks {
+        if written.contains(&p) {
+            placed.insert(p, state);
+        }
+    }
+    for (p, state) in dropped {
+        if let Some(state) = crate::glue::contraptions::unnum(state) {
+            let items = lv.dropped_items(p, state);
+            drops.extend(items.into_iter().map(|stack| (p, stack)));
+        }
+    }
+    // A block that landed can stand as another by now (a shaft at a steam engine), or have been
+    // broken by the next one, which dropped it: only what it held is left to drop here.
+    placed.retain(|&p, expected| {
+        lv.block_state(p)
+            .is_some_and(|s| s.block() == expected.block())
+    });
+    drops.extend(actors::release_cart_held(lv, key, place, |p| {
+        placed.contains_key(&p)
+    }));
+    for (o, stored) in on.storage {
+        let (p, slots) = (place(o), stored.slots);
+        if placed.contains_key(&p) {
+            drops.extend(
+                restore_storage(lv, p, slots)
+                    .into_iter()
+                    .map(|stack| (p, stack)),
+            );
+        } else {
+            drops.extend(slots.into_iter().flatten().map(|stack| (p, stack)));
+        }
+    }
+    actors::release_extras(lv, &mut carried, place, |p| placed.contains_key(&p));
+    if let Some((_, owner)) = crate::glue::contraptions::colliders::owner_of(rider.id()) {
+        crate::glue::contraptions::moving_seats::landed(lv, owner, place);
+    }
+    let drops: Vec<_> = drops
+        .into_iter()
+        .filter_map(|(pos, stack)| {
+            Some(PendingDrop {
+                pos,
+                stack: stack.to_nbt(&*lv.host)?,
+            })
+        })
+        .collect();
+    if !drops.is_empty() {
+        // A detached carrier keeps only its pending drops, never a second saved structure.
+        // That is committed before it leaves the cart: a payload left on it would put the
+        // blocks back a second time.
+        let holder = Holder::Entity(rider.id());
+        let kept = keys().is_some_and(|keys| {
+            let rows = drops.clone();
+            let result = lv.host.transaction(|host, _| {
+                keys.drops.set(host, holder, rows)?;
+                keys.payload.remove(host, holder)?;
+                keys.motion.remove(host, holder)?;
+                Ok::<_, crate::platform::AttachmentError>(())
+            });
+            if let Err(e) = &result {
+                crate::create_log!("[create] saving refused cart drops: {e:?}");
+            }
+            result.is_ok()
+        });
+        if kept {
+            rider.stop_riding(lv.host);
+            return;
+        }
+        // Refused: the items drop now, and the rider goes with its payload.
+        let lost = spawn_drops(lv, &drops);
+        if !lost.is_empty() {
+            crate::create_log!(
+                "[create] {} refused cart drops could not be spawned",
+                lost.len()
+            );
+        }
+    }
+    rider.stop_riding(lv.host);
+    rider.remove(lv.host, RemovalReason::Discarded);
+}
+
+/// Deliver from the level tick, outside the general entity tick's journal. A handle
+/// returned inside that journal does not confirm that the item survived its join hook.
+fn deliver_drops(lv: &mut ServerLevel<'_>) {
+    let Some(keys) = keys() else {
+        return;
+    };
+    let Ok(query) = lv.host.query(&keys.drops) else {
+        return;
+    };
+    let mut rows = Vec::new();
+    let mut iter = query.iter();
+    while let Ok(Some(row)) = iter.try_next() {
+        if let AttachmentHolder::Entity(rider) = row.holder
+            && let Ok(scope) = lv.host.attachment_read_scope()
+            && let Ok(drops) = row.with_value(scope, Vec::clone)
+        {
+            rows.push((rider, drops));
+        }
+    }
+    for (rider, drops) in rows {
+        if rider.level(&*lv.host) != Some(lv.level) {
+            continue;
+        }
+        let refused = spawn_drops(lv, &drops);
+        // What spawned is committed out of the saved drops before anything else, so that no
+        // later pass spawns it again, whether the rider's removal is refused or this write is.
+        if refused.len() != drops.len()
+            && let Err(e) = keys
+                .drops
+                .set(lv.host, Holder::Entity(rider.id()), refused.clone())
+        {
+            crate::create_log!("[create] saving remaining cart drops: {e:?}");
+            // The stacks that spawned would spawn again: the rest is lost rather than doubled.
+            rider.remove(lv.host, RemovalReason::Discarded);
+            continue;
+        }
+        if refused.is_empty() {
+            rider.remove(lv.host, RemovalReason::Discarded);
+        }
+    }
+}
+
+/// Spawn `drops` as items in the level; the stacks that did not join it.
+fn spawn_drops(lv: &mut ServerLevel<'_>, drops: &[PendingDrop]) -> Vec<PendingDrop> {
+    unjoined_drops(drops, |drop| {
+        let [x, y, z] = drop.pos.map(|v| f64::from(v) + 0.5);
+        let Some(stack) = ItemStack::from_nbt(&*lv.host, &drop.stack) else {
+            return true; // Invalid saved item, nothing to deliver.
+        };
+        matches!(
+            lv.level.spawn_item(lv.host, x, y, z, stack, 10),
+            Ok(Some(_))
+        )
+    })
+}
+
+/// Keep only stacks that did not actually join the level, in their saved order.
+fn unjoined_drops(
+    drops: &[PendingDrop],
+    mut joined: impl FnMut(&PendingDrop) -> bool,
+) -> Vec<PendingDrop> {
+    drops.iter().filter(|drop| !joined(drop)).cloned().collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contraptions on carts, their items and couplings
+
+/// The saved rider's structure (`Contraption.writeNBT`) and its cart and optional link.
+/// Motion has its own small codec; packed item data is read separately and unchanged.
+fn encode_payload(
+    on: &OnCart,
+    state_name: impl Fn(u32) -> Option<String>,
+    item_name: impl Fn(ItemKey) -> Option<String>,
+) -> Compound {
+    let m = &on.m;
+    let blocks = m
+        .blocks
+        .iter()
+        .filter_map(|(o, s)| {
+            let text = state_name(*s)?;
+            Some(Tag::Compound(Compound::from([
+                ("Pos".into(), Tag::IntArray(o.to_vec())),
+                ("State".into(), Tag::String(text.as_str().into())),
+            ])))
+        })
+        .collect();
+    let mut c = Compound::new();
+    c.insert("Blocks".into(), Tag::List(blocks));
+    c.insert("RotationMode".into(), Tag::String(m.mode.name().into()));
+    c.insert(
+        "InitialOrientation".into(),
+        Tag::String(
+            super::super::kinetics::dir_name(m.initial)
+                .to_uppercase()
+                .as_str()
+                .into(),
+        ),
+    );
+    // `MountedStorageManager.write`: each storage block's offset and slots.
+    let storage: Vec<Tag> = on
+        .storage
+        .iter()
+        .map(|(o, slots)| {
+            let items = slots
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    let s = s.as_ref()?;
+                    let mut c = stack_nbt(s, &item_name(s.item())?);
+                    c.insert("Slot".into(), Tag::Int(i as i32));
+                    Some(Tag::Compound(c))
+                })
+                .collect();
+            let mut c = Compound::from([
+                ("Pos".into(), Tag::IntArray(o.to_vec())),
+                ("Size".into(), Tag::Int(slots.len() as i32)),
+                ("Items".into(), Tag::List(items)),
+            ]);
+            if slots.internal {
+                c.insert("Internal".into(), Tag::Byte(1));
+            }
+            Tag::Compound(c)
+        })
+        .collect();
+    if !storage.is_empty() {
+        c.insert("Storage".into(), Tag::List(storage));
+    }
+    if let Some(held) = &on.held {
+        c.insert("Held".into(), held.clone());
+    }
+    let glue: Vec<Tag> = on
+        .glue
+        .iter()
+        .map(|g| Tag::IntArray([g.min, g.max].concat()))
+        .collect();
+    if !glue.is_empty() {
+        c.insert("Glue".into(), Tag::List(glue));
+    }
+    // Its contraption controls and the kinds they turned off (its glue is `Glue` above).
+    crate::glue::contraptions::actors::extras_to_nbt(&mut c, &on.carried);
+    c.insert("Placed".into(), Tag::IntArray(vec![i32::from(m.placed)]));
+    c.insert("Cart".into(), Tag::IntArray(uuid_ints(on.cart)));
+    if let Some(link) = on.link {
+        c.insert("Main".into(), Tag::IntArray(uuid_ints(link.main)));
+        c.insert("Connected".into(), Tag::IntArray(uuid_ints(link.connected)));
+        c.insert(
+            "Length".into(),
+            Tag::Double(f64::from(link.length).to_bits()),
+        );
+    }
+    c
+}
+
+/// `ItemStack.CODEC`'s form of `stack` (`ItemStack::to_nbt`), with its item named `id`.
+fn stack_nbt(stack: &ItemStack, id: &str) -> Compound {
+    let count = |n: u32| i32::try_from(n).map_or(Tag::Long(i64::from(n)), Tag::Int);
+    let mut c = Compound::new();
+    c.insert("id".into(), Tag::String(id.into()));
+    c.insert("count".into(), count(stack.count()));
+    let mut patch = stack
+        .components()
+        .map(|patch| patch.as_nbt().clone())
+        .unwrap_or_default();
+    if let Some(damage) = stack.damage_component() {
+        patch.insert("minecraft:damage".into(), count(damage));
+    }
+    if !patch.is_empty() {
+        c.insert("components".into(), Tag::Compound(patch));
+    }
+    c
+}
+
+fn text(t: Option<&Tag>) -> Option<String> {
+    match t {
+        Some(Tag::String(s)) => Some(s.to_string_lossy()),
+        _ => None,
+    }
+}
+
+fn ints(t: Option<&Tag>) -> Vec<i32> {
+    match t {
+        Some(Tag::IntArray(v)) => v.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn double(t: Option<&Tag>) -> Option<f64> {
+    match t {
+        Some(Tag::Double(b)) => Some(f64::from_bits(*b)),
+        _ => None,
+    }
+}
+
+fn get<'a>(c: &'a Compound, key: &str) -> Option<&'a Tag> {
+    c.get(&key.into())
+}
+
+/// A contraption back from its NBT, in level `dim`; None without blocks.
+fn contraption_of(
+    host: &dyn Host,
+    c: &Compound,
+    state_id: impl Fn(&str) -> Option<u32>,
+) -> Option<OnCart> {
+    let Some(Tag::List(list)) = get(c, "Blocks") else {
+        return None;
+    };
+    let blocks: Vec<([i32; 3], u32)> = list
+        .iter()
+        .filter_map(|t| {
+            let Tag::Compound(b) = t else { return None };
+            let p = ints(get(b, "Pos"));
+            let s = state_id(&text(get(b, "State"))?)?;
+            Some(([*p.first()?, *p.get(1)?, *p.get(2)?], s))
+        })
+        .collect();
+    if blocks.is_empty() {
+        return None;
+    }
+    let mode = Mode::read(&text(get(c, "RotationMode")).unwrap_or_default());
+    let initial = text(get(c, "InitialOrientation"))
+        .and_then(|v| {
+            [Dir::North, Dir::South, Dir::West, Dir::East]
+                .into_iter()
+                .find(|d| super::super::kinetics::dir_name(*d).eq_ignore_ascii_case(&v))
+        })
+        .unwrap_or(Dir::South);
+    let mut m = Mounted::new(blocks, mode, initial);
+    if let Some(yaw) = double(get(c, "Yaw")) {
+        m.turn = mounted::Orientation::at(crate::glue::finite_f32(yaw as f32));
+    }
+    m.placed = ints(get(c, "Placed")).first() == Some(&1);
+    let storage = match get(c, "Storage") {
+        Some(Tag::List(list)) => list
+            .iter()
+            .filter_map(|t| {
+                let Tag::Compound(b) = t else { return None };
+                let p = ints(get(b, "Pos"));
+                let size = match get(b, "Size") {
+                    Some(Tag::Int(n)) => (*n).clamp(0, 256) as usize,
+                    _ => 27,
+                };
+                let mut slots = vec![None; size];
+                if let Some(Tag::List(items)) = get(b, "Items") {
+                    for item in items {
+                        let Tag::Compound(i) = item else { continue };
+                        let Some(Tag::Int(k)) = get(i, "Slot") else {
+                            continue;
+                        };
+                        if let Some(slot) = usize::try_from(*k).ok().and_then(|k| slots.get_mut(k))
+                        {
+                            *slot = ItemStack::from_nbt(host, i);
+                        }
+                    }
+                }
+                let internal = matches!(get(b, "Internal"), Some(Tag::Byte(1)));
+                Some((
+                    [*p.first()?, *p.get(1)?, *p.get(2)?],
+                    Stored { slots, internal },
+                ))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let glue = match get(c, "Glue") {
+        Some(Tag::List(list)) => list
+            .iter()
+            .filter_map(|t| match t {
+                Tag::IntArray(v) if v.len() == 6 => {
+                    Some(Glue::span([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
+                }
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut extras = crate::glue::contraptions::actors::extras_from_nbt(c);
+    extras.glue.clear();
+    let carried = crate::glue::contraptions::actors::with_extras(
+        crate::glue::contraptions::actors::structure_actors(host, &m.blocks, super::car_state),
+        &extras,
+    );
+    Some(OnCart {
+        cart: 0,
+        m,
+        link: None,
+        storage,
+        glue,
+        held: get(c, "Held").cloned(),
+        carried,
+    })
+}
+
+fn decode_payload(
+    host: &dyn Host,
+    tag: &Compound,
+    state_id: impl Fn(&str) -> Option<u32>,
+) -> Option<OnCart> {
+    let mut on = contraption_of(host, tag, state_id)?;
+    on.cart = uuid_of(&ints(get(tag, "Cart")))?;
+    if ["Main", "Connected", "Length"]
+        .iter()
+        .any(|key| get(tag, key).is_some())
+    {
+        on.link = Some(read_link(tag, Some(on.cart))?);
+    }
+    Some(on)
+}
+
+fn read_link(tag: &Compound, rider_cart: Option<u128>) -> Option<coupling::Link> {
+    let main = uuid_of(&ints(get(tag, "Main")))?;
+    let connected = uuid_of(&ints(get(tag, "Connected")))?;
+    let length = double(get(tag, "Length"))? as f32;
+    if main == connected || !length.is_finite() || length <= 0.0 {
+        return None;
+    }
+    if rider_cart.is_some_and(|cart| cart != main && cart != connected)
+        || rider_cart.is_none() && old_contraption_link(tag)
+    {
+        return None;
+    }
+    Some(coupling::Link {
+        main,
+        connected,
+        length,
+        contraption: rider_cart.is_some(),
+    })
+}
+
+/// `minecraft:custom_data` of a contraption item: `MINECRAFT_CONTRAPTION_DATA`.
+fn item_contraption(stack: &ItemStack) -> Option<Compound> {
+    let components = stack.components()?;
+    let custom = components.as_nbt().get(&"minecraft:custom_data".into())?;
+    match custom {
+        Tag::Compound(c) => match c.get(&mounted::DATA_KEY.into()) {
+            Some(Tag::Compound(d)) => Some(d.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `MinecartContraptionItem.useOn`: on a rail, a cart of the item's kind with its contraption,
+/// facing the player's way (`createAtYaw`); elsewhere nothing (`FAIL`).
+struct ContraptionItem;
+
+#[crate::platform::sunrise_part]
+impl ItemPart for ContraptionItem {
+    /// `canFitInsideContainerItems`: `minecartContraptionInContainers`, false by default.
+    fn can_fit_inside_container_items(
+        &self,
+        _: &dyn LoopContext,
+        event: &mut CanFitInsideContainerItemsEvent<'_>,
+    ) {
+        event.fits = false;
+    }
+
+    fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        let HostSide::Server(host) = host else {
+            return None;
+        };
+        let player = host.player(event.player)?;
+        let dimension = player
+            .level(&*host)?
+            .dimension()
+            .id(&*host)
+            .map(str::to_owned)?;
+        let mut lv = ServerLevel::new(host, &dimension)?;
+        let item = event.stack.item().name(&*lv.host);
+        let kind = cart::item_cart(&item)?;
+        let Some((shape, ..)) = rail_at(&lv, event.pos) else {
+            return Some(InteractionResult::Fail);
+        };
+        let on = match item_contraption(event.stack) {
+            Some(c) => Some(contraption_of(&*lv.host, &c, |name| {
+                super::car_of_text(&*lv.host, name)
+            })),
+            None => None,
+        };
+        if matches!(on, Some(None)) {
+            return Some(InteractionResult::Fail);
+        }
+        let on = on.flatten();
+        let yaw = player.entity().rotation(&*lv.host).map_or(0.0, |r| r[0]);
+        let facing = create_engine::place::horizontal_direction(yaw);
+        let at = mounted::placed_cart(event.pos, Some(shape));
+        let mut nbt = Compound::new();
+        nbt.insert(
+            "Rotation".into(),
+            Tag::List(vec![
+                Tag::Float(mounted::y_rot(facing).to_bits()),
+                Tag::Float(0f32.to_bits()),
+            ]),
+        );
+        let entity = lv.level.summon(&mut *lv.host, kind, at, nbt).ok()??;
+        if let Ok(Some(name)) = event.stack.custom_name(&*lv.host) {
+            let _ = entity.set_custom_name(lv.host, Some(name));
+        }
+        let nc = Cart::read(lv.host, entity)?;
+        let dim = lv.dim;
+        let rider = if let Some(mut on) = on {
+            let Some(rider) = board_contraption(&mut lv, &nc) else {
+                entity.discard(lv.host);
+                return Some(InteractionResult::Fail);
+            };
+            let m = on.m;
+            on.m = Mounted::placed_at(m.blocks, m.mode, m.initial, mounted::y_rot(facing));
+            on.cart = nc.uuid;
+            if !save_rider(lv.host, rider, Arc::new(on)) {
+                rider.remove(lv.host, RemovalReason::Discarded);
+                entity.discard(lv.host);
+                return Some(InteractionResult::Fail);
+            }
+            Some(rider)
+        } else {
+            None
+        };
+        if !crate::glue::items::use_one(lv.host, player, event.hand) {
+            if let Some(rider) = rider {
+                rider.remove(lv.host, RemovalReason::Discarded);
+            }
+            entity.discard(lv.host);
+            return Some(InteractionResult::Fail);
+        }
+        if let Some(rider) = rider {
+            CARTS.with_borrow_mut(|c| {
+                c.known.insert(
+                    nc.uuid,
+                    Known {
+                        dim,
+                        entity,
+                        rider: Some(rider),
+                        pos: nc.pos,
+                        prev: nc.pos,
+                    },
+                )
+            });
+        }
+        Some(InteractionResult::SuccessServer)
+    }
+}
+
+/// `MinecartContraptionItem.create`: `item` holding the structure `on`, named as its cart is.
+fn packed(host: &dyn Host, item: &str, on: &OnCart, name: Option<Text>) -> Option<ItemStack> {
+    let mut data = encode_payload(
+        on,
+        |id| super::car_text(host, id),
+        |item| Some(item.name(host)),
+    );
+    data.remove(&"Cart".into());
+    let mut stack = item_stack(host, item, 1)?;
+    let entry = (mounted::DATA_KEY, Some(Tag::Compound(data)));
+    crate::glue::items::set_custom(&mut stack, &[entry]);
+    stack.set_custom_name(host, name.as_ref()).ok()?;
+    Some(stack)
+}
+
+/// `ContraptionPickupLimiting.isTooLargeForPickup`: whether a client would refuse to read `stack`.
+fn too_large(host: &dyn Host, stack: &ItemStack) -> bool {
+    stack
+        .to_nbt(host)
+        .and_then(|nbt| Tag::Compound(nbt).to_network_bytes().ok())
+        .is_none_or(|bytes| {
+            Tag::from_network_bytes(&bytes, Some(mounted::PICKUP_NBT_LIMIT)).is_err()
+        })
+}
+
+/// The structure leaves `rider` as `give` hands over its item: both, or neither.
+fn hand_over(
+    host: &mut dyn ServerHost,
+    rider: EntityRef,
+    give: impl FnOnce(&mut dyn ServerHost) -> bool,
+) -> bool {
+    let Some(keys) = keys() else {
+        return false;
+    };
+    let holder = Holder::Entity(rider.id());
+    let result = host.transaction(|host, _| {
+        let payload = keys.payload.remove(host, holder).map_err(|_| ())?;
+        keys.motion.remove(host, holder).map_err(|_| ())?;
+        // Last: a stack thrown at the player can't be taken back.
+        (payload.is_some() && give(host)).then_some(()).ok_or(())
+    });
+    result.is_ok()
+}
+
+/// `wrenchCanBeUsedToPickUpMinecartContraptions`: an uncoupled cart and its contraption become
+/// its item. None when nothing was picked up, and the click goes on.
+fn pick_up(
+    lv: &mut ServerLevel<'_>,
+    player: crate::platform::PlayerRef,
+    nc: &Cart,
+) -> Option<InteractionResult> {
+    match take_up(lv, nc, |host, stack| {
+        crate::glue::items::place_back(host, player, stack)
+    }) {
+        Ok(blocks) => {
+            if mounted::pickup_awards(blocks) {
+                crate::glue::advancements::award(lv.host, player, "cart_pickup");
+            }
+            Some(InteractionResult::SuccessServer)
+        }
+        Err(message) => {
+            if let Some(key) = message {
+                let mut red = crate::platform::text::TextStyle::default();
+                red.color = Some("red".into());
+                let line = Text::translate(key, Vec::new()).with_style(red);
+                super::action_bar(lv.host, player, line);
+            }
+            None
+        }
+    }
+}
+
+/// The contraption of `nc` as an item to `give`, its cart and rider gone, and how many blocks it
+/// has; or the message it is refused with, if any, the cart left as it was.
+fn take_up(
+    lv: &mut ServerLevel<'_>,
+    nc: &Cart,
+    give: impl FnOnce(&mut dyn ServerHost, ItemStack) -> bool,
+) -> Result<usize, Option<&'static str>> {
+    use crate::glue::contraptions::{actors, moving_seats};
+    let item = cart::contraption_item(&nc.kind).ok_or(None)?;
+    if nc.entity.is_alive(&*lv.host) != Some(true) || actors::on_minecart() {
+        return Err(None);
+    }
+    let rider = rider_of(lv, nc).ok_or(None)?;
+    let before = payload(lv.host, rider)
+        .filter(|on| on.cart == nc.uuid && on.link.is_none())
+        .ok_or(None)?;
+    if before.m.blocks.iter().any(|(_, state)| {
+        super::car_text(&*lv.host, *state)
+            .is_some_and(|s| create_engine::movement_checks::no_pickup(states::split(&s).0))
+    }) {
+        return Err(Some(mounted::ILLEGAL_PICKUP));
+    }
+    let mut on = (*before).clone();
+    reclaim_lent(lv, &mut on);
+    let key = held_key(on.cart);
+    actors::lend_storage(lv.dim, key, on.storage);
+    actors::storage_from_nbt(lv, key, on.held.as_ref());
+    actors::stop(lv, key, &mut on.carried);
+    on.storage = actors::lent_back(lv.dim, key);
+    on.held = actors::held_to_nbt(lv, key);
+    let on = Arc::new(on);
+    if !save_rider(lv.host, rider, on.clone()) {
+        return Err(None);
+    }
+    let name = nc.entity.custom_name(&*lv.host).ok().flatten();
+    let stack = packed(&*lv.host, item, &on, name).ok_or(None)?;
+    if too_large(&*lv.host, &stack) {
+        return Err(Some(mounted::TOO_BIG));
+    }
+    if !hand_over(lv.host, rider, |host| give(host, stack)) {
+        return Err(None);
+    }
+    CARTS.with_borrow_mut(|c| {
+        c.known.remove(&nc.uuid);
+    });
+    moving_seats::gone(lv, colliders::Owner::Cart(nc.entity.id()));
+    rider.stop_riding(lv.host);
+    rider.remove(lv.host, RemovalReason::Discarded);
+    nc.entity.discard(lv.host);
+    Ok(on.m.blocks.len())
+}
+
+/// A coupling on a cart (`MinecartCouplingItem`), or a wrench on one: both links go
+/// (`onWrenchInteractOnMinecart`), or an uncoupled cart is picked up with its contraption.
+fn interact_entity(
+    host: &mut dyn ServerHost,
+    event: &mut EntityInteractEvent<'_>,
+) -> Option<InteractionResult> {
+    if !event.kind.ends_with("minecart") {
+        return None;
+    }
+    let item = event.stack?.item().name(&*host);
+    let coupling = item == "create:minecart_coupling";
+    if !coupling && item != "create:wrench" {
+        return None;
+    }
+    let player = host.players().acting_player()?;
+    let dimension = player
+        .level(&*host)?
+        .dimension()
+        .id(&*host)
+        .map(str::to_owned)?;
+    let mut lv = ServerLevel::new(host, &dimension)?;
+    let entity = lv.host.entity(event.entity as u32)?;
+    let nc = Cart::read(lv.host, entity)?;
+    if coupling {
+        click_coupling(&mut lv, player, event.hand, &nc);
+        return Some(InteractionResult::SuccessServer);
+    }
+    let ordinary = CARTS.with_borrow_mut(|c| {
+        let removed = c.couplings.decouple(nc.uuid);
+        c.dirty |= removed.is_some();
+        removed
+    });
+    let contraption = if let Some(rider) = linked_rider(&mut lv, nc.uuid)
+        && let Some(on) = payload(lv.host, rider)
+        && let Some(at) = rider.position(&*lv.host)
+    {
+        put_back(&mut lv, rider, at, (*on).clone());
+        true
+    } else {
+        false
+    };
+    if ordinary.is_none() && !contraption {
+        return pick_up(&mut lv, player, &nc);
+    }
+    status(lv.host, Some(player), coupling::REMOVED);
+    if let Some(items) = ordinary.filter(|&items| items > 0)
+        && player.is_creative(&*lv.host) != Some(true)
+        && let Some(stack) = item_stack(&*lv.host, "create:minecart_coupling", items)
+    {
+        let _ = player.give_stack(lv.host, stack);
+    }
+    Some(InteractionResult::SuccessServer)
+}
+
+/// `onCouplingInteractOnMinecart` and `CouplingHandlerClient.onCartClicked`: a fully coupled
+/// cart says so; otherwise the first cart clicked is selected and the second is coupled to it
+/// (`tryToCoupleCarts`), the coupling used up.
+fn click_coupling(
+    lv: &mut ServerLevel<'_>,
+    player: crate::platform::PlayerRef,
+    hand: crate::platform::Hand,
+    nc: &Cart,
+) {
+    let uuid = player.uuid();
+    let ordinary = CARTS.with_borrow(|c| c.couplings.get(nc.uuid));
+    let sides = usize::from(ordinary.leading.is_some())
+        + usize::from(ordinary.connected.is_some())
+        + live_links(lv)
+            .into_iter()
+            .filter(|(_, _, link)| link.main == nc.uuid || link.connected == nc.uuid)
+            .count();
+    if sides >= 2 {
+        let line = coupling::Refused::TwoCouplingsMax
+            .message()
+            .unwrap_or_default();
+        status(lv.host, Some(player), line);
+        return;
+    }
+    let first = CARTS.with_borrow(|c| c.selected.get(&uuid).copied());
+    let first = match first {
+        Some((_, e)) if e != nc.entity => Cart::read(lv.host, e),
+        _ => None,
+    };
+    selection_particles(lv, nc.entity, true);
+    let Some(first) = first else {
+        CARTS.with_borrow_mut(|c| c.selected.insert(uuid, (player, nc.entity)));
+        return;
+    };
+    CARTS.with_borrow_mut(|c| c.selected.remove(&uuid));
+    let distance = (0..3)
+        .map(|k| (first.pos[k] - nc.pos[k]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    match prepare_coupling(lv, first.uuid, nc.uuid, distance, false) {
+        Ok(edit) => {
+            // The coupling is taken from the hand before the carts are coupled.
+            if !crate::glue::items::use_one(lv.host, player, hand) {
+                return;
+            }
+            edit.apply(lv.host);
+            CARTS.with_borrow_mut(|c| {
+                for k in [&first, nc] {
+                    c.known.insert(
+                        k.uuid,
+                        Known {
+                            dim: lv.dim,
+                            entity: k.entity,
+                            rider: c.known.get(&k.uuid).and_then(|known| known.rider),
+                            pos: k.pos,
+                            prev: k.pos,
+                        },
+                    );
+                }
+            });
+        }
+        Err(e) => {
+            if let Some(m) = e.message() {
+                status(lv.host, Some(player), m);
+            }
+        }
+    }
+}
+
+/// `CouplingHandlerClient.spawnSelectionParticles`: around the middle of `cart`'s box, a ring
+/// of a block's radius, 100 end rods for a click (`highlight`), else two white dust.
+fn selection_particles(lv: &mut ServerLevel<'_>, cart: EntityRef, highlight: bool) {
+    let Some(b) = cart.bounding_box(&*lv.host) else {
+        return;
+    };
+    let centre = [0, 1, 2].map(|k| (b[0][k] + b[1][k]) / 2.0);
+    let (key, options) = if highlight {
+        (
+            END_ROD.get(),
+            END_ROD
+                .get()
+                .map(|k| crate::platform::ParticleOptions::simple(*k)),
+        )
+    } else {
+        (
+            DUST.get(),
+            DUST.get()
+                .map(|k| crate::platform::ParticleOptions::dust(*k, [1.0; 3], 1.0)),
+        )
+    };
+    let (Some(_), Some(options)) = (key, options) else {
+        return;
+    };
+    let mut rng = create_engine::processing::Rng::new(
+        (lv.game_time() as u64) ^ u64::from(cart.id()).wrapping_mul(0x9E37_79B9),
+    );
+    for _ in 0..if highlight { 100 } else { 2 } {
+        let v = [0, 1, 2].map(|_| f64::from(rng.next_float() - 0.5) * 2.0);
+        let flat = v[0].hypot(v[2]).max(1e-9);
+        let at = [
+            centre[0] + v[0] / flat,
+            centre[1] + v[1] / 8.0,
+            centre[2] + v[2] / flat,
+        ];
+        let _ = lv
+            .level
+            .send_particles(&mut *lv.host, &options, None, at, [0.0; 3], 0.0, 1);
+    }
+}
+
+/// `CouplingHandlerClient.tick`: a selected cart sparkles while its player holds a coupling;
+/// put away, the selection goes.
+fn tick_selected(lv: &mut ServerLevel<'_>) {
+    if CARTS.with_borrow(|c| c.selected.is_empty()) {
+        return;
+    }
+    let selected: Vec<(u128, crate::platform::PlayerRef, EntityRef)> =
+        CARTS.with_borrow(|c| c.selected.iter().map(|(u, (p, e))| (*u, *p, *e)).collect());
+    for (uuid, player, cart) in selected {
+        // Another level's tick can't read the player or the cart.
+        if player.entity().level(&*lv.host) != Some(lv.level) {
+            continue;
+        }
+        let holds = [crate::platform::Hand::Main, crate::platform::Hand::Off]
+            .into_iter()
+            .any(|h| {
+                crate::glue::items::held(&*lv.host, player, h)
+                    .is_some_and(|s| s.item().name(&*lv.host) == "create:minecart_coupling")
+            });
+        if !holds || cart.position(&*lv.host).is_none() {
+            CARTS.with_borrow_mut(|c| c.selected.remove(&uuid));
+            continue;
+        }
+        if cart.level(&*lv.host) == Some(lv.level) {
+            selection_particles(lv, cart, false);
+        }
+    }
+}
+
+/// The structure `on` of `rider` on the cart `nc` to its clients ([`super::structure_renderer::sync_cart`]).
+fn show_cart(lv: &mut ServerLevel<'_>, rider: EntityRef, nc: &Cart, on: &OnCart) {
+    super::structure_renderer::sync_cart(
+        lv,
+        rider,
+        &super::structure_renderer::CartStructure {
+            pivot: [nc.pos[0], nc.pos[1] + 0.5, nc.pos[2]],
+            initial: mounted::y_rot(on.m.initial),
+            turn: on.m.turn,
+            motion: nc.velocity,
+            blocks: &on.m.blocks,
+            storage: held_key(on.cart),
+            held: on.held.as_ref(),
+        },
+    );
+}
+
+/// The colliding boxes of the structure `on` of `rider`, where the cart `nc` is.
+fn place_cart(lv: &mut ServerLevel<'_>, rider: EntityRef, nc: &Cart, on: &OnCart) {
+    colliders::place(
+        lv,
+        colliders::Owner::Cart(nc.entity.id()),
+        colliders::Carrier::Entity(rider),
+        mounted::pose(nc.pos, on.m.initial, &on.m.turn),
+        colliders::blocks_hash(&on.m.blocks),
+        || on.m.blocks.clone(),
+        super::car_state,
+    );
+}
+
+/// After a level's tick: carts not found yet are looked for
+/// (every second), exact mounted riders advance their contraptions, and coupled carts keep their
+/// length.
+fn level_tick(lv: &mut ServerLevel<'_>) {
+    CARTS.with_borrow_mut(|c| c.leaving.clear());
+    let overworld = lv.dimension == "minecraft:overworld";
+    let opening = overworld && !CARTS.with_borrow(|c| c.loaded);
+    if opening {
+        load(lv);
+    }
+    let mut carts = HashMap::new();
+    let mut visuals = Vec::new();
+    if !CARTS.with_borrow(State::idle) {
+        if opening || lv.game_time() % 20 == 0 {
+            find_carts(lv);
+        }
+        carts = follow(lv);
+        visuals = tick_mounted(lv, &carts);
+        lend_to_interfaces(lv, &visuals);
+        tick_couplings(lv, &carts, &visuals);
+        // Only a resident rider, its paired cart, or an ordinary coupling needs an index entry.
+        let held: HashSet<u128> = visuals
+            .iter()
+            .flat_map(|on| std::iter::once(on.cart).chain(on.paired_cart()))
+            .collect();
+        CARTS.with_borrow_mut(|c| {
+            c.known.retain(|id, known| {
+                known.dim != lv.dim || c.couplings.carts.contains_key(id) || held.contains(id)
+            });
+        });
+    }
+    if lv.game_time() % 20 == 0 {
+        deliver_drops(lv);
+    }
+    tell_couplings(lv, &carts);
+    tick_selected(lv);
+    for on in &visuals {
+        let Some(nc) = carts.get(&on.cart) else {
+            continue;
+        };
+        let Some(rider) = rider_of(lv, nc) else {
+            continue;
+        };
+        show_cart(lv, rider, nc, on);
+    }
+    super::structure_renderer::prune_carts(lv.dim, lv.game_time());
+}
+
+/// Carts of saved contraptions and couplings not followed yet, found by UUID.
+fn find_carts(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    let wanted: Vec<u128> = CARTS.with_borrow(|c| {
+        c.couplings
+            .carts
+            .keys()
+            .filter(|u| !c.known.get(u).is_some_and(|k| k.dim == dim))
+            .copied()
+            .collect()
+    });
+    for uuid in wanted {
+        let Some(entity) = lv.level.entity_by_uuid(&*lv.host, EntityUuid(uuid)) else {
+            continue;
+        };
+        if entity.level(&*lv.host) != Some(lv.level) {
+            continue;
+        }
+        let Some(pos) = entity.position(&*lv.host) else {
+            continue;
+        };
+        CARTS.with_borrow_mut(|c| {
+            c.known.insert(
+                uuid,
+                Known {
+                    dim,
+                    entity,
+                    rider: None,
+                    pos,
+                    prev: pos,
+                },
+            );
+        });
+    }
+}
+
+/// Resolve the current cart in this level. A stale handle is not a destruction signal:
+/// a same-UUID cart can return with a new entity ID, even in this session.
+fn follow(lv: &mut ServerLevel<'_>) -> HashMap<u128, Cart> {
+    let followed: Vec<(u128, Known)> = CARTS.with_borrow(|c| {
+        c.known
+            .iter()
+            .filter(|(_, k)| k.dim == lv.dim)
+            .map(|(u, k)| (*u, *k))
+            .collect()
+    });
+    let mut out = HashMap::with_capacity(followed.len());
+    for (uuid, k) in followed {
+        let cart = if k.entity.level(&*lv.host) == Some(lv.level) {
+            Cart::read(lv.host, k.entity).filter(|cart| cart.uuid == uuid)
+        } else {
+            None
+        };
+        let Some(cart) = cart.or_else(|| {
+            let entity = lv.level.entity_by_uuid(&*lv.host, EntityUuid(uuid))?;
+            Cart::read(lv.host, entity)
+        }) else {
+            continue;
+        };
+        let prev = if k.entity == cart.entity {
+            k.pos
+        } else {
+            cart.pos
+        };
+        CARTS.with_borrow_mut(|c| {
+            c.known.insert(
+                uuid,
+                Known {
+                    entity: cart.entity,
+                    rider: (k.entity == cart.entity).then_some(k.rider).flatten(),
+                    pos: cart.pos,
+                    prev,
+                    ..k
+                },
+            )
+        });
+        out.insert(uuid, cart);
+    }
+    out
+}
+
+/// Run orientation, actors and fuel only for the exact rider that the current cart carries.
+fn tick_mounted(lv: &mut ServerLevel<'_>, carts: &HashMap<u128, Cart>) -> Vec<Arc<OnCart>> {
+    let mut live = Vec::new();
+    for (uuid, _) in indexed_riders(lv.dim) {
+        let Some(nc) = carts.get(&uuid) else { continue };
+        let Some(rider) = rider_of(lv, nc) else {
+            continue;
+        };
+        let Some(before) = payload(lv.host, rider) else {
+            continue;
+        };
+        let rail = rail_under(lv, nc.pos);
+        if rail.is_some_and(|(_, activator, powered)| {
+            activator && (powered || nc.kind != "minecraft:minecart")
+        }) {
+            put_back(lv, rider, nc.pos, (*before).clone());
+            continue;
+        }
+        let mut turn = before.m.turn;
+        let pair = before
+            .link
+            .and_then(|link| Some((carts.get(&link.main)?, carts.get(&link.connected)?)));
+        let fuel = if let Some((main, other)) = pair {
+            let (yaw, pitch) =
+                coupling::coupled_orientation(main.pos, other.pos, main.uuid == uuid);
+            turn.prev_yaw = turn.yaw;
+            turn.yaw = yaw;
+            turn.pitch = pitch;
+            [Some(main), Some(other)]
+        } else if before.link.is_none() {
+            let prev = CARTS.with_borrow(|c| c.known[&uuid].prev);
+            let moved = [0, 1, 2].map(|k| nc.pos[k] - prev[k]);
+            let size = mounted::x_size(&before.m.blocks);
+            mounted::orient(
+                &mut turn,
+                before.m.mode,
+                nc.velocity,
+                moved,
+                rail.map(|r| r.0),
+                size,
+            );
+            [Some(nc), None]
+        } else {
+            [None, None]
+        };
+        let pose = mounted::pose(nc.pos, before.m.initial, &turn);
+        colliders::place(
+            lv,
+            colliders::Owner::Cart(nc.entity.id()),
+            colliders::Carrier::Entity(rider),
+            pose,
+            colliders::blocks_hash(&before.m.blocks),
+            || before.m.blocks.clone(),
+            super::car_state,
+        );
+        let furnaces = fuel
+            .into_iter()
+            .flatten()
+            .filter(|cart| cart.kind == "minecraft:furnace_minecart");
+        if turn == before.m.turn
+            && before.carried.actors.is_empty()
+            && furnaces.clone().next().is_none()
+        {
+            live.push(before);
+            continue;
+        }
+        let mut on = (*before).clone();
+        on.m.turn = turn;
+        // The coal burnt is only taken from the saved storage; the fuel it gives is set once
+        // that is saved.
+        let mut refuels = Vec::new();
+        for cart in furnaces {
+            if let Some(fuel) = fuel_furnace(lv, cart, &mut on) {
+                refuels.push((cart.entity, cart.fuel, fuel));
+            }
+        }
+        tick_cart_actors(lv, nc, &mut on);
+        if *before == on {
+            live.push(before);
+            continue;
+        }
+        let on = Arc::new(on);
+        let saved = save_rider(lv.host, rider, on.clone());
+        if saved && !refuel(lv.host, &refuels) {
+            // The coal goes back into the storage with the fuel the carts did not get.
+            save_rider(lv.host, rider, before.clone());
+            live.push(before);
+            continue;
+        }
+        live.push(if saved { on } else { before });
+    }
+    live
+}
+
+/// Set each furnace cart's fuel (`(cart, fuel before, fuel after)`). False when one refused:
+/// the ones set before it go back to their fuel.
+fn refuel(host: &mut dyn ServerHost, refuels: &[(EntityRef, i32, i32)]) -> bool {
+    for (i, &(entity, _, fuel)) in refuels.iter().enumerate() {
+        if host
+            .minecart(entity)
+            .is_some_and(|minecart| minecart.set_fuel(host, fuel))
+        {
+            continue;
+        }
+        for &(entity, was, _) in &refuels[..i] {
+            if let Some(minecart) = host.minecart(entity) {
+                minecart.set_fuel(host, was);
+            }
+        }
+        return false;
+    }
+    true
+}
+
+/// `powerFurnaceCartWithFuelFromStorage` for `cart`: a furnace cart on a rail with fuel left is
+/// sent on at full speed (its motion made a unit vector; the rail holds it to its top speed).
+/// Below 5 ticks of fuel it burns a coal or charcoal from the storage of contraption `on`
+/// (`getFuelItems`: its storage blocks but vaults, `fuel_blacklist`), 3600 ticks more. The coal
+/// is taken from `on` and the cart's new fuel returned for the caller to set once `on` is saved:
+/// a cart refused its fuel must not have burnt the coal, nor a refused save give fuel for it.
+fn fuel_furnace(lv: &mut ServerLevel<'_>, cart: &Cart, on: &mut OnCart) -> Option<i32> {
+    if cart.kind != "minecraft:furnace_minecart" {
+        return None;
+    }
+    if cart.fuel > 1 && rail_under(lv, cart.pos).is_some() {
+        let _ = cart
+            .entity
+            .set_delta_movement(lv.host, mounted::normalize(cart.velocity));
+    }
+    if cart.fuel >= 5 {
+        return None;
+    }
+    let host = &*lv.host;
+    let vault = |o: [i32; 3]| {
+        on.m.blocks.iter().any(|(b, s)| {
+            *b == o
+                && super::car_state(*s).is_some_and(|state| {
+                    crate::glue::states::acts_as(state, create_engine::Block::ItemVault)
+                })
+        })
+    };
+    let (block, slot) = on
+        .storage
+        .iter()
+        .enumerate()
+        .filter(|(_, (o, s))| s.exposed() && !vault(*o))
+        .find_map(|(block, (_, slots))| {
+            let slot = slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|stack| {
+                    let id = stack.item().name(host);
+                    id == "minecraft:coal" || id == "minecraft:charcoal"
+                })
+            })?;
+            Some((block, slot))
+        })?;
+    let slot = &mut on.storage[block].1[slot];
+    *slot = slot.take().and_then(|stack| stack.shrink(1));
+    Some(cart.fuel.saturating_add(3600))
+}
+
+/// `MinecartSim2020.canAddMotion`: a furnace cart only while it has no push (stalling is not
+/// ported).
+fn can_add_motion(nc: &Cart) -> bool {
+    nc.kind != "minecraft:furnace_minecart"
+        || (nc.push[0].abs() < 1.0e-5 && nc.push[2].abs() < 1.0e-5)
+}
+
+/// `onEntityDeath` (with `onCartRemoved`'s `queuedUnloads` guard): a cart that left its level
+/// for good lets go of its neighbours. A cart whose chunk is gone, one leaving as the server
+/// stops or with a player who logs out on it was not removed and keeps its couplings for when
+/// it comes back; the API's leave hook names no reason, so that is what tells them apart.
+fn cart_left(lv: &mut ServerLevel<'_>, entity: u32) {
+    let found = CARTS.with_borrow(|c| {
+        c.known
+            .iter()
+            .find(|(_, k)| k.dim == lv.dim && k.entity.id() == entity)
+            .map(|(uuid, k)| (*uuid, k.pos))
+    });
+    let Some((uuid, pos)) = found else {
+        return;
+    };
+    let kept = CARTS.with_borrow_mut(|c| c.leaving.remove(&uuid) || c.closing);
+    if kept || !lv.is_loaded(pos.map(|v| v.floor() as i32)) {
+        CARTS.with_borrow_mut(|c| {
+            c.known.remove(&uuid);
+        });
+        return;
+    }
+    killed_cart(lv, uuid, pos);
+}
+
+/// A player logs out: the cart they ride, if any, leaves the level with them, not broken.
+pub(crate) fn rider_logged_out(host: &mut dyn ServerHost, player: u128) {
+    let Some(mut at) = host.player(player).map(|p| p.entity()) else {
+        return;
+    };
+    while let Some(vehicle) = at.vehicle(&*host) {
+        at = vehicle;
+        if let Some(uuid) = at.uuid(host)
+            && CARTS.with_borrow(|c| c.known.contains_key(&uuid))
+        {
+            CARTS.with_borrow_mut(|c| c.leaving.insert(uuid));
+        }
+    }
+}
+
+/// `handleKilledMinecart`: the cart `dead`, last at `pos`, is gone. Each ordinary coupling
+/// goes from both ends and drops a coupling item halfway to the cart it held; a coupling a
+/// contraption made goes without one, and the contraption on the other cart puts its blocks back
+/// (`removeConnection`).
+fn killed_cart(lv: &mut ServerLevel<'_>, dead: u128, pos: [f64; 3]) {
+    let drops = CARTS.with_borrow_mut(|c| {
+        let coupled = !c.couplings.get(dead).is_empty();
+        let drops = c.couplings.killed(dead);
+        c.dirty |= coupled;
+        c.stalled.remove(&dead);
+        c.known.remove(&dead);
+        drops
+    });
+    let mut freed = drops.clone();
+    for (rider, on, _) in live_links(lv)
+        .into_iter()
+        .filter(|(_, on, link)| on.cart != dead && (link.main == dead || link.connected == dead))
+    {
+        freed.push(on.cart);
+        let cart = lv.level.entity_by_uuid(&*lv.host, EntityUuid(on.cart));
+        if let Some(at) = cart.and_then(|c| c.position(&*lv.host)) {
+            put_back(lv, rider, at, (*on).clone());
+        }
+    }
+    for other in drops {
+        let at = CARTS
+            .with_borrow(|c| c.known.get(&other).map(|k| k.pos))
+            .map_or(pos, |p| coupling::killed_item_pos(pos, p));
+        let Some(stack) = item_stack(&*lv.host, "create:minecart_coupling", 1) else {
+            continue;
+        };
+        let _ = lv
+            .level
+            .spawn_item(&mut *lv.host, at[0], at[1], at[2], stack, 10);
+    }
+    // `StallData.release` for carts this coupling held still, before any tick would.
+    for uuid in freed {
+        let Some(motion) = CARTS.with_borrow_mut(|c| c.stalled.remove(&uuid)) else {
+            continue;
+        };
+        if let Some(entity) = lv.level.entity_by_uuid(&*lv.host, EntityUuid(uuid)) {
+            let _ = entity.set_delta_movement(lv.host, motion);
+        }
+    }
+}
+
+/// `CouplingPhysics.tick`: each coupling whose carts are both here runs the soft step on their
+/// motion, then the hard step pulls their positions back to the coupling's length; a cart whose
+/// partner isn't loaded holds still (`MinecartController.tick`'s internal stall).
+fn tick_couplings(lv: &mut ServerLevel<'_>, carts: &HashMap<u128, Cart>, riders: &[Arc<OnCart>]) {
+    let mut pairs = CARTS.with_borrow(|c| {
+        c.couplings
+            .carts
+            .values()
+            .filter_map(|x| x.leading)
+            .collect::<Vec<_>>()
+    });
+    pairs.extend(riders.iter().filter_map(|on| on.link));
+    pairs.sort_by_key(|l| (l.main, l.connected));
+    let mut stalled = HashSet::new();
+    for link in pairs {
+        let (a, b, length) = (link.main, link.connected, link.length);
+        let (Some(ca), Some(cb)) = (carts.get(&a), carts.get(&b)) else {
+            // `internalStall`: the loaded cart stops while the other is missing, and keeps the
+            // motion it had (`StallData`).
+            for u in [a, b] {
+                if let Some(nc) = carts.get(&u) {
+                    CARTS.with_borrow_mut(|c| {
+                        c.stalled.entry(u).or_insert(nc.velocity);
+                    });
+                    let _ = nc.entity.set_delta_movement(lv.host, [0.0; 3]);
+                    stalled.insert(u);
+                }
+            }
+            continue;
+        };
+        let body = |nc: &Cart| {
+            let next = coupling::predict(nc.pos, nc.velocity);
+            Body {
+                pos: nc.pos,
+                motion: nc.velocity,
+                can_add_motion: can_add_motion(nc),
+                max_speed: cart::RAIL_MAX_SPEED,
+                rail: rail_under(lv, next).map(|r| r.0),
+            }
+        };
+        let bodies = [body(ca), body(cb)];
+        let mut motion = [ca.velocity, cb.velocity];
+        if let Some(m) = coupling::soft_step(bodies, f64::from(length)) {
+            let _ = ca.entity.set_delta_movement(lv.host, m[0]);
+            let _ = cb.entity.set_delta_movement(lv.host, m[1]);
+            motion = m;
+        }
+        let hard = |nc: &Cart| coupling::Hard {
+            pos: nc.pos,
+            can_add_motion: can_add_motion(nc),
+            max_speed: cart::RAIL_MAX_SPEED,
+            vehicle: rider_of(lv, nc).is_some() || nc.occupied(&*lv.host),
+        };
+        let bodies = [hard(ca), hard(cb)];
+        let mut moves = CouplingMoves {
+            lv: &mut *lv,
+            carts: [ca, cb],
+            motion,
+        };
+        coupling::hard_step(bodies, f64::from(length), &mut moves);
+    }
+    // `StallData.release`: a cart a coupling no longer waits for goes on at the motion it had.
+    let resume = CARTS.with_borrow_mut(|c| {
+        let done: Vec<u128> = c
+            .stalled
+            .keys()
+            .copied()
+            .filter(|u| !stalled.contains(u) && carts.contains_key(u))
+            .collect();
+        done.into_iter()
+            .filter_map(|u| c.stalled.remove(&u).map(|m| (u, m)))
+            .collect::<Vec<_>>()
+    });
+    for (uuid, motion) in resume {
+        if let Some(nc) = carts.get(&uuid) {
+            let _ = nc.entity.set_delta_movement(lv.host, motion);
+        }
+    }
+}
+
+/// The level as `coupling::hard_step` moves two coupled carts.
+struct CouplingMoves<'a, 'l> {
+    lv: &'a mut ServerLevel<'l>,
+    carts: [&'a Cart; 2],
+    motion: [[f64; 3]; 2],
+}
+
+impl coupling::HardMoves for CouplingMoves<'_, '_> {
+    fn rail(&self, block: [i32; 3]) -> Option<RailShape> {
+        rail_at(self.lv, block).map(|r| r.0)
+    }
+
+    /// A teleport stops the cart: its motion is given back.
+    fn put(&mut self, i: usize, pos: [f64; 3]) {
+        let entity = self.carts[i].entity;
+        entity.teleport_to(self.lv.host, pos, None);
+        let _ = entity.set_delta_movement(self.lv.host, self.motion[i]);
+    }
+
+    fn move_off_rail(&mut self, i: usize, correction: [f64; 3]) -> [f64; 3] {
+        let entity = self.carts[i].entity;
+        let host = &mut *self.lv.host;
+        let _ = entity.move_by(host, correction, crate::platform::MoveCause::SelfMovement);
+        self.motion[i] = self.motion[i].map(|v| v * f64::from(0.95f32));
+        let _ = entity.set_delta_movement(host, self.motion[i]);
+        entity.position(&*host).unwrap_or(self.carts[i].pos)
+    }
+}
+
+/// Tells the level's players which carts players coupled (`CouplingRenderer.renderAll`: a
+/// contraption's couplings are not drawn), when that changes and every two seconds while there
+/// are some (a player who came since hears of them).
+fn tell_couplings(lv: &mut ServerLevel<'_>, carts: &HashMap<u128, Cart>) {
+    let dim = lv.dim;
+    let tick = lv.game_time();
+    let mut pairs: Vec<(u32, u32)> = CARTS.with_borrow(|c| {
+        c.couplings
+            .carts
+            .values()
+            .filter_map(|x| x.leading)
+            .filter(|l| !l.contraption)
+            .filter_map(|l| {
+                Some((
+                    carts.get(&l.main)?.entity.id(),
+                    carts.get(&l.connected)?.entity.id(),
+                ))
+            })
+            .collect()
+    });
+    pairs.sort_unstable();
+    let due = CARTS.with_borrow(|c| match c.told.get(&dim) {
+        Some((told, at)) => *told != pairs || (!pairs.is_empty() && tick.saturating_sub(*at) >= 40),
+        None => !pairs.is_empty(),
+    });
+    if !due {
+        return;
+    }
+    let players = lv.players();
+    net::send_latest_to_players(
+        lv.host,
+        &players,
+        coupling_draw::CHANNEL,
+        &[],
+        &coupling_draw::encode(&pairs),
+    );
+    CARTS.with_borrow_mut(|c| c.told.insert(dim, (pairs, tick)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Saved data
+
+/// `NBTHelper` UUIDs as four ints, most significant first.
+fn uuid_ints(u: u128) -> Vec<i32> {
+    (0..4).map(|i| (u >> (96 - 32 * i)) as u32 as i32).collect()
+}
+
+fn uuid_of(v: &[i32]) -> Option<u128> {
+    (v.len() == 4).then(|| {
+        v.iter()
+            .fold(0u128, |acc, x| (acc << 32) | u128::from(*x as u32))
+    })
+}
+
+/// Save ordinary links from their leading cart and assembler modes that aren't the default.
+/// The state stays dirty until the write is accepted, so a refused one is tried again.
+fn save(lv: &ServerLevel<'_>) {
+    let (couplings, stations) = CARTS.with_borrow(|c| {
+        let mut couplings: Vec<coupling::Link> = c
+            .couplings
+            .carts
+            .values()
+            .filter_map(|x| x.leading)
+            .collect();
+        couplings.sort_by_key(|l| (l.main, l.connected));
+        let mut stations: Vec<(usize, [i32; 3], Mode)> = c
+            .stations
+            .iter()
+            .filter(|(_, s)| s.mode != Mode::Rotate)
+            .map(|((d, p), s)| (*d, *p, s.mode))
+            .collect();
+        stations.sort_by_key(|s| (s.0, s.1));
+        (couplings, stations)
+    });
+    let links: Vec<Tag> = couplings
+        .iter()
+        .map(|l| {
+            Tag::Compound(Compound::from([
+                ("Main".into(), Tag::IntArray(uuid_ints(l.main))),
+                ("Connected".into(), Tag::IntArray(uuid_ints(l.connected))),
+                ("Length".into(), Tag::Double(f64::from(l.length).to_bits())),
+            ]))
+        })
+        .collect();
+    let stations: Vec<Tag> = stations
+        .iter()
+        .filter_map(|(d, p, m)| {
+            Some(Tag::Compound(Compound::from([
+                (
+                    "Dimension".into(),
+                    Tag::String(level_id(*d)?.as_str().into()),
+                ),
+                ("Pos".into(), Tag::IntArray(p.to_vec())),
+                ("Mode".into(), Tag::String(m.name().into())),
+            ])))
+        })
+        .collect();
+    let data = Compound::from([
+        ("Couplings".into(), Tag::List(links)),
+        ("Assemblers".into(), Tag::List(stations)),
+    ]);
+    if SAVED.save(&*lv.host, data) {
+        CARTS.with_borrow_mut(|c| c.dirty = false);
+    }
+}
+
+/// Before riders stored their own links, a level link marked `[I;1]` spent no coupling item.
+fn old_contraption_link(tag: &Compound) -> bool {
+    matches!(get(tag, "Contraption"), Some(Tag::IntArray(bits)) if bits.first() == Some(&1))
+}
+
+/// Restore ordinary couplings and assembler settings; their carts are found by UUID. The data
+/// counts as read only once the read answered (even with nothing saved): after a refused read
+/// the next tick reads again, and nothing is saved over what was not read.
+fn load(lv: &mut ServerLevel<'_>) {
+    let Some(data) = SAVED.load(lv) else {
+        return;
+    };
+    CARTS.with_borrow_mut(|c| c.loaded = true);
+    let Some(data) = data else {
+        return;
+    };
+    let list = |key: &str| -> Vec<Compound> {
+        match get(&data, key) {
+            Some(Tag::List(l)) => l
+                .iter()
+                .filter_map(|t| match t {
+                    Tag::Compound(c) => Some(c.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let mut obsolete = get(&data, "Contraptions").is_some();
+    let mut couplings = Couplings::default();
+    for c in list("Couplings") {
+        obsolete |= old_contraption_link(&c);
+        if let Some(link) = read_link(&c, None) {
+            couplings.carts.entry(link.main).or_default().leading = Some(link);
+            couplings.carts.entry(link.connected).or_default().connected = Some(link);
+        }
+    }
+    let mut stations = HashMap::new();
+    for c in list("Assemblers") {
+        let p = ints(get(&c, "Pos"));
+        let (Some(dim), [x, y, z]) = (
+            text(get(&c, "Dimension")).and_then(|d| level_index(&d)),
+            p.as_slice(),
+        ) else {
+            continue;
+        };
+        stations.insert(
+            (dim, [*x, *y, *z]),
+            Station {
+                mode: Mode::read(&text(get(&c, "Mode")).unwrap_or_default()),
+                ..Station::default()
+            },
+        );
+    }
+    CARTS.with_borrow_mut(|c| {
+        c.couplings = couplings;
+        c.stations = stations;
+        c.dirty |= obsolete;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::glue::{contraptions::actors, world::with_test_world};
+    use crate::platform::{
+        Identifier,
+        prelude::{ItemsHost, PlayersHost},
+        testing::FakeHost,
+    };
+    use create_engine::belt::{Inventory, Item};
+
+    /// The rider's payload as a save writes it, with this host's names.
+    fn saved_body(host: &dyn Host, payload: &RiderPayload) -> Compound {
+        match payload {
+            RiderPayload::Saved(saved) => saved.clone(),
+            RiderPayload::Live(on) => encode_payload(
+                on,
+                |id| super::super::car_text(host, id),
+                |item| Some(item.name(host)),
+            ),
+        }
+    }
+
+    use super::super::test_server::{
+        AIR, ASSEMBLER, ASSEMBLER_EAST_WEST, ASSEMBLER_EAST_WEST_BACKWARDS, ASSEMBLER_NORTH_SOUTH,
+        BARREL, BELT, COAL, CONTROLLER_RAIL, CONTROLLER_RAIL_TURNED, DEPLOYER, MINECART, ROLLER,
+        SPAWNER, STONE, TestServer, isolated_assembly,
+    };
+    use create_engine::actors::{Kind, RollerSettings, RollingMode};
+
+    const ASSEMBLER_POS: [i32; 3] = [0, 64, 0];
+
+    /// The cart record of the `i`th minecart the fake level holds.
+    fn cart(s: &TestServer, i: usize) -> Cart {
+        let fake = &s.carts[i];
+        Cart {
+            entity: fake.entity,
+            uuid: fake.uuid,
+            kind: MINECART.to_owned(),
+            pos: fake.pos,
+            velocity: [0.0; 3],
+            push: [0.0; 3],
+            fuel: 0,
+        }
+    }
+
+    /// The positions written, in order of position.
+    fn written(s: &TestServer) -> Vec<[i32; 3]> {
+        let mut written: Vec<[i32; 3]> = s.writes.iter().map(|&(pos, ..)| pos).collect();
+        written.sort_unstable();
+        written
+    }
+
+    /// #663: `CartAssemblerBlockEntity.tick` runs at the assembler's own turn among the block
+    /// entities.
+    #[test]
+    fn an_assembler_ticks_in_the_block_entity_walk() {
+        use crate::glue::subsystem::Subsystem as _;
+        isolated_assembly(
+            "glue::trains::carts::tests::an_assembler_ticks_in_the_block_entity_walk",
+            || {
+                let (mut s, world) = TestServer::with_carts(&[], register_attachments);
+                with_test_world(world, || {
+                    let state = s.state(ASSEMBLER_EAST_WEST);
+                    assert!(s.level().set_state(ASSEMBLER_POS, state, update_all()));
+                    let key = (0, ASSEMBLER_POS);
+                    CARTS.with_borrow_mut(|c| {
+                        c.stations.entry(key).or_default().cooldown.since = 0;
+                        c.busy.push(key);
+                    });
+                    let since = || CARTS.with_borrow(|c| c.stations[&key].cooldown.since);
+                    crate::glue::logistics::Logistics.level_tick(&mut s.level());
+                    assert_eq!(since(), 1);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn assemble_partial_refusal_keeps_refused_blocks_and_cargo_standing() {
+        isolated_assembly(
+            "glue::trains::carts::tests::assemble_partial_refusal_keeps_refused_blocks_and_cargo_standing",
+            || {
+                let (mut s, mut world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let (cleared_barrel, refused_barrel) = ([0, 65, 0], [1, 65, 0]);
+                let (cleared_belt, refused_belt) = ([0, 66, 0], [1, 66, 0]);
+                let taken_stack = s.barrel(cleared_barrel, 3);
+                let standing_stack = s.barrel(refused_barrel, 7);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.refuse.extend([refused_barrel, refused_belt]);
+                world.dims[0]
+                    .glue
+                    .push(Glue::span(cleared_barrel, refused_belt));
+
+                // A controller can already hold its inventory before its full chain loads.
+                let belt_id = states::id(s.state(BELT)).unwrap();
+                let carried_item = Item::new("minecraft:iron_ingot", 4, 0, false);
+                let standing_item = Item::new("minecraft:gold_ingot", 9, 0, false);
+                for (pos, item) in [
+                    (cleared_belt, carried_item),
+                    (refused_belt, standing_item.clone()),
+                ] {
+                    s.place(pos, BELT);
+                    world.block_loaded(0, pos, belt_id);
+                    world.restore_staged_belt(0, pos, Inventory::fresh(vec![item]), Some(2));
+                }
+
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    assert_eq!(
+                        written(&s),
+                        [cleared_barrel, cleared_belt, refused_barrel, refused_belt]
+                    );
+                    assert_eq!(s.blocks[&cleared_barrel], s.state(AIR));
+                    assert_eq!(s.blocks[&cleared_belt], s.state(AIR));
+                    assert_eq!(s.blocks[&refused_barrel], s.state(BARREL));
+                    assert_eq!(s.blocks[&refused_belt], s.state(BELT));
+                    assert_eq!(s.barrel_slot(refused_barrel), Some(&standing_stack));
+                    assert!(s.removed.is_empty());
+                    assert!(s.dropped.is_empty());
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    assert_eq!(s.spawned, [CONTRAPTION]);
+                    assert_eq!(s.mounted, Some((rider, nc.entity)));
+                    let saved = keys()
+                        .unwrap()
+                        .payload
+                        .get_existing(&mut s, Holder::Entity(rider.id()), |p| p.cloned())
+                        .unwrap()
+                        .expect("the rider must own a saved payload");
+                    let saved = saved_body(&s, &saved);
+                    let on = decode_payload(&s, &saved, |name| super::super::car_of_text(&s, name))
+                        .unwrap();
+                    assert_eq!(on.cart, nc.uuid);
+                    let mut blocks = on.m.blocks;
+                    blocks.sort_unstable();
+                    assert_eq!(
+                        blocks,
+                        [
+                            (
+                                [0, 0, 0],
+                                super::super::car_id(anchor_state(&s, "x").unwrap())
+                            ),
+                            ([0, 1, 0], super::super::car_id(s.state(BARREL))),
+                            ([0, 2, 0], belt_id),
+                        ]
+                    );
+                    let [(offset, slots)] = on.storage.as_slice() else {
+                        panic!(
+                            "only the cleared barrel's storage should ride: {:?}",
+                            on.storage
+                        );
+                    };
+                    assert_eq!(*offset, [0, 1, 0]);
+                    assert_eq!(slots[0], Some(taken_stack));
+                    assert!(slots[1..].iter().all(Option::is_none));
+                    let Some(Tag::List(held)) = on.held else {
+                        panic!("the cleared belt's inventory should ride");
+                    };
+                    let [Tag::Compound(cell)] = held.as_slice() else {
+                        panic!("only the cleared belt should have held data: {held:?}");
+                    };
+                    assert_eq!(get(cell, "pos"), Some(&Tag::IntArray(vec![0, 2, 0])));
+                    let Some(Tag::Compound(data)) = get(cell, "held") else {
+                        panic!("missing held data")
+                    };
+                    let Some(Tag::Compound(engine)) = get(data, "engine") else {
+                        panic!("missing belt data")
+                    };
+                    let Some(Tag::List(belts)) = get(engine, "BeltItems") else {
+                        panic!("missing belt inventory")
+                    };
+                    let [Tag::Compound(belt)] = belts.as_slice() else {
+                        panic!("expected one carried belt inventory")
+                    };
+                    assert_eq!(
+                        get(belt, "ids"),
+                        Some(&Tag::List(vec![Tag::String("minecraft:iron_ingot".into())]))
+                    );
+                    let Some(Tag::IntArray(items)) = get(belt, "items") else {
+                        panic!("missing belt item fields")
+                    };
+                    assert_eq!(items.get(3), Some(&4));
+                    assert!(!actors::has_test_held(0, held_key(nc.uuid)));
+
+                    with_world(|w| {
+                        let belts = w.column_belts(0, 0, 0);
+                        let [(pos, contents)] = belts.as_slice() else {
+                            panic!("only the standing belt should keep its inventory")
+                        };
+                        assert_eq!(*pos, refused_belt);
+                        assert_eq!(
+                            contents.items.as_slice(),
+                            std::slice::from_ref(&standing_item)
+                        );
+                        assert!(w.dims[0].belt_drops.is_empty());
+                        // A leftover quiet marker would swallow this ordinary removal.
+                        w.apply_block_change(0, refused_belt, belt_id, 0, false);
+                        let [(pos, _, _, dropped, _)] = w.dims[0].belt_drops.as_slice() else {
+                            panic!("ordinary removal of the standing belt should drop its item");
+                        };
+                        assert_eq!(*pos, refused_belt);
+                        assert_eq!(dropped, &standing_item);
+                    })
+                    .unwrap();
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn assemble_all_refused_discards_rider_restores_glue_and_skips_coupling() {
+        isolated_assembly(
+            "glue::trains::carts::tests::assemble_all_refused_discards_rider_restores_glue_and_skips_coupling",
+            || {
+                let positions = [[0.25, 64.0, 0.5], [2.75, 64.0, 0.5], [-2.5, 64.0, 0.5]];
+                let (mut s, mut world) = TestServer::with_carts(&positions, register_attachments);
+                let nc = cart(&s, 0);
+                let (other, tail) = (s.carts[1].uuid, s.carts[2].uuid);
+                let second = [2, 64, 0];
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(second, ASSEMBLER);
+                let removable = [[0, 65, 0], [1, 65, 0], [2, 65, 0]];
+                for pos in removable {
+                    s.place(pos, STONE);
+                }
+                s.refuse.extend(removable);
+                let standing = s.blocks.clone();
+                let glue = Glue::span(ASSEMBLER_POS, removable[2]);
+                world.dims[0].glue.push(glue);
+
+                // The primary cart already leads an ordinary link. Coupling the second
+                // assembler's cart would reverse that link, not just create a rider link.
+                let mut before = Couplings::default();
+                before
+                    .try_couple(nc.uuid, tail, 3.0, false, |_| true)
+                    .unwrap();
+                CARTS.with_borrow_mut(|c| c.couplings = before.clone());
+                with_test_world(world, || {
+                    let edit = prepare_coupling(&mut s.level(), nc.uuid, other, 2.0, true).unwrap();
+                    assert_ne!(edit.ordinary, before);
+
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    assert_eq!(written(&s), removable);
+                    assert_eq!(s.blocks, standing);
+                    assert_eq!(
+                        s.glue_at_write,
+                        vec![Some(Vec::<Glue>::new()); removable.len()],
+                        "the glue must have been taken first"
+                    );
+                    assert_eq!(with_world(|w| w.dims[0].glue.clone()), Some(vec![glue]));
+                    let rider = s
+                        .rider
+                        .expect("assembly must have boarded a temporary rider");
+                    assert_eq!(s.spawned, [CONTRAPTION]);
+                    assert_eq!(s.removed, [(rider, RemovalReason::Discarded)]);
+                    assert_eq!(s.mounted, None);
+                    let holder = Holder::Entity(rider.id());
+                    let keys = keys().unwrap();
+                    assert!(!keys.payload.has(&mut s, holder).unwrap());
+                    assert!(!keys.motion.has(&mut s, holder).unwrap());
+                    CARTS.with_borrow(|c| {
+                        assert_eq!(c.couplings, before);
+                        assert!(!c.dirty);
+                        assert!(c.known.is_empty());
+                    });
+                    assert!(s.teleports.is_empty());
+                    assert!(s.carts.iter().map(|cart| cart.pos).eq(positions));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn assemble_all_refused_restores_the_glue_as_it_stood() {
+        isolated_assembly(
+            "glue::trains::carts::tests::assemble_all_refused_restores_the_glue_as_it_stood",
+            || {
+                let positions = [[0.25, 64.0, 0.5], [2.75, 64.0, 0.5]];
+                let (mut s, mut world) = TestServer::with_carts(&positions, register_attachments);
+                let nc = cart(&s, 0);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place([2, 64, 0], ASSEMBLER);
+                let removable = [[0, 65, 0], [1, 65, 0], [2, 65, 0]];
+                for pos in removable {
+                    s.place(pos, STONE);
+                }
+                s.refuse.extend(removable);
+                // The area reaches two air cells past the blocks the search takes, which would
+                // shrink it, and a second one holds a single block and an air cell, which would
+                // drop it.
+                let past = Glue::span(ASSEMBLER_POS, [4, 65, 0]);
+                let one = Glue::span([2, 65, 0], [3, 65, 0]);
+                world.dims[0].glue.extend([past, one]);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    assert_eq!(written(&s), removable);
+                    assert_eq!(
+                        s.glue_at_write,
+                        vec![Some(Vec::<Glue>::new()); removable.len()],
+                        "the glue must have been taken first"
+                    );
+                    assert_eq!(
+                        with_world(|w| w.dims[0].glue.clone()),
+                        Some(vec![past, one])
+                    );
+                });
+            },
+        );
+    }
+
+    /// The configured settings the roller tests give their rollers.
+    fn configured(filter: &str, mode: RollingMode) -> RollerSettings {
+        (Some(filter.to_owned()), mode)
+    }
+
+    #[test]
+    fn a_configured_roller_keeps_its_settings_through_assembly_saving_and_put_back() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_configured_roller_keeps_its_settings_through_assembly_saving_and_put_back",
+            || {
+                let (mut s, mut world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let cell = [0, 65, 0];
+                let settings = configured("minecraft:stone", RollingMode::WideFill);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(cell, ROLLER);
+                world.dims[0].rollers.insert(cell, settings.clone());
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let on = payload(&mut s, rider).expect("the contraption rides the cart");
+                    assert_eq!(s.blocks[&cell], s.state(AIR));
+                    // The settings left the world with the block and ride with its actor.
+                    assert!(with_world(|w| w.dims[0].rollers.is_empty()).unwrap());
+                    assert_eq!(on.carried.rollers, [([0, 1, 0], settings.clone())]);
+                    let [roller] = on.carried.actors.as_slice() else {
+                        panic!(
+                            "the roller should be the only actor: {:?}",
+                            on.carried.actors
+                        );
+                    };
+                    assert_eq!(roller.kind, Kind::Roller);
+                    assert_eq!((roller.filter.clone(), roller.mode), settings);
+
+                    // A saved rider keeps them; a save from before they were kept loads the
+                    // roller with its defaults.
+                    let body = saved_body(&s, &RiderPayload::Live(on.clone()));
+                    assert!(body.contains_key(&"Rollers".into()));
+                    let state = |name: &str| super::super::car_of_text(&s, name);
+                    let reloaded = decode_payload(&s, &body, state).unwrap();
+                    assert_eq!(reloaded.carried.rollers, on.carried.rollers);
+                    assert_eq!(reloaded.carried.actors[0].filter, settings.0);
+                    assert_eq!(reloaded.carried.actors[0].mode, settings.1);
+                    let mut old = body;
+                    old.remove(&"Rollers".into());
+                    let old = decode_payload(&s, &old, state).unwrap();
+                    assert!(old.carried.rollers.is_empty());
+                    assert_eq!(old.carried.actors[0].filter, None);
+                    assert_eq!(old.carried.actors[0].mode, RollingMode::default());
+
+                    put_back(&mut s.level(), rider, nc.pos, reloaded);
+                    assert_eq!(s.blocks[&cell], s.state(ROLLER));
+                    assert_eq!(
+                        with_world(|w| w.dims[0].rollers.clone()),
+                        Some(HashMap::from([(cell, settings)]))
+                    );
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_refused_roller_keeps_its_settings_in_the_world_and_the_cleared_one_rides() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_refused_roller_keeps_its_settings_in_the_world_and_the_cleared_one_rides",
+            || {
+                let (mut s, mut world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let (cleared, refused) = ([0, 65, 0], [1, 65, 0]);
+                let cleared_settings = configured("minecraft:stone", RollingMode::WideFill);
+                let refused_settings = configured("minecraft:dirt", RollingMode::StraightFill);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                for (pos, settings) in [(cleared, &cleared_settings), (refused, &refused_settings)]
+                {
+                    s.place(pos, ROLLER);
+                    world.dims[0].rollers.insert(pos, settings.clone());
+                }
+                s.refuse.insert(refused);
+                world.dims[0].glue.push(Glue::span(cleared, refused));
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let on = payload(&mut s, rider).expect("the cleared roller rides the cart");
+                    assert_eq!(s.blocks[&refused], s.state(ROLLER));
+                    assert_eq!(on.carried.rollers, [([0, 1, 0], cleared_settings)]);
+                    assert_eq!(on.carried.actors.len(), 1);
+                    // Only the standing roller's settings are in the world, as they were.
+                    assert_eq!(
+                        with_world(|w| w.dims[0].rollers.clone()),
+                        Some(HashMap::from([(refused, refused_settings)]))
+                    );
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn assemble_all_refused_leaves_the_rollers_settings_in_the_world() {
+        isolated_assembly(
+            "glue::trains::carts::tests::assemble_all_refused_leaves_the_rollers_settings_in_the_world",
+            || {
+                let (mut s, mut world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let cell = [0, 65, 0];
+                let settings = configured("minecraft:dirt", RollingMode::StraightFill);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(cell, ROLLER);
+                s.refuse.insert(cell);
+                world.dims[0].rollers.insert(cell, settings.clone());
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    assert_eq!(s.removed, [(rider, RemovalReason::Discarded)]);
+                    assert_eq!(s.blocks[&cell], s.state(ROLLER));
+                    assert_eq!(
+                        with_world(|w| w.dims[0].rollers.clone()),
+                        Some(HashMap::from([(cell, settings)]))
+                    );
+                });
+            },
+        );
+    }
+
+    /// The drops `put_back` left waiting on the rider.
+    fn pending_drops(s: &mut TestServer, rider: EntityRef) -> Vec<PendingDrop> {
+        keys()
+            .unwrap()
+            .drops
+            .get_existing(s, Holder::Entity(rider.id()), |d| d.cloned())
+            .unwrap()
+            .expect("the lost cells' items must wait as pending drops")
+    }
+
+    /// The ids and counts of the drops `put_back` left waiting on the rider.
+    fn pending_items(s: &mut TestServer, rider: EntityRef) -> Vec<(String, i32)> {
+        let drops = pending_drops(s, rider);
+        let text = |d: &PendingDrop| match get(&d.stack, "id") {
+            Some(Tag::String(id)) => id.to_string_lossy(),
+            other => panic!("{other:?}"),
+        };
+        let count = |d: &PendingDrop| match get(&d.stack, "count") {
+            Some(Tag::Int(n)) => *n,
+            other => panic!("{other:?}"),
+        };
+        drops.iter().map(|d| (text(d), count(d))).collect()
+    }
+
+    /// A block an update turned into another, or broke (the game drops it), leaves only what it
+    /// held to drop.
+    #[test]
+    fn put_back_drops_only_the_contents_of_a_cell_that_stands_as_another_block() {
+        isolated_assembly(
+            "glue::trains::carts::tests::put_back_drops_only_the_contents_of_a_cell_that_stands_as_another_block",
+            || {
+                riding(STONE, |s, nc, rider| {
+                    let cell = [0, 65, 0];
+                    let on = payload(s, rider).expect("the contraption rides the cart");
+                    let emerald = s.stack_of("create:goggles", 1).item();
+                    let stone_block = s.state(STONE).block();
+                    s.block_items.push((stone_block, emerald));
+                    let barrel = s.state(BARREL);
+                    s.replaces.push((cell, cell, barrel));
+                    put_back(&mut s.level(), rider, nc.pos, (*on).clone());
+                    assert_eq!(s.blocks[&cell], barrel);
+                    assert_eq!(
+                        pending_items(s, rider),
+                        [("minecraft:diamond".to_owned(), 3)]
+                    );
+                });
+            },
+        );
+    }
+
+    /// `ShaftBlock.pickCorrectShaftType`: a shaft that lands powered at an engine, or that an
+    /// engine landing after it powers, is there and drops nothing.
+    #[test]
+    fn a_shaft_landing_at_an_engine_drops_nothing() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_shaft_landing_at_an_engine_drops_nothing",
+            || {
+                const SHAFT: &str = crate::glue::trains::test_server::SHAFT_X;
+                const ENGINE: &str =
+                    "create:steam_engine[face=wall,facing=south,waterlogged=false]";
+                const POWERED: &str = "create:powered_shaft[axis=x,waterlogged=false]";
+                let (mut s, world) = TestServer::with_extra_states(
+                    &[[0.5, 64.0, 0.5]],
+                    &[(ENGINE, 0), (POWERED, 0)],
+                    register_attachments,
+                );
+                let nc = cart(&s, 0);
+                let cell = [0, 65, 0];
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(cell, SHAFT);
+                let item = s.stack_of("create:shaft", 1).item();
+                for name in [SHAFT, POWERED] {
+                    let block = s.state(name).block();
+                    s.block_items.push((block, item));
+                }
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let on = payload(&mut s, rider).expect("the contraption rides the cart");
+                    assert_eq!(s.blocks[&cell], s.state(AIR));
+                    let engine = s.state(ENGINE);
+                    assert!(s.level().set_state([0, 65, -2], engine, update_all()));
+                    put_back(&mut s.level(), rider, nc.pos, (*on).clone());
+                    assert_eq!(s.blocks[&cell], s.state(POWERED));
+                    assert_eq!(s.removed, [(rider, RemovalReason::Discarded)]);
+                    assert!(s.dropped.is_empty() && s.dropped_items.is_empty());
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn put_back_drops_the_loot_of_a_lost_block_that_has_no_item() {
+        isolated_assembly(
+            "glue::trains::carts::tests::put_back_drops_the_loot_of_a_lost_block_that_has_no_item",
+            || {
+                const LECTERN: &str =
+                    "create:lectern_controller[facing=north,has_book=true,powered=false]";
+                let (mut s, world) = TestServer::with_extra_states(
+                    &[[0.5, 64.0, 0.5]],
+                    &[(LECTERN, 0)],
+                    register_attachments,
+                );
+                let nc = cart(&s, 0);
+                let cell = [0, 65, 0];
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(cell, LECTERN);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let on = payload(&mut s, rider).expect("the contraption rides the cart");
+                    s.refuse.insert(cell);
+                    put_back(&mut s.level(), rider, nc.pos, (*on).clone());
+                    let drops = pending_drops(&mut s, rider);
+                    let ids: Vec<_> = drops.iter().map(|d| get(&d.stack, "id")).collect();
+                    assert_eq!(ids, [Some(&Tag::String("minecraft:lectern".into()))]);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_cart_takes_a_powered_shaft_as_a_shaft() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_cart_takes_a_powered_shaft_as_a_shaft",
+            || {
+                const POWERED: &str = "create:powered_shaft[axis=x,waterlogged=false]";
+                let (mut s, world) = TestServer::with_extra_states(
+                    &[[0.5, 64.0, 0.5]],
+                    &[(POWERED, 0)],
+                    register_attachments,
+                );
+                let nc = cart(&s, 0);
+                let cell = [0, 65, 0];
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(cell, POWERED);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let on = payload(&mut s, rider).expect("the contraption rides the cart");
+                    assert_eq!(s.blocks[&cell], s.state(AIR));
+                    put_back(&mut s.level(), rider, nc.pos, (*on).clone());
+                    let shaft = s.state(crate::glue::trains::test_server::SHAFT_X);
+                    assert!(
+                        on.m.blocks
+                            .iter()
+                            .any(|(_, b)| *b == super::super::car_id(shaft))
+                    );
+                    assert_eq!(s.blocks[&cell], shaft);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn put_back_stops_the_actors_it_carried() {
+        isolated_assembly(
+            "glue::trains::carts::tests::put_back_stops_the_actors_it_carried",
+            || {
+                let (mut s, world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let cell = [0, 65, 0];
+                let visited = [5, 70, 5];
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(cell, ROLLER);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let mut on =
+                        (*payload(&mut s, rider).expect("the roller rides the cart")).clone();
+                    // A moving contact that is looking at a redstone contact when it comes apart.
+                    let [actor] = on.carried.actors.as_mut_slice() else {
+                        panic!("the roller is the one actor it carries");
+                    };
+                    actor.kind = Kind::Contact;
+                    actor.reference = Some(visited);
+                    let waiting = || {
+                        with_world(|w| w.dims[0].lifts.contact_ticks.clone())
+                            .expect("the test world is open")
+                    };
+                    assert!(waiting().is_empty());
+                    put_back(&mut s.level(), rider, nc.pos, on);
+                    // The contact it left looks again a tick later (`deactivateLastVisitedContact`).
+                    assert!(waiting().iter().any(|&(pos, _)| pos == visited));
+                    assert_eq!(s.blocks[&cell], s.state(ROLLER));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn assemble_restores_the_blocks_at_the_assembler_when_the_rider_cannot_be_saved() {
+        isolated_assembly(
+            "glue::trains::carts::tests::assemble_restores_the_blocks_at_the_assembler_when_the_rider_cannot_be_saved",
+            || {
+                // The cart is no longer on the assembler by the time the assembly looks at it.
+                let (mut s, world) =
+                    TestServer::with_carts(&[[5.5, 64.0, 3.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let cell = [0, 65, 0];
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(cell, STONE);
+                with_test_world(world, || {
+                    // Without its attachment keys the rider cannot be saved.
+                    *KEYS.write().unwrap() = None;
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    assert_eq!(s.removed, [(rider, RemovalReason::Discarded)]);
+                    assert_eq!(written(&s), [cell, cell]);
+                    assert_eq!(s.blocks[&cell], s.state(STONE));
+                    assert!(s.dropped.is_empty());
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn cart_deployer_acts_on_its_lent_held_record_and_keeps_what_it_ends_with() {
+        isolated_assembly(
+            "glue::trains::carts::tests::cart_deployer_acts_on_its_lent_held_record_and_keeps_what_it_ends_with",
+            || {
+                use create_engine::deployer::Deployer;
+
+                let (mut s, world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let moved = Cart {
+                    pos: [1.5, 64.0, 0.5],
+                    ..nc.clone()
+                };
+                let diamond = s
+                    .item_key(&Identifier::parse("minecraft:diamond").unwrap())
+                    .unwrap();
+                let (storage_at, local) = ([0, 2, 0], [0, 1, 0]);
+                // As `actors::held_to_nbt` saves a cart's block data: one deployer, empty-handed.
+                let saved = |d: Deployer| {
+                    Tag::List(vec![Tag::Compound(Compound::from([
+                        ("pos".into(), Tag::IntArray(local.to_vec())),
+                        ("size".into(), Tag::Int(0)),
+                        ("items".into(), Tag::List(Vec::new())),
+                        (
+                            "held".into(),
+                            Tag::Compound(Compound::from([(
+                                "deployer".into(),
+                                crate::glue::processing::deployers_to_nbt(&[([0; 3], d)]),
+                            )])),
+                        ),
+                    ]))])
+                };
+                let empty_handed = saved(Deployer::default());
+                let mut on = OnCart {
+                    cart: nc.uuid,
+                    m: Mounted::placed_at(Vec::new(), Mode::Rotate, Dir::East, 0.0),
+                    link: None,
+                    storage: vec![(storage_at, vec![ItemStack::new(diamond, 3)].into())],
+                    glue: Vec::new(),
+                    held: Some(empty_handed.clone()),
+                    carried: create_engine::actors::Carried {
+                        actors: vec![create_engine::actors::Actor::new(
+                            local,
+                            Kind::Deployer,
+                            Dir::Up,
+                            -1,
+                        )],
+                        ..Default::default()
+                    },
+                };
+
+                with_test_world(world, || {
+                    let mut lv = s.level();
+                    // Its first tick only places the actor; the second reaches a new block.
+                    tick_cart_actors(&mut lv, &nc, &mut on);
+                    tick_cart_actors(&mut lv, &moved, &mut on);
+
+                    // The deployer found its record and took one item from the cart's storage.
+                    let [(offset, slots)] = on.storage.as_slice() else {
+                        panic!("the storage block should still ride: {:?}", on.storage);
+                    };
+                    assert_eq!(*offset, storage_at);
+                    assert_eq!(slots[0].as_ref().map(ItemStack::count), Some(2));
+                    // What it ended with was saved back to the cart.
+                    assert_ne!(on.held.as_ref(), Some(&empty_handed));
+                    // Nothing stays lent once the tick is over.
+                    assert!(!actors::has_test_held(0, held_key(nc.uuid)));
+                    assert!(actors::lent_back(0, held_key(nc.uuid)).is_empty());
+
+                    // On the next block it still holds the diamond it kept, so it takes no
+                    // second one: a deployer that came back empty-handed would take another.
+                    let again = Cart {
+                        pos: [2.5, 64.0, 0.5],
+                        ..nc.clone()
+                    };
+                    tick_cart_actors(&mut lv, &again, &mut on);
+                    let [(_, slots)] = on.storage.as_slice() else {
+                        panic!("the storage block should still ride: {:?}", on.storage);
+                    };
+                    assert_eq!(slots[0].as_ref().map(ItemStack::count), Some(2));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_save_after_the_logistics_keeps_what_an_interface_moved_out_of_a_carts_storage() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_save_after_the_logistics_keeps_what_an_interface_moved_out_of_a_carts_storage",
+            || {
+                let (mut s, world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place([0, 65, 0], STONE);
+                let diamond = s
+                    .item_key(&Identifier::parse("minecraft:diamond").unwrap())
+                    .unwrap();
+                let key = held_key(nc.uuid);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let mut on =
+                        (*payload(&mut s, rider).expect("the cart carries blocks")).clone();
+                    assert!(on.carried.actors.is_empty());
+                    on.storage = vec![([0, 2, 0], vec![ItemStack::new(diamond, 3)].into())];
+                    let on = Arc::new(on);
+                    assert!(save_rider(&mut s, rider, on.clone()));
+
+                    let mut connected = create_engine::psi::Stationary::default();
+                    connected.start_transferring_to(key, 1.0);
+                    connected.on_content_transferred();
+                    with_world(|w| w.dims[0].psis.insert([9, 64, 9], connected));
+                    lend_to_interfaces(&mut s.level(), &[on]);
+                    let held: u32 = actors::storage_stacks(0, key)
+                        .iter()
+                        .map(ItemStack::count)
+                        .sum();
+                    assert_eq!(held, 3);
+
+                    // The logistics of the tick take two out of the lent storage.
+                    let (offset, mut slots) = actors::lent_back(0, key).remove(0);
+                    slots[0] = slots[0].take().and_then(|s| s.shrink(2));
+                    actors::lend_storage(0, key, vec![(offset, slots)]);
+                    Carts.write_entities(&mut s.level());
+
+                    // A save now, read from the attachment as a reload reads it.
+                    let holder = Holder::Entity(rider.id());
+                    let keys = keys().unwrap();
+                    keys.motion.remove(&mut s, holder).unwrap();
+                    let live = keys
+                        .payload
+                        .get_existing(&mut s, holder, |p| p.cloned())
+                        .unwrap()
+                        .unwrap();
+                    let body = saved_body(&s, &live);
+                    keys.payload
+                        .set(&mut s, holder, RiderPayload::Saved(body))
+                        .unwrap();
+                    let saved = payload(&mut s, rider).expect("the saved rider decodes");
+                    assert_eq!(
+                        saved.storage[0].1[0].as_ref().map(ItemStack::count),
+                        Some(1)
+                    );
+                    assert!(actors::storage_stacks(0, key).is_empty());
+                    assert!(CARTS.with_borrow(|c| c.lent.is_empty()));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_saved_stack_is_written_as_the_host_writes_it() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:diamond_sword").unwrap();
+        host.registries.resolve_items([id.clone()]).unwrap();
+        let written = Compound::from([
+            ("id".into(), Tag::String("minecraft:diamond_sword".into())),
+            ("count".into(), Tag::Int(2)),
+            (
+                "components".into(),
+                Tag::Compound(Compound::from([
+                    ("minecraft:damage".into(), Tag::Int(17)),
+                    ("minecraft:custom_name".into(), Tag::String("Kept".into())),
+                ])),
+            ),
+        ]);
+        let stack = ItemStack::from_nbt(&host, &written).unwrap();
+        assert_eq!(stack.damage_component(), Some(17));
+        let saved = stack_nbt(&stack, "minecraft:diamond_sword");
+        assert_eq!(Some(&saved), stack.to_nbt(&host).as_ref());
+        assert_eq!(ItemStack::from_nbt(&host, &saved), Some(stack.clone()));
+        let plain = ItemStack::new(stack.item(), 5).unwrap();
+        assert_eq!(
+            Some(stack_nbt(&plain, "minecraft:diamond_sword")),
+            plain.to_nbt(&host)
+        );
+    }
+
+    #[test]
+    fn rider_structure_keeps_the_blocks_storage_and_owned_link_without_motion() {
+        let mut host = FakeHost::new();
+        let id = Identifier::parse("minecraft:diamond").unwrap();
+        host.registries.resolve_items([id.clone()]).unwrap();
+        let stack = ItemStack::new(host.item_key(&id).unwrap(), 7).unwrap();
+        let mut mounted = Mounted::placed_at(vec![([0, 1, 0], 72)], Mode::Rotate, Dir::West, 47.5);
+        mounted.turn.pitch = 3.0;
+        let on = OnCart {
+            cart: 12,
+            m: mounted,
+            link: Some(coupling::Link {
+                main: 21,
+                connected: 12,
+                length: 7.0,
+                contraption: true,
+            }),
+            storage: vec![([0, 1, 0], vec![None, Some(stack.clone())].into())],
+            glue: vec![Glue::span([0, 1, 0], [1, 2, 3])],
+            held: Some(Tag::List(Vec::new())),
+            carried: Default::default(),
+        };
+        let body = encode_payload(
+            &on,
+            |id| {
+                assert_eq!(id, 72);
+                Some("minecraft:oak_planks".to_owned())
+            },
+            |item| Some(item.name(&host)),
+        );
+        assert_eq!(get(&body, "Cart"), Some(&Tag::IntArray(vec![0, 0, 0, 12])));
+        assert_eq!(get(&body, "Main"), Some(&Tag::IntArray(vec![0, 0, 0, 21])));
+        assert_eq!(
+            get(&body, "InitialOrientation"),
+            Some(&Tag::String("WEST".into()))
+        );
+        assert!(!body.contains_key(&"Yaw".into()));
+        let ctx = CodecContext::empty();
+        let encoded = encode_motion(&RiderMotion::Live(Arc::new(on.clone())), &ctx)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            encoded,
+            Compound::from([("Yaw".into(), Tag::Float(47.5f32.to_bits()))])
+        );
+        assert!(matches!(
+            decode_motion(&encoded, &ctx),
+            Ok(RiderMotion::Saved(47.5))
+        ));
+        let state = |name: &str| (name == "minecraft:oak_planks").then_some(63);
+        let decoded = decode_payload(&host, &body, state).unwrap();
+        assert_eq!(decoded.m.blocks, vec![([0, 1, 0], 63)]);
+        assert_eq!(decoded.m.initial, Dir::West);
+        assert!(decoded.m.placed);
+        assert_eq!(decoded.cart, 12);
+        assert_eq!(decoded.link, on.link);
+        assert_eq!(
+            decoded.storage,
+            vec![([0, 1, 0], vec![None, Some(stack)].into())]
+        );
+        assert_eq!(decoded.glue, on.glue);
+        assert_eq!(decoded.held, on.held);
+        let mut wrong_rider = body.clone();
+        wrong_rider.insert("Cart".into(), Tag::IntArray(vec![0, 0, 0, 25]));
+        assert!(decode_payload(&host, &wrong_rider, state).is_none());
+        let mut incomplete = body;
+        incomplete.remove(&"Connected".into());
+        assert!(decode_payload(&host, &incomplete, state).is_none());
+    }
+
+    #[test]
+    fn only_ordinary_old_level_links_are_reloaded() {
+        let mut tag = Compound::from([
+            ("Main".into(), Tag::IntArray(vec![0, 0, 0, 21])),
+            ("Connected".into(), Tag::IntArray(vec![0, 0, 0, 12])),
+            ("Length".into(), Tag::Double(7.0f64.to_bits())),
+            ("Contraption".into(), Tag::IntArray(vec![0])),
+        ]);
+        let link = coupling::Link {
+            main: 21,
+            connected: 12,
+            length: 7.0,
+            contraption: false,
+        };
+        assert_eq!(read_link(&tag, None), Some(link));
+        tag.insert("Contraption".into(), Tag::IntArray(vec![1]));
+        assert!(read_link(&tag, None).is_none());
+        assert_eq!(
+            read_link(&tag, Some(12)),
+            Some(coupling::Link {
+                contraption: true,
+                ..link
+            })
+        );
+        assert!(read_link(&tag, Some(23)).is_none());
+        tag.insert("Length".into(), Tag::Double(f64::NAN.to_bits()));
+        assert!(read_link(&tag, Some(12)).is_none());
+    }
+
+    /// Follows `nc`, as one that came into its level.
+    fn follow_cart(nc: &Cart) {
+        CARTS.with_borrow_mut(|c| {
+            c.known.insert(
+                nc.uuid,
+                Known {
+                    dim: 0,
+                    entity: nc.entity,
+                    rider: None,
+                    pos: nc.pos,
+                    prev: nc.pos,
+                },
+            );
+        });
+    }
+
+    /// Couples two of the fake level's carts and follows both, as a link made with a coupling.
+    fn couple(a: &Cart, b: &Cart, distance: f64) {
+        CARTS.with_borrow_mut(|c| {
+            c.couplings
+                .try_couple(a.uuid, b.uuid, distance, false, |_| true)
+                .unwrap();
+        });
+        for nc in [a, b] {
+            follow_cart(nc);
+        }
+    }
+
+    #[test]
+    fn breaking_a_coupled_cart_drops_one_coupling_halfway_and_frees_both_neighbours() {
+        let positions = [[1.5, 64.0, 0.5], [4.5, 64.0, 0.5], [7.5, 64.0, 0.5]];
+        let (mut s, world) = TestServer::with_carts(&positions, |_| {});
+        let carts: Vec<Cart> = (0..3).map(|i| cart(&s, i)).collect();
+        with_test_world(world, || {
+            couple(&carts[0], &carts[1], 3.0);
+            couple(&carts[1], &carts[2], 3.0);
+            let middle = carts[1].entity.id();
+            cart_left(&mut s.level(), middle);
+            assert_eq!(
+                s.dropped_items,
+                [
+                    ([6.0, 64.0, 0.5], "create:minecart_coupling".to_owned()),
+                    ([3.0, 64.0, 0.5], "create:minecart_coupling".to_owned()),
+                ]
+            );
+            assert!(CARTS.with_borrow(|c| c.couplings.is_empty()));
+            assert!(!CARTS.with_borrow(|c| c.known.contains_key(&carts[1].uuid)));
+            // The same removal heard again drops nothing more.
+            cart_left(&mut s.level(), middle);
+            assert_eq!(s.dropped_items.len(), 2);
+        });
+    }
+
+    #[test]
+    fn two_coupled_carts_broken_in_one_tick_drop_one_coupling() {
+        let positions = [[1.5, 64.0, 0.5], [4.5, 64.0, 0.5]];
+        let (mut s, world) = TestServer::with_carts(&positions, |_| {});
+        let carts: Vec<Cart> = (0..2).map(|i| cart(&s, i)).collect();
+        with_test_world(world, || {
+            couple(&carts[0], &carts[1], 3.0);
+            cart_left(&mut s.level(), carts[0].entity.id());
+            cart_left(&mut s.level(), carts[1].entity.id());
+            assert_eq!(
+                s.dropped_items,
+                [([3.0, 64.0, 0.5], "create:minecart_coupling".to_owned())]
+            );
+            assert!(CARTS.with_borrow(|c| c.couplings.is_empty()));
+        });
+    }
+
+    #[test]
+    fn a_cart_that_only_unloaded_or_left_a_stopping_server_keeps_its_coupling() {
+        let positions = [[1.5, 64.0, 0.5], [20.5, 64.0, 0.5]];
+        let (mut s, world) = TestServer::with_carts(&positions, |_| {});
+        let carts: Vec<Cart> = (0..2).map(|i| cart(&s, i)).collect();
+        with_test_world(world, || {
+            couple(&carts[0], &carts[1], 19.0);
+            // The far cart's chunk unloads: it leaves, but its coupling stays on both sides.
+            s.unloaded.insert([1, 0]);
+            cart_left(&mut s.level(), carts[1].entity.id());
+            assert!(s.dropped_items.is_empty());
+            assert_eq!(
+                CARTS.with_borrow(|c| c.couplings.pairs()),
+                vec![(1, 2, 19.0f32)]
+            );
+            assert!(!CARTS.with_borrow(|c| c.known.contains_key(&carts[1].uuid)));
+            // So does one that leaves with the player riding it.
+            const PLAYER: u128 = 7;
+            s.join(PLAYER);
+            let rider = s.player(PLAYER).unwrap().entity();
+            s.mounted = Some((rider, carts[0].entity));
+            rider_logged_out(&mut s, PLAYER);
+            cart_left(&mut s.level(), carts[0].entity.id());
+            assert!(s.dropped_items.is_empty());
+            assert_eq!(
+                CARTS.with_borrow(|c| c.couplings.pairs()),
+                vec![(1, 2, 19.0f32)]
+            );
+            follow_cart(&carts[0]);
+            // The server stopping takes every cart with it, none of them removed.
+            CARTS.with_borrow_mut(|c| c.closing = true);
+            cart_left(&mut s.level(), carts[0].entity.id());
+            assert!(s.dropped_items.is_empty());
+            assert_eq!(
+                CARTS.with_borrow(|c| c.couplings.pairs()),
+                vec![(1, 2, 19.0f32)]
+            );
+        });
+    }
+
+    #[test]
+    fn a_cart_held_still_for_its_missing_partner_goes_on_when_the_coupling_goes() {
+        let positions = [[1.5, 64.0, 0.5], [20.5, 64.0, 0.5]];
+        let (mut s, world) = TestServer::with_carts(&positions, |_| {});
+        let near = Cart {
+            velocity: [0.3, 0.0, 0.0],
+            ..cart(&s, 0)
+        };
+        let far = cart(&s, 1);
+        with_test_world(world, || {
+            couple(&near, &far, 19.0);
+            let mut here = HashMap::new();
+            here.insert(near.uuid, near.clone());
+            // The far cart is not here: the near one waits, its motion kept on the side.
+            tick_couplings(&mut s.level(), &here, &[]);
+            assert_eq!(
+                CARTS.with_borrow(|c| c.stalled.get(&near.uuid).copied()),
+                Some([0.3, 0.0, 0.0])
+            );
+            assert_eq!(s.motions.last().map(|(_, m)| *m), Some([0.0; 3]));
+            // The coupling goes: it rolls on at the motion it had.
+            CARTS.with_borrow_mut(|c| {
+                c.couplings.killed(far.uuid);
+                c.known.remove(&far.uuid);
+            });
+            tick_couplings(&mut s.level(), &here, &[]);
+            assert_eq!(s.motions.last().map(|(_, m)| *m), Some([0.3, 0.0, 0.0]));
+            assert!(CARTS.with_borrow(|c| c.stalled.is_empty()));
+        });
+    }
+
+    #[test]
+    fn a_contraptions_coupling_goes_without_an_item() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_contraptions_coupling_goes_without_an_item",
+            || {
+                let positions = [[0.25, 64.0, 0.5], [2.75, 64.0, 0.5]];
+                let (mut s, world) = TestServer::with_carts(&positions, register_attachments);
+                let head = cart(&s, 0);
+                let tail = cart(&s, 1);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place([0, 65, 0], STONE);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &head);
+                    let rider = s.rider.expect("the assembler makes a rider");
+                    // A contraption's coupling spends no coupling item: its link rides the
+                    // contraption, and only that side has to let go.
+                    let link = prepare_coupling(&mut s.level(), head.uuid, tail.uuid, 2.0, true)
+                        .unwrap()
+                        .apply(&mut s);
+                    let mut on = (*payload(&mut s, rider).unwrap()).clone();
+                    on.link = Some(link);
+                    assert!(save_rider(&mut s, rider, Arc::new(on)));
+                    CARTS.with_borrow_mut(|c| {
+                        c.known.insert(
+                            tail.uuid,
+                            Known {
+                                dim: 0,
+                                entity: tail.entity,
+                                rider: None,
+                                pos: tail.pos,
+                                prev: tail.pos,
+                            },
+                        );
+                    });
+                    cart_left(&mut s.level(), tail.entity.id());
+                    assert!(
+                        s.dropped_items.is_empty(),
+                        "a contraption's coupling drops no item"
+                    );
+                    assert!(CARTS.with_borrow(|c| c.couplings.is_empty()));
+                    // The structure on the cart that is left goes back into the world.
+                    assert_eq!(s.blocks.get(&[0, 65, 0]), Some(&s.state(STONE)));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_partial_drop_delivery_keeps_only_the_refused_stack_on_reopen() {
+        let vault = PendingDrop {
+            pos: [3, 72, -3],
+            stack: Compound::from([
+                ("id".into(), Tag::String("create:item_vault".into())),
+                ("count".into(), Tag::Int(1)),
+            ]),
+        };
+        let gold = PendingDrop {
+            pos: [4, 72, -3],
+            stack: Compound::from([
+                ("id".into(), Tag::String("minecraft:gold_ingot".into())),
+                ("count".into(), Tag::Int(7)),
+            ]),
+        };
+        let left = unjoined_drops(&[vault, gold.clone()], |drop| drop.pos[0] == 3);
+        assert_eq!(left, vec![gold.clone()]);
+        let ctx = CodecContext::empty();
+        let saved = encode_drops(&left, &ctx).unwrap().unwrap();
+        let reopened = decode_drops(&saved, &ctx).unwrap();
+        assert_eq!(reopened, vec![gold]);
+        assert!(unjoined_drops(&reopened, |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_chest_cart_slot_loses_what_the_actors_used_and_gains_what_they_added() {
+        let mut host = FakeHost::new();
+        let ids = ["minecraft:diamond", "minecraft:coal"].map(|id| Identifier::parse(id).unwrap());
+        host.registries.resolve_items(ids.clone()).unwrap();
+        let [diamond, coal] = ids.map(|id| host.item_key(&id).unwrap());
+        let stack = |item, count| ItemStack::new(item, count).unwrap();
+        let five = stack(diamond, 5);
+        let used = (Some(stack(diamond, 3)), None);
+        assert_eq!(net_change(Some(&five), Some(&stack(diamond, 2))), used);
+        assert_eq!(net_change(Some(&five), None), (Some(five.clone()), None));
+        let added = (None, Some(stack(diamond, 3)));
+        assert_eq!(net_change(Some(&stack(diamond, 2)), Some(&five)), added);
+        assert_eq!(net_change(None, Some(&five)), (None, Some(five.clone())));
+        assert_eq!(net_change(Some(&five), Some(&five)), (None, None));
+        assert_eq!(net_change(None, None), (None, None));
+        // A different stack in the slot takes the old one out whole and puts the new one in.
+        assert_eq!(
+            net_change(Some(&five), Some(&stack(coal, 2))),
+            (Some(five.clone()), Some(stack(coal, 2)))
+        );
+    }
+
+    #[test]
+    fn a_furnace_cart_burns_one_coal_from_the_storage_and_is_handed_its_fuel() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_furnace_cart_burns_one_coal_from_the_storage_and_is_handed_its_fuel",
+            || {
+                let (mut s, world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let coal = s.item_key(&Identifier::parse(COAL).unwrap()).unwrap();
+                let furnace = Cart {
+                    kind: "minecraft:furnace_minecart".to_owned(),
+                    ..cart(&s, 0)
+                };
+                let mut on = OnCart {
+                    cart: furnace.uuid,
+                    m: Mounted::placed_at(Vec::new(), Mode::Rotate, Dir::East, 0.0),
+                    link: None,
+                    storage: vec![([0, 1, 0], vec![ItemStack::new(coal, 2), None].into())],
+                    glue: Vec::new(),
+                    held: None,
+                    carried: Default::default(),
+                };
+                with_test_world(world, || {
+                    let mut lv = s.level();
+                    // The coal leaves the storage one at a time; the fuel is the caller's to set.
+                    assert_eq!(fuel_furnace(&mut lv, &furnace, &mut on), Some(3600));
+                    assert_eq!(on.storage[0].1[0].as_ref().map(ItemStack::count), Some(1));
+                    assert_eq!(fuel_furnace(&mut lv, &furnace, &mut on), Some(3600));
+                    assert_eq!(on.storage[0].1[0], None);
+                    assert_eq!(fuel_furnace(&mut lv, &furnace, &mut on), None);
+                    // A cart with fuel enough burns nothing.
+                    on.storage[0].1[1] = ItemStack::new(coal, 1);
+                    let lit = Cart {
+                        fuel: 5,
+                        ..furnace.clone()
+                    };
+                    assert_eq!(fuel_furnace(&mut lv, &lit, &mut on), None);
+                    assert_eq!(on.storage[0].1[1].as_ref().map(ItemStack::count), Some(1));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn nothing_is_marked_saved_or_read_while_the_world_s_folder_is_unavailable() {
+        isolated_assembly(
+            "glue::trains::carts::tests::nothing_is_marked_saved_or_read_while_the_world_s_folder_is_unavailable",
+            || {
+                let (mut s, world) = TestServer::with_carts(&[], register_attachments);
+                with_test_world(world, || {
+                    CARTS.with_borrow_mut(|c| c.dirty = true);
+                    let folder = s.world.take();
+                    load(&mut s.level());
+                    save(&s.level());
+                    CARTS.with_borrow(|c| {
+                        assert!(!c.loaded, "an unread level must be read again");
+                        assert!(c.dirty, "an unsaved level must be saved again");
+                    });
+                    s.world = folder;
+                    save(&s.level());
+                    CARTS.with_borrow(|c| assert!(!c.dirty));
+                    assert!(SAVED.load(&mut s.level()).unwrap().is_some());
+                    load(&mut s.level());
+                    CARTS.with_borrow(|c| assert!(c.loaded));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn put_back_drops_the_items_and_removes_the_rider_when_it_cannot_keep_them() {
+        isolated_assembly(
+            "glue::trains::carts::tests::put_back_drops_the_items_and_removes_the_rider_when_it_cannot_keep_them",
+            || {
+                let (mut s, world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let cell = [0, 65, 0];
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place(cell, STONE);
+                let diamond = s
+                    .item_key(&Identifier::parse("minecraft:diamond").unwrap())
+                    .unwrap();
+                let stone_block = s.state(STONE).block();
+                s.block_items.push((stone_block, diamond));
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let on = payload(&mut s, rider).expect("the contraption rides the cart");
+                    // The stone can't go back, so its item has to drop.
+                    s.refuse.insert(cell);
+                    // Without its attachment keys the rider cannot keep the drops.
+                    *KEYS.write().unwrap() = None;
+                    put_back(&mut s.level(), rider, nc.pos, (*on).clone());
+                    // The item spawns at once, and the rider leaves with its payload, which
+                    // would otherwise put the blocks back again.
+                    assert_eq!(s.dropped, [([0.5, 65.5, 0.5], 1)]);
+                    assert_eq!(s.removed, [(rider, RemovalReason::Discarded)]);
+                    assert_eq!(s.mounted, None);
+                });
+            },
+        );
+    }
+
+    const ITEM: &str = "create:minecart_contraption";
+
+    /// A cart on a contraption of one block (`block`) with three diamonds, glue and a kind of
+    /// actor turned off, then `then` with the cart and its rider.
+    fn riding(block: &'static str, then: impl FnOnce(&mut TestServer, Cart, EntityRef)) {
+        let extra = [(SPAWNER, 0)];
+        let (mut s, world) =
+            TestServer::with_extra_states(&[[0.5, 64.0, 0.5]], &extra, register_attachments);
+        let nc = cart(&s, 0);
+        s.place(ASSEMBLER_POS, ASSEMBLER);
+        s.place([0, 65, 0], block);
+        let diamond = s
+            .item_key(&Identifier::parse("minecraft:diamond").unwrap())
+            .unwrap();
+        with_test_world(world, || {
+            assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+            let rider = s.rider.expect("assembly must spawn a rider");
+            let mut on = (*payload(&mut s, rider).unwrap()).clone();
+            on.storage = vec![(
+                [0, 1, 0],
+                vec![None, Some(ItemStack::new(diamond, 3).unwrap())].into(),
+            )];
+            on.glue = vec![Glue::span([0, 1, 0], [1, 2, 3])];
+            on.carried.disabled = vec![Some("create:mechanical_drill".into())];
+            assert!(save_rider(&mut s, rider, Arc::new(on)));
+            then(&mut s, nc, rider);
+        });
+    }
+
+    #[test]
+    fn a_picked_up_cart_is_one_item_holding_what_it_carried() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_picked_up_cart_is_one_item_holding_what_it_carried",
+            || {
+                riding(STONE, |s, nc, rider| {
+                    let on = payload(s, rider).unwrap();
+                    let mut got = Vec::new();
+                    let taken = take_up(&mut s.level(), &nc, |_, stack| {
+                        got.push(stack);
+                        true
+                    });
+                    assert_eq!(taken, Ok(on.m.blocks.len()));
+                    assert!(payload(s, rider).is_none(), "no second copy");
+                    let gone = s.removed.iter().map(|(e, _)| *e).collect::<Vec<_>>();
+                    assert_eq!(gone, [rider, nc.entity]);
+                    assert!(s.dropped.is_empty());
+                    // A second click, or a second player's: the record of the cart is still at
+                    // hand, and nothing is given.
+                    let again = take_up(&mut s.level(), &nc, |_, _| panic!("given twice"));
+                    assert_eq!(again, Err(None));
+                    assert!(!hand_over(s, rider, |_| panic!("given twice")));
+
+                    let [stack] = &got[..] else { panic!("{got:?}") };
+                    assert_eq!((stack.item().name(s), stack.count()), (ITEM.into(), 1));
+                    let data = item_contraption(stack).unwrap();
+                    for key in ["Cart", "Main", "Connected", "Length"] {
+                        assert!(get(&data, key).is_none(), "{key}");
+                    }
+                    let back =
+                        contraption_of(s, &data, |n| super::super::car_of_text(s, n)).unwrap();
+                    assert_eq!(back.m.blocks, on.m.blocks);
+                    assert_eq!((back.m.mode, back.m.initial), (on.m.mode, on.m.initial));
+                    assert_eq!(back.storage, on.storage);
+                    assert_eq!(back.glue, on.glue);
+                    assert_eq!(back.held, on.held);
+                    assert_eq!(back.carried.disabled, on.carried.disabled);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_cart_whose_item_is_not_taken_keeps_everything() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_cart_whose_item_is_not_taken_keeps_everything",
+            || {
+                riding(STONE, |s, nc, rider| {
+                    let on = payload(s, rider).unwrap();
+                    assert_eq!(take_up(&mut s.level(), &nc, |_, _| false), Err(None));
+                    assert_eq!(payload(s, rider).as_deref(), Some(&*on));
+                    assert!(s.removed.is_empty() && s.mounted.is_some());
+                    assert_eq!(rider_of(&s.level(), &nc), Some(rider));
+                    assert!(take_up(&mut s.level(), &nc, |_, _| true).is_ok());
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_cart_carrying_a_spawner_is_not_picked_up() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_cart_carrying_a_spawner_is_not_picked_up",
+            || {
+                riding(SPAWNER, |s, nc, rider| {
+                    let refused = take_up(&mut s.level(), &nc, |_, _| panic!("given"));
+                    assert_eq!(refused, Err(Some(mounted::ILLEGAL_PICKUP)));
+                    assert!(payload(s, rider).is_some() && s.removed.is_empty());
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_coupled_cart_is_not_picked_up() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_coupled_cart_is_not_picked_up",
+            || {
+                riding(STONE, |s, nc, rider| {
+                    let mut on = (*payload(s, rider).unwrap()).clone();
+                    on.link = Some(coupling::Link {
+                        main: nc.uuid,
+                        connected: 21,
+                        length: 2.0,
+                        contraption: true,
+                    });
+                    assert!(save_rider(s, rider, Arc::new(on)));
+                    let refused = take_up(&mut s.level(), &nc, |_, _| panic!("given"));
+                    assert_eq!(refused, Err(None));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn an_item_a_client_could_not_read_is_not_made() {
+        isolated_assembly(
+            "glue::trains::carts::tests::an_item_a_client_could_not_read_is_not_made",
+            || {
+                riding(STONE, |s, nc, rider| {
+                    for (bytes, fits) in [(2_100_000, false), (2_000_000, true)] {
+                        let mut on = (*payload(s, rider).unwrap()).clone();
+                        let stack = on.storage[0].1[1].as_mut().unwrap();
+                        let big = Tag::ByteArray(vec![0; bytes]);
+                        crate::glue::items::set_custom(stack, &[("big", Some(big))]);
+                        let on = Arc::new(on);
+                        assert!(save_rider(s, rider, on.clone()));
+                        let taken = take_up(&mut s.level(), &nc, |_, _| fits);
+                        if fits {
+                            assert_eq!(taken, Ok(on.m.blocks.len()));
+                        } else {
+                            assert_eq!(taken, Err(Some(mounted::TOO_BIG)));
+                            assert_eq!(payload(s, rider), Some(on));
+                            assert!(s.removed.is_empty());
+                        }
+                    }
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn an_item_with_no_room_for_it_is_thrown_at_the_player() {
+        isolated_assembly(
+            "glue::trains::carts::tests::an_item_with_no_room_for_it_is_thrown_at_the_player",
+            || {
+                let (mut s, _) = TestServer::with_carts(&[], |_| {});
+                s.fake.join(7, 70);
+                let player = PlayersHost::player(&s, 7).unwrap();
+                let item = s.stack_of(ITEM, 1);
+                assert!(crate::glue::items::place_back(&mut s, player, item.clone()));
+                let slots = &mut s.fake.players.get_mut(7).unwrap().slots;
+                assert_eq!(slots.values().map(ItemStack::count).sum::<u32>(), 1);
+                let diamond = s.stack_of("minecraft:diamond", 64);
+                let slots = &mut s.fake.players.get_mut(7).unwrap().slots;
+                *slots = (0..36).map(|i| (i, diamond.clone())).collect();
+                assert!(crate::glue::items::place_back(&mut s, player, item));
+                assert_eq!(s.dropped.iter().map(|d| d.1).collect::<Vec<_>>(), [1]);
+                let slots = &s.fake.players.get_mut(7).unwrap().slots;
+                assert_eq!(slots.values().map(ItemStack::count).sum::<u32>(), 36 * 64);
+            },
+        );
+    }
+
+    /// The five rail items' keys, set as registration sets them.
+    fn rail_keys() -> [crate::platform::ItemKey; 5] {
+        let mut host = FakeHost::new();
+        let ids = RailType::ALL.map(|kind| Identifier::parse(kind.item()).unwrap());
+        host.registries.resolve_items(ids.clone()).unwrap();
+        ids.map(|id| host.item_key(&id).unwrap())
+    }
+
+    #[test]
+    fn a_broken_assembler_drops_one_rail_of_its_type() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_broken_assembler_drops_one_rail_of_its_type",
+            || {
+                let keys = rail_keys();
+                RAIL_ITEMS.get_or_init(|| keys);
+                for (kind, key) in RailType::ALL.into_iter().zip(keys) {
+                    let drop = rail_drop(kind, [3, 64, -2]).unwrap();
+                    assert_eq!(drop.stack.item(), key, "{kind:?}");
+                    assert_eq!(drop.stack.count(), 1);
+                    assert_eq!(drop.position, [3.5, 64.5, -1.5]);
+                    assert_eq!(drop.pickup_delay, 10);
+                }
+            },
+        );
+    }
+
+    #[test]
+    fn only_an_assembler_state_has_a_rail_drop() {
+        isolated_assembly(
+            "glue::trains::carts::tests::only_an_assembler_state_has_a_rail_drop",
+            || {
+                let keys = rail_keys();
+                RAIL_ITEMS.get_or_init(|| keys);
+                let (s, world) = TestServer::with_carts(&[], register_attachments);
+                with_test_world(world, || {
+                    let state = s.state(ASSEMBLER);
+                    let kind = states::id(state)
+                        .and_then(assembler)
+                        .unwrap()
+                        .rail_type
+                        .unwrap_or(RailType::PoweredRail);
+                    let index = RailType::ALL.iter().position(|k| *k == kind).unwrap();
+                    let drop = assembler_rail_drop(state, ASSEMBLER_POS).unwrap();
+                    assert_eq!(drop.stack.item(), keys[index]);
+                    assert_eq!(drop.stack.count(), 1);
+                    assert!(assembler_rail_drop(s.state(STONE), ASSEMBLER_POS).is_none());
+                    assert!(assembler_rail_drop(s.state(AIR), ASSEMBLER_POS).is_none());
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn the_wrench_turns_a_placed_assembler_across_its_rail() {
+        isolated_assembly(
+            "glue::trains::carts::tests::the_wrench_turns_a_placed_assembler_across_its_rail",
+            || {
+                const PLAYER: u128 = 0xfeed;
+                let (mut s, world) = TestServer::with_carts(&[], register_attachments);
+                s.join(PLAYER);
+                let player = s.player(PLAYER).unwrap();
+                s.place(ASSEMBLER_POS, ASSEMBLER_EAST_WEST);
+                let (north_south, backwards) = (
+                    s.state(ASSEMBLER_NORTH_SOUTH),
+                    s.state(ASSEMBLER_EAST_WEST_BACKWARDS),
+                );
+                with_test_world(world, || {
+                    let mut lv = s.level();
+                    // `ControllerRailBlock.rotate(CLOCKWISE_90)`: east-west becomes north-south
+                    // with `backwards` as it was; turning back flips it.
+                    wrench_assembler(&mut lv, player, ASSEMBLER_POS, false);
+                    assert_eq!(lv.block_state(ASSEMBLER_POS), Some(north_south));
+                    wrench_assembler(&mut lv, player, ASSEMBLER_POS, false);
+                    assert_eq!(lv.block_state(ASSEMBLER_POS), Some(backwards));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn the_wrench_turns_a_controller_rail_only_onto_a_rigid_support() {
+        isolated_assembly(
+            "glue::trains::carts::tests::the_wrench_turns_a_controller_rail_only_onto_a_rigid_support",
+            || {
+                let (mut s, world) = TestServer::with_carts(&[], register_attachments);
+                let rail = s.state(CONTROLLER_RAIL);
+                let turned = s.state(CONTROLLER_RAIL_TURNED);
+                s.place(ASSEMBLER_POS, CONTROLLER_RAIL);
+                with_test_world(world, || {
+                    let mut lv = s.level();
+                    // `isStableWith` needs a rigid block below: none of the turns is, so the
+                    // rail stays as it is.
+                    wrench_controller_rail(&mut lv, ASSEMBLER_POS);
+                    assert_eq!(lv.block_state(ASSEMBLER_POS), Some(rail));
+                    s.place(
+                        [ASSEMBLER_POS[0], ASSEMBLER_POS[1] - 1, ASSEMBLER_POS[2]],
+                        STONE,
+                    );
+                    let mut lv = s.level();
+                    // `rotate(CLOCKWISE_90)`: east-west, pointing west along x, so `backwards`
+                    // is cycled.
+                    wrench_controller_rail(&mut lv, ASSEMBLER_POS);
+                    assert_eq!(lv.block_state(ASSEMBLER_POS), Some(turned),);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_click_reaches_a_carts_deployer_by_its_rider_from_a_player_in_reach() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_click_reaches_a_carts_deployer_by_its_rider_from_a_player_in_reach",
+            || {
+                use create_engine::deployer::Deployer;
+                const PLAYER: u128 = 0xfeed;
+                let (mut s, world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                let local = [0, 1, 0];
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place([0, 65, 0], DEPLOYER);
+                s.join(PLAYER);
+                let player = s.player(PLAYER).unwrap();
+                let diamond = s
+                    .item_key(&Identifier::parse("minecraft:diamond").unwrap())
+                    .unwrap();
+                s.fake
+                    .join(PLAYER, 100)
+                    .slots
+                    .insert(0, ItemStack::new(diamond, 2).unwrap());
+                let in_hand =
+                    |s: &mut TestServer| s.fake.join(PLAYER, 100).main_hand().map(ItemStack::count);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let mut on = (*payload(&mut s, rider).unwrap()).clone();
+                    on.held = Some(Tag::List(vec![Tag::Compound(Compound::from([
+                        ("pos".into(), Tag::IntArray(local.to_vec())),
+                        ("size".into(), Tag::Int(0)),
+                        ("items".into(), Tag::List(Vec::new())),
+                        (
+                            "held".into(),
+                            Tag::Compound(Compound::from([(
+                                "deployer".into(),
+                                crate::glue::processing::deployers_to_nbt(&[(
+                                    [0; 3],
+                                    Deployer::default(),
+                                )]),
+                            )])),
+                        ),
+                    ]))]));
+                    assert!(save_rider(&mut s, rider, Arc::new(on)));
+                    let click = |s: &mut TestServer, id: u32, at: [i32; 3]| {
+                        actors::click_cart(
+                            &mut s.level(),
+                            player,
+                            crate::platform::Hand::Main,
+                            id,
+                            at,
+                        );
+                        in_hand(s)
+                    };
+                    let near = (PLAYER, [2.5, 64.0, 0.5]);
+
+                    // Nowhere to measure the reach from.
+                    assert_eq!(click(&mut s, rider.id(), local), Some(2));
+                    // Past `ContraptionInteractionPacket`'s range + 10 + the structure's size.
+                    s.standing = vec![(PLAYER, [40.5, 64.0, 0.5])];
+                    assert_eq!(click(&mut s, rider.id(), local), Some(2));
+                    s.standing = vec![near];
+                    // A spectator's click is not trusted (`ContraptionHandlerClient` skips them).
+                    s.spectators.push(player.entity());
+                    assert_eq!(click(&mut s, rider.id(), local), Some(2));
+                    s.spectators.clear();
+                    // No contraption entity with that id; no block at that offset.
+                    assert_eq!(click(&mut s, rider.id() + 1000, local), Some(2));
+                    assert_eq!(click(&mut s, nc.entity.id(), local), Some(2));
+                    assert_eq!(click(&mut s, rider.id(), [5, 5, 5]), Some(2));
+                    // In reach, on the deployer: it takes the diamonds, and gives them back to
+                    // an empty hand.
+                    assert_eq!(click(&mut s, rider.id(), local), None);
+                    assert_eq!(click(&mut s, rider.id(), local), Some(2));
+                });
+            },
+        );
+    }
+
+    /// The menu of a container on a cart reads the cart's blocks by the cart's own numbers,
+    /// which are not those of an anchor's structure.
+    #[test]
+    fn a_carts_containers_are_read_as_the_blocks_they_are() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_carts_containers_are_read_as_the_blocks_they_are",
+            || {
+                use crate::glue::contraptions::carried::Source;
+                use crate::glue::contraptions::mounted_menu::read;
+                let (mut s, world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place([0, 65, 0], BARREL);
+                let (stone, barrel) = (s.state(STONE), s.state(BARREL));
+                crate::glue::contraptions::num(stone);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let (blocks, _) = read(&mut s, Source::Cart { rider }).unwrap();
+                    assert!(blocks.contains(&([0, 1, 0], Some(barrel))), "{blocks:?}");
+                });
+            },
+        );
+    }
+
+    /// A hopper ticks before the cart's storage is lent to the tick's logistics, a chute after:
+    /// both reach the cart's own items and tanks, and an abort undoes every write.
+    #[test]
+    fn a_fixed_interface_reaches_a_carts_storage_lent_or_not() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_fixed_interface_reaches_a_carts_storage_lent_or_not",
+            || {
+                use crate::glue::contraptions::interface;
+                use crate::glue::trains::test_server::{
+                    PORTABLE_FLUID_INTERFACE, PORTABLE_STORAGE_INTERFACE,
+                };
+                use crate::platform::ItemResource;
+                use create_engine::tank::{Fluid, Multi, Tank};
+                let (mut s, world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place([0, 65, 0], STONE);
+                let (items_at, fluids_at) = ([9, 64, 9], [9, 64, 5]);
+                s.place(items_at, PORTABLE_STORAGE_INTERFACE);
+                s.place(fluids_at, PORTABLE_FLUID_INTERFACE);
+                let diamond = s
+                    .item_key(&Identifier::parse("minecraft:diamond").unwrap())
+                    .unwrap();
+                let key = held_key(nc.uuid);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let mut on = (*payload(&mut s, rider).unwrap()).clone();
+                    let five = ItemStack::new(diamond, 5);
+                    on.storage = vec![([0, 2, 0], vec![five.clone(), five, None].into())];
+                    let tank = Multi {
+                        width: 1,
+                        height: 1,
+                        window: false,
+                        tank: Tank {
+                            fluid: Some(Fluid::Water),
+                            amount: 900,
+                        },
+                    };
+                    on.held = Some(crate::glue::contraptions::actors::saved_test_tank(tank));
+                    assert!(save_rider(&mut s, rider, Arc::new(on)));
+                    for at in [items_at, fluids_at] {
+                        let mut connected = create_engine::psi::Stationary::default();
+                        connected.start_transferring_to(key, 1.0);
+                        with_world(|w| w.dims[0].psis.insert(at, connected));
+                    }
+                    let level = s.level().level;
+                    let items = interface::items(level, 0, items_at);
+                    let fluids = interface::fluids(level, 0, fluids_at);
+                    let r = ItemResource::of(&ItemStack::new(diamond, 1).unwrap());
+                    let counts = |s: &mut TestServer| {
+                        [0, 1, 2]
+                            .map(|i| items.amount(s, i))
+                            .into_iter()
+                            .chain([fluids.amount(s, 0)])
+                            .collect::<Vec<_>>()
+                    };
+                    for lent in [false, true] {
+                        if lent {
+                            let on = payload(&mut s, rider).unwrap();
+                            lend_to_interfaces(&mut s.level(), &[on]);
+                            assert!(cart_lent(rider).is_some());
+                        }
+                        let before = counts(&mut s);
+                        let shared = |s: &TestServer, pos, kind| {
+                            let at = interface::At { level, dim: 0, pos };
+                            at.connected(s, kind).unwrap()
+                        };
+                        let x = shared(&s, items_at, Block::PortableStorageInterface);
+                        let y = shared(&s, fluids_at, Block::PortableFluidInterface);
+                        for keep in [false, true] {
+                            let _ = s.transaction(|host, tx| {
+                                assert_eq!(x.extract(host, tx, 0, &r, 1).unwrap(), 1);
+                                assert_eq!(x.extract(host, tx, 1, &r, 2).unwrap(), 2);
+                                assert_eq!(x.insert(host, tx, 2, &r, 3).unwrap(), 3);
+                                assert_eq!(y.drain(host, tx, 0, Fluid::Water, 200).unwrap(), 200);
+                                assert_eq!(y.drain(host, tx, 0, Fluid::Water, 100).unwrap(), 100);
+                                if keep { Ok(()) } else { Err(()) }
+                            });
+                            let now = counts(&mut s);
+                            if keep {
+                                assert_eq!(
+                                    now,
+                                    [before[0] - 1, before[1] - 2, before[2] + 3, before[3] - 300],
+                                    "lent {lent}"
+                                );
+                            } else {
+                                assert_eq!(now, before, "lent {lent}");
+                            }
+                        }
+                        if lent {
+                            use crate::glue::contraptions::actors;
+                            let held = actors::storage_stacks(0, key);
+                            let held = held.iter().map(ItemStack::count).collect::<Vec<_>>();
+                            assert_eq!(held, [3, 1, 6], "the lent storage took the writes");
+                            assert_eq!(actors::carried_tanks(0, key)[0].tank.amount, 300);
+                            Carts.write_entities(&mut s.level());
+                        }
+                    }
+                    let on = payload(&mut s, rider).unwrap();
+                    let left: Vec<_> = on.storage[0]
+                        .1
+                        .iter()
+                        .map(|s| s.as_ref().map(ItemStack::count))
+                        .collect();
+                    assert_eq!(left, [Some(3), Some(1), Some(6)]);
+                    let tanks = cart_tanks(&mut s, rider).unwrap();
+                    assert_eq!(tanks[0].tank.amount, 300);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn uuids_keep_their_bits_as_four_ints() {
+        let u = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210u128;
+        assert_eq!(
+            uuid_ints(u),
+            vec![
+                0x0123_4567,
+                0x89ab_cdef_u32 as i32,
+                0xfedc_ba98_u32 as i32,
+                0x7654_3210
+            ]
+        );
+        assert_eq!(uuid_of(&uuid_ints(u)), Some(u));
+    }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "#ae2:glass_cable",
+    "F": "#c:fluix_dusts",
+    "E": "ae2:capacity_card"
+  },
+  "pattern": [
+    "C C",
+    "FEF"
+  ],
+  "result": {
+    "id": "extendedae:drive_upgrade",
+    "count": 1
+  }
+}

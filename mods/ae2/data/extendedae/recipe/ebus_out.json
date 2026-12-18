@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "P": "ae2:export_bus",
+    "S": "ae2:speed_card",
+    "Z": "ae2:calculation_processor"
+  },
+  "pattern": [
+    "PS",
+    "SZ"
+  ],
+  "result": {
+    "id": "extendedae:ex_export_bus_part",
+    "count": 1
+  }
+}

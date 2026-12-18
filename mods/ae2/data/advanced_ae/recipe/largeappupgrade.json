@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "#c:ingots",
+    "C": "ae2:capacity_card",
+    "E": "ae2:engineering_processor"
+  },
+  "pattern": [
+    "IC",
+    "CE"
+  ],
+  "result": {
+    "id": "advanced_ae:adv_pattern_provider_capacity_upgrade"
+  },
+  "show_notification": true
+}

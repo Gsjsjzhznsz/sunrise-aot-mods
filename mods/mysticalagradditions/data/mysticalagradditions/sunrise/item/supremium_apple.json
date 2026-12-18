@@ -1,0 +1,14 @@
+{
+  "template": "minecraft:golden_apple",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 16,
+      "saturation": 22.4,
+      "can_always_eat": true
+    },
+    "minecraft:consumable": {
+      "on_consume_effects": []
+    },
+    "minecraft:enchantment_glint_override": true
+  }
+}

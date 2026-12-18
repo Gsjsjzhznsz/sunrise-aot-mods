@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "L": "ae2:level_emitter",
+    "C": "ae2:logic_processor",
+    "E": "ae2:export_bus"
+  },
+  "pattern": [
+    "LCE"
+  ],
+  "result": {
+    "id": "extendedae:threshold_export_bus",
+    "count": 1
+  }
+}

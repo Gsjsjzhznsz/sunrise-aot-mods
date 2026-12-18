@@ -1,0 +1,19 @@
+{
+  "template": "minecraft:quartz_pillar",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "requires_tool": true,
+    "sounds": "minecraft:andesite",
+    "occludes": false
+  },
+  "item": true,
+  "state_properties": {
+    "powered": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "powered": "false"
+  }
+}

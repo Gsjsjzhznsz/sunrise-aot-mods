@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "EEE",
+    "EEE",
+    "EEE"
+  ],
+  "key": {
+    "E": "mysticalagradditions:nether_star_essence"
+  },
+  "result": {
+    "id": "mysticalagradditions:nether_star_shard",
+    "count": 1
+  }
+}

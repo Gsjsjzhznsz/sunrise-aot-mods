@@ -1,0 +1,17 @@
+[package]
+name = "create"
+version = "6.0.11-0.2.3"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Create for Sunrise: the native mod (game glue on the mod API)"
+
+[dependencies]
+# The pinned SDK's API crate, fetched into .sunrise/sdk/ by any `cargo sunrise-mod` command.
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
+# Create's rules as plain Rust with no game types.
+create-engine = { path = "src/engine" }
+log = { version = "0.4" }
+
+[dev-dependencies]
+sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api", features = ["testing"] }

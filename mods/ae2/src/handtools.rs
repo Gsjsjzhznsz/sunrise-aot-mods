@@ -768,6 +768,10 @@ static NEEDLE: Mutex<(Needle, [i32; 2])> = Mutex::new((Needle::None, [0, 0]));
 
 pub(crate) const COMPASS_PROPERTY: &str = "ae2:compass";
 
+pub(crate) fn client_forget() {
+    *NEEDLE.lock().unwrap_or_else(|e| e.into_inner()) = (Needle::None, [0, 0]);
+}
+
 /// `item_model_range_property` for `ae2:compass`: the model of the needle as the player faces now.
 pub(crate) fn compass_property(host: &dyn ClientHost) -> f32 {
     let (needle, from) = *NEEDLE.lock().unwrap_or_else(|e| e.into_inner());

@@ -30,6 +30,8 @@ pub const PROVIDER_LOCK: i32 = crate::autocraft::PP_LOCK;
 pub const PROVIDER_SHOW_IN_ACCESS_TERMINAL: i32 = crate::autocraft::PP_PAT_SHOW;
 /// The priority buttons: `PROVIDER_PRIORITY + i` for the i-th of AE2's eight.
 pub const PROVIDER_PRIORITY: i32 = crate::autocraft::PP_PRIORITY;
+/// Toggles Filtered Import on a provider with the advanced logic (AAESettings.FILTERED_IMPORT); its menu's data 4.
+pub const PROVIDER_FILTERED_IMPORT: i32 = crate::autocraft::PP_FILTERED_IMPORT;
 
 /// A config cell's click on an interface (or bus) screen, as AE2's own screen sends it:
 /// `CONFIG_CELL | cell << 3 | action` (action 0 left, 1 right, 2 wheel up, 3 wheel down).
@@ -48,6 +50,11 @@ pub const PART_EMIT_MODE: i32 = crate::parts::BTN_EMIT_MODE;
 pub const PART_PLACE: i32 = crate::parts::BTN_PLACE;
 pub const PART_BACK: i32 = crate::parts::BACK;
 
+/// An IO port's menu buttons; its menu data is `[active, mode, full, redstone]` (`client_screen_data`).
+pub const IO_PORT_DIRECTION: i32 = crate::io_port::BTN_DIRECTION;
+pub const IO_PORT_FULLNESS: i32 = crate::io_port::BTN_FULLNESS;
+pub const IO_PORT_REDSTONE: i32 = crate::io_port::BTN_REDSTONE;
+
 /// An interface's fuzzy-mode toggle (the left toolbar's button with a Fuzzy Card installed).
 pub const INTERFACE_FUZZY: i32 = crate::parts::BTN_FUZZY;
 
@@ -55,6 +62,16 @@ pub const INTERFACE_FUZZY: i32 = crate::parts::BTN_FUZZY;
 /// None when it is empty or no host screen is open. Client side.
 pub fn client_config(cell: usize) -> Option<(AeKey, i64)> {
     crate::part_screens::client_ghost(cell)
+}
+
+/// A stored cell's click on an interface with a stack multiplier: `STORAGE_CELL | cell << 3 | flags` (bit 0 right-click,
+/// bit 1 shift).
+pub const STORAGE_CELL: i32 = crate::parts::STORAGE_CELL;
+
+/// The open interface's stored cell `cell` (an interface with a stack multiplier keeps its stock in NBT, not slots) as
+/// the server last streamed it: its key and amount. None when it is empty or no host screen is open. Client side.
+pub fn client_storage(cell: usize) -> Option<(AeKey, i64)> {
+    crate::part_screens::client_storage(cell)
 }
 
 /// Asks the server to write `value` (at most 256 bytes, no newline) into declared setting `key` of the open part
@@ -74,7 +91,21 @@ fn setting_message(key: &str, value: &str) -> Option<String> {
 pub fn client_part_setting(key: &str) -> Option<String> {
     crate::part_screens::client_setting(key)
 }
+/// One assembler thread's job as the open variant's screen sees it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AssemblerJobView {
+    /// The encoded pattern item being crafted.
+    pub pattern: AeKey,
+    /// The grid's filled cells: index 0..9 (rows top to bottom) and what each holds.
+    pub grid: Vec<(usize, AeKey)>,
+    /// Progress in percent, 0..=100.
+    pub progress: i32,
+}
 
+/// The open assembler variant's threads as last streamed, by index; None for an idle thread. Client side.
+pub fn client_assembler_jobs() -> Vec<Option<AssemblerJobView>> {
+    crate::craft_screens::assembler_jobs()
+}
 /// The open part screen's menu data slots as last drawn (a storage or I/O bus's nine, an emitter's five). Client side.
 pub fn client_screen_data() -> Vec<i32> {
     crate::craft_screens::screen_data()
@@ -146,6 +177,40 @@ pub fn open_host_screen(host: &mut dyn ServerHost, player: u128, pos: super::Pos
     crate::devices::open_block_menu(host, player, pos, &block, false, false)
 }
 
+/// The Cell Workbench hosted by the item in the player's inventory slot `slot` (ItemPlace::PlayerSlot's numbers, the
+/// armour slots 100..=103 included), as an `ItemMenuHost` opens CellWorkbenchMenu: its cell, cards and config are
+/// kept on that item, and it closes when the item leaves the slot. False when nothing opened.
+/// Call it from a server tick: a payload handler cannot read the player's slots.
+pub fn open_item_cell_workbench(host: &mut dyn ServerHost, player: u128, slot: i32) -> bool {
+    crate::wireless::open_workbench(host, player, slot)
+}
+
+/// CraftAmountMenu.open for the item in `slot`, crafting on its linked grid `node`; it returns to no screen.
+/// False when nothing opened. Call it from a server tick: a payload handler cannot read the player's slots.
+pub fn open_craft_amount(host: &mut dyn ServerHost, player: u128, slot: i32, node: super::wireless::LinkedNode, key: &AeKey) -> bool {
+    crate::submenu::open_linked_amount(host, player, slot, (node.dim, node.pos), key.clone())
+}
+
+// ---- Extended crafting terminals (API 1.6; docs/addon-api.md §14)
+
+/// The open terminal's mode as the server last streamed it; 0 (crafting) for AE2's terminal. Client side.
+pub fn client_terminal_mode() -> u8 {
+    crate::screens::client_terminal_mode()
+}
+
+/// The open terminal's stonecutting choices as streamed: recipe id, output and count. Client side.
+pub fn client_terminal_choices() -> Vec<(String, AeKey, i64)> {
+    crate::screens::client_terminal_choices()
+}
+
+/// The button that picks mode `m`: `TERMINAL_MODE_BASE | m`.
+pub const TERMINAL_MODE_BASE: i32 = crate::storage::CT_MODE;
+
+/// Picks the stonecutting recipe (the part setting `stonecuttingRecipe`). Client side.
+pub fn send_terminal_choice(recipe: &str) {
+    send_part_setting("stonecuttingRecipe", recipe);
+}
+
 // ---- The pattern access terminal (AE2's server side serves an addon's variant)
 
 /// The access terminal's display-mode button (ShowPatternProviders), forward and back.
@@ -192,6 +257,34 @@ pub fn client_pattern_providers() -> Vec<PatternProviderView> {
 pub fn client_pattern_terminal() -> (i64, bool) {
     crate::access_term::client_state()
 }
+
+// ---- The assembler matrix menu (API 1.5; ContainerAssemblerMatrix)
+
+/// The open assembler matrix as the server last streamed it (ContainerAssemblerMatrix): each pattern core's slots
+/// (ordered by position; a core's `group` is its block id), the busy threads over all craft cores, and whether its
+/// cores show in pattern access terminals. Client side.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct MatrixView {
+    pub cores: Vec<PatternProviderView>,
+    pub running: usize,
+    pub shown: bool,
+}
+
+/// The open assembler matrix, None before the server sent one. Client side.
+pub fn client_matrix_view() -> Option<MatrixView> {
+    crate::matrix::client_view()
+}
+
+/// A pattern core slot click: core index in `MatrixView::cores`, slot 0..36.
+pub fn matrix_slot_button(core: usize, slot: usize, click: PatternClick) -> i32 {
+    crate::matrix::slot_button(core, slot, click)
+}
+
+/// Stop every craft core's jobs and return their ingredients (the cancel button).
+pub const MATRIX_CANCEL: i32 = crate::matrix::BTN_CANCEL;
+/// Toggle whether the matrix's pattern cores show in pattern access terminals (the pattern_mode button).
+pub const MATRIX_SHOW: i32 = crate::matrix::BTN_SHOW;
 
 /// An encoded pattern's inputs (the first possible of each) and outputs; None for anything else.
 pub fn pattern_io(host: &dyn ClientHost, pattern: &AeKey) -> Option<(Vec<AeKey>, Vec<AeKey>)> {
@@ -427,6 +520,8 @@ mod tests {
         assert_eq!(PROVIDER_LOCK, crate::autocraft::PP_LOCK);
         assert_eq!(PROVIDER_SHOW_IN_ACCESS_TERMINAL, crate::autocraft::PP_PAT_SHOW);
         assert_eq!(PROVIDER_PRIORITY, crate::autocraft::PP_PRIORITY);
+        assert_eq!(PROVIDER_FILTERED_IMPORT, crate::autocraft::PP_FILTERED_IMPORT);
+        assert_eq!(PROVIDER_FILTERED_IMPORT, crate::autocraft::ENC | 37);
     }
 
     #[test]
@@ -449,6 +544,16 @@ mod tests {
         assert_eq!(setting_message("oreExp", "a\nb"), None);
         assert_eq!(setting_message("bad key", "v"), None);
         assert_eq!(setting_message("", "v"), None);
+    }
+
+    #[test]
+    fn terminal_mode_answers_and_buttons() {
+        assert_eq!(client_terminal_mode(), 0);
+        assert!(client_terminal_choices().is_empty());
+        assert_eq!(TERMINAL_MODE_BASE & 0xFF, 0);
+        for ct in [crate::storage::CT_STASH, crate::storage::CT_STASH_PLAYER, crate::storage::CT_TAKE, crate::storage::CT_TAKE_ALL] {
+            assert_ne!(ct & !0xFF, TERMINAL_MODE_BASE);
+        }
     }
 
     #[test]

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": "#c:dyes/green",
+    "P": "ae2:blank_pattern",
+    "L": "ae2:logic_processor"
+  },
+  "pattern": [
+    "GPG",
+    " L "
+  ],
+  "result": {
+    "id": "extendedae:pattern_modifier",
+    "count": 1
+  }
+}

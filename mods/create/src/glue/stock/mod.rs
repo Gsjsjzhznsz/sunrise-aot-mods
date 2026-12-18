@@ -1,0 +1,3289 @@
+//! Create's stock logistics: stock links joining packagers into logistics networks, stock
+//! tickers, redstone requesters and factory gauges. A sibling of `packages` (packagers pack
+//! and send what is ordered); the rules are `create_engine::stock`'s. State is typed, per
+//! level, on the server thread and saved with their block entities; the networks
+//! themselves (their links loaded or not, promises and owners: Create's
+//! `LogisticsNetworkSavedData`) in the world's folder (`world_data`), written when they changed. Nothing here ticks: a network's stock is
+//! summed when something asks for it (a ticker's dump, an order, a requester's pulse, a gauge's
+//! look) and kept for Create's cache times (one tick for orders, 20 for gauges); gauges are
+//! looked at on their interval only.
+//!
+//! Screens: the stock keeper's request screen (`keeper`: a mob seated beside a ticker, or a
+//! blaze burner beside it, is clicked), the ticker's category editor (`categories`: the ticker
+//! itself is clicked while it has a keeper) and the redstone requester's (`requester`). Factory
+//! gauges (`gauge`: four panels a block, their value boxes, joining and the production requests;
+//! `gauge_screen`, `gauge_client`). A locked network (`LogisticsNetwork.locked`, set from the
+//! keeper's screen by its owner) is used by its owner only: keepers, tickers, requesters and
+//! linking items say so to anyone else.
+//!
+//! The saved networks are read as the world opens: a link whose column loaded before then is not counted as unloaded.
+
+mod categories;
+mod gauge;
+pub(crate) mod gauge_client;
+mod gauge_screen;
+pub(crate) mod keeper;
+mod linked;
+mod package_filter;
+mod requester;
+#[cfg(test)]
+mod saved_link_tests;
+pub(crate) mod shop;
+
+use super::packages::{self as packages, block_of, body, command_player, coords, feedback};
+use super::packages::{debug_verb, ints, list, pos_of, text};
+use super::processing::acting_for;
+use super::server::{ServerLevel, UPDATE_CLIENTS, update_all};
+use super::states;
+use super::subsystem::Subsystem;
+use super::world::{level_id, level_index, with_world};
+use super::{kinetics, persist};
+use crate::glue::names::Named as _;
+use crate::glue::subsystem::CommandCall;
+use crate::glue::world_data::WorldData;
+use crate::platform::{
+    AnalogOutputEvent, BlockPart, Command, CommandArgumentValue, Compound, Flow,
+    HasAnalogOutputEvent, HostBlockStates, InteractionResult, ItemPart, ItemStack, LevelHost,
+    OnBlockPlacedByEvent, PlayerRef, Registrar, RegistrationContext, ServerHost, SetPlacedByEvent,
+    Tag, UseItemOnEvent,
+};
+use create_engine::Block;
+use create_engine::kinetics::Dir;
+use create_engine::pos::{saturating_add as add, saturating_sub as sub};
+use create_engine::steam::Face;
+use create_engine::stock::{
+    self as st, InventoryId, LevelNetworks, Network, Order, OrderData, Ownership, Panel, PanelPos,
+    Promises, RequestType, Requester, SavedNetwork, Source, Summary, Trigger,
+};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
+/// `FactoryPanelSupportBehaviour.notifyPanels` of the redstone link at `link` (its signal
+/// changed, or it is gone).
+pub(crate) fn link_panels_changed(lv: &ServerLevel<'_>, link: [i32; 3]) {
+    if present() {
+        gauge::link_panels_changed(lv, link);
+    }
+}
+
+/// `FactoryPanelSupportBehaviour.shouldBePoweredTristate` of the redstone link at `link`.
+pub(crate) fn link_panels_power(lv: &ServerLevel<'_>, link: [i32; 3]) -> Option<bool> {
+    if !present() {
+        return Some(false);
+    }
+    gauge::link_panels_power(lv, link)
+}
+
+/// A stack as an order or a summary keys it: count 1, compared as Create compares stacks.
+#[derive(Clone)]
+pub struct Key(pub ItemStack);
+
+impl PartialEq for Key {
+    fn eq(&self, o: &Self) -> bool {
+        self.0.is_stackable_with(&o.0)
+    }
+}
+
+impl std::fmt::Debug for Key {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", self.0.item())
+    }
+}
+
+impl Key {
+    pub fn of(s: &ItemStack) -> Key {
+        Key(body::with_count(s, 1).unwrap_or_else(|| s.clone()))
+    }
+}
+
+fn order_key(o: &Order<ItemStack>) -> Order<Key> {
+    let list = |l: &[(ItemStack, u32)]| l.iter().map(|(s, n)| (Key::of(s), *n)).collect();
+    Order {
+        stacks: list(&o.stacks),
+        crafts: o.crafts.iter().map(|(p, n)| (list(p), *n)).collect(),
+    }
+}
+
+fn order_stack(o: &Order<Key>) -> Order<ItemStack> {
+    let list = |l: &[(Key, u32)]| l.iter().map(|(k, n)| (k.0.clone(), *n)).collect();
+    Order {
+        stacks: list(&o.stacks),
+        crafts: o.crafts.iter().map(|(p, n)| (list(p), *n)).collect(),
+    }
+}
+
+pub fn order_data_key(d: &OrderData<ItemStack>) -> OrderData<Key> {
+    OrderData {
+        order_id: d.order_id,
+        link_index: d.link_index,
+        final_link: d.final_link,
+        fragment_index: d.fragment_index,
+        is_final: d.is_final,
+        context: d.context.as_ref().map(order_key),
+    }
+}
+
+pub fn order_data_stack(d: &OrderData<Key>) -> OrderData<ItemStack> {
+    OrderData {
+        order_id: d.order_id,
+        link_index: d.link_index,
+        final_link: d.final_link,
+        fragment_index: d.fragment_index,
+        is_final: d.is_final,
+        context: d.context.as_ref().map(order_stack),
+    }
+}
+
+/// A stock link: its network (`freqId`, set by `/create_debug network`) and the signal into it
+/// (`redstonePower`; at 15 it leaves the network).
+#[derive(Clone, Copy, Debug, Default)]
+struct Link {
+    network: Option<Network>,
+    power: i32,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Ticker {
+    network: Option<Network>,
+    /// `previouslyUsedAddress`.
+    previous: String,
+    /// `categories`: the filters the request screen groups the stock by, named by their stack's
+    /// custom name (`StockKeeperCategoryScreen`); None an empty category.
+    categories: Vec<Option<ItemStack>>,
+    /// `hiddenCategoriesByPlayer`: the categories each player folded (`-1` the unsorted one).
+    hidden: HashMap<u128, Vec<i32>>,
+    /// `receivedPayments`: what shoppers paid at its keeper (27 slots of up to 64).
+    payments: Vec<ItemStack>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Req {
+    network: Option<Network>,
+    r: Requester<Key>,
+}
+
+/// A level's stock logistics.
+#[derive(Default)]
+struct Net {
+    /// Its level's index.
+    dim: usize,
+    links: HashMap<[i32; 3], Link>,
+    tickers: HashMap<[i32; 3], Ticker>,
+    requesters: HashMap<[i32; 3], Req>,
+    /// Factory gauges' active panels (network 0: none set).
+    gauges: HashMap<PanelPos, Panel<Key>>,
+    /// Panels with an item, and the tick each is looked at next; the earliest of them.
+    due: HashMap<PanelPos, u64>,
+    /// Gauges whose panels changed, sent to their clients in the level's tick.
+    redraw: Vec<[i32; 3]>,
+    /// Each panel's next request (`tickRequests`' timer).
+    timers: HashMap<PanelPos, u64>,
+    /// How often each panel's bulb lit up (`sendEffect`), for its clients.
+    flashes: HashMap<PanelPos, u32>,
+    next: u64,
+    /// `LogisticsNetwork.panelPromises`.
+    promises: HashMap<Network, Promises<Key>>,
+    /// `LogisticsManager.SUMMARIES` and `ACCURATE_SUMMARIES`: a network's stock and the tick
+    /// it was summed.
+    recent: HashMap<Network, (u64, Summary<Key>)>,
+    accurate: HashMap<Network, (u64, Summary<Key>)>,
+    /// Each packager's last stock (`availableItems`), for `submitNewArrivals`.
+    last: HashMap<[i32; 3], Summary<Key>>,
+    /// Links in columns not loaded, by network (`getUnloadedLinkCount`).
+    unloaded: HashMap<Network, Vec<[i32; 3]>>,
+    /// Where links riding a moving structure were taken from, by network: unloaded too, as
+    /// `LinkBehaviour.unload` without `destroy` leaves them in `LogisticsNetwork.totalLinks`.
+    riding: HashMap<Network, Vec<[i32; 3]>>,
+    /// Columns or the saved networks came in: `unloaded` may name links that are loaded.
+    rejoin: bool,
+    /// Links and requesters whose neighbours changed.
+    neighbours: Vec<[i32; 3]>,
+    /// Each factory gauge's `SmartBlockEntity` lazy tick (the default rate, 10), for
+    /// `FactoryPanelBlockEntity.lazyTick`.
+    gauge_lazy: HashMap<[i32; 3], create_engine::block_entity::SmartBlockEntity>,
+    /// Each panel's `FactoryPanelBehaviour` lazy tick (rate 40), for `checkForRedstoneInput`.
+    panel_lazy: HashMap<PanelPos, create_engine::block_entity::SmartBlockEntity>,
+    /// Panels whose redstone input to look at again: a link joined to them went.
+    redstone_checks: Vec<PanelPos>,
+    /// Tickers whose network their clients are told again (`TICKER_NETWORK`).
+    ticker_syncs: Vec<[i32; 3]>,
+    /// What blocks that went drop, in the level's tick.
+    left: Vec<([i32; 3], Left)>,
+    /// Links placed or removed: the packagers beside them look again in the level's tick.
+    relink: Vec<[i32; 3]>,
+    /// Data of blocks a moving structure is about to take (`Subsystem::carry_begin`).
+    leaving: super::entity_data::Entities,
+    unsaved: Vec<(i32, i32)>,
+}
+
+/// What a block of ours drops beside itself as it goes (`SmartBlockEntity.destroy`).
+enum Left {
+    /// A ticker's payments and categories.
+    Ticker(Ticker),
+    /// A gauge's other panels.
+    Gauges(usize),
+}
+
+impl Net {
+    /// `getUnloadedLinkCount`.
+    fn unloaded_links(&self, net: Network) -> usize {
+        [&self.unloaded, &self.riding]
+            .iter()
+            .filter_map(|m| m.get(&net))
+            .map(Vec::len)
+            .sum()
+    }
+
+    /// The `block` at `pos` is gone, with what was kept for it; `drops`: what it held is dropped.
+    fn removed(&mut self, pos: [i32; 3], block: Block, drops: bool) {
+        match block {
+            // `linkRemoved`.
+            Block::StockLink => {
+                if self.links.remove(&pos).is_some_and(|l| l.network.is_some()) {
+                    mark_dirty();
+                }
+            }
+            Block::StockTicker => {
+                if let Some(t) = self.tickers.remove(&pos).filter(|_| drops) {
+                    self.left.push((pos, Left::Ticker(t)));
+                }
+            }
+            Block::RedstoneRequester => {
+                self.requesters.remove(&pos);
+            }
+            // `FactoryPanelBlockEntity.destroy` (its other panels' gauges dropped) and each
+            // panel's `disconnectAll`.
+            Block::FactoryGauge => {
+                self.gauge_lazy.remove(&pos);
+                let extra = gauge::extra_drops(self, pos);
+                if drops && extra > 0 {
+                    self.left.push((pos, Left::Gauges(extra)));
+                }
+                for slot in create_engine::factory::SLOTS {
+                    gauge::remove_panel(self, (pos, slot));
+                }
+            }
+            _ => {}
+        }
+        self.settle(pos, block);
+    }
+
+    /// The `block` at `pos` was placed. One the mod placed itself may have its data already
+    /// (`Subsystem::carry_in`), as the notice of it comes later.
+    fn placed(&mut self, pos: [i32; 3], block: Block) {
+        match block {
+            Block::StockLink => {
+                self.links.entry(pos).or_default();
+                self.neighbours.push(pos);
+            }
+            Block::StockTicker => {
+                self.tickers.entry(pos).or_default();
+            }
+            // A requester reads its signal at its first neighbour change (its block entity starts
+            // unpowered).
+            Block::RedstoneRequester => {
+                self.requesters.entry(pos).or_default();
+            }
+            // Its panels are added by the item that placed it (`setPlacedBy`).
+            Block::FactoryGauge => {
+                self.gauge_lazy.entry(pos).or_default();
+            }
+            _ => {}
+        }
+        self.settle(pos, block);
+    }
+
+    fn settle(&mut self, pos: [i32; 3], block: Block) {
+        if block == Block::StockLink {
+            // Networks that still name a link lost here (`stock::rejoin`) let it go.
+            self.unloaded.retain(|_, links| {
+                let before = links.len();
+                links.retain(|p| *p != pos);
+                if links.len() != before {
+                    mark_dirty();
+                }
+                !links.is_empty()
+            });
+            self.relink.push(pos);
+        }
+        self.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+    }
+}
+
+/// A stock ticker's network in its block entity's data, for its clients
+/// (`StockTickerBlockEntity.behaviour.freqId`, which Create's client reads to match a shopping
+/// list to the ticker its keeper serves: `TableClothOverlayRenderer.tick`).
+pub(super) const TICKER_NETWORK: &str = "TickerFreq";
+
+/// The network a stock link or redstone requester is listed on, for its clients (`linked`).
+const LINK_NETWORK: &str = "LinkFreq";
+
+/// Tells the clients of the ticker at `pos` its network.
+fn sync_ticker_network(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let net = with(lv.dim, |n| n.tickers.get(&pos).map(|t| t.network));
+    let Some(net) = net else { return };
+    let Some(entity) = lv.host.block_entity(lv.level, pos) else {
+        return;
+    };
+    let value = net.map_or_else(super::kinetics::absent, |id| {
+        Tag::IntArray(st::network_ints(id).to_vec())
+    });
+    let _ = entity.merge_data(
+        &mut *lv.host,
+        Compound::from([(TICKER_NETWORK.into(), value)]),
+    );
+}
+
+/// The saved networks (`data/create/logistics_networks.dat` in Create).
+static NETWORKS: WorldData = WorldData::new("create:logistics_networks", "logistics_networks.nbt");
+
+thread_local! {
+    static STOCK: RefCell<Option<Vec<Net>>> = const { RefCell::new(None) };
+    /// `LogisticsNetwork.owner` and `locked`, by network (`GlobalLogisticsManager`'s, for every
+    /// level).
+    static OWNERS: RefCell<HashMap<Network, Ownership>> = RefCell::new(HashMap::new());
+    /// `LogisticsNetworkSavedData.setDirty`: a network's links, promises or owner changed since
+    /// they were last written.
+    static DIRTY: Cell<bool> = const { Cell::new(false) };
+    /// Whether the saved networks were read for this world.
+    static LOADED: Cell<bool> = const { Cell::new(false) };
+    /// `LogisticsManager.r` and friends: order ids and picks.
+    static RNG: Cell<u64> = const { Cell::new(0x2545_f491_4f6c_dd1d) };
+}
+
+fn with<R>(dim: usize, f: impl FnOnce(&mut Net) -> R) -> R {
+    STOCK.with_borrow_mut(|s| {
+        let levels = s.get_or_insert_with(Vec::new);
+        if levels.len() <= dim {
+            levels.resize_with(dim + 1, Net::default);
+            for (i, n) in levels.iter_mut().enumerate() {
+                n.dim = i;
+            }
+        }
+        f(&mut levels[dim])
+    })
+}
+
+fn present() -> bool {
+    STOCK.with_borrow(Option::is_some)
+}
+
+/// `GlobalLogisticsManager.markDirty`.
+fn mark_dirty() {
+    DIRTY.set(true);
+}
+
+/// `Random.nextInt()` stand-in, mixed with the level's game time.
+pub fn next_int(time: i64) -> i32 {
+    RNG.with(|r| {
+        let mut x = r.get() ^ (time as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        x ^= x >> 30;
+        x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x ^= x >> 27;
+        x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^= x >> 31;
+        r.set(x);
+        x as i32
+    })
+}
+
+pub fn ours(b: Block) -> bool {
+    matches!(
+        b,
+        Block::StockLink | Block::StockTicker | Block::RedstoneRequester | Block::FactoryGauge
+    )
+}
+
+fn block_at(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<Block> {
+    block_of(lv.block(pos))
+}
+
+fn now(lv: &ServerLevel<'_>) -> u64 {
+    lv.game_time().max(0) as u64
+}
+
+/// `FaceAttachedHorizontalDirectionalBlock.getConnectedDirection` of a link or gauge: away from
+/// what it hangs on.
+fn connected(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<(Block, Dir)> {
+    let state = lv.block(pos);
+    with_world(|w| {
+        let (b, i) = w.table.get(state)?;
+        let d = match i.face {
+            Some(Face::Floor) => Dir::Up,
+            Some(Face::Ceiling) => Dir::Down,
+            _ => i.facing?,
+        };
+        Some((b, d))
+    })
+    .flatten()
+}
+
+/// `PackagerBlockEntity.getLinkPos`: a stock link hanging on the packager.
+pub fn link_of(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<[i32; 3]> {
+    Dir::ALL.into_iter().find_map(|d| {
+        let at = add(pos, d.offset());
+        (connected(lv, at) == Some((Block::StockLink, d))).then_some(at)
+    })
+}
+
+/// `PackagerLinkBlockEntity.getPackager`: the packager the link hangs on (not a re-packager),
+/// none at full power.
+fn link_packager(lv: &ServerLevel<'_>, dim: usize, pos: [i32; 3]) -> Option<[i32; 3]> {
+    if with(dim, |n| n.links.get(&pos).is_some_and(|l| l.power == 15)) {
+        return None;
+    }
+    let (Block::StockLink, d) = connected(lv, pos)? else {
+        return None;
+    };
+    let at = sub(pos, d.offset());
+    (block_at(lv, at) == Some(Block::Packager)).then_some(at)
+}
+
+/// `FactoryPanelBlockEntity.getRestockedPackager`.
+fn restocked(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<[i32; 3]> {
+    let (Block::FactoryGauge, d) = connected(lv, pos)? else {
+        return None;
+    };
+    let at = sub(pos, d.offset());
+    (block_at(lv, at) == Some(Block::Packager)).then_some(at)
+}
+
+/// `recheckIfLinksPresent`: a packager's `linked` follows a link on it.
+pub fn recheck_linked(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    if block_at(lv, pos) != Some(Block::Packager) {
+        return;
+    }
+    let Some(state) = lv.block_state(pos) else {
+        return;
+    };
+    let linked = state
+        .property(&lv.host.block_states(), "linked")
+        .ok()
+        .flatten()
+        == Some("true");
+    let should = link_of(lv, pos).is_some();
+    if linked != should {
+        lv.set_property(
+            pos,
+            "linked",
+            if should { "true" } else { "false" },
+            update_all(),
+        );
+    }
+}
+
+/// Drops what blocks of ours that went held, and tells the packagers beside links placed or
+/// removed.
+fn blocks_moved(lv: &mut ServerLevel<'_>) {
+    let (left, relink) = with(lv.dim, |n| {
+        (std::mem::take(&mut n.left), std::mem::take(&mut n.relink))
+    });
+    for (pos, left) in left {
+        let (at, stacks) = match left {
+            // `StockTickerBlockEntity.destroy`.
+            Left::Ticker(t) => {
+                let mut stacks = t.payments;
+                let filters = t.categories.into_iter().flatten();
+                stacks.extend(filters.filter(|f| categories::is_filter(&*lv.host, f)));
+                (pos.map(f64::from), stacks)
+            }
+            Left::Gauges(extra) => (
+                pos.map(|v| f64::from(v) + 0.5),
+                body::new_stack(&*lv.host, "create:factory_gauge", extra as u32)
+                    .into_iter()
+                    .collect(),
+            ),
+        };
+        for stack in stacks {
+            let _ = lv
+                .level
+                .spawn_item(&mut *lv.host, at[0], at[1], at[2], stack, 10);
+        }
+    }
+    for pos in relink {
+        for d in Dir::ALL {
+            recheck_linked(lv, add(pos, d.offset()));
+        }
+    }
+}
+
+/// `getStateForPlacement`: a link on a ceiling turns round (`PackagerLinkBlock`), a gauge on a
+/// floor too (`FactoryPanelBlock`); a requester reads its signal.
+fn place_block(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let state = lv.block(pos);
+    let Some((b, info)) = with_world(|w| w.table.get(state).map(|(b, i)| (b, *i))).flatten() else {
+        return;
+    };
+    let turn = match b {
+        Block::StockLink => info.face == Some(Face::Ceiling),
+        Block::FactoryGauge => info.face == Some(Face::Floor),
+        Block::RedstoneRequester => {
+            let signal = lv.has_neighbor_signal(pos);
+            if signal != info.powered {
+                lv.set_property(
+                    pos,
+                    "powered",
+                    if signal { "true" } else { "false" },
+                    update_all(),
+                );
+            }
+            return;
+        }
+        _ => return,
+    };
+    if turn && let Some(f) = info.facing {
+        lv.set_property(
+            pos,
+            "facing",
+            kinetics::dir_name(f.opposite()),
+            update_all(),
+        );
+    }
+}
+
+/// `PackagerLinkBlock.getPower`: the strongest signal from every side but the one it hangs on.
+fn link_power(lv: &ServerLevel<'_>, pos: [i32; 3]) -> i32 {
+    let Some((_, c)) = connected(lv, pos) else {
+        return 0;
+    };
+    let mut power = 0;
+    for d in Dir::ALL {
+        if d.opposite() == c {
+            continue;
+        }
+        let at = add(pos, d.offset());
+        power = power.max(lv.signal(at, packages::direction(d)));
+    }
+    power
+}
+
+pub struct Stock;
+
+impl Subsystem for Stock {
+    /// A table cloth's corners, tag and goods (`TableClothRenderer`) and a factory gauge's panels.
+    fn draw_carried(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        block: Block,
+        event: &mut crate::glue::Submit<'_>,
+    ) -> bool {
+        if shop::is_cloth(block) {
+            crate::glue::decor::cloth::ClothDraw.submit(host, event);
+            shop::ClothEntity.submit(host, event);
+        } else if block == Block::FactoryGauge {
+            gauge_client::GaugeDraw.submit(host, event);
+        }
+        false
+    }
+
+    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+        for b in [
+            Block::StockLink,
+            Block::FactoryGauge,
+            Block::RedstoneRequester,
+            Block::StockTicker,
+        ] {
+            states::block_part(r, b, StockBlock);
+        }
+        states::block_part(r, Block::FactoryGauge, gauge::Collision);
+        states::block_part(r, Block::RedstoneRequester, RequesterPlacement);
+        for item in [
+            "create:stock_link",
+            "create:stock_ticker",
+            "create:factory_gauge",
+            "create:redstone_requester",
+        ] {
+            let key = r.item_key(item);
+            r.item_part(key, StockItem);
+        }
+        let key = r.item_key("create:package_filter");
+        r.item_part(key, package_filter::PackageFilterPart);
+        shop::register(r);
+        if let Err(e) =
+            r.register_menu_screen(keeper::MENU, std::sync::Arc::new(keeper::open_screen))
+        {
+            crate::create_log!("[create] the stock keeper screen was refused: {e}");
+        }
+        NETWORKS.register(r);
+        super::kinetics::on_kind(r, |r, kind| {
+            if let Err(e) = r.block_entity_part(kind, gauge_client::GaugeDraw) {
+                crate::create_log!("[create] the factory gauge's drawing part was refused: {e:?}");
+            }
+            if let Err(e) = r.block_entity_part(kind, linked::Listed) {
+                crate::create_log!("[create] the linked blocks' client part was refused: {e:?}");
+            }
+        });
+    }
+
+    fn synced_keys(&self) -> &'static [&'static str] {
+        &[gauge::PANELS, TICKER_NETWORK, LINK_NETWORK]
+    }
+
+    fn standalone_models(&self, models: &mut Vec<String>) {
+        models.extend(gauge_client::MODELS.iter().map(|m| (*m).to_owned()));
+        models.extend(gauge_client::SEGMENTS.iter().map(|m| (*m).to_owned()));
+        models.extend(gauge_client::DOTS.iter().map(|m| (*m).to_owned()));
+    }
+
+    fn prepare_render_buffers(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::PrepareRenderBuffersEvent<'_>,
+    ) {
+        gauge_client::prepare_render_buffers(host, event);
+        linked::prepare(event);
+    }
+
+    /// A shop's trade overlay (`TableClothOverlayRenderer`).
+    fn render_gui_post(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::RenderGuiPostEvent<'_>,
+    ) {
+        shop::render_overlay(host, event.draw);
+    }
+
+    /// `FactoryPanelBlock.onSneakWrenched`: one panel off.
+    fn wrench_used(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        player: crate::platform::PlayerRef,
+        pos: [i32; 3],
+        block: Block,
+        _clicked: Dir,
+        point: [f64; 3],
+        sneaking: bool,
+    ) -> bool {
+        block == Block::FactoryGauge && sneaking && gauge::sneak_wrenched(lv, player, pos, point)
+    }
+
+    /// `FactoryPanelBlock.onDestroyedByPlayer`: one panel of several broken.
+    fn break_block(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::BreakBlockEvent<'_>,
+    ) -> Flow {
+        if event.cancelled
+            || states::id(event.state).and_then(block_of) != Some(Block::FactoryGauge)
+        {
+            return Flow::Continue;
+        }
+        if gauge::break_sub_panel(host, event.pos) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    fn client_message(
+        &self,
+        host: &mut dyn ServerHost,
+        player: crate::platform::PlayerRef,
+        channel: &str,
+        data: &[u8],
+    ) -> bool {
+        match channel {
+            gauge_screen::CHANNEL => gauge_screen::client_message(host, player, data),
+            keeper::CHANNEL => keeper::client_message(host, player, data),
+            categories::CHANNEL => categories::client_message(host, player, data),
+            package_filter::CHANNEL => package_filter::client_message(host, player, data),
+            requester::CHANNEL => requester::client_message(host, player, data),
+            _ => return false,
+        }
+        true
+    }
+
+    fn server_message(
+        &self,
+        host: &mut dyn crate::platform::ClientHost,
+        channel: &str,
+        data: &[u8],
+    ) -> bool {
+        if channel == keeper::NEARBY_CHANNEL {
+            keeper::nearby_from_server(data);
+            return true;
+        }
+        keeper::server_message(host, channel, data)
+            || categories::server_message(host, channel, data)
+            || package_filter::server_message(host, channel, data)
+            || requester::server_message(host, channel, data)
+            || gauge_screen::server_message(host, channel, data)
+    }
+
+    fn interaction_key(
+        &self,
+        host: &mut dyn crate::platform::ClientHost,
+        event: &mut crate::platform::InteractionKeyMappingTriggeredEvent,
+    ) -> Flow {
+        gauge_client::interaction_key(host, event)
+    }
+
+    fn client_tick(&self, host: &mut dyn crate::platform::ClientHost) {
+        shop::tick(host);
+        keeper::tick(host);
+        categories::tick(host);
+        package_filter::tick(host);
+        requester::tick(host);
+        gauge_screen::tick(host);
+        gauge_client::tick(host);
+        linked::client_tick(host);
+    }
+
+    fn client_reset(&self) {
+        keeper::reset();
+        keeper::forget_nearby();
+        categories::reset();
+        package_filter::reset();
+        requester::reset();
+        gauge_screen::reset();
+        gauge_client::reset();
+        linked::reset();
+    }
+
+    fn screen_render_post(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::ScreenRenderPostEvent<'_>,
+    ) {
+        categories::screen_render_post(host, event);
+        package_filter::screen_render_post(host, event);
+        requester::screen_render_post(host, event);
+        gauge_screen::screen_render_post(host, event);
+    }
+
+    fn screen_mouse_pressed(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
+        if keeper::screen_mouse_pressed(host, event) == Flow::Cancel
+            || categories::screen_mouse_pressed(host, event) == Flow::Cancel
+            || package_filter::screen_mouse_pressed(host, event) == Flow::Cancel
+            || gauge_screen::screen_mouse_pressed(host, event) == Flow::Cancel
+        {
+            return Flow::Cancel;
+        }
+        requester::screen_mouse_pressed(host, event)
+    }
+
+    fn screen_mouse_released(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> Flow {
+        keeper::screen_mouse_released(host, event)
+    }
+
+    fn screen_mouse_scrolled(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
+        if keeper::screen_mouse_scrolled(host, event) == Flow::Cancel
+            || categories::screen_mouse_scrolled(host, event) == Flow::Cancel
+            || package_filter::screen_mouse_scrolled(host, event) == Flow::Cancel
+            || gauge_screen::screen_mouse_scrolled(host, event) == Flow::Cancel
+        {
+            return Flow::Cancel;
+        }
+        requester::screen_mouse_scrolled(host, event)
+    }
+
+    fn screen_key_pressed(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
+        if keeper::screen_key_pressed(host, event) == Flow::Cancel
+            || categories::screen_key_pressed(host, event) == Flow::Cancel
+            || package_filter::screen_key_pressed(host, event) == Flow::Cancel
+            || gauge_screen::screen_key_pressed(host, event) == Flow::Cancel
+        {
+            return Flow::Cancel;
+        }
+        requester::screen_key_pressed(host, event)
+    }
+
+    fn screen_char_typed(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
+        if keeper::screen_char_typed(host, event) == Flow::Cancel
+            || categories::screen_char_typed(host, event) == Flow::Cancel
+            || package_filter::screen_char_typed(host, event) == Flow::Cancel
+            || gauge_screen::screen_char_typed(host, event) == Flow::Cancel
+        {
+            return Flow::Cancel;
+        }
+        requester::screen_char_typed(host, event)
+    }
+
+    fn screen_closing(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        screen: &crate::platform::ScreenView<'_>,
+    ) {
+        keeper::screen_closing(host, screen);
+        categories::screen_closing(host, screen);
+        package_filter::screen_closing(host, screen);
+        requester::screen_closing(host, screen);
+        gauge_screen::screen_closing(host, screen);
+    }
+
+    /// `StockTickerInteractionHandler.interactWithLogisticsManager`: a mob seated beside a
+    /// ticker is its keeper; clicking it opens the ticker's request screen.
+    fn entity_interact(
+        &self,
+        host: crate::platform::HostSide,
+        event: &mut crate::platform::EntityInteractEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let crate::platform::HostSide::Server(host) = host else {
+            return None;
+        };
+        if event.hand != crate::platform::Hand::Main || event.kind == "minecraft:player" {
+            return None;
+        }
+        let player = host.players().acting_player()?;
+        if player.entity().spectator(&*host) == Some(true) {
+            return None;
+        }
+        let dimension = player
+            .level(&*host)?
+            .dimension()
+            .id(&*host)
+            .map(str::to_owned)?;
+        let mut lv = ServerLevel::new(host, &dimension)?;
+        let entity = lv.host.entity(event.entity as u32)?;
+        let ticker = keeper::ticker_beside(&lv, entity)?;
+        keeper::interact(&mut lv, player, ticker);
+        Some(InteractionResult::Success)
+    }
+
+    /// `FactoryPanelConnectionHandler.onRightClick` and the clicks on the panels themselves.
+    fn right_click_block(
+        &self,
+        host: crate::platform::HostSide,
+        event: &mut crate::platform::RightClickBlockEvent<'_>,
+    ) -> Flow {
+        let host = match host {
+            crate::platform::HostSide::Server(host) => host,
+            crate::platform::HostSide::Client(host) => {
+                // `FactoryPanelConnectionHandler.onRightClick`: a click off the panels.
+                let click = event.click;
+                let sneaking = host
+                    .player(click.player)
+                    .is_some_and(|p| super::items::sneaking(&*host, p));
+                if click.hand == crate::platform::Hand::Main
+                    && gauge_client::hit(&*host, click.pos, click.hit.point).is_none()
+                    && gauge_client::right_click_off_panel(host, click.pos, sneaking)
+                {
+                    *event.cancellation_result = InteractionResult::Success;
+                    return Flow::Cancel;
+                }
+                return Flow::Continue;
+            }
+        };
+        gauge::right_click(host, event)
+    }
+
+    fn world_closed(&self) {
+        linked::forget();
+        STOCK.with_borrow_mut(|s| *s = None);
+        shop::reset();
+        keeper::world_closed();
+        OWNERS.with_borrow_mut(HashMap::clear);
+        DIRTY.set(false);
+        LOADED.set(false);
+    }
+
+    /// `TableClothBlock.getDrops`: a shop's cloth drops programmed.
+    fn block_drops(
+        &self,
+        level: &dyn crate::platform::LevelHost,
+        event: &mut crate::platform::BlockDropsEvent<'_>,
+    ) -> Flow {
+        if let Some(dim) = level_index(event.dimension.key().id()) {
+            let pos = [event.pos.x, event.pos.y, event.pos.z];
+            let drops = event.drops.iter().map(|d| d.stack()?.project());
+            if let Some((i, stack)) = shop::programmed(level.tags(), dim, pos, drops)
+                && let Some(mut d) = event.drops.get_mut(i)
+            {
+                let _ = d.set_stack(stack);
+            }
+        }
+        Flow::Continue
+    }
+
+    /// The same for a cloth an explosion breaks.
+    fn loot_drops(
+        &self,
+        host: &dyn crate::platform::Host,
+        event: &mut crate::platform::LootDropsEvent<'_, '_>,
+    ) {
+        if let Some((pos, _)) = event.context.block
+            && let Some(dim) = level_index(event.context.dimension)
+            && let drops = (0..event.drops.len()).map(|i| event.drops.get(i))
+            && let Some((i, stack)) = shop::programmed(host.tags(), dim, pos, drops)
+        {
+            let _ = event.drops.set(i, stack);
+        }
+    }
+
+    fn block_changed(
+        &self,
+        dim: usize,
+        pos: [i32; 3],
+        old: u32,
+        new: u32,
+        flags: crate::platform::BlockUpdateFlags,
+    ) {
+        if block_of(old).is_some_and(shop::is_cloth) || block_of(new).is_some_and(shop::is_cloth) {
+            shop::changed(dim, pos);
+        }
+        // A display or redstone link gone: the panels joined to it let go of it.
+        for link in [Block::DisplayLink, Block::RedstoneLink] {
+            if block_of(old) == Some(link) && block_of(new) != Some(link) && present() {
+                with(dim, |n| gauge::link_gone(n, pos));
+            }
+        }
+        let (o, n) = (
+            block_of(old).filter(|b| ours(*b)),
+            block_of(new).filter(|b| ours(*b)),
+        );
+        if o == n {
+            return;
+        }
+        if let Some(o) = o {
+            super::entity_data::gone(dim, pos, o);
+        }
+        // `Clearable.tryClear`: `/setblock` and `/clone`'s `move` drop nothing a block holds.
+        let drops =
+            !flags.contains(crate::platform::BlockUpdateFlags::SKIP_BLOCK_ENTITY_SIDE_EFFECTS);
+        with(dim, |net| {
+            if let Some(o) = o {
+                net.removed(pos, o, drops);
+            }
+            if let Some(n) = n {
+                net.placed(pos, n);
+            }
+        });
+    }
+
+    /// A neighbour of a link, requester or gauge changed: looked at in the level's tick.
+    fn neighbor_changed(&self, dim: usize, pos: [i32; 3], state: u32) {
+        if !block_of(state).is_some_and(|b| ours(b) && b != Block::FactoryGauge) {
+            return;
+        }
+        with(dim, |n| {
+            if !n.neighbours.contains(&pos) {
+                n.neighbours.push(pos);
+            }
+        });
+    }
+
+    fn level_tick(&self, lv: &mut ServerLevel<'_>) {
+        shop::level_tick(lv);
+        keeper::advertise_clipboards(lv);
+        keeper::check_viewers(lv);
+        open(lv);
+        level_tick(lv);
+    }
+
+    fn world_save_start(&self, overworld: &mut ServerLevel<'_>) {
+        open(overworld);
+        if LOADED.get() && DIRTY.get() {
+            level_save(overworld);
+        }
+    }
+
+    fn chunk_load(&self, lv: &mut ServerLevel<'_>, _chunk: [i32; 2], data: &Compound) {
+        shop::load(lv, data);
+        if let Some(Tag::Compound(own)) = data.get(&KEY.into()) {
+            chunk_load(lv, own);
+        }
+        if present() {
+            with(lv.dim, |n| n.rejoin = true);
+        }
+    }
+
+    /// `PackagerLinkBlockEntity.write`, `StockTickerBlockEntity.write`,
+    /// `RedstoneRequesterBlockEntity.write`, `FactoryPanelBlockEntity.write` and
+    /// `TableClothBlockEntity.write` of column `chunk`.
+    fn save_entities(
+        &self,
+        lv: &ServerLevel<'_>,
+        chunk: [i32; 2],
+        out: &mut super::entity_data::Entities,
+    ) {
+        let mut data = Compound::new();
+        shop::save(lv, chunk, &mut data);
+        super::entity_data::split(&data, "Pos", &CLOTHS, out);
+        for (pos, fields) in entities(lv, &|p| [p[0] >> 4, p[2] >> 4] == chunk) {
+            out.entry(pos).or_default().extend(fields);
+        }
+    }
+
+    fn load_entity(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        pos: [i32; 3],
+        _block: create_engine::Block,
+        tag: &Compound,
+    ) {
+        let cloths = super::entity_data::join(tag, pos, "Pos", &CLOTHS);
+        if !cloths.is_empty() {
+            shop::load(lv, &cloths);
+        }
+        let own = super::entity_data::join(tag, pos, "Pos", &SAVED);
+        if !own.is_empty() {
+            chunk_load(lv, &own);
+        }
+    }
+
+    fn saved_keys(&self, _block: create_engine::Block) -> &'static [&'static str] {
+        &SAVED_KEYS
+    }
+
+    fn copied(&self, block: create_engine::Block, _was: &Compound, _now: &Compound) -> bool {
+        ours(block)
+    }
+
+    /// Every block's data as it stands, before the first one taken lets go of the others.
+    fn carry_begin(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        positions: &std::collections::HashSet<[i32; 3]>,
+    ) {
+        if present() {
+            let leaving = entities(lv, &|p| positions.contains(p));
+            with(lv.dim, |n| n.leaving = leaving);
+        }
+    }
+
+    /// `removeBlocksFromWorld`: the block entity goes without `destroy`, so it drops nothing and
+    /// a link stays in its network, unloaded (`linkInvalidated`).
+    fn carry_out(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, out: &mut Compound) {
+        if !ours(block) || !present() {
+            return;
+        }
+        let data = with(lv.dim, |n| n.leaving.remove(&pos))
+            .or_else(|| entities(lv, &|p| *p == pos).remove(&pos));
+        out.extend(data.into_iter().flatten());
+        with(lv.dim, |n| {
+            if let Some(net) = n.links.get(&pos).and_then(|l| l.network) {
+                n.riding.entry(net).or_default().push(pos);
+                let from = Tag::compound([
+                    ("Pos", Tag::IntArray(pos.to_vec())),
+                    ("Dim", Tag::String(lv.dimension.into())),
+                ]);
+                out.insert(FROM.into(), from);
+            }
+            n.removed(pos, block, false);
+        });
+    }
+
+    /// `addBlocksToWorld`: the block entity placed at `pos` loads what it was taken with. What
+    /// stood there before was destroyed for it, though its notice is still to come.
+    fn carry_in(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        pos: [i32; 3],
+        block: Block,
+        data: &Compound,
+        _turn: create_engine::contraption::Transform,
+    ) {
+        if !ours(block) {
+            return;
+        }
+        with(lv.dim, |n| n.removed(pos, block, true));
+        chunk_load(lv, &super::entity_data::join(data, pos, "Pos", &SAVED));
+        let network = with(lv.dim, |n| {
+            n.placed(pos, block);
+            n.links.get(&pos).and_then(|l| l.network)
+        });
+        if let Some(Tag::Compound(from)) = data.get(&FROM.into())
+            && let (Some(net), Some(at)) = (network, pos_of(from))
+            && let Some(dim) = level_index(&text(from.get(&"Dim".into())))
+        {
+            with(dim, |n| {
+                if let Some(links) = n.riding.get_mut(&net)
+                    && let Some(i) = links.iter().position(|p| *p == at)
+                {
+                    links.remove(i);
+                }
+            });
+        }
+    }
+
+    fn chunk_unload(&self, dim: usize, chunk: [i32; 2]) {
+        shop::unload(dim, chunk);
+        chunk_unload(dim, chunk);
+    }
+
+    /// Our debug commands, for tests: a block's network (`network`), a ticker's stock and an
+    /// order (`stock`, `order`; its screen does both), a requester's order (`requester`), and the
+    /// gauge's settings and connections (`gauge`, `gauge_connect`, `gauge_craft`: what its
+    /// screens do).
+    fn register_commands(
+        &self,
+        _host: &mut dyn ServerHost,
+        commands: &mut Vec<crate::platform::Command>,
+    ) {
+        for usage in [
+            "create_debug network <pos:block_pos> <id:text>",
+            "create_debug stock <pos:block_pos>",
+            "create_debug order <pos:block_pos> <order:text>",
+            "create_debug requester <pos:block_pos> <order:text>",
+            "create_debug gauge <pos:block_pos> <settings:text>",
+            "create_debug gauge_connect <from:block_pos> <to:text>",
+            "create_debug gauge_craft <pos:block_pos> <recipe:text>",
+        ] {
+            commands.push(Command::op(usage, 2));
+        }
+    }
+
+    fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut CommandCall<'_>) -> Flow {
+        let verbs = [
+            "network",
+            "stock",
+            "order",
+            "requester",
+            "gauge",
+            "gauge_connect",
+            "gauge_craft",
+        ];
+        let Some(verb) = debug_verb(event, &verbs) else {
+            return Flow::Continue;
+        };
+        let here = event.command.position;
+        let player = command_player(event.source).map(|p| p.uuid());
+        let Some(dimension) = event.command.dimension.id(&*host).map(str::to_owned) else {
+            return Flow::Cancel;
+        };
+        let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+            return Flow::Cancel;
+        };
+        let dim = lv.dim;
+        let arg = |name: &str| match event.command.argument(name) {
+            Some(CommandArgumentValue::BlockPos(p)) => Some(*p),
+            _ => None,
+        };
+        let rest = ["id", "order", "settings", "to", "recipe"]
+            .into_iter()
+            .find_map(|name| match event.command.argument(name) {
+                Some(CommandArgumentValue::String(s)) => Some(s.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        let args: Vec<&str> = rest.split_whitespace().collect();
+        let line = match arg("pos").or_else(|| arg("from")) {
+            None => format!("usage: create_debug {verb} <x y z> ..."),
+            Some(pos) => {
+                let result = match verb {
+                    "network" => set_network(&mut lv, dim, pos, &args, player),
+                    "stock" => Ok(describe(&mut lv, dim, pos)),
+                    "order" => order(&mut lv, dim, pos, &args),
+                    "requester" => set_requester(&lv, dim, pos, &args),
+                    "gauge" => gauge::set_gauge(&lv, dim, pos, &args),
+                    "gauge_connect" => gauge::connect_link_command(&mut lv, pos, &args, here)
+                        .unwrap_or_else(|| gauge::connect_command(dim, pos, &args, here)),
+                    _ => gauge::set_craft(&lv, dim, pos, &args),
+                };
+                result.unwrap_or_else(|e| e)
+            }
+        };
+        feedback(lv.host, line);
+        Flow::Cancel
+    }
+}
+
+/// The level's tick: blocks placed and removed, changed neighbours, then the gauges due.
+/// Nothing in a level without any of ours.
+fn level_tick(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    if present() {
+        blocks_moved(lv);
+    }
+    let checks = with(dim, |n| std::mem::take(&mut n.redstone_checks));
+    for pp in checks {
+        gauge::check_redstone_input(lv, pp);
+    }
+    let syncs = with(dim, |n| std::mem::take(&mut n.ticker_syncs));
+    for pos in syncs {
+        sync_ticker_network(lv, pos);
+    }
+    // Blocks placed from a linking item join their network now they are known.
+    let joins: Vec<(Option<Network>, [i32; 3], u128)> = JOINS.with_borrow_mut(|j| {
+        let (mine, rest): (Vec<_>, Vec<_>) =
+            std::mem::take(j).into_iter().partition(|x| x.0 == dim);
+        *j = rest;
+        mine.into_iter()
+            .map(|(_, net, pos, p)| (net, pos, p))
+            .collect()
+    });
+    for (net, pos, player) in joins {
+        let net = net.unwrap_or_else(|| new_network(lv));
+        let text = st::network_text(net);
+        let _ = set_network(lv, dim, pos, &[text.as_str()], Some(player));
+    }
+    let programmed: Vec<_> = PROGRAMMED.with_borrow_mut(|p| {
+        let (mine, rest): (Vec<_>, Vec<_>) =
+            std::mem::take(p).into_iter().partition(|x| x.0 == dim);
+        *p = rest;
+        mine
+    });
+    for (_, pos, r) in programmed {
+        with(dim, |n| {
+            if let Some(q) = n.requesters.get_mut(&pos) {
+                q.r.order = r.order;
+                q.r.address = r.address;
+                n.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+            }
+        });
+    }
+    if !present() {
+        return;
+    }
+    rejoin_links(lv);
+    let mut touched = Vec::new();
+    for pos in with(dim, |n| std::mem::take(&mut n.neighbours)) {
+        match block_at(lv, pos) {
+            // `PackagerLinkBlock.neighborChanged`: `powered` follows the signal;
+            // `redstonePowerChanged`.
+            Some(Block::StockLink) => {
+                let power = link_power(lv, pos);
+                let state = lv.block(pos);
+                let was = with_world(|w| w.table.get(state).map(|(_, i)| i.powered)).flatten();
+                if was.is_some_and(|w| w != (power > 0)) {
+                    lv.set_property(
+                        pos,
+                        "powered",
+                        if power > 0 { "true" } else { "false" },
+                        UPDATE_CLIENTS,
+                    );
+                }
+                with(dim, |n| {
+                    if let Some(l) = n.links.get_mut(&pos)
+                        && l.power != power
+                    {
+                        l.power = power;
+                        n.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+                    }
+                });
+            }
+            // `RedstoneRequesterBlock.neighborChanged`, `onRedstonePowerChanged`.
+            Some(Block::RedstoneRequester) => {
+                let signal = lv.has_neighbor_signal(pos);
+                let state = lv.block(pos);
+                let was = with_world(|w| w.table.get(state).map(|(_, i)| i.powered)).flatten();
+                if was.is_some_and(|w| w != signal) {
+                    lv.set_property(
+                        pos,
+                        "powered",
+                        if signal { "true" } else { "false" },
+                        update_all(),
+                    );
+                }
+                let rising = with(dim, |n| {
+                    let r = n.requesters.get_mut(&pos)?;
+                    let lit = r.r.last_succeeded;
+                    let rising = r.r.power(signal);
+                    n.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+                    Some((rising, lit))
+                });
+                if let Some((rising, lit)) = rising {
+                    if rising {
+                        trigger_requester(lv, dim, pos);
+                    }
+                    if with(dim, |n| n.requesters.get(&pos).map(|r| r.r.last_succeeded))
+                        != Some(lit)
+                    {
+                        touched.push(pos);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // `SmartBlockEntity.tick`: each loaded gauge's lazy tick (`FactoryPanelBlockEntity.lazyTick`),
+    // then its panels' (`FactoryPanelBehaviour.lazyTick`).
+    let blocks: Vec<[i32; 3]> = with(dim, |n| {
+        let mut v: Vec<[i32; 3]> = n
+            .gauges
+            .keys()
+            .map(|p| p.0)
+            .chain(n.gauge_lazy.keys().copied())
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    });
+    for pos in blocks {
+        if !lv.is_loaded(pos) {
+            continue;
+        }
+        if block_at(lv, pos) != Some(Block::FactoryGauge) {
+            with(dim, |n| n.gauge_lazy.remove(&pos));
+            continue;
+        }
+        if !with(dim, |n| n.gauge_lazy.entry(pos).or_default().tick()) {
+            continue;
+        }
+        // A restocker while a packager is behind it.
+        if with(dim, |n| gauge::panels_at(n, pos).is_empty()) {
+            lv.destroy_block(pos, false);
+            continue;
+        }
+        let restocker = restocked(lv, pos).is_some();
+        with(dim, |n| {
+            let mut changed = false;
+            for slot in create_engine::factory::SLOTS {
+                if let Some(g) = n.gauges.get_mut(&(pos, slot))
+                    && g.restocker != restocker
+                {
+                    g.restocker = restocker;
+                    changed = true;
+                }
+            }
+            if changed {
+                n.redraw.push(pos);
+            }
+        });
+    }
+    let panels: Vec<PanelPos> = with(dim, |n| {
+        n.panel_lazy.retain(|p, _| n.gauges.contains_key(p));
+        let mut v: Vec<PanelPos> = n.gauges.keys().copied().collect();
+        v.sort_unstable();
+        v.into_iter()
+            .filter(|pp| {
+                n.panel_lazy
+                    .entry(*pp)
+                    .or_insert_with(|| {
+                        create_engine::block_entity::SmartBlockEntity::behaviour(
+                            create_engine::factory::PANEL_LAZY_RATE,
+                        )
+                    })
+                    .tick()
+            })
+            .collect()
+    });
+    for pp in panels {
+        gauge::check_redstone_input(lv, pp);
+    }
+    let now = now(lv);
+    if with(dim, |n| !n.due.is_empty() && now >= n.next) {
+        let due: Vec<PanelPos> = with(dim, |n| {
+            let mut v: Vec<PanelPos> = n
+                .due
+                .iter()
+                .filter(|(_, t)| **t <= now)
+                .map(|(p, _)| *p)
+                .collect();
+            v.sort_unstable();
+            v
+        });
+        for pp in due {
+            with(dim, |n| n.due.insert(pp, now + st::SUMMARY_TICKS));
+            gauge::look(lv, dim, pp, now);
+        }
+        with(dim, |n| {
+            n.next = n.due.values().copied().min().unwrap_or(u64::MAX)
+        });
+    }
+    // Comparators beside requesters whose last request changed read them again.
+    for pos in touched {
+        if let Some(state) = lv.block_state(pos) {
+            let _ = lv.level.update_neighbors(
+                &mut *lv.host,
+                pos,
+                state,
+                crate::platform::NeighbourUpdate::OutputSignal,
+            );
+        }
+    }
+    gauge::send_redraws(lv);
+    linked::tell_clients(lv);
+    let unsaved = with(dim, |n| {
+        let mut u = std::mem::take(&mut n.unsaved);
+        u.sort_unstable();
+        u.dedup();
+        u
+    });
+    for (cx, cz) in unsaved {
+        persist::mark_unsaved(dim, [cx, cz]);
+    }
+}
+
+/// A packager's stock (`getAvailableItems`), and what arrived since it was last summed handed
+/// to the promises waiting for it (`submitNewArrivals`: restocking gauges on the packager and
+/// its link's network).
+fn packager_stock(
+    lv: &mut ServerLevel<'_>,
+    dim: usize,
+    packager: [i32; 3],
+) -> (Summary<Key>, Option<InventoryId>) {
+    let (s, id) = packages::available(lv, dim, packager);
+    let before = with(dim, |n| n.last.insert(packager, s.clone()));
+    let Some(before) = before else {
+        return (s, id);
+    };
+    let arrived = st::arrivals(&before, &s);
+    if arrived.is_empty() {
+        return (s, id);
+    }
+    for d in Dir::ALL {
+        let at = add(packager, d.offset());
+        match connected(lv, at) {
+            Some((Block::FactoryGauge, c)) if c == d => with(dim, |n| {
+                for slot in create_engine::factory::SLOTS {
+                    if let Some(g) = n.gauges.get_mut(&(at, slot))
+                        && g.restocker
+                        && g.filter.is_some()
+                    {
+                        for (k, a) in &arrived {
+                            g.restocker_promises.arrived(k, *a);
+                        }
+                    }
+                }
+            }),
+            Some((Block::StockLink, c)) if c == d => with(dim, |n| {
+                let Some(net) = n.links.get(&at).and_then(|l| l.network) else {
+                    return;
+                };
+                if let Some(p) = n.promises.get_mut(&net) {
+                    let before = p.list.clone();
+                    for (k, a) in &arrived {
+                        p.arrived(k, *a);
+                    }
+                    if p.list != before {
+                        mark_dirty();
+                    }
+                }
+            }),
+            _ => {}
+        }
+    }
+    (s, id)
+}
+
+/// `triggerStockCheck`.
+pub fn stock_check(lv: &mut ServerLevel<'_>, dim: usize, packager: [i32; 3]) {
+    if present() {
+        packager_stock(lv, dim, packager);
+    }
+}
+
+/// The links of a network (`getAllPresent`): loaded, below full power, by position.
+fn links_of(dim: usize, net: Network) -> Vec<([i32; 3], Link)> {
+    with(dim, |n| {
+        let mut v: Vec<([i32; 3], Link)> = n
+            .links
+            .iter()
+            .filter(|(_, l)| l.network == Some(net) && l.power < 15)
+            .map(|(p, l)| (*p, *l))
+            .collect();
+        v.sort_unstable_by_key(|x| x.0);
+        v
+    })
+}
+
+/// `LogisticsManager.getSummaryOfNetwork`: each inventory once, from Create's caches
+/// (`accurate`: summed again each tick; else every 20).
+fn network_stock(
+    lv: &mut ServerLevel<'_>,
+    dim: usize,
+    net: Network,
+    accurate: bool,
+) -> Summary<Key> {
+    let now = now(lv);
+    let cached = with(dim, |n| {
+        let (map, ticks) = if accurate {
+            (&n.accurate, st::ACCURATE_TICKS)
+        } else {
+            (&n.recent, st::SUMMARY_TICKS)
+        };
+        map.get(&net)
+            .filter(|(at, _)| now.saturating_sub(*at) < ticks)
+            .map(|(_, s)| s.clone())
+    });
+    if let Some(s) = cached {
+        return s;
+    }
+    let mut out = Summary::default();
+    let mut seen: Vec<InventoryId> = Vec::new();
+    for (pos, _) in links_of(dim, net) {
+        let Some(packager) = link_packager(lv, dim, pos) else {
+            continue;
+        };
+        let (s, id) = packager_stock(lv, dim, packager);
+        if let Some(id) = id {
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id);
+        }
+        out.contributing_links += 1;
+        out.add_all(&s);
+    }
+    with(dim, |n| {
+        let map = if accurate {
+            &mut n.accurate
+        } else {
+            &mut n.recent
+        };
+        map.insert(net, (now, out.clone()));
+    });
+    out
+}
+
+/// The network's links as an order sees them, by priority (`getAllPresent(freq, true)`: least
+/// power first); a link whose packager reaches `ignored` gives nothing.
+fn sources(
+    lv: &mut ServerLevel<'_>,
+    dim: usize,
+    net: Network,
+    ignored: Option<InventoryId>,
+) -> Vec<Source<Key>> {
+    let mut links = links_of(dim, net);
+    links.sort_by_key(|l| l.1.power);
+    links
+        .into_iter()
+        .map(|(pos, _)| {
+            let packager = link_packager(lv, dim, pos);
+            let (stock, inventory) = match packager {
+                Some(p) => packager_stock(lv, dim, p),
+                None => (Summary::default(), None),
+            };
+            let same = ignored.is_some() && inventory == ignored;
+            Source {
+                packager: packager.filter(|_| !same),
+                inventory,
+                stock: if same { Summary::default() } else { stock },
+            }
+        })
+        .collect()
+}
+
+/// `LogisticsManager.broadcastPackageRequest`: the order split over the network's packagers
+/// (none if any of them is too busy), each packing its part.
+fn broadcast(
+    lv: &mut ServerLevel<'_>,
+    dim: usize,
+    net: Network,
+    kind: RequestType,
+    order: &Order<Key>,
+    ignored: Option<InventoryId>,
+    address: &str,
+) -> bool {
+    if order.is_empty() {
+        return false;
+    }
+    let srcs = sources(lv, dim, net, ignored);
+    let time = lv.game_time();
+    let order_id = next_int(time);
+    let requests = st::find_packagers(&srcs, order, address, order_id, |n| {
+        (next_int(time) as u32 % n.max(1) as u32) as usize
+    });
+    let grouped = st::by_packager(requests);
+    if grouped
+        .iter()
+        .any(|(p, _)| packages::too_busy(dim, *p, kind))
+    {
+        return false;
+    }
+    perform(lv, dim, grouped);
+    true
+}
+
+/// `performPackageRequests`: each packager packs its requests; what went into boxes leaves the
+/// network's accurate stock (`deductFromAccurateSummary`); the packagers' stock is looked at
+/// again (`triggerStockCheck`).
+fn perform(
+    lv: &mut ServerLevel<'_>,
+    dim: usize,
+    grouped: Vec<([i32; 3], std::collections::VecDeque<st::Request<Key>>)>,
+) {
+    for (p, mut queue) in grouped {
+        let boxed = packages::perform_requests(lv, dim, p, &mut queue);
+        let net =
+            link_of(lv, p).and_then(|l| with(dim, |n| n.links.get(&l).and_then(|l| l.network)));
+        if let Some(net) = net {
+            with(dim, |n| {
+                if let Some((_, s)) = n.accurate.get_mut(&net) {
+                    for b in &boxed {
+                        let k = Key::of(b);
+                        let take = s.count_of(&k).min(b.count() as i32);
+                        s.add(&k, -take);
+                    }
+                }
+            });
+        }
+        packager_stock(lv, dim, p);
+    }
+}
+
+/// `RedstoneRequesterBlockEntity.triggerRequest`.
+fn trigger_requester(lv: &mut ServerLevel<'_>, dim: usize, pos: [i32; 3]) {
+    let Some(net) = with(dim, |n| n.requesters.get(&pos).map(|r| r.network)) else {
+        return;
+    };
+    let stock = net.map_or_else(Summary::default, |net| network_stock(lv, dim, net, true));
+    let Some((trigger, order, address)) = with(dim, |n| {
+        let r = n.requesters.get_mut(&pos)?;
+        Some((r.r.trigger(&stock), r.r.order.clone(), r.r.address.clone()))
+    }) else {
+        return;
+    };
+    if let (Trigger::Send { .. }, Some(net)) = (&trigger, net) {
+        broadcast(lv, dim, net, RequestType::Redstone, &order, None, &address);
+    }
+}
+
+/// `getAnalogOutputSignal` of a redstone requester: whether its last request went out. None
+/// for anything else.
+fn requester_succeeded(dim: usize, pos: [i32; 3]) -> Option<bool> {
+    STOCK.with(|s| {
+        let s = s.try_borrow().ok()?;
+        Some(s.as_ref()?.get(dim)?.requesters.get(&pos)?.r.last_succeeded)
+    })
+}
+
+/// Links', gauges' and requesters' own moments.
+struct StockBlock;
+
+#[crate::platform::sunrise_part]
+impl BlockPart for StockBlock {
+    /// A right click on a stock link or a gauge does nothing here (their screens are
+    /// commands): the click is used, so the block's template does nothing either. A linking
+    /// item goes on to its own use (tuning it to the block's network).
+    fn use_item_on(
+        &self,
+        host: crate::platform::HostSide<'_>,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let host = match host {
+            crate::platform::HostSide::Server(host) => host,
+            crate::platform::HostSide::Client(host) => {
+                return predict_stock(host, event.state, event.click, true);
+            }
+        };
+        use_linked(host, event.state, event.click)
+    }
+
+    fn use_without_item(
+        &self,
+        host: crate::platform::HostSide<'_>,
+        event: &mut crate::platform::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        let host = match host {
+            crate::platform::HostSide::Server(host) => host,
+            crate::platform::HostSide::Client(host) => {
+                return predict_stock(host, event.state, event.click, false);
+            }
+        };
+        own_use(host, event.state, event.click)
+    }
+
+    fn has_analog_output(&self, _level: &dyn LevelHost, event: &mut HasAnalogOutputEvent) {
+        if states::id(event.state).and_then(block_of) == Some(Block::RedstoneRequester) {
+            event.output = true;
+        }
+    }
+
+    fn analog_output(
+        &self,
+        _level: &mut dyn crate::platform::LevelRandomHost,
+        event: &mut AnalogOutputEvent,
+    ) {
+        if states::id(event.state).and_then(block_of) != Some(Block::RedstoneRequester) {
+            return;
+        }
+        let Some(dim) = level_index(event.dimension.key().id()) else {
+            return;
+        };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if let Some(lit) = requester_succeeded(dim, pos) {
+            event.output = if lit { 15 } else { 0 };
+        }
+    }
+}
+
+/// A click with an item on a link, gauge, requester or ticker.
+fn use_linked(
+    host: &mut dyn crate::platform::ServerHost,
+    state: crate::platform::BlockState,
+    click: &crate::platform::BlockClick<'_>,
+) -> Option<InteractionResult> {
+    if states::id(state).and_then(block_of) == Some(Block::FactoryGauge) {
+        return gauge::use_item_on(host, click);
+    }
+    let linking = click.stack.is_some_and(|s| {
+        matches!(
+            s.item().name(&*host).as_str(),
+            "create:stock_link"
+                | "create:stock_ticker"
+                | "create:factory_gauge"
+                | "create:redstone_requester"
+        )
+    });
+    if linking {
+        // `LogisticallyLinkedBlockItem.useOn` (the block has no use of its own).
+        let player = crate::glue::clicker(&*host, click)?;
+        if player.entity().is_shift_key_down(&*host) == Some(true) {
+            return None;
+        }
+        let stack = click.stack?.clone();
+        tune(host, player, click.hand, stack, click.pos);
+        return Some(InteractionResult::Success);
+    }
+    own_use(host, state, click)
+}
+
+/// The same clicks on the client, from what Create's client answers: `FactoryPanelBlock`,
+/// `StockTickerBlock` and `RedstoneRequesterBlock` take them (`SUCCESS`), a link has no use of
+/// its own. A linking item goes on to its own use unless sneaking (`with_item`: the click had
+/// an item to be used; an empty hand's second turn has none).
+fn predict_stock(
+    host: &mut dyn crate::platform::ClientHost,
+    state: crate::platform::BlockState,
+    click: &crate::platform::BlockClick<'_>,
+    with_item: bool,
+) -> Option<InteractionResult> {
+    let (block, _) = crate::glue::client_state(&*host, state)?;
+    let player = host.player(click.player)?;
+    let sneaking = super::items::sneaking(&*host, player);
+    if block == Block::FactoryGauge {
+        return Some(InteractionResult::Success);
+    }
+    let linking = with_item
+        && click.stack.is_some_and(|s| {
+            matches!(
+                s.item().name(&*host).as_str(),
+                "create:stock_link"
+                    | "create:stock_ticker"
+                    | "create:factory_gauge"
+                    | "create:redstone_requester"
+            )
+        });
+    if linking {
+        return (!sneaking).then_some(InteractionResult::Success);
+    }
+    match block {
+        Block::RedstoneRequester => (!sneaking).then_some(InteractionResult::Success),
+        Block::StockTicker => Some(InteractionResult::Success),
+        _ => None,
+    }
+}
+
+/// A click on a link, gauge, requester or ticker, after a linking item's: a requester opens its
+/// screen (`RedstoneRequesterBlockEntity.use`); a ticker opens its category editor when it has a
+/// keeper, else says it has none (`StockTickerBlock.useItemOn`); links and gauges take the click.
+fn own_use(
+    host: &mut dyn ServerHost,
+    state: crate::platform::BlockState,
+    click: &crate::platform::BlockClick<'_>,
+) -> Option<InteractionResult> {
+    let b = block_of(states::id(state)?)?;
+    let player = crate::glue::clicker(&*host, click)?;
+    let fake = crate::glue::is_fake(&*host, player);
+    // `RedstoneRequesterBlockEntity.use` passes a fake player's click, and a link has no use.
+    if fake && b != Block::StockTicker {
+        return None;
+    }
+    if b == Block::RedstoneRequester {
+        if player.entity().is_shift_key_down(&*host) == Some(true) {
+            return None;
+        }
+        let dimension = player.dimension(&*host)?.to_string();
+        let mut lv = ServerLevel::new(host, &dimension)?;
+        if may_interact_message(&mut lv, click.pos, player) {
+            requester::open(&mut lv, player, click.pos);
+        }
+        return Some(InteractionResult::Success);
+    }
+    if b == Block::StockTicker {
+        let dimension = player.dimension(&*host)?.to_string();
+        let mut lv = ServerLevel::new(host, &dimension)?;
+        if !may_interact_message(&mut lv, click.pos, player) {
+            return Some(InteractionResult::Success);
+        }
+        // `receivedPayments` go to the player first (`placeItemBackInInventory`).
+        let paid = with(lv.dim, |n| {
+            n.tickers
+                .get_mut(&click.pos)
+                .map(|t| std::mem::take(&mut t.payments))
+        })
+        .unwrap_or_default();
+        if !paid.is_empty() {
+            for p in paid {
+                super::items::give_back(lv.host, player, p);
+            }
+            with(lv.dim, |n| {
+                n.unsaved.push((click.pos[0] >> 4, click.pos[2] >> 4))
+            });
+            // `AllSoundEvents.playItemPickup`.
+            let at = player
+                .entity()
+                .block_position(&*lv.host)
+                .map_or([0.0; 3], |p| p.map(|v| f64::from(v) + 0.5));
+            let pitch = 1.0 + shop::random_spread(&mut lv);
+            let _ = lv.level.play_sound(
+                &mut *lv.host,
+                "minecraft:entity.item.pickup",
+                at,
+                crate::platform::SoundSource::Players,
+                0.2,
+                pitch,
+                None,
+            );
+            return Some(InteractionResult::Success);
+        }
+        // `DeployerFakePlayer.openMenu` opens nothing.
+        if fake {
+            return Some(InteractionResult::Success);
+        }
+        if keeper::keeper_present(&lv, click.pos) {
+            categories::open(&mut lv, player, click.pos);
+        } else {
+            let line =
+                crate::platform::Text::translate("create.stock_ticker.keeper_missing", Vec::new());
+            let _ = player.action_bar(lv.host, line);
+        }
+        return Some(InteractionResult::Success);
+    }
+    matches!(b, Block::StockLink | Block::FactoryGauge).then_some(InteractionResult::Success)
+}
+
+/// The items placing links, tickers, gauges and requesters (`LogisticallyLinkedBlockItem`):
+/// their placement (`getStateForPlacement`), joining the network the item was tuned to (or a
+/// new one); a click on a linked block tunes the item to its network, a click in the air clears
+/// it. The network is kept in the stack's custom data (`Freq`), which also makes it glint.
+struct StockItem;
+
+/// The key of a tuned item's network in its custom data.
+const FREQ: &str = "Freq";
+
+type Join = (usize, Option<Network>, [i32; 3], u128);
+
+thread_local! {
+    /// Blocks placed from a linking item, joined at their level's next tick.
+    static JOINS: RefCell<Vec<Join>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The network a tuned stack is tuned to.
+fn tuned(stack: &ItemStack) -> Option<Network> {
+    match super::items::custom(stack).get(&FREQ.into()) {
+        Some(Tag::String(s)) => Some(st::network_id(&s.to_string_lossy())),
+        _ => None,
+    }
+}
+
+/// `UUID.randomUUID()` for `new_network_started`, from the level's random.
+fn new_network(lv: &mut ServerLevel<'_>) -> Network {
+    let half = |lv: &mut ServerLevel<'_>| {
+        lv.level
+            .with_random(&mut *lv.host, |r| r.next_long())
+            .unwrap_or(0) as u64
+    };
+    (u128::from(half(lv)) << 64) | u128::from(half(lv))
+}
+
+/// The key of a programmed requester's order in its item's custom data (Create's
+/// `AUTO_REQUEST_DATA` component: the order and its address).
+const AUTO_REQUEST: &str = "AutoRequest";
+
+/// `RedstoneRequesterBlock.programRequester`: the redstone requester in `player`'s main hand
+/// keeps `order` and `address`, and is tuned to the ticker's network (its `Freq`).
+pub(super) fn program_requester(
+    lv: &mut ServerLevel<'_>,
+    player: crate::platform::PlayerRef,
+    order: &Order<Key>,
+    address: &str,
+) {
+    let Some(mut stack) = super::items::held(&*lv.host, player, crate::platform::Hand::Main) else {
+        return;
+    };
+    let id = stack.item().name(&*lv.host);
+    let cloth = id.starts_with("create:") && id.ends_with("_table_cloth");
+    if id != "create:redstone_requester" && !cloth {
+        return;
+    }
+    let mut data = Tag::compound([
+        (
+            "EncodedRequest",
+            body::order_nbt(&*lv.host, &order_stack(order)),
+        ),
+        ("EncodedAddress", Tag::String(address.into())),
+    ]);
+    // `AutoRequestData.writeToItem`: a cloth keeps its ticker's place and dimension too, and
+    // glints (`isFoil`); it carries no network.
+    if cloth {
+        if let (Tag::Compound(c), Some(pos)) = (&mut data, OPENED.get()) {
+            c.insert(shop::TARGET_POS.into(), Tag::IntArray(pos.to_vec()));
+            c.insert(
+                shop::TARGET_DIM.into(),
+                Tag::String(lv.dimension.to_string().as_str().into()),
+            );
+        }
+        super::items::set_custom(&mut stack, &[(AUTO_REQUEST, Some(data))]);
+        let _ = stack.set(&Glint, true);
+        let _ = super::items::set_held(lv.host, player, crate::platform::Hand::Main, Some(stack));
+        return;
+    }
+    let net = OPENED.get().and_then(|pos| network_at(lv.dim, pos));
+    let mut entries = vec![(AUTO_REQUEST, Some(data))];
+    let freq = net.map(|n| Tag::String(st::network_text(n).as_str().into()));
+    if freq.is_some() {
+        entries.push((FREQ, freq));
+    }
+    super::items::set_custom(&mut stack, &entries);
+    if net.is_some() {
+        let _ = stack.set(&Glint, true);
+    }
+    let _ = super::items::set_held(lv.host, player, crate::platform::Hand::Main, Some(stack));
+}
+
+/// A requester placed from a programmed item: its level, position and order.
+type Programmed = (usize, [i32; 3], Requester<Key>);
+
+thread_local! {
+    /// The ticker whose screen programs a requester (set while its order is handled).
+    static OPENED: Cell<Option<[i32; 3]>> = const { Cell::new(None) };
+    /// Requesters placed from a programmed item, set up at their level's next tick.
+    static PROGRAMMED: RefCell<Vec<Programmed>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The ticker `keeper::order` acts for, while `f` runs.
+pub(super) fn for_ticker<R>(pos: [i32; 3], f: impl FnOnce() -> R) -> R {
+    OPENED.set(Some(pos));
+    let r = f();
+    OPENED.set(None);
+    r
+}
+
+/// `AutoRequestData.readFromItem`: the order a programmed requester item carries.
+fn programmed(host: &dyn crate::platform::Host, stack: &ItemStack) -> Option<Requester<Key>> {
+    let Some(Tag::Compound(c)) = super::items::custom(stack)
+        .get(&AUTO_REQUEST.into())
+        .cloned()
+    else {
+        return None;
+    };
+    let order = c
+        .get(&"EncodedRequest".into())
+        .and_then(|t| body::order_from_nbt(host, t))
+        .map(|o| order_key(&o))?;
+    Some(Requester {
+        order,
+        address: text(c.get(&"EncodedAddress".into())),
+        ..Requester::default()
+    })
+}
+
+/// `RedstoneRequesterBlock.setPlacedBy`: restore the order from a programmed stack.
+struct RequesterPlacement;
+
+#[crate::platform::sunrise_part]
+impl BlockPart for RequesterPlacement {
+    fn set_placed_by(&self, host: &mut dyn ServerHost, event: &mut SetPlacedByEvent<'_>) {
+        let Some(request) = event.stack.and_then(|stack| programmed(&*host, stack)) else {
+            return;
+        };
+        let Some(dim) = event
+            .level
+            .dimension()
+            .id(&*host)
+            .map(str::to_owned)
+            .and_then(|d| level_index(&d))
+        else {
+            return;
+        };
+        PROGRAMMED.with_borrow_mut(|p| p.push((dim, event.pos, request)));
+    }
+}
+
+/// `BlazeBurnerBlock.useItemOn` for a stock keeper: a burner with a ticker on one of its sides
+/// (`getStockTicker`) gives the click to the ticker, and takes no fuel from anyone; goggles still
+/// go on its blaze. An empty burner has no block entity, so it is no keeper. Create's client
+/// stops at the main hand's click, where this one sends the off hand's too: that one is taken
+/// and does nothing. Whether it took the click.
+pub(super) fn keeper_burner(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    player: PlayerRef,
+    hand: crate::platform::Hand,
+    stack: Option<&ItemStack>,
+) -> bool {
+    let main = hand == crate::platform::Hand::Main;
+    let lit = lv
+        .info(pos)
+        .and_then(|(_, i)| i.heat)
+        .is_some_and(|h| h != create_engine::fan::Heat::None);
+    if !lit || main && stack.is_some_and(|s| s.item().name(&*lv.host) == "create:goggles") {
+        return false;
+    }
+    let ticker = Dir::ALL
+        .into_iter()
+        .filter(|d| d.axis() != create_engine::kinetics::Axis::Y)
+        .map(|d| add(pos, d.offset()))
+        .find(|p| block_at(lv, *p) == Some(Block::StockTicker));
+    let Some(ticker) = ticker else {
+        return false;
+    };
+    if main {
+        keeper::interact(lv, player, ticker);
+    }
+    true
+}
+
+/// `assignFrequency`: the held linking item tuned to the network of the block at `pos`.
+fn tune(
+    host: &mut dyn ServerHost,
+    player: crate::platform::PlayerRef,
+    hand: crate::platform::Hand,
+    mut stack: ItemStack,
+    pos: [i32; 3],
+) -> Option<()> {
+    let dimension = player.dimension(&*host)?.to_string();
+    let dim = level_index(&dimension)?;
+    let net = network_at(dim, pos)?;
+    {
+        let mut lv = ServerLevel::new(host, &dimension)?;
+        if !may_interact_message(&mut lv, pos, player) {
+            return Some(());
+        }
+    }
+    super::items::set_custom(
+        &mut stack,
+        &[(
+            FREQ,
+            Some(Tag::String(st::network_text(net).as_str().into())),
+        )],
+    );
+    let _ = stack.set(&Glint, true);
+    if !super::items::set_held(host, player, hand, Some(stack)) {
+        return None;
+    }
+    let _ = player.action_bar(
+        host,
+        crate::platform::Text::translate("create.logistically_linked.tuned", Vec::new()),
+    );
+    Some(())
+}
+
+/// `PackagerLinkBlock.setPlacedBy` (`placedBy`): the block `player` placed at `pos` joins `net`
+/// (a new network: None) in its level's tick.
+fn join(dim: usize, net: Option<Network>, pos: [i32; 3], player: PlayerRef) {
+    let owner = acting_for(player.uuid());
+    JOINS.with_borrow_mut(|j| j.push((dim, net, pos, owner)));
+}
+
+/// `LogisticallyLinkedBlockItem`s.
+fn linked_item(id: &str) -> bool {
+    matches!(
+        id,
+        "create:stock_link"
+            | "create:stock_ticker"
+            | "create:factory_gauge"
+            | "create:redstone_requester"
+    )
+}
+
+fn linked_block(b: Block) -> bool {
+    matches!(
+        b,
+        Block::StockLink | Block::StockTicker | Block::RedstoneRequester | Block::FactoryGauge
+    )
+}
+
+#[crate::platform::sunrise_part]
+impl ItemPart for StockItem {
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        let Some(dimension) = event
+            .level
+            .dimension()
+            .id(&*host)
+            .map(str::to_owned)
+            .map(|d| d.to_string())
+        else {
+            return;
+        };
+        let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+            return;
+        };
+        place_block(&mut lv, event.pos);
+        let Some(player) = event.placer else {
+            return;
+        };
+        if block_at(&lv, event.pos) == Some(Block::FactoryGauge) {
+            gauge::placed(&mut lv, event.pos, event.click, tuned(event.stack));
+            let _ = player.action_bar(
+                &mut *lv.host,
+                crate::platform::Text::translate(
+                    "create.logistically_linked.connected",
+                    Vec::new(),
+                ),
+            );
+            return;
+        }
+        let net = tuned(event.stack);
+        // `useOn`: `connected`, or `new_network_started`.
+        let key = if net.is_some() {
+            "create.logistically_linked.connected"
+        } else {
+            "create.logistically_linked.new_network_started"
+        };
+        let _ = player.action_bar(
+            &mut *lv.host,
+            crate::platform::Text::translate(key, Vec::new()),
+        );
+        join(lv.dim, net, event.pos, player);
+    }
+
+    /// `LogisticallyLinkedBlockItem.useOn` on a linked block, not sneaking: tuned to its network
+    /// (`assignFrequency`).
+    fn use_on(
+        &self,
+        host: crate::platform::HostSide,
+        event: &mut crate::platform::UseOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        match host {
+            crate::platform::HostSide::Client(host) => {
+                let player = host.player(event.player)?;
+                if player.entity().is_shift_key_down(&*host) == Some(true) {
+                    return None;
+                }
+                let state = host
+                    .level(host.dimension())?
+                    .block_state(&*host, event.pos)?;
+                let b = states::id(state).and_then(block_of);
+                if b.is_some_and(linked_block) {
+                    return Some(InteractionResult::Success);
+                }
+                // `FactoryPanelBlockItem.place`: an untuned gauge is refused.
+                (event.stack.item().name(&*host) == "create:factory_gauge"
+                    && tuned(event.stack).is_none())
+                .then_some(InteractionResult::Fail)
+            }
+            crate::platform::HostSide::Server(host) => {
+                let player = crate::glue::player_of(&*host, event.player)?;
+                if player.entity().is_shift_key_down(&*host) == Some(true) {
+                    return None;
+                }
+                let dimension = player.dimension(&*host)?.to_string();
+                let lv = ServerLevel::new(host, &dimension)?;
+                if !block_at(&lv, event.pos).is_some_and(linked_block) {
+                    if event.stack.item().name(&*lv.host) == "create:factory_gauge"
+                        && tuned(event.stack).is_none()
+                    {
+                        gauge::refuse_untuned(host, player, event.pos);
+                        return Some(InteractionResult::Fail);
+                    }
+                    return None;
+                }
+                tune(host, player, event.hand, event.stack.clone(), event.pos);
+                Some(InteractionResult::Success)
+            }
+        }
+    }
+
+    /// `LogisticallyLinkedBlockItem.use`: a tuned item used in the air forgets its network.
+    fn use_item(
+        &self,
+        host: crate::platform::HostSide,
+        event: &mut crate::platform::UseItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        tuned(event.stack)?;
+        if let crate::platform::HostSide::Server(host) = host
+            && let Some(player) = crate::glue::player_of(&*host, event.player)
+        {
+            let mut stack = event.stack.clone();
+            super::items::set_custom(&mut stack, &[(FREQ, None)]);
+            stack.remove(&Glint);
+            if super::items::set_held(host, player, event.hand, Some(stack)) {
+                let _ = player.action_bar(
+                    host,
+                    crate::platform::Text::translate(
+                        "create.logistically_linked.cleared",
+                        Vec::new(),
+                    ),
+                );
+            }
+        }
+        Some(InteractionResult::Success)
+    }
+
+    /// `appendHoverText` of a tuned item.
+    fn tooltip(
+        &self,
+        _host: &dyn crate::platform::ClientHost,
+        event: &mut crate::platform::TooltipEvent<'_, '_>,
+    ) {
+        if tuned(event.stack).is_some() {
+            let line = |key: &str| crate::platform::Text::translate(key, Vec::new());
+            let _ = event
+                .lines
+                .push((line("create.logistically_linked.tooltip"), 0xFFAA00));
+            let _ = event
+                .lines
+                .push((line("create.logistically_linked.tooltip_clear"), 0xAAAAAA));
+        }
+    }
+}
+
+/// `minecraft:enchantment_glint_override`: a tuned item glints (`isFoil`).
+struct Glint;
+
+impl crate::platform::Component for Glint {
+    type Value = bool;
+    fn id(&self) -> &str {
+        "minecraft:enchantment_glint_override"
+    }
+    fn decode(&self, value: &Tag) -> Option<bool> {
+        match value {
+            Tag::Byte(b) => Some(*b != 0),
+            _ => None,
+        }
+    }
+    fn encode(&self, value: bool) -> Tag {
+        Tag::Byte(i8::from(value))
+    }
+}
+
+/// An item from a command (`minecraft:` when it names none).
+fn item_of(lv: &ServerLevel<'_>, word: &str) -> Option<Key> {
+    let id = if word.contains(':') {
+        word.to_owned()
+    } else {
+        format!("minecraft:{word}")
+    };
+    body::new_stack(&*lv.host, &id, 1).map(Key)
+}
+
+/// `<item> <count>` pairs.
+fn stacks_of(lv: &ServerLevel<'_>, words: &[&str]) -> Result<Vec<(Key, u32)>, String> {
+    if !words.len().is_multiple_of(2) {
+        return Err("expected <item> <count> pairs".into());
+    }
+    words
+        .chunks(2)
+        .map(|w| {
+            let item = item_of(lv, w[0]).ok_or_else(|| format!("no item {}", w[0]))?;
+            let n = w[1]
+                .parse::<u32>()
+                .map_err(|_| format!("not a count: {}", w[1]))?;
+            Ok((item, n))
+        })
+        .collect()
+}
+
+/// The linking item's click (`LogisticallyLinkedBlockItem`): the block joins network `id`.
+fn set_network(
+    lv: &mut ServerLevel<'_>,
+    dim: usize,
+    pos: [i32; 3],
+    args: &[&str],
+    player: Option<u128>,
+) -> Result<String, String> {
+    let text = args.join(" ");
+    if text.is_empty() {
+        return Err("usage: create_debug network <x y z> <id>".into());
+    }
+    let net = st::network_id(&text);
+    let block = block_at(lv, pos);
+    // `linkAdded`: a link joining a network; the first player to link one owns it.
+    if block == Some(Block::StockLink) && with(dim, |n| n.links.contains_key(&pos)) {
+        if let Some(p) = player {
+            OWNERS.with_borrow_mut(|o| {
+                let o = o.entry(net).or_default();
+                if o.owner.is_none() {
+                    o.owner = Some(p);
+                }
+            });
+        }
+        mark_dirty();
+    }
+    let set = with(dim, |n| {
+        let set = match block {
+            Some(Block::StockLink) => n.links.get_mut(&pos).map(|l| l.network = Some(net)),
+            Some(Block::StockTicker) => n.tickers.get_mut(&pos).map(|t| {
+                t.network = Some(net);
+                n.ticker_syncs.push(pos);
+            }),
+            Some(Block::RedstoneRequester) => {
+                n.requesters.get_mut(&pos).map(|r| r.network = Some(net))
+            }
+            Some(Block::FactoryGauge) => {
+                let mut any = None;
+                for slot in create_engine::factory::SLOTS {
+                    if let Some(g) = n.gauges.get_mut(&(pos, slot)) {
+                        g.network = net;
+                        any = Some(());
+                    }
+                }
+                any
+            }
+            _ => None,
+        };
+        n.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+        n.recent.remove(&net);
+        n.accurate.remove(&net);
+        set
+    });
+    match set {
+        Some(()) => Ok(format!("network {} for {pos:?}", st::network_text(net))),
+        None => Err("no stock link, ticker, requester or gauge there".into()),
+    }
+}
+
+/// The network of the block at `pos`.
+fn network_at(dim: usize, pos: [i32; 3]) -> Option<Network> {
+    with(dim, |n| {
+        n.links
+            .get(&pos)
+            .and_then(|l| l.network)
+            .or_else(|| n.tickers.get(&pos).and_then(|t| t.network))
+            .or_else(|| n.requesters.get(&pos).and_then(|r| r.network))
+            .or_else(|| {
+                create_engine::factory::SLOTS
+                    .iter()
+                    .find_map(|s| n.gauges.get(&(pos, *s)).map(|g| g.network))
+                    .filter(|n| *n != 0)
+            })
+    })
+}
+
+/// `LogisticsManager.mayInteract`: the block's network unlocked, or `player` its owner.
+pub(super) fn may_interact(dim: usize, pos: [i32; 3], player: PlayerRef) -> bool {
+    network_at(dim, pos).is_none_or(|net| gauge::may_interact(net, player))
+}
+
+/// `LogisticallyLinkedBehaviour.mayInteractMessage`: `mayInteract`, saying so when not.
+pub(super) fn may_interact_message(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    player: PlayerRef,
+) -> bool {
+    if may_interact(lv.dim, pos, player) {
+        return true;
+    }
+    let line = crate::platform::Text::translate("create.logistically_linked.protected", Vec::new())
+        .with_style(keeper::style("red", false));
+    let _ = player.action_bar(lv.host, line);
+    false
+}
+
+/// `LogisticsManager.mayAdministrate`: no owner, or `player` it; and `isLockable`, whether the
+/// network is known (a link joined it).
+pub(super) fn may_administrate(dim: usize, pos: [i32; 3], player: PlayerRef) -> (bool, bool) {
+    let Some(net) = network_at(dim, pos) else {
+        return (true, false);
+    };
+    let known = OWNERS.with_borrow(|o| o.contains_key(&net))
+        || with(dim, |n| n.links.values().any(|l| l.network == Some(net)));
+    let admin = OWNERS.with_borrow(|o| {
+        o.get(&net)
+            .is_none_or(|o| o.owner.is_none_or(|p| p == player.uuid()))
+    });
+    (admin, known)
+}
+
+/// `GlobalLogisticsManager.isLocked`.
+pub(super) fn is_locked(dim: usize, pos: [i32; 3]) -> bool {
+    network_at(dim, pos)
+        .is_some_and(|net| OWNERS.with_borrow(|o| o.get(&net).is_some_and(|o| o.locked)))
+}
+
+/// `StockKeeperLockPacket`: the owner locks or opens the network.
+pub(super) fn set_locked(dim: usize, pos: [i32; 3], player: PlayerRef, lock: bool) {
+    let Some(net) = network_at(dim, pos) else {
+        return;
+    };
+    if !may_administrate(dim, pos, player).0 {
+        return;
+    }
+    OWNERS.with_borrow_mut(|o| o.entry(net).or_default().locked = lock);
+    mark_dirty();
+}
+
+/// The ticker's screen (`LogisticalStockRequestPacket`: `getRecentSummary`), or a gauge's state.
+fn describe(lv: &mut ServerLevel<'_>, dim: usize, pos: [i32; 3]) -> String {
+    let host: &dyn crate::platform::Host = &*lv.host;
+    let id = |k: &Key| body::item_id(host, &k.0);
+    if let Some(line) = gauge::describe(host, dim, pos) {
+        return line;
+    }
+    if let Some(r) = with(dim, |n| n.requesters.get(&pos).cloned()) {
+        return format!(
+            "requester to \"{}\" partial={} powered={} succeeded={} order=[{}]",
+            r.r.address,
+            r.r.allow_partial,
+            r.r.powered,
+            r.r.last_succeeded,
+            r.r.order
+                .stacks
+                .iter()
+                .map(|(k, n)| format!("{n} {}", id(k)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    let Some(net) = network_at(dim, pos) else {
+        return "no network there".into();
+    };
+    let s = network_stock(lv, dim, net, false);
+    let host: &dyn crate::platform::Host = &*lv.host;
+    let line = s
+        .by_count()
+        .iter()
+        .map(|(k, n)| format!("{n} {}", body::item_id(host, &k.0)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "stock of {} from {} links: {line}",
+        st::network_text(net),
+        s.contributing_links,
+    )
+}
+
+/// The ticker's order (`PackageOrderRequestPacket`): `<address> <item> <count>...`.
+fn order(
+    lv: &mut ServerLevel<'_>,
+    dim: usize,
+    pos: [i32; 3],
+    args: &[&str],
+) -> Result<String, String> {
+    let usage = "usage: create_debug order <x y z> <address> <item> <count>...";
+    let Some((address, items)) = args.split_first() else {
+        return Err(usage.into());
+    };
+    let Some(net) = with(dim, |n| n.tickers.get(&pos).map(|t| t.network)) else {
+        return Err("no stock ticker there".into());
+    };
+    let Some(net) = net else {
+        return Err("the ticker is on no network".into());
+    };
+    let order = Order::simple(stacks_of(lv, items)?);
+    let sent = broadcast(lv, dim, net, RequestType::Player, &order, None, address);
+    with(dim, |n| {
+        if let Some(t) = n.tickers.get_mut(&pos) {
+            t.previous = (*address).to_owned();
+        }
+        n.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+    });
+    Ok(if sent {
+        format!("ordered {} stacks to \"{address}\"", order.stacks.len())
+    } else {
+        "nothing ordered: the packagers are busy or the order is empty".into()
+    })
+}
+
+/// The requester's screen: `<address> <all|partial> <item> <count>...`.
+fn set_requester(
+    lv: &ServerLevel<'_>,
+    dim: usize,
+    pos: [i32; 3],
+    args: &[&str],
+) -> Result<String, String> {
+    let usage = "usage: create_debug requester <x y z> <address> <all|partial> <item> <count>...";
+    let [address, mode, items @ ..] = args else {
+        return Err(usage.into());
+    };
+    let partial = match *mode {
+        "all" => false,
+        "partial" => true,
+        _ => return Err(usage.into()),
+    };
+    let stacks = stacks_of(lv, items)?;
+    with(dim, |n| {
+        let r = n.requesters.get_mut(&pos)?;
+        r.r.order = Order::simple(stacks);
+        r.r.address = (*address).to_owned();
+        r.r.allow_partial = partial;
+        n.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+        Some(format!("requester to \"{address}\""))
+    })
+    .ok_or_else(|| "no redstone requester there".into())
+}
+
+const KEY: &str = "create_stock";
+/// Where a link riding a moving structure was taken from ([`Net::riding`]).
+const FROM: &str = "StockLinkFrom";
+/// The column lists an older version kept and the block entity keys their entries are now.
+const SAVED: [(&str, &str); 4] = [
+    ("links", "StockLink"),
+    ("tickers", "StockTicker"),
+    ("requesters", "Requester"),
+    ("gauges", "GaugePanels"),
+];
+const CLOTHS: [(&str, &str); 1] = [(shop::SAVED, "ClothState")];
+const SAVED_KEYS: [&str; 5] = [SAVED[0].1, SAVED[1].1, SAVED[2].1, SAVED[3].1, CLOTHS[0].1];
+
+fn freq(net: Option<Network>) -> Tag {
+    Tag::IntArray(net.map_or_else(Vec::new, |n| st::network_ints(n).to_vec()))
+}
+
+/// What each of our blocks at a position `inside` keeps in its block entity (`write`).
+fn entities(
+    lv: &ServerLevel<'_>,
+    inside: &dyn Fn(&[i32; 3]) -> bool,
+) -> super::entity_data::Entities {
+    let mut out = super::entity_data::Entities::new();
+    if let Some(own) = lists(lv, inside) {
+        super::entity_data::split(&own, "Pos", &SAVED, &mut out);
+    }
+    out
+}
+
+/// Links, tickers, requesters and gauges at the positions `inside` (`write`), as an older version
+/// saved a column's under `create_stock`: what [`SAVED`]'s block entities keep.
+fn lists(lv: &ServerLevel<'_>, inside: &dyn Fn(&[i32; 3]) -> bool) -> Option<Compound> {
+    if !present() {
+        return None;
+    }
+    let host: &dyn crate::platform::Host = &*lv.host;
+    let now = now(lv);
+    let pos_tag = |p: [i32; 3]| Tag::IntArray(p.to_vec());
+    let lists = with(lv.dim, |n| {
+        let sorted = |mut v: Vec<[i32; 3]>| {
+            v.sort_unstable();
+            v
+        };
+        let links: Vec<Tag> = sorted(n.links.keys().filter(|p| inside(p)).copied().collect())
+            .into_iter()
+            .map(|p| {
+                let l = n.links[&p];
+                Tag::compound([
+                    ("Pos", pos_tag(p)),
+                    ("Freq", freq(l.network)),
+                    ("Power", Tag::IntArray(vec![l.power])),
+                ])
+            })
+            .collect();
+        let tickers: Vec<Tag> = sorted(n.tickers.keys().filter(|p| inside(p)).copied().collect())
+            .into_iter()
+            .map(|p| {
+                let t = &n.tickers[&p];
+                let categories = t
+                    .categories
+                    .iter()
+                    .map(|s| {
+                        s.as_ref()
+                            .and_then(|s| s.to_nbt(host))
+                            .map_or_else(|| Tag::Compound(Compound::new()), Tag::Compound)
+                    })
+                    .collect();
+                let mut hidden: Vec<(&u128, &Vec<i32>)> = t.hidden.iter().collect();
+                hidden.sort();
+                let hidden = hidden
+                    .into_iter()
+                    .map(|(id, list)| {
+                        Tag::compound([
+                            ("Id", uuid_tag(*id)),
+                            ("Indices", Tag::IntArray(list.clone())),
+                        ])
+                    })
+                    .collect();
+                Tag::compound([
+                    ("Pos", pos_tag(p)),
+                    ("Freq", freq(t.network)),
+                    ("PreviousAddress", Tag::String(t.previous.as_str().into())),
+                    ("Categories", Tag::List(categories)),
+                    ("HiddenCategories", Tag::List(hidden)),
+                    (
+                        "ReceivedPayments",
+                        Tag::List(
+                            t.payments
+                                .iter()
+                                .filter_map(|s| s.to_nbt(host).map(Tag::Compound))
+                                .collect(),
+                        ),
+                    ),
+                ])
+            })
+            .collect();
+        let requesters: Vec<Tag> =
+            sorted(n.requesters.keys().filter(|p| inside(p)).copied().collect())
+                .into_iter()
+                .map(|p| {
+                    let r = &n.requesters[&p];
+                    Tag::compound([
+                        ("Pos", pos_tag(p)),
+                        ("Freq", freq(r.network)),
+                        (
+                            "State",
+                            Tag::IntArray(vec![
+                                i32::from(r.r.powered),
+                                i32::from(r.r.last_succeeded),
+                                i32::from(r.r.allow_partial),
+                            ]),
+                        ),
+                        ("EncodedAddress", Tag::String(r.r.address.as_str().into())),
+                        (
+                            "EncodedRequest",
+                            body::order_nbt(host, &order_stack(&r.r.order)),
+                        ),
+                    ])
+                })
+                .collect();
+        let gauges = gauge::save(host, n, now, inside);
+        (links, tickers, requesters, gauges)
+    });
+    let (links, tickers, requesters, gauges) = lists;
+    Some(Compound::from([
+        ("links".into(), Tag::List(links)),
+        ("tickers".into(), Tag::List(tickers)),
+        ("requesters".into(), Tag::List(requesters)),
+        ("gauges".into(), Tag::List(gauges)),
+    ]))
+}
+
+/// Links, tickers, requesters and gauges back (`read`): from an older version's column data, or
+/// one block entity's (`entity_data::join`).
+fn chunk_load(lv: &ServerLevel<'_>, data: &Compound) {
+    let host: &dyn crate::platform::Host = &*lv.host;
+    let now = now(lv);
+    let net_of = |c: &Compound| st::network_from_ints(&ints(c.get(&"Freq".into())));
+    with(lv.dim, |n| {
+        for c in list(data, "links") {
+            let Some(pos) = pos_of(&c) else { continue };
+            let network = net_of(&c);
+            n.rejoin = true;
+            let mut was = n.links.get(&pos).and_then(|l| l.network);
+            if let Some(net) = network
+                && let Some(u) = n.unloaded.get_mut(&net)
+                && let Some(i) = u.iter().position(|p| *p == pos)
+            {
+                u.remove(i);
+                was = network;
+            }
+            // `linkAdded`: a link its network did not know of.
+            if was != network {
+                mark_dirty();
+            }
+            n.links.insert(
+                pos,
+                Link {
+                    network,
+                    power: ints(c.get(&"Power".into())).first().copied().unwrap_or(0),
+                },
+            );
+        }
+        for c in list(data, "tickers") {
+            let Some(pos) = pos_of(&c) else { continue };
+            n.ticker_syncs.push(pos);
+            n.tickers.insert(
+                pos,
+                Ticker {
+                    network: net_of(&c),
+                    previous: text(c.get(&"PreviousAddress".into())),
+                    // `read`: stacks that are not filters are left out.
+                    categories: match c.get(&"Categories".into()) {
+                        Some(Tag::List(l)) => l
+                            .iter()
+                            .map(|t| match t {
+                                Tag::Compound(t) => ItemStack::from_nbt(host, t),
+                                _ => None,
+                            })
+                            .filter(|s| s.as_ref().is_none_or(|s| categories::is_filter(host, s)))
+                            .collect(),
+                        _ => Vec::new(),
+                    },
+                    payments: match c.get(&"ReceivedPayments".into()) {
+                        Some(Tag::List(l)) => l
+                            .iter()
+                            .filter_map(|t| match t {
+                                Tag::Compound(t) => ItemStack::from_nbt(host, t),
+                                _ => None,
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    },
+                    hidden: match c.get(&"HiddenCategories".into()) {
+                        Some(Tag::List(l)) => l
+                            .iter()
+                            .filter_map(|t| match t {
+                                Tag::Compound(t) => Some((
+                                    st::network_from_ints(&ints(t.get(&"Id".into())))?,
+                                    ints(t.get(&"Indices".into())),
+                                )),
+                                _ => None,
+                            })
+                            .collect(),
+                        _ => HashMap::new(),
+                    },
+                },
+            );
+        }
+        for c in list(data, "requesters") {
+            let Some(pos) = pos_of(&c) else { continue };
+            let s = ints(c.get(&"State".into()));
+            let flag = |i: usize| s.get(i).is_some_and(|v| *v != 0);
+            let order = c
+                .get(&"EncodedRequest".into())
+                .and_then(|t| body::order_from_nbt(host, t))
+                .map(|o| order_key(&o))
+                .unwrap_or_default();
+            n.requesters.insert(
+                pos,
+                Req {
+                    network: net_of(&c),
+                    r: Requester {
+                        order,
+                        address: text(c.get(&"EncodedAddress".into())),
+                        allow_partial: flag(2),
+                        powered: flag(0),
+                        last_succeeded: flag(1),
+                    },
+                },
+            );
+        }
+        gauge::load(host, n, now, &list(data, "gauges"));
+    });
+}
+
+/// A column left a level: what was in it is forgotten (kept in its save); its links count as
+/// unloaded in their networks.
+fn chunk_unload(dim: usize, chunk: [i32; 2]) {
+    if !present() {
+        return;
+    }
+    let inside = |p: &[i32; 3]| [p[0] >> 4, p[2] >> 4] == chunk;
+    with(dim, |n| {
+        let gone: Vec<([i32; 3], Option<Network>)> = n
+            .links
+            .iter()
+            .filter(|(p, _)| inside(p))
+            .map(|(p, l)| (*p, l.network))
+            .collect();
+        for (p, net) in gone {
+            n.links.remove(&p);
+            if let Some(net) = net {
+                n.unloaded.entry(net).or_default().push(p);
+            }
+        }
+        n.tickers.retain(|p, _| !inside(p));
+        n.requesters.retain(|p, _| !inside(p));
+        n.gauges.retain(|p, _| !inside(&p.0));
+        n.due.retain(|p, _| !inside(&p.0));
+        n.gauge_lazy.retain(|p, _| !inside(p));
+        n.panel_lazy.retain(|p, _| !inside(&p.0));
+        n.last.retain(|p, _| !inside(p));
+    });
+}
+
+/// Links an older version saved without their network get it back (`stock::rejoin`).
+fn rejoin_links(lv: &ServerLevel<'_>) {
+    with(lv.dim, |n| {
+        if !std::mem::take(&mut n.rejoin) || n.unloaded.is_empty() {
+            return;
+        }
+        let links = &n.links;
+        let (back, dropped) = st::rejoin(
+            &mut n.unloaded,
+            |pos| lv.is_loaded(pos),
+            |pos| {
+                (block_at(lv, pos) == Some(Block::StockLink))
+                    .then(|| links.get(&pos).and_then(|l| l.network))
+            },
+        );
+        if dropped {
+            mark_dirty();
+        }
+        for (pos, net) in back {
+            n.links.entry(pos).or_default().network = Some(net);
+            n.neighbours.push(pos);
+            n.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+        }
+    });
+}
+
+fn uuid_tag(id: u128) -> Tag {
+    Tag::IntArray(st::network_ints(id).to_vec())
+}
+
+/// Reads the networks once, as the world opens.
+fn open(lv: &mut ServerLevel<'_>) {
+    if lv.dimension == "minecraft:overworld" && !LOADED.get() {
+        LOADED.set(level_load(lv));
+    }
+}
+
+/// `GlobalLogisticsManager.levelLoaded`: the networks back from the overworld's saved data.
+/// Their links count as unloaded until their columns load (a link already loaded is not).
+/// False while they can't be read.
+fn level_load(lv: &mut ServerLevel<'_>) -> bool {
+    let now = now(lv);
+    let data = match NETWORKS.load(lv) {
+        Some(Some(data)) => data,
+        Some(None) => return true,
+        None => return false,
+    };
+    let host: &dyn crate::platform::Host = &*lv.host;
+    let mut saved: Vec<SavedNetwork<Key>> = Vec::new();
+    for c in list(&data, "LogisticsNetworks") {
+        let Some(id) = st::network_from_ints(&ints(c.get(&"Id".into()))) else {
+            continue;
+        };
+        let places = |key| {
+            list(&c, key)
+                .iter()
+                .filter_map(|l| {
+                    let dim = match l.get(&"Dim".into()) {
+                        Some(Tag::String(d)) => level_index(&d.to_string_lossy())?,
+                        _ => 0,
+                    };
+                    Some((dim, pos_of(l)?))
+                })
+                .collect::<Vec<_>>()
+        };
+        let promises = match c.get(&"Promises".into()) {
+            Some(Tag::Compound(q)) => list(q, "List"),
+            _ => Vec::new(),
+        };
+        let promises = promises
+            .iter()
+            .filter_map(|e| {
+                let age = ints(e.get(&"ticks_existed".into())).first().copied()?;
+                let Some(Tag::Compound(big)) = e.get(&"promised_stack".into()) else {
+                    return None;
+                };
+                let stack = big
+                    .get(&"item_stack".into())
+                    .and_then(|t| body::from_nbt(host, t))?;
+                let count = ints(big.get(&"count".into())).first().copied()?;
+                Some((Key::of(&stack), count.max(0) as u32, age.max(0) as u64))
+            })
+            .collect();
+        let ownership = Ownership {
+            owner: st::network_from_ints(&ints(c.get(&"Owner".into()))),
+            locked: ints(c.get(&"Locked".into())).first() == Some(&1),
+        };
+        saved.push(SavedNetwork {
+            id,
+            links: places("Links"),
+            riding: places("Riding"),
+            promises,
+            ownership,
+        });
+    }
+    let levels = saved
+        .iter()
+        .flat_map(|n| n.links.iter().chain(&n.riding).map(|l| l.0 + 1))
+        .max()
+        .unwrap_or(1)
+        .max(3);
+    let (levels, owners) = st::load_networks(&saved, levels, now);
+    for (dim, level) in levels.into_iter().enumerate() {
+        with(dim, |n| {
+            for (pos, net) in level.riding {
+                n.riding.entry(net).or_default().push(pos);
+            }
+            for (pos, net) in level.links {
+                if !n.links.contains_key(&pos) {
+                    n.unloaded.entry(net).or_default().push(pos);
+                }
+            }
+            n.promises.extend(level.promises);
+            n.rejoin = true;
+        });
+    }
+    OWNERS.with_borrow_mut(|o| *o = owners);
+    true
+}
+
+/// The networks as `LogisticsNetworkSavedData.save` writes them, every level's links (loaded
+/// or not) and promises.
+fn networks_tag(host: &dyn crate::platform::Host, now: u64) -> Tag {
+    let count = STOCK.with_borrow(|s| s.as_ref().map_or(0, Vec::len));
+    let levels: Vec<LevelNetworks<Key>> = (0..count)
+        .map(|dim| {
+            with(dim, |n| {
+                let mut links: Vec<([i32; 3], Network)> = n
+                    .links
+                    .iter()
+                    .filter_map(|(p, l)| Some((*p, l.network?)))
+                    .collect();
+                for (net, list) in &n.unloaded {
+                    links.extend(list.iter().map(|p| (*p, *net)));
+                }
+                let riding = n.riding.iter();
+                let riding = riding
+                    .flat_map(|(net, list)| list.iter().map(|p| (*p, *net)))
+                    .collect();
+                let promises = n.promises.iter().map(|(k, p)| (*k, p.clone())).collect();
+                LevelNetworks {
+                    links,
+                    riding,
+                    promises,
+                }
+            })
+        })
+        .collect();
+    let owners = OWNERS.with_borrow(Clone::clone);
+    let list = st::save_networks(&levels, &owners, now)
+        .into_iter()
+        .map(|n| {
+            let places = |list: &[(usize, [i32; 3])]| {
+                let place = |(dim, pos): &(usize, [i32; 3])| {
+                    let mut c = vec![("Pos", Tag::IntArray(pos.to_vec()))];
+                    if *dim != 0
+                        && let Some(name) = level_id(*dim)
+                    {
+                        c.push(("Dim", Tag::String(name.as_str().into())));
+                    }
+                    Tag::compound(c)
+                };
+                Tag::List(list.iter().map(place).collect())
+            };
+            let promises = n
+                .promises
+                .iter()
+                .map(|(k, count, age)| {
+                    Tag::compound([
+                        ("ticks_existed", Tag::IntArray(vec![*age as i32])),
+                        (
+                            "promised_stack",
+                            Tag::compound([
+                                ("item_stack", body::to_nbt(host, &k.0)),
+                                ("count", Tag::IntArray(vec![*count as i32])),
+                            ]),
+                        ),
+                    ])
+                })
+                .collect();
+            let mut c = vec![
+                ("Id", uuid_tag(n.id)),
+                ("Promises", Tag::compound([("List", Tag::List(promises))])),
+                ("Links", places(&n.links)),
+                ("Riding", places(&n.riding)),
+                ("Locked", Tag::IntArray(vec![i32::from(n.ownership.locked)])),
+            ];
+            if let Some(owner) = n.ownership.owner {
+                c.push(("Owner", uuid_tag(owner)));
+            }
+            Tag::compound(c)
+        })
+        .collect();
+    Tag::List(list)
+}
+
+/// The networks into the world's saved data, when they changed (`setDirty`).
+fn level_save(lv: &mut ServerLevel<'_>) {
+    let now = now(lv);
+    let networks = networks_tag(&*lv.host, now);
+    let data = Compound::from([("LogisticsNetworks".into(), networks)]);
+    if NETWORKS.save(&*lv.host, data) {
+        DIRTY.set(false);
+    }
+}
+
+/// `FactoryGaugeDisplaySource.provideEntries` for the display link at `link`: each joined
+/// panel's stock and its mark (`✔` satisfied, `↑` promised, `▪` asking, blank without an amount)
+/// before its item's name; a panel no longer there is skipped. The stock and promises are those
+/// the panel last looked at (`lastReportedLevelInStorage`, at the gauges' summary age).
+pub(crate) fn gauge_status(lv: &ServerLevel<'_>, link: [i32; 3]) -> Vec<(i64, String)> {
+    let dim = lv.dim;
+    let host: &dyn crate::platform::Host = &*lv.host;
+    super::display::link_panels(dim, link)
+        .into_iter()
+        .filter_map(|pp| {
+            with(dim, |n| {
+                let g = n.gauges.get(&pp)?;
+                let (id, max) = match &g.filter {
+                    Some(k) => (k.0.item().name(host), body::stack_limit(host, &k.0)),
+                    None => ("minecraft:air".to_owned(), 64),
+                };
+                let mark = if g.demand(max) == 0 {
+                    " "
+                } else if g.satisfied {
+                    "\u{2714}"
+                } else if g.last_promised != 0 {
+                    "\u{2191}"
+                } else {
+                    "\u{25aa}"
+                };
+                // The mark in `getIngredientStatusColor`, the name as it is.
+                let colour =
+                    create_engine::factory::ingredient_color(create_engine::factory::Status {
+                        count: g.count,
+                        missing_address: create_engine::factory::missing_address(
+                            !g.inputs.is_empty(),
+                            g.restocker,
+                            g.count,
+                            &g.recipe_address,
+                        ),
+                        redstone_powered: g.redstone_powered,
+                        waiting: g.waiting,
+                        satisfied: g.satisfied,
+                        promised_satisfied: g.promised_satisfied,
+                    });
+                Some((
+                    i64::from(g.last_level),
+                    format!(
+                        "{}{}",
+                        create_engine::display::coloured(&format!("{mark} "), colour),
+                        super::display::item_name(&id)
+                    ),
+                ))
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod deployer_tests {
+    use super::*;
+    use crate::glue::processing::as_deployer;
+    use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+    use crate::glue::world::with_test_world;
+    use crate::platform::Hand;
+
+    const OWNER: u128 = 0xA11CE;
+    const OTHER: u128 = 0xB0B;
+    const FAKE: u128 = create_engine::deployer::FAKE_UUID;
+    const POS: [i32; 3] = [0, 64, 0];
+
+    fn fake(s: &mut TestServer) -> PlayerRef {
+        let lv = s.level();
+        lv.host.fake_player(lv.level, FAKE, "Deployer").unwrap()
+    }
+
+    fn lock_to_owner() {
+        let owner = Some(OWNER);
+        OWNERS.with_borrow_mut(|o| {
+            o.insert(
+                5,
+                Ownership {
+                    owner,
+                    locked: true,
+                },
+            )
+        });
+    }
+
+    /// Through the click the mod is told of: `processing` asks the keeper before the fuel.
+    #[test]
+    fn a_stock_keeper_s_burner_takes_the_click_and_no_fuel() {
+        const BURNER: &str = "create:blaze_burner[blaze=smouldering,facing=north]";
+        const EMPTY: &str = "create:blaze_burner[blaze=none,facing=north]";
+        const TICKER: &str = "create:stock_ticker[facing=north]";
+        isolated_assembly(
+            "glue::stock::deployer_tests::a_stock_keeper_s_burner_takes_the_click_and_no_fuel",
+            || {
+                let extra = [(BURNER, 0), (EMPTY, 1), (TICKER, 0)];
+                let (mut s, world) = TestServer::with_extra_states(&[], &extra, |_| {});
+                with_test_world(world, || {
+                    fake(&mut s);
+                    s.join(OTHER);
+                    let coal = s.stack("minecraft:coal", 4);
+                    // Whether the burner took the click, and the coal left in hand.
+                    let click = |s: &mut TestServer, uuid: u128, hand| {
+                        s.act(uuid, Some(&coal));
+                        let click = crate::platform::__private::parts_installation::block_click(
+                            crate::platform::LogicalSide::Server,
+                            crate::platform::LevelDimension::Overworld,
+                            POS,
+                            crate::platform::BlockHit::new([0.5, 65.0, 0.5], [0, 1, 0], false),
+                            hand,
+                            Some(&coal),
+                            (uuid, 100),
+                        );
+                        let took = crate::glue::processing::clicked(&mut s.level(), &click)
+                            .is_some_and(|(_, took)| took);
+                        let player = crate::glue::clicker(&*s, &click).unwrap();
+                        let held =
+                            super::super::items::held(&*s, player, crate::platform::Hand::Main);
+                        (took, held.map_or(0, |h| h.count()))
+                    };
+                    let empty = s.state(EMPTY);
+                    let [burner, ticker, air] =
+                        [BURNER, TICKER, "minecraft:air"].map(|n| s.state(n));
+                    for uuid in [FAKE, OTHER] {
+                        s.level().set_state(POS, burner, update_all());
+                        s.level().set_state([1, 64, 0], ticker, update_all());
+                        let t = Ticker {
+                            network: Some(5),
+                            ..Ticker::default()
+                        };
+                        with(0, |n| n.tickers.insert([1, 64, 0], t));
+                        // Opening the keeper's menu panics in the test host.
+                        assert_eq!(click(&mut s, uuid, Hand::Off), (true, 4), "the off hand");
+                        let goggles = s.stack("create:goggles", 1);
+                        let mut lv = s.level();
+                        let player = lv.host.players().acting_player().unwrap();
+                        let worn = [Hand::Main, Hand::Off]
+                            .map(|h| !keeper_burner(&mut lv, POS, player, h, Some(&goggles)));
+                        assert_eq!(worn, [true, false], "goggles go on from the main hand");
+                        // So a lock keeps the real player out of it.
+                        if uuid == OTHER {
+                            lock_to_owner();
+                        }
+                        assert_eq!(
+                            click(&mut s, uuid, Hand::Main),
+                            (true, 4),
+                            "a stock keeper's"
+                        );
+                        s.level().set_state(POS, empty, update_all());
+                        assert_eq!(click(&mut s, uuid, Hand::Main), (false, 4), "an empty one");
+                        s.level().set_state(POS, burner, update_all());
+                        s.level().set_state([1, 64, 0], air, update_all());
+                        assert_eq!(
+                            click(&mut s, uuid, Hand::Main),
+                            (true, 3),
+                            "an ordinary burner"
+                        );
+                    }
+                });
+            },
+        );
+    }
+
+    const TICKER: &str = "create:stock_ticker[facing=north]";
+    const LINK: &str = "create:stock_link[face=floor,facing=north,powered=false,waterlogged=false]";
+    const USES: &[crate::glue::trains::test_server::BlockUse] = &[use_linked, own_use];
+
+    /// `ServerPlayerGameMode.useItemOn` skips a sneaking player's click on the block while an
+    /// item is in hand: the item is used, whatever it is.
+    #[test]
+    fn a_sneaking_player_s_item_goes_past_a_keeper_s_burner() {
+        use crate::glue::deployer_clicks::{FAKE, PLAYER, middle, place, run};
+        const BURNER: &str = "create:blaze_burner[blaze=smouldering,facing=north]";
+        run(
+            "glue::stock::deployer_tests::a_sneaking_player_s_item_goes_past_a_keeper_s_burner",
+            &[(BURNER, 0), (TICKER, 0)],
+            &["minecraft:hopper"],
+            |s| {
+                place(s, POS, BURNER);
+                place(s, [1, 64, 0], TICKER);
+                with(0, |n| n.tickers.insert([1, 64, 0], Ticker::default()));
+                let up = middle(create_engine::kinetics::Dir::Up);
+                for id in ["minecraft:hopper", "create:wrench", "minecraft:coal"] {
+                    let held = s.stack(id, 2);
+                    for uuid in [PLAYER, FAKE] {
+                        s.sneaking = true;
+                        let r = s.click(uuid, Some(&held), up, &[]);
+                        assert_eq!(r, InteractionResult::Pass, "sneaking with {id}");
+                        assert_eq!(s.carried(uuid), [(id.to_owned(), 2)]);
+                    }
+                    s.sneaking = false;
+                    let r = s.click(FAKE, Some(&held), up, &[]);
+                    assert!(r.consumes_action(), "with {id}");
+                    assert_eq!(s.carried(FAKE), [(id.to_owned(), 2)]);
+                }
+                // With empty hands the sneaking click is still the keeper's.
+                s.sneaking = true;
+                s.empty(FAKE);
+                assert!(s.click(FAKE, None, up, &[]).consumes_action());
+            },
+        );
+    }
+
+    /// `StockTickerBlock.useItemOn`: `receivedPayments` go to who clicks, once.
+    #[test]
+    fn a_deployer_collects_a_ticker_s_payments() {
+        use crate::glue::deployer_clicks::{FAKE, PLAYER, coal, middle, place, run};
+        run(
+            "glue::stock::deployer_tests::a_deployer_collects_a_ticker_s_payments",
+            &[(TICKER, 0)],
+            &[],
+            |s| {
+                place(s, POS, TICKER);
+                let up = middle(create_engine::kinetics::Dir::Up);
+                for uuid in [PLAYER, FAKE] {
+                    let t = Ticker {
+                        payments: vec![s.stack("minecraft:coal", 5)],
+                        ..Ticker::default()
+                    };
+                    with(0, |n| n.tickers.insert(POS, t));
+                    assert!(s.click(uuid, None, up, USES).consumes_action());
+                    assert_eq!(s.carried(uuid), coal(5));
+                    assert!(with(0, |n| n.tickers[&POS].payments.is_empty()));
+                }
+                // With nothing to collect the click is taken, and no screen opens for a deployer.
+                let held = s.stack("minecraft:coal", 2);
+                assert!(s.click(FAKE, Some(&held), up, USES).consumes_action());
+                assert_eq!(s.carried(FAKE), coal(2));
+            },
+        );
+    }
+
+    /// `ValueSettingsInputHandler` on a gauge: a deployer's click is a short one
+    /// (`FactoryPanelBehaviour.onShortInteract`), and an empty hand opens it no screen.
+    #[test]
+    fn a_deployer_sets_a_gauge_s_item() {
+        use crate::glue::deployer_clicks::{FAKE, coal, middle, place, run};
+        const GAUGE: &str =
+            "create:factory_gauge[face=wall,facing=north,powered=false,waterlogged=false]";
+        run(
+            "glue::stock::deployer_tests::a_deployer_sets_a_gauge_s_item",
+            &[(GAUGE, 0)],
+            &[],
+            |s| {
+                place(s, POS, GAUGE);
+                with(0, |n| n.gauges.insert((POS, 2), Panel::new(5)));
+                let filled = || with(0, |n| n.gauges[&(POS, 2)].filter.is_some());
+                let front = middle(create_engine::kinetics::Dir::North);
+                assert!(s.click(FAKE, None, front, &[]).consumes_action());
+                assert!(!filled());
+                let held = s.stack("minecraft:coal", 2);
+                assert!(s.click(FAKE, Some(&held), front, &[]).consumes_action());
+                assert!(filled());
+                assert_eq!(s.carried(FAKE), coal(2));
+            },
+        );
+    }
+
+    /// `LogisticallyLinkedBlockItem.useOn`.
+    #[test]
+    fn a_deployer_tunes_a_linking_item() {
+        use crate::glue::deployer_clicks::{FAKE, PLAYER, middle, place, run};
+        run(
+            "glue::stock::deployer_tests::a_deployer_tunes_a_linking_item",
+            &[(TICKER, 0), (LINK, 0)],
+            &[],
+            |s| {
+                place(s, POS, TICKER);
+                let t = Ticker {
+                    network: Some(5),
+                    ..Ticker::default()
+                };
+                with(0, |n| n.tickers.insert(POS, t));
+                let link = s.stack("create:stock_link", 2);
+                let up = middle(create_engine::kinetics::Dir::Up);
+                for uuid in [PLAYER, FAKE] {
+                    assert!(s.click(uuid, Some(&link), up, USES).consumes_action());
+                    let player = crate::glue::player_of(s, uuid).unwrap();
+                    let held = super::super::items::held(s, player, Hand::Main).unwrap();
+                    assert_eq!((tuned(&held), held.count()), (Some(5), 2));
+                }
+            },
+        );
+    }
+
+    /// `PackagerLinkBlock.setPlacedBy`.
+    #[test]
+    fn a_link_a_deployer_places_joins_for_its_owner() {
+        let mut s = TestServer::with_states(&[("minecraft:air", 0)]);
+        let fake = fake(&mut s);
+        as_deployer(Some(OWNER), || join(0, Some(5), POS, fake));
+        as_deployer(None, || join(0, None, POS, fake));
+        assert_eq!(
+            JOINS.with_borrow_mut(std::mem::take),
+            [(0, Some(5), POS, OWNER), (0, None, POS, FAKE)]
+        );
+    }
+
+    /// `GlobalLogisticsManager.mayInteract` and `mayAdministrate`.
+    #[test]
+    fn a_locked_network_takes_its_owner_s_deployers() {
+        let mut s = TestServer::with_states(&[("minecraft:air", 0)]);
+        let fake = fake(&mut s);
+        lock_to_owner();
+        let may = |owner| as_deployer(owner, || gauge::may_interact(5, fake));
+        assert_eq!(
+            [Some(OWNER), Some(OTHER), None].map(may),
+            [true, false, false]
+        );
+    }
+}

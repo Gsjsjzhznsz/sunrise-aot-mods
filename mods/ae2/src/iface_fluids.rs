@@ -203,62 +203,193 @@ pub(crate) fn interface_fluids(host: &mut dyn ServerHost, at: BlockSide) -> Opti
 /// An interface's tanks over `inner` (its block's, or its side's run of a cable bus's), with its config.
 pub(crate) fn fluids_over(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, inner: Box<dyn ResourceHandler<FluidResource>>) -> Option<Box<dyn ResourceHandler<FluidResource>>> {
     let nbt = crate::bus::nbt_at(&*host, level, pos)?;
-    let n = crate::api::hosts::interface_slots(&crate::net::block_id(&*host, level, pos));
+    let block = crate::net::block_id(&*host, level, pos);
+    if crate::parts::is_oversize(&block) {
+        return Some(Box::new(crate::parts::OversizeStock::<FluidResource>::new(&*host, level, pos, &block, &nbt)));
+    }
+    let n = crate::api::hosts::interface_slots(&block);
     let config = crate::parts::ghosts(&nbt, n).iter().map(|c| wanted(c).map(|(f, _)| f)).collect();
     Some(Box::new(InterfaceFluids { inner, config }))
 }
 
-/// A bucket clicked on stored cell `i` of the interface the player has open: a filled one empties into its tank (the
-/// same fluid or an empty tank, room for a bucket), an empty one fills from it (a bucket's worth there). True when the
-/// button is this module's (acted on or refused).
+/// What a bucket used on a tank leaves in the player's hands: the cursor, and a stack handed over besides.
+struct Bucketed {
+    carried: Option<ItemStack>,
+    give: Option<ItemStack>,
+}
+
+/// What a bucket does to a tank.
+#[derive(Debug, PartialEq)]
+enum Pour {
+    /// A filled bucket's fluid goes in (FILL_ITEM's reverse).
+    In(String),
+    /// A bucket's worth of the tank's fluid comes out (EMPTY_ITEM).
+    Out(String),
+}
+
+/// A filled bucket of `filled` empties into `tank` (which holds at most `cap`) when it is the same fluid or an empty
+/// tank, with room for a bucket, and the fluid its cell is set to; an empty bucket fills from a tank holding a bucket's
+/// worth. `count` is the stack held.
+fn pour(tank: &Tank, cap: i64, configured: Option<&str>, filled: Option<&str>, empty: bool, count: u32) -> Option<Pour> {
+    if let Some(fluid) = filled {
+        let fits = match tank {
+            (None, _) => true,
+            (Some(f), n) => f == fluid && n + 1000 <= cap,
+        };
+        return (fits && count == 1 && configured.is_none_or(|c| c == fluid)).then(|| Pour::In(fluid.to_owned()));
+    }
+    match tank {
+        (Some(f), n) if empty && *n >= 1000 => Some(Pour::Out(f.clone())),
+        _ => None,
+    }
+}
+
+/// `held` (a bucket) used on `tank`, which holds at most `cap`: see `pour`. None when nothing happens; the tank changes
+/// only then.
+fn bucket_click(host: &dyn Host, tank: &mut Tank, cap: i64, configured: Option<&str>, held: &ItemStack) -> Option<Bucketed> {
+    let item = sid(held);
+    let filled = bucket_fluid(item);
+    match pour(tank, cap, configured, filled.as_deref(), item == "minecraft:bucket", held.count())? {
+        Pour::In(fluid) => {
+            let empty = new_stack(host, "minecraft:bucket", 1)?;
+            *tank = (Some(fluid), tank.1 + 1000);
+            Some(Bucketed { carried: Some(empty), give: None })
+        }
+        Pour::Out(fluid) => {
+            let full = new_stack(host, &fluid_bucket(&fluid), 1)?;
+            if bucket_fluid(sid(&full)).as_deref() != Some(fluid.as_str()) {
+                return None;
+            }
+            *tank = if tank.1 == 1000 { (None, 0) } else { (Some(fluid), tank.1 - 1000) };
+            if held.count() == 1 {
+                Some(Bucketed { carried: Some(full), give: None })
+            } else {
+                Some(Bucketed { carried: with_count(held, held.count() - 1), give: Some(full) })
+            }
+        }
+    }
+}
+
+/// The player's cursor and inventory after a bucket click that happened.
+fn hand_over(host: &mut dyn ServerHost, player: u128, carried: &mut Option<ItemStack>, b: Bucketed) {
+    *carried = b.carried;
+    if let Some(give) = b.give {
+        crate::wrench::give_or_drop(host, player, give);
+    }
+}
+
+/// A button of the interface's stored row on the interface the player has open: `TANK_BUTTON | cell` (a bucket on a
+/// tank of AE2's interface) or `STORAGE_CELL | cell << 3 | flags` (a cell of an interface with a stack multiplier).
+/// True when the button is this module's (acted on or refused).
 pub(crate) fn menu_button(host: &mut dyn ServerHost, player: u128, pos: Pos, block: &str, id: i32, fields: &mut Fields, carried: &mut Option<ItemStack>) -> bool {
-    if id < 0 || id & !0xF != TANK_BUTTON || crate::parts::kind(block) != Some(crate::parts::Kind::Interface) {
+    if id < 0 || crate::parts::kind(block) != Some(crate::parts::Kind::Interface) {
         return false;
     }
-    let i = (id & 0xF) as usize;
-    if i >= TANKS || !storage::rate_ok(player) {
+    let tank = id & !0xF == TANK_BUTTON;
+    let stored = id & !crate::parts::STORAGE_MASK == crate::parts::STORAGE_CELL;
+    if !tank && !stored {
+        return false;
+    }
+    if tank == crate::parts::is_oversize(block) || !storage::rate_ok(player) {
         return true;
     }
     let Some((at, viewed, _)) = storage::viewer_for_button(&*host, player) else { return true };
     if at != pos || viewed != block {
         return true;
     }
+    if stored {
+        let cell = ((id & crate::parts::STORAGE_MASK) >> 3) as usize;
+        stored_click(host, player, block, cell, id & 7, fields, carried);
+        return true;
+    }
+    let i = (id & 0xF) as usize;
+    if i >= TANKS {
+        return true;
+    }
     let Some(held) = carried.clone() else { return true };
     let mut tanks = read_tanks(&fields.nbt);
-    let item = sid(&held);
-    if let Some(fluid) = bucket_fluid(item) {
-        // FILL_ITEM's reverse: the bucket into the tank.
-        let fits = match &tanks[i] {
-            (None, _) => true,
-            (Some(f), n) => *f == fluid && n + 1000 <= TANK_MB,
-        };
-        let configured = wanted(&crate::parts::ghosts(&fields.nbt, TANKS)[i]).map(|(f, _)| f);
-        if !fits || held.count() != 1 || configured.as_ref().is_some_and(|c| *c != fluid) {
-            return true;
-        }
-        let Some(empty) = new_stack(&*host, "minecraft:bucket", 1) else { return true };
-        tanks[i] = (Some(fluid), tanks[i].1 + 1000);
-        *carried = Some(empty);
-        write_tanks(&mut fields.nbt, &tanks);
-    } else if item == "minecraft:bucket" {
-        let (Some(fluid), n) = tanks[i].clone() else { return true };
-        if n < 1000 {
-            return true;
-        }
-        let Some(full) = new_stack(&*host, &fluid_bucket(&fluid), 1) else { return true };
-        if bucket_fluid(sid(&full)).as_deref() != Some(fluid.as_str()) {
-            return true;
-        }
-        tanks[i] = if n == 1000 { (None, 0) } else { (Some(fluid), n - 1000) };
-        if held.count() == 1 {
-            *carried = Some(full);
-        } else {
-            *carried = with_count(&held, held.count() - 1);
-            crate::wrench::give_or_drop(host, player, full);
-        }
+    let configured = wanted(&crate::parts::ghosts(&fields.nbt, TANKS)[i]).map(|(f, _)| f);
+    if let Some(b) = bucket_click(&*host, &mut tanks[i], TANK_MB, configured.as_deref(), &held) {
+        hand_over(host, player, carried, b);
         write_tanks(&mut fields.nbt, &tanks);
     }
     true
+}
+
+/// A click on stored cell `cell` of an interface with a stack multiplier (`flags`: bit 0 right, bit 1 shift). A held
+/// stack goes in (all of it, one with the right button) where the cell is empty or holds it and its config allows; a
+/// bucket fills or empties a fluid cell; an empty hand takes up to a stack (half with the right button) of an item
+/// to the cursor, shift-click to the inventory.
+fn stored_click(host: &mut dyn ServerHost, player: u128, block: &str, cell: usize, flags: i32, fields: &mut Fields, carried: &mut Option<ItemStack>) {
+    use crate::parts::{read_stock, stock_limit, write_stock};
+    let slots = crate::api::hosts::interface_slots(block);
+    if cell >= slots {
+        return;
+    }
+    let (right, shift) = (flags & 1 != 0, flags & 2 != 0);
+    let mut stock = read_stock(&fields.nbt, slots);
+    let configured = crate::parts::ghosts(&fields.nbt, slots)[cell].clone().map(|(k, _)| k);
+    match carried.clone() {
+        Some(held) => {
+            if let Some(fluid) = bucket_cell(&*host, &mut stock[cell], &configured, block, &held) {
+                hand_over(host, player, carried, fluid);
+                write_stock(&mut fields.nbt, &stock);
+                return;
+            }
+            let key = key_of(&*host, &held);
+            let fits = stock[cell].as_ref().is_none_or(|(k, _)| *k == key) && configured.as_ref().is_none_or(|c| *c == key);
+            if !fits {
+                return;
+            }
+            let have = stock[cell].as_ref().map_or(0, |(_, n)| *n);
+            let room = (stock_limit(&*host, block, &key) - have).max(0);
+            let moved = room.min(if right { 1 } else { i64::from(held.count()) });
+            if moved <= 0 {
+                return;
+            }
+            stock[cell] = Some((key, have + moved));
+            *carried = with_count(&held, held.count() - moved as u32);
+        }
+        None => {
+            let Some((key, have)) = stock[cell].clone().filter(|(k, _)| k.key_type() == KeyType::Items) else { return };
+            crate::parts::note_max_stack(&*host, &key);
+            let most = have.min(crate::parts::max_stack_of(&key));
+            let take = if right { (most + 1) / 2 } else { most };
+            let Some(taken) = stack_of(&*host, &key, take as u32) else { return };
+            stock[cell] = (have > take).then(|| (key, have - take));
+            if shift {
+                crate::wrench::give_or_drop(host, player, taken);
+            } else {
+                *carried = Some(taken);
+            }
+        }
+    }
+    write_stock(&mut fields.nbt, &stock);
+}
+
+/// A bucket held over a fluid cell (or an empty one) of an interface with a stack multiplier: the cell changes and
+/// the hands are returned; None when `held` is not a bucket that does anything there.
+fn bucket_cell(host: &dyn Host, cell: &mut crate::parts::Stock, configured: &Option<AeKey>, block: &str, held: &ItemStack) -> Option<Bucketed> {
+    let item = sid(held);
+    if bucket_fluid(item).is_none() && item != "minecraft:bucket" {
+        return None;
+    }
+    let mut tank: Tank = match cell {
+        Some((k, n)) if k.key_type() == KeyType::Fluids => (Some(k.id().to_owned()), *n),
+        Some(_) => return None,
+        None => (None, 0),
+    };
+    let cap = TANK_MB.saturating_mul(i64::from(crate::parts::multiplier(block)));
+    let want = configured.as_ref().filter(|k| k.key_type() == KeyType::Fluids).map(|k| k.id().to_owned());
+    if configured.as_ref().is_some_and(|k| k.key_type() != KeyType::Fluids) {
+        return None;
+    }
+    let done = bucket_click(host, &mut tank, cap, want.as_deref(), held)?;
+    *cell = match tank {
+        (Some(f), n) if n > 0 => Some((AeKey::fluid(&f, ""), n)),
+        _ => None,
+    };
+    Some(done)
 }
 
 /// The tank lines of an interface's screen stream (`parts::stream`): `t <cell> <mB> <fluid>`.
@@ -383,5 +514,31 @@ mod tests {
         tanks[2] = (None, 0);
         write_tanks(&mut nbt, &tanks);
         assert!(read_tanks(&nbt).iter().all(|t| t.0.is_none()));
+    }
+
+    #[test]
+    fn a_filled_bucket_pours_in_to_the_cap() {
+        let water_in = |tank: &Tank, cap, configured: Option<&str>, count| pour(tank, cap, configured, Some("minecraft:water"), false, count);
+        assert_eq!(water_in(&(None, 0), TANK_MB, None, 1), Some(Pour::In("minecraft:water".to_owned())));
+        assert_eq!(water_in(&water(3000), TANK_MB, None, 1), Some(Pour::In("minecraft:water".to_owned())));
+        // Four buckets is AE2's tank; a multiplier of 16 holds 64 of them.
+        assert_eq!(water_in(&water(3500), TANK_MB, None, 1), None);
+        assert_eq!(water_in(&water(63_000), TANK_MB * 16, None, 1), Some(Pour::In("minecraft:water".to_owned())));
+        assert_eq!(water_in(&water(63_500), TANK_MB * 16, None, 1), None);
+        // Another fluid, a stack of buckets, or a cell set to another fluid refuses.
+        assert_eq!(pour(&(Some("minecraft:lava".to_owned()), 10), TANK_MB, None, Some("minecraft:water"), false, 1), None);
+        assert_eq!(water_in(&(None, 0), TANK_MB, None, 2), None);
+        assert_eq!(water_in(&(None, 0), TANK_MB, Some("minecraft:lava"), 1), None);
+        assert!(water_in(&(None, 0), TANK_MB, Some("minecraft:water"), 1).is_some());
+    }
+
+    #[test]
+    fn an_empty_bucket_takes_a_buckets_worth() {
+        let take = |tank: &Tank| pour(tank, TANK_MB, None, None, true, 1);
+        assert_eq!(take(&water(1000)), Some(Pour::Out("minecraft:water".to_owned())));
+        assert_eq!(take(&water(999)), None);
+        assert_eq!(take(&(None, 0)), None);
+        // Not a bucket at all.
+        assert_eq!(pour(&water(4000), TANK_MB, None, None, false, 1), None);
     }
 }

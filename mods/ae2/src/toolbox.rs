@@ -134,6 +134,7 @@ fn carried_tool(host: &dyn ClientHost) -> Option<ItemStack> {
 /// Where the toolbelt is beside this screen (its bottom right), if the screen has an upgrade panel.
 fn belt_rect(screen: &ScreenView<'_>) -> Option<[f32; 4]> {
     let menu = crate::bus::menu(screen.menu)?;
+    let menu = crate::api::hosts::menu_base_of(menu).map_or(menu, |(base, _)| base);
     if !BELT_MENUS.contains(&menu) {
         return None;
     }

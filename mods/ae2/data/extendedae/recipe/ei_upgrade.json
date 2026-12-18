@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "ae2:capacity_card",
+    "ae2:capacity_card",
+    "ae2:logic_processor"
+  ],
+  "result": {
+    "id": "extendedae:interface_upgrade",
+    "count": 1
+  }
+}

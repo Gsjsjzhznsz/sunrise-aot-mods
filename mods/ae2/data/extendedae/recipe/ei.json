@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "P": "#ae2:interface",
+    "C": "ae2:capacity_card",
+    "Z": "ae2:logic_processor"
+  },
+  "pattern": [
+    "PC",
+    "CZ"
+  ],
+  "result": {
+    "id": "extendedae:ex_interface",
+    "count": 1
+  }
+}

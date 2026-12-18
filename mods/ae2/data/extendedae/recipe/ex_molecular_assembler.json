@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "F": "#c:fluix",
+    "A": "ae2:molecular_assembler",
+    "E": "ae2:engineering_processor"
+  },
+  "pattern": [
+    "FAF",
+    "AEA",
+    "FAF"
+  ],
+  "result": {
+    "id": "extendedae:ex_molecular_assembler",
+    "count": 1
+  }
+}

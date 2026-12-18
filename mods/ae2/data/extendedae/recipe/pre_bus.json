@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "extendedae:ex_export_bus_part",
+    "P": "ae2:calculation_processor"
+  },
+  "pattern": [
+    "PBP"
+  ],
+  "result": {
+    "id": "extendedae:precise_export_bus",
+    "count": 1
+  }
+}

@@ -31,15 +31,14 @@ pub(crate) fn register(r: &mut dyn Registrar, _cx: &RegistrationContext) {
         EX_PATTERN_ACCESS_MENU,
         PartScreen { layout: screen::layout, draw: screen::draw, click: screen::click, tooltip: screen::tooltip },
     );
-    register_screen_input(EX_PATTERN_ACCESS_MENU, screen::on_key, screen::on_char, Some(highlight::tick));
-    register_screen_pointer(
-        EX_PATTERN_ACCESS_MENU,
-        screen::on_scroll,
-        screen::on_drag,
-        screen::on_release,
-        screen::on_middle,
-    );
+    register_input(EX_PATTERN_ACCESS_MENU);
     register_world_overlay(highlight::draw);
+}
+
+/// Keyboard and pointer handlers the pattern editor's search and scrolling need, for any menu that shows it.
+pub(crate) fn register_input(menu: &'static str) {
+    register_screen_input(menu, screen::on_key, screen::on_char, Some(highlight::tick));
+    register_screen_pointer(menu, screen::on_scroll, screen::on_drag, screen::on_release, screen::on_middle);
 }
 
 pub(crate) fn client_forget() {

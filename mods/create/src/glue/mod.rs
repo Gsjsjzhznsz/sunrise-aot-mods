@@ -1,0 +1,928 @@
+//! The game glue: Create's engine driven through the mod API. Each subsystem is one module;
+//! `lib.rs` hands every hook to all of them through `SUBSYSTEMS`.
+
+pub mod addon_parts;
+pub(crate) mod advancements;
+pub mod blocks;
+pub(crate) mod chain_drives;
+pub(crate) mod clients;
+pub(crate) mod closing;
+pub mod contraptions;
+pub mod copycat;
+pub mod cracks;
+mod data_dir;
+pub mod debug_info;
+pub mod decor;
+#[cfg(test)]
+mod deployer_clicks;
+pub mod display;
+pub(crate) mod drawn;
+pub mod entity_data;
+pub mod equipment;
+pub mod fluids;
+pub mod gauges;
+pub mod goggles;
+pub mod interaction;
+pub mod items;
+pub(crate) mod journal;
+mod kept;
+pub mod keys;
+pub mod kinetics;
+pub(crate) mod lang;
+#[macro_use]
+pub mod log;
+pub mod logistics;
+pub mod models;
+pub mod names;
+pub mod net;
+pub mod outline;
+pub mod owned;
+pub mod packages;
+pub mod persist;
+pub(crate) mod pick;
+pub mod pipelines;
+pub mod processing;
+pub mod redstone;
+pub mod schematics;
+pub mod sequencer;
+pub mod server;
+pub mod sources;
+pub mod states;
+pub mod stock;
+pub mod subsystem;
+pub mod trains;
+pub mod transmission;
+pub mod world;
+
+#[cfg(test)]
+mod shown_tests;
+#[cfg(test)]
+#[path = "../test_support/temp_dir.rs"]
+mod temp_dir;
+mod world_data;
+
+use crate::platform::text::TextContent;
+use crate::platform::{ClientHost, Compound, Host, ItemStack, ServerHost, Tag, Text};
+use create_engine::world::StateTable;
+use server::ServerLevel;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use subsystem::Subsystem;
+
+/// Resolve a stack's hover name in the caller's language for plain labels and search.
+pub(crate) fn item_name(host: &dyn Host, stack: &ItemStack) -> String {
+    host.hover_name(stack)
+        .map(|name| host.text_string(&name))
+        .unwrap_or_default()
+}
+
+/// Keep the name as a translation argument: its style and any literal percent signs are data.
+pub(crate) fn item_name_message(
+    key: &str,
+    fallback: Option<&str>,
+    mut name: Text,
+    count: Option<u32>,
+) -> Text {
+    if let Some(count) = count {
+        name = name.append(Text::literal(format!(" x{count}")));
+    }
+    Text::new(TextContent::Translatable {
+        key: key.to_owned(),
+        fallback: fallback.map(str::to_owned),
+        arguments: vec![name],
+    })
+}
+
+/// `BlockState.isAir` by block name: air, cave air, void air.
+pub(crate) fn is_air(name: &str) -> bool {
+    matches!(
+        name,
+        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+    )
+}
+
+/// A saved float: the NaN or infinity a damaged save holds reads as 0.
+pub(crate) fn finite_f32(v: f32) -> f32 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+/// A saved float kept as its bits in an int: the NaN or infinity a damaged save holds reads
+/// as 0.
+pub(crate) fn f32_from_int_bits(bits: i32) -> f32 {
+    finite_f32(f32::from_bits(bits as u32))
+}
+
+/// `items` as whole records of `N`; none where a partial record trails, since every record
+/// after it would be misaligned.
+pub(crate) fn records<const N: usize, T>(items: &[T]) -> Option<&[[T; N]]> {
+    let (chunks, rest) = items.as_chunks::<N>();
+    rest.is_empty().then_some(chunks)
+}
+
+/// `ints` as records of `N` ints, each with the entry of `items` beside it; none when the last
+/// record is partial or the counts differ (a damaged save reads as nothing, never as a part).
+pub(crate) fn paired<'a, const N: usize>(
+    ints: &'a [i32],
+    items: &'a [Tag],
+) -> Option<impl Iterator<Item = (&'a [i32; N], &'a Tag)>> {
+    let chunks = records::<N, _>(ints)?;
+    (chunks.len() == items.len()).then(|| chunks.iter().zip(items))
+}
+
+/// `tag` under `key` of `data`, or no `key` at all for none: a compound written before keeps no
+/// entry that has nothing to say now.
+pub(crate) fn put_or_remove(data: &mut Compound, key: &str, tag: Option<Tag>) {
+    match tag {
+        Some(t) => {
+            data.insert(key.into(), t);
+        }
+        None => {
+            data.remove(&key.into());
+        }
+    }
+}
+
+/// A saved double: the NaN or infinity a damaged save holds reads as 0.
+pub(crate) fn finite_f64(v: f64) -> f64 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+/// A saved double kept as two ints, high half first: the NaN or infinity a damaged save holds
+/// reads as 0.
+pub(crate) fn f64_from_halves(hi: i32, lo: i32) -> f64 {
+    finite_f64(f64::from_bits(
+        (u64::from(hi as u32) << 32) | u64::from(lo as u32),
+    ))
+}
+
+/// A double as the two ints [`f64_from_halves`] reads, high half first.
+pub(crate) fn f64_to_halves(v: f64) -> (i32, i32) {
+    let bits = v.to_bits();
+    ((bits >> 32) as u32 as i32, bits as u32 as i32)
+}
+
+/// A saved fraction (a progress, a lid, a position along a belt): within 0 to 1, and 0 for what
+/// is no number.
+pub(crate) fn unit_f32(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
+/// Every subsystem, in the order their level ticks run.
+///
+/// Before the kinetic solve, so that what they change turns in this tick's solve:
+/// - `Equipment`: backtanks fill (first, ahead of Create's own tick).
+/// - `Kinetics`: cranks and valves turn down, water wheels, clutches and gearshifts follow
+///   redstone, chain drives, sequenced gearshifts. It declares the `create:kinetic` block entity
+///   type in `register`, so whatever attaches to `kinetics::kind()` there comes after it.
+/// - `Blocks`: sliding doors (postboxes open and shut at their menu, not here).
+/// - `Redstone`: latches, controller rails, diodes, lamps, cuckoo clocks, links, then the
+///   contents touched since the last tick.
+/// - `Controller` (linked controllers), `Display` (display links), `Contraptions` (what Java runs
+///   as entities: every contraption's actors, then gantries, stickers, mounted interfaces and
+///   elevators; the other anchors assemble and move in the walk) and its `Drawing`.
+/// - `Processing`: what comes before the machines' turns (deployers' redstone, nozzles, crushing
+///   wheel controllers, blaze burners).
+/// - `Fluids`: pipes and pumps, boilers, valves and hoses, tank states, spouts, drains.
+/// - `Carts`, then `Trains` (the controls, the trains, the HUD, curves) and `TrainControls`.
+/// - `Logistics`: vaults, chutes, then the level's block-entity walk: every block entity in
+///   `Level.blockEntityTickers` order, its `KineticBlockEntity.tick` first, then its own turn
+///   (pipes, tanks, spouts, drains, funnels, tunnels, depots, belts whose machines answer
+///   `belt_process`, presses, mixers, basins, saws, drills, deployers, millstones, fans,
+///   crushers, crafters, sequenced gearshifts and cranks, contraption anchors assembling or
+///   moving, cart assemblers); `Colliders`, the structures where the walk left them; and
+///   `Entities`, its part of the kinetic type.
+/// - `processing::Tools`: what the machines' turns leave for clients, and the entities inside
+///   turning saws and drills.
+/// - `Arms`: mechanical arms, weighted ejectors.
+/// - `redstone::Detectors`: smart observers and threshold switches, reading this tick's tank
+///   changes before `fluids::Tanks` hands them on (and drains them).
+/// - `kinetics::Solve`: the base ticks of block entities placed since the walk, the network
+///   is solved, speeds go to clients.
+///
+/// After the solve:
+/// - `Gauges`: dials the solve moved.
+/// - `Packages`, `Stock`, `Schematics`, `Decor`, `Seats`, `Copycats`, `Items`: the
+///   subsystems that tick after Create's own.
+/// - `Comparators`, last: comparators beside every block whose output changed read it again.
+///
+/// The same order is the order the shared moments ask them in: the wheel goes to the train
+/// controls before the value boxes; a left click to decor before the items; a placement to the
+/// equipment before the items; the kinetic world hears of a block change before the others.
+pub static SUBSYSTEMS: &[&dyn Subsystem] = &[
+    &equipment::Equipment,
+    &items::potato::PotatoCannon,
+    &kinetics::Kinetics,
+    &blocks::Blocks,
+    &redstone::Redstone,
+    &contraptions::controller::Controller,
+    &display::Display,
+    &contraptions::Contraptions,
+    &contraptions::draw::Drawing,
+    &processing::Processing,
+    &fluids::Fluids,
+    &trains::Carts,
+    &trains::Trains,
+    &trains::TrainControls,
+    &interaction::Interaction,
+    &logistics::Logistics,
+    &contraptions::colliders::Colliders,
+    &logistics::Entities,
+    &processing::Tools,
+    &logistics::Arms,
+    &redstone::Detectors,
+    &fluids::Tanks,
+    &kinetics::Solve,
+    &gauges::Gauges,
+    &sources::Sources,
+    &packages::Packages,
+    &stock::Stock,
+    &schematics::Schematics,
+    &decor::Decor,
+    &contraptions::seats::Seats,
+    &copycat::Copycats,
+    &items::Items,
+    &redstone::Comparators,
+    &advancements::Owners,
+    &debug_info::DebugInfo,
+];
+
+thread_local! {
+    /// The subsystems that took what stood at a cell as gone when a structure landed there
+    /// (`Subsystem::broken_for_landing`), by level and cell, until the notice of it.
+    static BROKEN: RefCell<Broken> = RefCell::new(HashMap::new());
+}
+
+/// By level and cell, subsystems by their place in [`SUBSYSTEMS`].
+type Broken = HashMap<(usize, [i32; 3]), Vec<usize>>;
+
+/// A moving structure broke the Create block `old` at `pos` to land there.
+pub(crate) fn broken_for_landing(lv: &mut server::ServerLevel<'_>, pos: [i32; 3], old: u32) {
+    entity_data::forget_loaded(lv.level, pos);
+    let took: Vec<usize> = (0..SUBSYSTEMS.len())
+        .filter(|&i| SUBSYSTEMS[i].broken_for_landing(lv, pos, old))
+        .collect();
+    BROKEN.with_borrow_mut(|b| b.insert((lv.dim, pos), took));
+    for s in SUBSYSTEMS {
+        s.entity_gone(lv.dim, pos);
+    }
+}
+
+/// A level's pass begins: forgets the writes and landings before it whose notice never came. The
+/// host sends that of one made in the pass once every subsystem has ticked, and none for a cell
+/// back at what stood there before: what was written there is gone.
+pub fn settle_unheard(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    BROKEN.with_borrow_mut(|b| b.retain(|(d, _), _| *d != dim));
+    for (pos, has) in kinetics::take_written_now(dim) {
+        if let Some(now) = lv.block_state(pos).map(states::id_or_none)
+            && now != has
+        {
+            block_changed(dim, pos, has, now, server::update_all());
+        }
+    }
+}
+
+/// A committed change of a Create block, told to every subsystem (`Subsystem::block_changed`).
+/// Where the engine has had a write there since `old` ([`kinetics::write_now`]) that did not last
+/// until the notice, they are told of that one first.
+pub fn block_changed(
+    dim: usize,
+    pos: [i32; 3],
+    old: u32,
+    new: u32,
+    flags: crate::platform::BlockUpdateFlags,
+) {
+    let took = BROKEN.with_borrow_mut(|b| b.remove(&(dim, pos)));
+    if let Some(has) = kinetics::written_now(dim, pos, old)
+        && has != new
+    {
+        if has == old {
+            kinetics::forget_written(dim, pos);
+        } else {
+            tell_change(dim, pos, old, has, flags, took);
+        }
+        tell_change(dim, pos, has, new, flags, None);
+    } else {
+        tell_change(dim, pos, old, new, flags, took);
+    }
+}
+
+/// Tells every subsystem of a change, those in `took` without what stood there.
+fn tell_change(
+    dim: usize,
+    pos: [i32; 3],
+    old: u32,
+    new: u32,
+    flags: crate::platform::BlockUpdateFlags,
+    took: Option<Vec<usize>>,
+) {
+    // One broken for a landing was told of as it broke; what landed may have been shown since.
+    let block = |id| states::state(id).map(crate::platform::BlockState::block);
+    let entity_gone = took.is_none() && old != 0 && block(old) != block(new);
+    for (i, s) in SUBSYSTEMS.iter().enumerate() {
+        let gone = took.as_ref().is_some_and(|t| t.contains(&i));
+        let old = if gone { 0 } else { old };
+        if entity_gone {
+            s.entity_gone(dim, pos);
+        }
+        if (old, new) != (0, 0) {
+            s.block_changed(dim, pos, old, new, flags);
+        }
+    }
+}
+
+/// `LevelTickEvent.Post` for level `dim` if the game doesn't tick it in this server tick.
+pub fn idle_tick(host: &mut dyn ServerHost, dim: usize) {
+    if !world::take_turn(dim) {
+        return;
+    }
+    let Some(dimension) = world::level_id(dim) else {
+        return;
+    };
+    let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+        return;
+    };
+    let running = world::running();
+    for s in SUBSYSTEMS {
+        if running || s.runs_frozen() {
+            s.idle_tick(&mut lv);
+        }
+    }
+}
+
+thread_local! {
+    /// The columns of each level whose saved data the subsystems have been given.
+    static COLUMNS: RefCell<HashSet<(usize, [i32; 2])>> = RefCell::new(HashSet::new());
+    /// The client's copy of the engine's state table, for drawing (a client of a remote server
+    /// has no server thread of its own to build it).
+    static CLIENT_TABLE: RefCell<Option<StateTable>> = const { RefCell::new(None) };
+}
+
+/// A block entity being drawn (`block_entity_submit`, or one the glue draws itself riding a
+/// structure).
+pub struct Submit<'a> {
+    pub pos: [i32; 3],
+    pub block: &'a str,
+    pub state: crate::platform::BlockState,
+    pub entity: crate::platform::BlockEntityDataView<'a>,
+    pub draw: &'a mut dyn crate::platform::BlockEntityDrawContext,
+    /// The structure it rides; none for a standing one.
+    pub riding: Option<Riding<'a>>,
+}
+
+/// Where a riding block entity is in its structure (`ClientContraption`'s level).
+#[derive(Clone, Copy)]
+pub struct Riding<'a> {
+    /// Its own place (its `getBlockPos`).
+    pub at: [i32; 3],
+    /// The block at a place.
+    pub block: &'a dyn Fn([i32; 3]) -> Option<crate::platform::BlockState>,
+}
+
+impl<'a> Submit<'a> {
+    /// Its position in its own level: the world, or the structure it rides.
+    pub fn at(&self) -> [i32; 3] {
+        self.riding.map_or(self.pos, |r| r.at)
+    }
+
+    /// The block `by` from it in its own level.
+    pub fn beside(
+        &self,
+        host: &dyn crate::platform::ClientHost,
+        by: [i32; 3],
+    ) -> Option<crate::platform::BlockState> {
+        let at = self.at();
+        let p = [0, 1, 2].map(|i| at[i] + by[i]);
+        match self.riding {
+            Some(r) => (r.block)(p),
+            None => host.level(host.dimension())?.block_state(host, p),
+        }
+    }
+
+    /// What the block entity's subsystems kept for it as it was taken (`Subsystem::carry_out`).
+    pub fn carried(&self) -> Option<&crate::platform::Compound> {
+        let key = contraptions::actors::SHOWN_CARRIED;
+        match self.entity.nbt().get(&key.into()) {
+            Some(crate::platform::Tag::Compound(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// Begin Create's draw for a standing block entity, unless its alias supplies its own.
+    pub fn of(event: &'a mut crate::platform::BlockEntitySubmitEvent<'_>) -> Option<Submit<'a>> {
+        Self::standing(
+            event.pos,
+            event.block,
+            event.state,
+            event.entity,
+            &mut *event.draw,
+        )
+    }
+
+    fn standing(
+        pos: [i32; 3],
+        block: &'a str,
+        state: crate::platform::BlockState,
+        entity: crate::platform::BlockEntityDataView<'a>,
+        draw: &'a mut dyn crate::platform::BlockEntityDrawContext,
+    ) -> Option<Self> {
+        if states::keeps_renderer(state) {
+            return None;
+        }
+        Some(Submit {
+            pos,
+            block,
+            state,
+            entity,
+            draw,
+            riding: None,
+        })
+    }
+}
+
+/// `ConnectivityHandler.isConnected` for connected textures: the block at `pos` joins the blocks
+/// of the multiblock whose controller is `controller` (`BlockPos.asLong`), none for None.
+pub fn connection_group(
+    lv: &mut server::ServerLevel<'_>,
+    pos: [i32; 3],
+    controller: Option<[i32; 3]>,
+) {
+    let group = controller.map(|[x, y, z]| {
+        ((i64::from(x) & 0x3FF_FFFF) << 38
+            | (i64::from(z) & 0x3FF_FFFF) << 12
+            | (i64::from(y) & 0xFFF)) as u64
+    });
+    let level = lv.level;
+    let _ = level.set_connection_group(&mut *lv.host, pos, group);
+}
+
+/// Registers one of Create's particle types (`ICustomParticleData.createType`, which does not
+/// override the limiter). Each particle keeps its own state, so the options carry nothing.
+pub fn particle_type(
+    r: &mut dyn crate::platform::Registrar,
+    id: &str,
+) -> crate::platform::ParticleType<()> {
+    r.register_particle_type(
+        id,
+        false,
+        crate::platform::ParticleMapCodec::unit(),
+        crate::platform::ParticleStreamCodec::wire(),
+    )
+}
+
+/// The server's block entity of a `block_entity_on_load`, and the host to reach it with.
+pub fn loaded_entity<'a>(
+    subject: &'a mut crate::platform::BlockEntitySideScope<'_>,
+) -> Option<(
+    crate::platform::BlockEntityRef,
+    &'a mut dyn crate::platform::ServerHost,
+)> {
+    let crate::platform::BlockEntitySideScope::Server(scope) = subject else {
+        return None;
+    };
+    let entity = scope.with_view(|v| v.handle())?;
+    Some((entity, scope.host()))
+}
+
+/// Gives the subsystems column `chunk`'s saved data, once while it is loaded: when the column
+/// loads, or earlier when one of its block entities loads first.
+pub fn ensure_column(host: &mut dyn ServerHost, dimension: &str, chunk: [i32; 2]) {
+    let Some(mut lv) = ServerLevel::new(host, dimension) else {
+        return;
+    };
+    if !COLUMNS.with_borrow_mut(|c| c.insert((lv.dim, chunk))) {
+        return;
+    }
+    load_column(&mut lv, chunk);
+}
+
+fn load_column(lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
+    let data = persist::read(lv, chunk);
+    // Old keys move into the railway, which is not read yet (the overworld opens it): the column
+    // is neither read nor rewritten now, and is asked for again.
+    if trains::railway_data::legacy_waits(lv, &data) {
+        forget_column(lv.dim, chunk);
+        return;
+    }
+    for s in SUBSYSTEMS {
+        s.chunk_load(lv, chunk, &data);
+    }
+    let legacy = persist::holds_legacy(&data);
+    if legacy {
+        persist::mark_unsaved(lv.dim, chunk);
+    }
+    entity_data::load(lv, chunk, legacy);
+}
+
+/// Has the subsystems read the data block entities of `lv` loaded since they last asked: a
+/// column's when it comes in, then each one `/data` or a placement gives a block entity.
+pub fn load_entities(lv: &mut ServerLevel<'_>) {
+    for chunk in entity_data::pending_columns(lv) {
+        if COLUMNS.with_borrow_mut(|c| c.insert((lv.dim, chunk))) {
+            load_column(lv, chunk);
+        } else {
+            entity_data::load(lv, chunk, false);
+        }
+    }
+}
+
+/// Column `chunk` of level `dim` left: the next load reads its data again.
+pub fn forget_column(dim: usize, chunk: [i32; 2]) {
+    COLUMNS.with_borrow_mut(|c| c.remove(&(dim, chunk)));
+}
+
+/// Forgets every column, and the writes and landings whose notice never came (the world closed).
+pub fn forget_columns() {
+    COLUMNS.with_borrow_mut(HashSet::clear);
+    BROKEN.with_borrow_mut(HashMap::clear);
+    kinetics::forget_all_written();
+}
+
+/// Runs `f` on the client's state table, building it on first use. `None` when Create's blocks
+/// are not in the game.
+pub fn client_table<R>(host: &dyn Host, f: impl FnOnce(&StateTable) -> R) -> Option<R> {
+    CLIENT_TABLE.with_borrow_mut(|t| {
+        if t.is_none() {
+            *t = states::open(host);
+        }
+        t.as_ref().map(f)
+    })
+}
+
+/// The Create block and facts of `state` on this client, as its table knows them.
+pub(crate) fn client_state(
+    host: &dyn Host,
+    state: crate::platform::BlockState,
+) -> Option<(create_engine::Block, create_engine::parts::StateInfo)> {
+    client_table(host, |t| {
+        t.get(states::id(state)?)
+            .map(|(block, info)| (block, *info))
+    })
+    .flatten()
+}
+
+/// The player behind a click on the server: the one acting, a fake one (a deployer's) too, else
+/// the real player with its UUID (`ServerHost::player` finds no fake one).
+pub(crate) fn clicker(
+    host: &dyn ServerHost,
+    click: &crate::platform::BlockClick<'_>,
+) -> Option<crate::platform::PlayerRef> {
+    player_of(host, click.player)
+}
+
+/// [`clicker`] by its UUID.
+pub(crate) fn player_of(host: &dyn ServerHost, uuid: u128) -> Option<crate::platform::PlayerRef> {
+    host.players()
+        .acting_player()
+        .filter(|p| p.uuid() == uuid)
+        .or_else(|| host.player(uuid))
+}
+
+/// Whether `player` is a fake one (a deployer's).
+pub(crate) fn is_fake(
+    host: &dyn crate::platform::Host,
+    player: crate::platform::PlayerRef,
+) -> bool {
+    player.is_fake(host) == Some(true)
+}
+
+/// Where in its block `player`'s click must land on a value box
+/// (`ValueSettingsInputHandler.onBlockActivated`): None for a fake player, whose click is the
+/// box's on any side that has it.
+pub(crate) fn aim(
+    host: &dyn crate::platform::Host,
+    player: crate::platform::PlayerRef,
+    click: &crate::platform::BlockClick<'_>,
+) -> Option<[f64; 3]> {
+    (!is_fake(host, player))
+        .then(|| [0, 1, 2].map(|i| click.hit.point[i] - f64::from(click.pos[i])))
+}
+
+/// A block's answer to a click (`create_engine::block_use`) as the hook's result.
+pub(crate) fn click_result(
+    answer: create_engine::block_use::Answer,
+) -> crate::platform::InteractionResult {
+    match answer {
+        create_engine::block_use::Answer::Success => crate::platform::InteractionResult::Success,
+        create_engine::block_use::Answer::Fail => crate::platform::InteractionResult::Fail,
+    }
+}
+
+/// The client left its world.
+pub fn client_reset(host: &mut dyn ClientHost) {
+    schematics::leave(host);
+    CLIENT_TABLE.with_borrow_mut(|t| *t = None);
+    models::forget();
+    for s in SUBSYSTEMS {
+        s.client_reset();
+    }
+}
+
+/// Whether `block` is in the block tag named `tag` (`minecraft:rails`): the tag's key is looked
+/// up in `tags` by its name, and `None` when the name or the tag does not exist.
+pub fn block_in_tag(
+    tags: &dyn crate::platform::Tags,
+    block: crate::platform::BlockKey,
+    tag: &str,
+) -> Option<bool> {
+    tags.block_in_tag(
+        block,
+        tags.key(&crate::platform::Identifier::parse(tag).ok()?)?
+            .typed(),
+    )
+}
+
+/// The block-local boxes of `state`'s `kind` shape at `pos` (`BlockState.getShape`,
+/// `getCollisionShape`), none when the level or state is unavailable.
+pub fn block_shape(
+    level: crate::platform::LevelRef,
+    host: &dyn crate::platform::Host,
+    state: crate::platform::BlockState,
+    pos: [i32; 3],
+    kind: crate::platform::BlockShapeKind,
+) -> Option<Vec<[f64; 6]>> {
+    let mut boxes = Vec::new();
+    level
+        .visit_block_shape(host, state, pos, kind, &mut |b| {
+            boxes.push(b);
+            std::ops::ControlFlow::Continue(())
+        })
+        .map(|_| boxes)
+}
+
+/// Whether Sunrise's sturdy-face answer is `name`'s own: a mod's block gets that of the vanilla
+/// block it is declared from, whatever its shapes.
+fn answers_its_own_support(name: Option<&str>) -> bool {
+    name.is_none_or(|n| n.starts_with("minecraft:"))
+}
+
+/// `BlockState.isFaceSturdy(level, pos, face)`; a mod's block by its collision shape, which is
+/// what `getBlockSupportShape` gives unless overridden.
+pub fn face_sturdy(
+    level: crate::platform::LevelRef,
+    host: &dyn crate::platform::Host,
+    pos: [i32; 3],
+    face: create_engine::kinetics::Dir,
+) -> bool {
+    use crate::platform::{BlockShapeKind, SupportType};
+    let Some(state) = level.block_state(host, pos) else {
+        return false;
+    };
+    if answers_its_own_support(state.block().id(host)) {
+        return level.block_face_sturdy(host, pos, decor::face_of(face), SupportType::Full)
+            == Some(true);
+    }
+    block_shape(level, host, state, pos, BlockShapeKind::Collision)
+        .is_some_and(|boxes| create_engine::shapes::face_full(&boxes, face))
+}
+
+/// `face_sturdy` in a callback's level.
+pub fn level_face_sturdy(
+    level: &dyn crate::platform::LevelHost,
+    pos: [i32; 3],
+    face: create_engine::kinetics::Dir,
+) -> bool {
+    use crate::platform::SupportType;
+    let Some(state) = level.block_state(pos) else {
+        return false;
+    };
+    if answers_its_own_support(level.state_block(state)) {
+        return level.block_face_sturdy(pos, decor::face_of(face), SupportType::Full) == Some(true);
+    }
+    level.collision_shape(pos).is_some_and(|shape| {
+        create_engine::shapes::face_full(&shape.boxes().collect::<Vec<_>>(), face)
+    })
+}
+
+/// The world-space boxes of the block collision shapes meeting `bounds`
+/// (`CollisionGetter.getBlockCollisions`), none when the level is unavailable.
+pub fn collision_boxes(
+    level: crate::platform::LevelRef,
+    host: &dyn crate::platform::Host,
+    bounds: [f64; 6],
+) -> Option<Vec<[f64; 6]>> {
+    let mut boxes = Vec::new();
+    level
+        .visit_block_collisions(host, bounds, &mut |shape| {
+            boxes.extend(shape.boxes());
+            std::ops::ControlFlow::Continue(())
+        })
+        .map(|_| boxes)
+}
+
+/// The entities riding `entity`, none when it cannot be read.
+pub fn passengers(
+    entity: crate::platform::EntityRef,
+    host: &dyn crate::platform::Host,
+) -> Option<Vec<crate::platform::EntityRef>> {
+    let mut riders = Vec::new();
+    entity
+        .visit_passengers(host, &mut |rider| {
+            riders.push(rider);
+            std::ops::ControlFlow::Continue(())
+        })
+        .ok()
+        .map(|_| riders)
+}
+
+/// `living`'s modifiers on `attribute`, none when it cannot be read; one whose id does not parse
+/// is left out.
+pub fn attribute_modifiers(
+    living: crate::platform::LivingRef,
+    host: &dyn crate::platform::Host,
+    attribute: &str,
+) -> Option<Vec<crate::platform::AttributeModifier>> {
+    let mut modifiers = Vec::new();
+    living
+        .visit_attribute_modifiers(host, attribute, &mut |m| {
+            if let Ok(id) = crate::platform::Identifier::parse(m.id) {
+                modifiers.push(crate::platform::AttributeModifier::new(
+                    id,
+                    m.amount,
+                    m.operation,
+                ));
+            }
+            std::ops::ControlFlow::Continue(())
+        })
+        .ok()
+        .map(|_| modifiers)
+}
+
+/// The menu `uuid`'s player has open, when its window is `window`.
+pub fn open_menu(
+    host: &dyn crate::platform::Host,
+    uuid: u128,
+    window: i32,
+) -> Option<crate::platform::MenuRef> {
+    let menu = host.player(uuid)?.container_menu(host)?;
+    (menu.container_id(host) == Some(window)).then_some(menu)
+}
+
+/// Closes the menu `uuid`'s player has open (`ServerPlayer.closeContainer`).
+pub fn close_menu(host: &mut dyn crate::platform::ServerHost, uuid: u128) {
+    if let Some(menu) = host
+        .player(uuid)
+        .and_then(|player| player.container_menu(&*host))
+    {
+        menu.close_container(host);
+    }
+}
+
+#[cfg(test)]
+mod item_name_tests {
+    use super::*;
+    use crate::platform::text::TextStyle;
+
+    #[test]
+    fn item_name_message_keeps_the_style_and_count() {
+        let mut style = TextStyle::default();
+        style.color = Some("#9E57CE".into());
+        style.italic = Some(true);
+        let name = Text::literal("Cogwheel").with_style(style);
+        let message = item_name_message("create.send", Some("Send %1$s"), name.clone(), Some(4));
+        assert_eq!(
+            message.content,
+            TextContent::Translatable {
+                key: "create.send".into(),
+                fallback: Some("Send %1$s".into()),
+                arguments: vec![name.append(Text::literal(" x4"))],
+            }
+        );
+    }
+
+    #[test]
+    fn item_name_message_never_treats_an_items_percent_signs_as_placeholders() {
+        let name = Text::literal("Cog %s %1$s");
+        let message = item_name_message("create.send", Some("Send %s"), name.clone(), None);
+        assert_eq!(
+            message.content,
+            TextContent::Translatable {
+                key: "create.send".into(),
+                fallback: Some("Send %s".into()),
+                arguments: vec![name],
+            }
+        );
+    }
+}
+
+#[cfg(test)]
+mod float_tests {
+    use super::*;
+
+    #[test]
+    fn saved_floats_that_are_not_finite_read_as_zero() {
+        for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(finite_f32(v), 0.0);
+            assert_eq!(unit_f32(v), 0.0);
+        }
+        for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(finite_f64(v), 0.0);
+        }
+        assert_eq!(finite_f32(-90.5), -90.5);
+        assert_eq!(finite_f64(12.25), 12.25);
+    }
+
+    #[test]
+    fn a_double_kept_as_two_ints_round_trips() {
+        for v in [0.0, 12.25, -3.5e10, f64::MIN_POSITIVE, f64::MAX, -64.0] {
+            let (hi, lo) = f64_to_halves(v);
+            assert_eq!(f64_from_halves(hi, lo), v);
+        }
+        let (hi, lo) = f64_to_halves(-2.0);
+        assert!(hi < 0);
+        assert_eq!(f64_from_halves(hi, lo), -2.0);
+        for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let (hi, lo) = f64_to_halves(v);
+            assert_eq!(f64_from_halves(hi, lo), 0.0);
+        }
+    }
+
+    #[test]
+    fn a_float_kept_as_int_bits_reads_finite() {
+        for v in [0.0f32, 1.5, -90.5, f32::MAX] {
+            assert_eq!(f32_from_int_bits(v.to_bits() as i32), v);
+        }
+        assert_eq!(f32_from_int_bits((-1.0f32).to_bits() as i32), -1.0);
+        for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(f32_from_int_bits(v.to_bits() as i32), 0.0);
+        }
+    }
+
+    #[test]
+    fn records_split_whole_records_and_refuse_a_ragged_tail() {
+        assert_eq!(
+            records::<3, _>(&[1, 2, 3, 4, 5, 6]),
+            Some(&[[1, 2, 3], [4, 5, 6]][..])
+        );
+        assert_eq!(records::<4, i32>(&[]), Some(&[][..]));
+        assert_eq!(records::<3, _>(&[1, 2, 3, 4]), None);
+        assert_eq!(records::<2, _>(&[7]), None);
+    }
+
+    #[test]
+    fn records_split_bytes_too() {
+        assert_eq!(records::<2, u8>(&[1, 2, 3, 4]), Some(&[[1, 2], [3, 4]][..]));
+        assert_eq!(records::<2, u8>(&[1, 2, 3]), None);
+    }
+
+    #[test]
+    fn put_or_remove_inserts_a_tag_and_drops_the_key_for_none() {
+        let mut data = Compound::from([("keep".into(), Tag::Int(1))]);
+        put_or_remove(&mut data, "a", Some(Tag::Int(5)));
+        assert_eq!(data.get(&"a".into()), Some(&Tag::Int(5)));
+        put_or_remove(&mut data, "a", Some(Tag::Int(6)));
+        assert_eq!(data.get(&"a".into()), Some(&Tag::Int(6)));
+        put_or_remove(&mut data, "a", None);
+        assert_eq!(data.get(&"a".into()), None);
+        put_or_remove(&mut data, "never", None);
+        assert_eq!(data.get(&"never".into()), None);
+        assert_eq!(data.get(&"keep".into()), Some(&Tag::Int(1)));
+    }
+
+    #[test]
+    fn paired_zips_records_with_their_entries_only_when_the_counts_agree() {
+        let items = [Tag::Int(10), Tag::Int(20)];
+        let rows: Vec<_> = paired::<2>(&[1, 2, 3, 4], &items).unwrap().collect();
+        assert_eq!(
+            rows,
+            vec![(&[1, 2], &Tag::Int(10)), (&[3, 4], &Tag::Int(20))]
+        );
+        assert!(paired::<2>(&[1, 2, 3, 4, 5], &items).is_none());
+        assert!(paired::<2>(&[1, 2, 3, 4], &items[..1]).is_none());
+        assert!(paired::<2>(&[1, 2], &items).is_none());
+        assert_eq!(paired::<3>(&[], &[]).unwrap().count(), 0);
+        assert!(paired::<3>(&[], &items).is_none());
+    }
+
+    #[test]
+    fn saved_fractions_stay_within_zero_to_one() {
+        assert_eq!(unit_f32(-3.5), 0.0);
+        assert_eq!(unit_f32(7.0), 1.0);
+        assert_eq!(unit_f32(0.25), 0.25);
+        assert_eq!(unit_f32(1.0), 1.0);
+    }
+}
+
+#[cfg(test)]
+mod air_tests {
+    use super::is_air;
+
+    #[test]
+    fn air_is_the_three_air_blocks_only() {
+        for name in ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"] {
+            assert!(is_air(name), "{name}");
+        }
+        for name in [
+            "minecraft:structure_void",
+            "minecraft:water",
+            "air",
+            "create:shaft",
+        ] {
+            assert!(!is_air(name), "{name}");
+        }
+    }
+}

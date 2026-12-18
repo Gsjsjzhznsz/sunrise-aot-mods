@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "ae2:import_bus",
+    "B": "extendedae:ingredient_buffer",
+    "E": "ae2:export_bus",
+    "P": "ae2:calculation_processor"
+  },
+  "pattern": [
+    "IBE",
+    " P "
+  ],
+  "result": {
+    "id": "extendedae:caner",
+    "count": 1
+  }
+}

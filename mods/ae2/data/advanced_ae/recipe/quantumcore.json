@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "S": "ae2:singularity",
+    "E": "advanced_ae:shattered_singularity",
+    "A": "advanced_ae:quantum_accelerator",
+    "U": "advanced_ae:quantum_unit",
+    "T": "advanced_ae:quantum_storage_256"
+  },
+  "pattern": [
+    "SES",
+    "AUT",
+    "SES"
+  ],
+  "result": {
+    "id": "advanced_ae:quantum_core"
+  },
+  "show_notification": true
+}

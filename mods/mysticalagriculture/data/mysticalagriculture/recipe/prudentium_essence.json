@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " # ",
+    "#X#",
+    " # "
+  ],
+  "key": {
+    "#": "mysticalagriculture:inferium_essence",
+    "X": "#mysticalagriculture:infusion_crystals"
+  },
+  "result": {
+    "id": "mysticalagriculture:prudentium_essence",
+    "count": 1
+  }
+}

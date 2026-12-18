@@ -71,6 +71,7 @@ mod toolbox;
 // enc: the encoder's panel, the pattern access terminal, JEI's "+" on the crafting terminal.
 mod encoder;
 mod access_term;
+mod matrix;
 mod ct_transfer;
 // jeix: JEI's "+" on the wireless crafting terminal, and the facades JEI lists.
 mod wct_transfer;
@@ -104,6 +105,8 @@ mod cell_icons;
 mod jei_extra;
 #[cfg(feature = "jade")]
 mod jade;
+#[cfg(test)]
+mod mp_tests;
 
 use mod_api::*;
 
@@ -111,7 +114,7 @@ use mod_api::*;
 pub(crate) struct Mod;
 
 /// Every payload registrar's version: bump it when any payload grammar, menu `extra` or `ModMenuOpen.data` changes.
-pub const PROTOCOL: &str = "ae2-eae2-1";
+pub const PROTOCOL: &str = "ae2-mp-1";
 
 /// The item tint source of the storage cells' status light (BasicStorageCell's item colour, index 1).
 const CELL_TINT: &str = "ae2:cell_status";
@@ -154,6 +157,10 @@ impl IPayloadHandler for FromServer {
     fn handle(&self, payload: PayloadBytes, cx: &mut dyn IPayloadContext) -> Result<(), PayloadHandleError> {
         let Ok(host) = cx.client_host() else { return Ok(()) };
         let (channel, data) = (self.0, &payload.0[..]);
+        if channel == matrix::NET_MTX {
+            matrix::from_server(&String::from_utf8_lossy(data));
+            return Ok(());
+        }
         if config::from_server(channel, data) || submenu::from_server(channel, data) || priority::from_server(channel, data) || bus::from_server(channel, data) || tool::from_server(host, channel, data) || wireless::from_server(host, channel, data) || handtools::from_server(host, channel, data) || craft_screens::from_server(host, channel, data) {
             return Ok(());
         }
@@ -244,6 +251,10 @@ impl Mod {
                 menu: Some(bus::MENU.to_owned()),
             });
         }
+        // The assembler matrix: a pattern core's slots; every member's menu.
+        if let Some(c) = matrix::container_of(block) {
+            return Some(c);
+        }
         // Stage 4's parts and the cell workbench: their cards (and an interface's nine stored stacks, which hoppers and
         // pipes reach: its ITEMS provider in `parts` keeps each to its config).
         // The charger's one slot (no menu: a use puts in and takes out); hoppers reach it from every side.
@@ -291,7 +302,7 @@ impl Mod {
                 menu: Some(crate::api::hosts::menu_of(block).unwrap_or("ae2:pattern_provider").to_owned()),
             });
         }
-        if block == "ae2:molecular_assembler" {
+        if crate::api::hosts::base_of(block) == "ae2:molecular_assembler" {
             // The pattern slot, five acceleration cards, the grid and the output (shown only: crafts are worked out).
             return Some(ModContainer {
                 slots: 16,
@@ -301,7 +312,7 @@ impl Mod {
                 inputs: (0..16).collect(),
                 outputs: (0..16).collect(),
                 insert_rules: Vec::new(),
-                menu: Some("ae2:molecular_assembler".to_owned()),
+                menu: Some(crate::api::hosts::menu_of(block).unwrap_or("ae2:molecular_assembler").to_owned()),
             });
         }
         if autocraft::is_access_terminal(block) {
@@ -339,8 +350,9 @@ impl Mod {
                 menu: Some("ae2:spatial_io_port".to_owned()),
             });
         }
-        let slots = match block {
-            "ae2:drive" => 10,
+        let drive = crate::api::hosts::base_of(block) == "ae2:drive";
+        let slots = match crate::api::hosts::base_of(block) {
+            "ae2:drive" => crate::api::hosts::drive_slots(block) as usize,
             "ae2:chest" => 1,
             "ae2:terminal" => 1 + storage::VIEW_CELLS,
             "ae2:crafting_terminal" => 11 + storage::VIEW_CELLS,
@@ -352,13 +364,13 @@ impl Mod {
             // The drive's cells face every side, as Java's AEBaseInvBlockEntity.getExposedInventoryForSide gives its
             // whole internal inventory (DriveBlockEntity's CellValidInventoryFilter: cells only, `can_place_item`).
             // The ME chest's sides are its own ITEMS provider (`me_chest`); terminals show no inventory.
-            faces: std::array::from_fn(|_| if block == "ae2:drive" { (0..slots).collect() } else { Vec::new() }),
+            faces: std::array::from_fn(|_| if drive { (0..slots).collect() } else { Vec::new() }),
             // Main's Container.canPlaceItem / canTakeItem read these: the menu's clicks need every slot; with no
             // faces, hoppers and pipes still reach none.
             inputs: (0..slots).collect(),
             outputs: (0..slots).collect(),
             insert_rules: Vec::new(),
-            menu: Some(block.to_owned()),
+            menu: Some(crate::api::hosts::menu_of(block).unwrap_or(crate::api::hosts::base_of(block)).to_owned()),
         })
     }
 
@@ -444,6 +456,7 @@ impl Hooks for Mod {
                 autocraft::NET_ENC,
                 autocraft::NET_PAT,
                 autocraft::NET_ASM,
+                matrix::NET_MTX,
                 storage::NET_ITEMS,
                 storage::NET_EXTRAS,
                 tool::NET_STATUS,
@@ -544,7 +557,53 @@ impl Hooks for Mod {
             HostSide::Client(h) => &**h,
         };
         rules::break_speed(h, event);
-        Flow::Continue
+        api::player::dispatch_break_speed(h, event);
+        if event.cancelled { Flow::Cancel } else { Flow::Continue }
+    }
+
+    // ---- The addons' global hooks (api::player); AE2 itself does nothing in them.
+
+    fn player_tick_pre(&self, host: HostSide, event: &mut PlayerTickPreEvent) {
+        api::player::dispatch_player_tick_pre(host, event.player);
+    }
+
+    fn movement_input_update(&self, host: &dyn ClientHost, event: &mut MovementInputUpdateEvent<'_>) {
+        api::player::dispatch_movement_input(host, event);
+    }
+
+    fn item_attribute_modifier(&self, event: &mut ItemAttributeModifierEvent<'_>) {
+        api::player::dispatch_attribute_modifiers(event);
+    }
+
+    fn living_travel(&self, context: &dyn LoopContext, event: &mut LivingTravelEvent<'_>) -> Flow {
+        api::player::dispatch_travel(context, event);
+        if event.cancelled { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn living_jump_power(&self, context: &dyn LoopContext, event: &mut LivingJumpPowerEvent<'_>) {
+        api::player::dispatch_jump_power(context, event);
+    }
+
+    fn living_fall(&self, context: &dyn LoopContext, event: &mut LivingFallEvent<'_>) -> Flow {
+        api::player::dispatch_fall(context, event);
+        if event.cancelled { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn living_incoming_damage(&self, level: &mut dyn HitHost, event: &mut LivingIncomingDamageEvent<'_>) -> Flow {
+        api::player::dispatch_incoming_damage(level, event);
+        if event.cancelled { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn living_damage_pre(&self, level: &mut dyn HitHost, event: &mut LivingDamagePreEvent<'_>) {
+        api::player::dispatch_damage_pre(level, event);
+    }
+
+    fn living_breathe(&self, host: &mut dyn ServerHost, event: &mut LivingBreatheEvent) {
+        api::player::dispatch_breathe(host, event);
+    }
+
+    fn register_entity_layers(&self, _context: &RegistrationContext, event: &mut RegisterEntityLayersEvent<'_>) {
+        api::player::dispatch_entity_layers(event);
     }
 
     // ---- polish: AE2's commands (`/ae2`, `/ae2debug`) and the chunk logger.
@@ -554,6 +613,7 @@ impl Hooks for Mod {
         config::load(&*host);
         commands::add_debug("plan", autocraft::debug_plan);
         commands::add_debug("plans", autocraft::debug_plans);
+        commands::add_debug("cpus", autocraft::debug_cpus);
         commands::register(event);
         testworld::register_commands(event); // F15: `/ae2 compass`, `/ae2 setuptestworld`
         event.commands.push(commands_menu::command());
@@ -645,8 +705,8 @@ impl Hooks for Mod {
     }
 
     /// No game outline on a cable bus: the aimed part's own is drawn (`render_level_stage`).
-    fn block_highlight(&self, _host: &dyn ClientHost, event: &mut BlockHighlightEvent) -> Flow {
-        if bus::is_drawn_cell(event.pos) { Flow::Cancel } else { Flow::Continue }
+    fn block_highlight(&self, host: &dyn ClientHost, event: &mut BlockHighlightEvent) -> Flow {
+        if bus::is_drawn_cell(host.dimension(), event.pos) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn submit_custom_geometry(&self, host: &dyn ClientHost, event: &mut SubmitCustomGeometryEvent<'_>) {
@@ -680,7 +740,7 @@ impl Hooks for Mod {
             None => event.menu.and_then(|m| m.container_id(&*host)).and_then(|w| storage::menu_closed(player, w)),
         };
         if let Some((dim, pos, block)) = closed
-            && block == "ae2:crafting_terminal"
+            && api::hosts::base_of(&block) == "ae2:crafting_terminal"
             && autocraft::clears_grid(player)
         {
             storage::clear_grid_on_close(host, dim, pos);
@@ -704,6 +764,7 @@ impl Hooks for Mod {
             wireless::player_tick(host, player);
             submenu::player_tick(host, player);
             access_term::player_tick(host, player);
+            matrix::player_tick(host, player);
             api::menu::dispatch_server_tick(host, player);
             ct_transfer::player_tick(host, player);
             let tick = net::with_net(host.dimension(), |n| n.tick);
@@ -724,6 +785,7 @@ impl Hooks for Mod {
         bus::logged_out(event.player);
         encoder::logged_out(event.player);
         ct_transfer::logged_out(event.player);
+        addons::player_logout(event.player);
     }
 
     fn server_starting(&self, host: &mut dyn ServerHost, _event: &mut ServerStartingEvent) {
@@ -746,11 +808,13 @@ impl Hooks for Mod {
         part_screens::client_forget();
         encoder::client_forget();
         access_term::client_forget();
+        matrix::client_forget();
         wireless::client_forget();
         ct_transfer::client_forget();
         sky_chest::client_forget();
         anchor::client_forget();
         misc_blocks::client_forget();
+        handtools::client_forget();
         addons::client_forget();
     }
 
@@ -758,6 +822,10 @@ impl Hooks for Mod {
     #[subscribe]
     fn on_jei_plugins(&self, host: &mut dyn ClientHost, event: &mut jei::RegisterJeiPluginsEvent) {
         event.register(std::sync::Arc::new(jei_extra::Plugin::new(host)));
+    }
+
+    fn world_save_start(&self, host: &mut dyn ServerHost, _event: &mut WorldSaveStartEvent) {
+        autocraft::save_cpus(host);
     }
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
@@ -779,6 +847,7 @@ impl Hooks for Mod {
         wireless::forget_all();
         submenu::forget_all();
         access_term::forget_all();
+        matrix::forget_all();
         ct_transfer::forget_all();
         handtools::forget_all();
         links::forget_all();
@@ -825,6 +894,7 @@ impl Hooks for Mod {
         craft_screens::client_tick(host);
         ct_transfer::client_tick(host);
         api::menu::dispatch_screen_tick(host);
+        api::player::dispatch_client_tick(host);
         // JEI's search text, for the terminal's "Use JEI", "Sync with JEI search" and "Clear JEI search on open".
         mod_api::if_installed!(host, jei, {
             jei_extra::sync_search();
@@ -1107,7 +1177,7 @@ impl Hooks for Mod {
         cells::ids(host);
         let Some(stack) = event.stack.project() else { return };
         let stack = &stack;
-        for line in autocraft::pattern_tooltip(host, stack) {
+        for line in api::hosts::pattern_item(cells::sid(stack)).is_none().then(|| autocraft::pattern_tooltip(host, stack)).into_iter().flatten() {
             let _ = event.lines.push(Text::literal(line), 0xFFAA_AAAA);
         }
         for line in cells::cell_tooltip(stack) {
@@ -1150,6 +1220,7 @@ impl Hooks for Mod {
             let (dim, pos) = (event.dimension.key().id(), [event.pos.x, event.pos.y, event.pos.z]);
             handtools::block_drops(dim, pos, block, &mut event.drops);
             planes::block_drops(dim, pos, block, event.block_entity_data, &mut event.drops);
+            parts::block_drops(pos, block, event.block_entity_data, &mut event.drops);
         }
         Flow::Continue
     }

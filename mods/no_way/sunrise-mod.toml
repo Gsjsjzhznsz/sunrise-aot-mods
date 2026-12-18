@@ -1,0 +1,49 @@
+id = "no_way"
+name = "No Waypoints/Locator Bar"
+version = "1.4.1"
+description = "A minimalistic mod that disables Waypoints/Locator Bar"
+authors = ["litetex", "apikun"]
+license = "Apache-2.0"
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# Server side stays a mixin (no hook covers waypoint tracking, as the reviewer expected).
+# The original's ServerWaypointManager cancels (trackWaypoint, updateWaypoint, untrackWaypoint,
+# addPlayer, updatePlayer, removePlayer, breakAllConnections, remakeConnections) and its
+# isTransmittingWaypoint/isReceivingWaypoints/isLocatorBarEnabledFor=false: Sunrise folds them all
+# into this one per-tick glue (tools/port_map: ServerWaypointManager.* -> lan_waypoints.rs; moved
+# to sunrise-gameplay by the gameplay-crates refactor, target per
+# docs/modding/migration/gameplay-crates-targets.tsv). Cancelling at HEAD skips the body, so
+# nothing is tracked and no waypoint packet is sent; the locator_bar gamerule has no effect.
+# HEAD+cancellable replaces the old OVERWRITE: same effect for a unit function, and no
+# fingerprint to refresh when the game's body changes.
+[[native.mixin]]
+id = "no-waypoint-tracking"
+target = "sunrise_gameplay::game::server_side::lan_waypoints::crate::game::ServerGame::lan_update_waypoints"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/no_waypoint_tracking.rs"
+
+# The client gate is a HOOK on 814d486, not a mixin (src/lib.rs: Hooks::gui_layer_pre): the
+# original's InGameHudMixin wrapped ClientWaypointManager.hasWaypoints() inside
+# Hud.nextContextualInfoState with `!alwaysHideLocatorBar && original`; here gui_layer_pre
+# (NeoForge's RenderGuiLayerEvent.Pre) cancels the minecraft:contextual_info_bar layer exactly
+# when it would draw the locator bar (ClientViewClientHost::has_waypoints is the same fact the
+# HUD's decision reads). Waypoint packets keep updating the client while hidden, so toggling
+# reveals current data at once, as the original's per-frame gate does.
+#
+# Why not the old shadow-list mixins (9425651) or a decision-site gate: the refactor moved the
+# decision into ClientGame::contextual_bar / ClientGame::has_waypoints
+# (sunrise-client-gameplay/src/game/interface/locator_bar.rs), but the build gives them no
+# replacement slot (E_MIXIN_NOT_REPLACEABLE, confirmed against the build's functions.json) and
+# the API does not expose which bar the HUD shows ("vanilla's Hud.nextContextualInfoState is
+# private"). So the gate hooks the layer instead. One 1:1 delta: hiding the layer leaves the row
+# empty while hidden on a waypoint-tracking server, where the original let the jump/experience
+# bar take its place.

@@ -15,7 +15,7 @@ Jm3, ramidzkh / Applied Energistics) are listed in [`LICENSE`](LICENSE), [`NOTIC
 1 untested). It is still a large mod on a young modding API — expect rough edges, and report what you find in this
 repository's issues.
 
-- **Mod id** `ae2`, **version** 15.4.17 (also owns addon namespaces `merequester`, `extendedae`, `advanced_ae`, `appmek`).
+- **Mod id** `ae2`, **version** 15.4.19 (also owns addon namespaces `merequester`, `extendedae`, `advanced_ae`, `appmek`).
 - **Game build:** pinned to Sunrise Dev 2026-12-02, game commit `814d486a73389a36d02a4e5b1e04e43edd13a439`,
   Minecraft 26.3. The launcher compiles the mod from this source against that build; a newer build needs a repinned
   release.
@@ -34,7 +34,7 @@ in-game verification and review.
 |---|---|---|---|---|
 | **ME Requester** | `merequester` | AlmostReliable (`1.20.1-forge`, LGPL-3.0-only) | **Enabled (Slices 1 & 2)** — ME Requester block, stock check & autocrafting loop, scrollable UI, ME Requester Terminal (part & cable bus, search, remote edits, GuideME pages; `mr2-ingame` 52/0/3) | [README](docs/addons/merequester/README.md) · [PARITY](docs/addons/merequester/PARITY.md) |
 | **ExtendedAE** | `extendedae` | GlodBlock / Sea_Kerman (`1.20.1-forge`, LGPL-3.0) | **Enabled (Slices 1, 2 & 3a)** — 36-slot Extended Pattern Provider & 2-page Extended Interface, 8× Import/Export Buses, Infinity Cells (water & cobblestone), Extended Pattern Access Terminal (209-wide, dual search, world highlight), 4 in-place upgrade items, 9 Specialized Buses (Tag/Mod/Precise Storage & Export, Threshold Export & Level Emitter, Active Formation Plane; `eae3-ingame` 138/138 Slice 3a checks; 30% parity) | [README](docs/addons/extendedae/README.md) · [PARITY](docs/addons/extendedae/PARITY.md) |
-| **AdvancedAE** | `advanced_ae` | pedroksl / Jm3 (`forge/1.20.1`, LGPL-3.0) | **Enabled (Slices 1 & 2)** — Reaction Chamber (9 inputs, 2 fluid tanks, 16 `advanced_ae:reaction` recipes, speed cards, auto-export, inline side-config panel), Quantum Infusion fluid & bucket, 8 quantum materials, 4 Quantum Alloy blocks, 5 inscriber & 9 crafting/stonecutting recipes (`aae2-ingame` 305/2/7 + bucket mask fix; 32% parity) | [README](docs/addons/advanced_ae/README.md) · [PARITY](docs/addons/advanced_ae/PARITY.md) |
+| **AdvancedAE** | `advanced_ae` | pedroksl / Jm3 (`forge/1.20.1`, LGPL-3.0) | **Enabled (Slices 1–3)** — Reaction Chamber (9 inputs, 2 fluid tanks, 16 `advanced_ae:reaction` recipes, speed cards, auto-export, inline side-config panel), Quantum Infusion fluid & bucket, 8 quantum materials, 4 Quantum Alloy blocks, Advanced Pattern Provider (block & part), Advanced Extended Pattern Provider, provider upgrades, Advanced Pattern Encoder with directional processing patterns & Filtered Import (`aae3-ingame` 462/6/4; 39% parity) | [README](docs/addons/advanced_ae/README.md) · [PARITY](docs/addons/advanced_ae/PARITY.md) |
 | **Applied Mekanistics** | `appmek` | ramidzkh / Applied Energistics (`dev/1.20.1`, LGPL-3.0-or-later + CC BY-NC-SA 3.0 assets) | Planned (gated on a public Sunrise Mekanism port) | — |
 
 ## Screenshots

@@ -1,0 +1,12 @@
+{
+  "type": "mysticalagriculture:farmland_till",
+  "group": "mysticalagriculture:farmland_till",
+  "ingredients": [
+    "#minecraft:hoes",
+    "mysticalagradditions:insanium_essence",
+    "minecraft:dirt"
+  ],
+  "result": {
+    "id": "mysticalagradditions:insanium_farmland"
+  }
+}

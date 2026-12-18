@@ -1,0 +1,25 @@
+id = "mysticalagradditions"
+name = "Mystical Agradditions"
+version = "0.3.0-alpha.1"
+description = "Mystical Agradditions on Sunrise (alpha, 73% parity with 9.0.5), an add-on of Mystical Agriculture. Ships the six tier-6 crops (nether star, dragon egg, gaia spirit, awakened draconium, neutronium, nitro crystal) with their seeds, essences and cruxes, insanium farmland (anti-trample, hydration, tint, conversion), the insanium material chain (ingot, nugget, gemstone, three storage blocks, nether star shard, dragon egg chunk), tier-6 seed infusion recipes on Mystical Agriculture's Infusion Altar, six essence coals and coal blocks (2400–76800 ticks, 9× per block), six essence apples with stacking buffs and configurable essenceAppleDuration, creative tab, config file, and Wither withering-soul drops. Recipes requiring imperium/supremium/blank_skull stay cleanly dormant behind neoforge:registered until Mystical Agriculture ships those items; Ender Dragon scales wait on engine living_drops dispatch. A port of AdLf0208's Horizon port of Mystical Agradditions by BlakeBr0."
+authors = ["Sunrise port: nugwa", "Horizon port: AdLf0208", "BlakeBr0"]
+license = "MIT"
+license_url = "https://github.com/Nugwa628/MysticalAgradditions-Sunrise/blob/main/LICENSE"
+homepage = "https://github.com/Nugwa628/MysticalAgradditions-Sunrise"
+issues = "https://github.com/Nugwa628/MysticalAgradditions-Sunrise/issues"
+credits = "Mystical Agradditions was created by BlakeBr0 (github.com/BlakeBr0/MysticalAgradditions, MIT), as an add-on of his Mystical Agriculture (github.com/BlakeBr0/MysticalAgriculture, MIT). This is a Sunrise port of AdLf0208's Horizon port (github.com/AdLf0208/mystical_agradditions, 0.2.1, MIT), a clean-room Rust rewrite; it is not endorsed by BlakeBr0. LICENSE and LICENSE-NOTICE.md give the notices."
+# side = "both": the blocks, models and textures must exist on the client too.
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[dependencies]
+# D4: the add-on keeps its own namespace and needs the parent mod's items by id; src/seam.rs lists them.
+mysticalagriculture = ">=0.3.0-alpha.1"
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-12-02 (814d486), the same build as the Mystical Agriculture port.
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

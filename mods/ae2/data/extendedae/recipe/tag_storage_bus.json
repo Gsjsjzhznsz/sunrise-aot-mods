@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "L": "ae2:logic_processor",
+    "R": "#c:redstone_dusts",
+    "B": "ae2:storage_bus",
+    "K": "minecraft:book"
+  },
+  "pattern": [
+    " L ",
+    "RBR",
+    " K "
+  ],
+  "result": {
+    "id": "extendedae:tag_storage_bus",
+    "count": 1
+  }
+}

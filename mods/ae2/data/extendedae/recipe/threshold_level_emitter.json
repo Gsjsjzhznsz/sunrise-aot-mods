@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "R": "minecraft:redstone_torch",
+    "E": "ae2:level_emitter",
+    "C": "ae2:calculation_processor"
+  },
+  "pattern": [
+    "RER",
+    " C "
+  ],
+  "result": {
+    "id": "extendedae:threshold_level_emitter",
+    "count": 1
+  }
+}

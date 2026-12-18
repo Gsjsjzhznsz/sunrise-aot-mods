@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:smelting",
+  "ingredient": "#c:ores/soulium",
+  "result": {
+    "id": "mysticalagriculture:soulium_dust"
+  },
+  "experience": 0.1,
+  "cookingtime": 200
+}

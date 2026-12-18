@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "#ae2:smart_cable",
+    "I": "ae2:quartz_glass",
+    "G": "ae2:logic_processor"
+  },
+  "pattern": [
+    "BIB",
+    "IGI",
+    "BIB"
+  ],
+  "result": {
+    "id": "extendedae:assembler_matrix_glass",
+    "count": 2
+  }
+}

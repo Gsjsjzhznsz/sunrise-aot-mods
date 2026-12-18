@@ -126,6 +126,7 @@ pub(crate) fn register_device_blocks(r: &mut dyn Registrar, kind: &str, blocks: 
             r.block_entity_capability_before_game(&FLUIDS, &ty, capdefer::items(crate::parts::p2p_present, crate::parts::p2p_fluids));
             r.block_entity_capability_before_game(&ENERGY, &ty, capdefer::energy(crate::parts::p2p_present, crate::parts::p2p_energy));
         }
+        _ if blocks.iter().any(|b| crate::api::hosts::matrix_role(b).is_some()) => r.block_entity_capability_before_game(&ITEMS, &ty, capdefer::items(capdefer::always, crate::matrix::items)),
         _ => {}
     }
 }
@@ -190,6 +191,9 @@ pub(crate) fn swap_block(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, t
         return false;
     }
     let Some(be) = host.block_entity(level, pos) else { return false };
+    // The old slot numbers in `Items` would put every stack back where it was, beside its remapped copy below.
+    let mut data = data;
+    data.remove(&JavaString::from("Items"));
     let _ = be.replace_data(host, data);
     let dst_slots = match be.item_slot(&*host, u32::MAX) {
         Err(BlockEntityItemError::SlotOutOfBounds { slots, .. }) => slots as usize,
@@ -405,7 +409,9 @@ impl MenuPart for Menus {
         match block.as_str() {
             "ae2:pattern_encoding_terminal" => Some(crate::transfer::encoder(host, at, event.recipe, event.dry_run)),
             // enc: AE2's "+" on the crafting terminal (`ct_transfer`).
-            "ae2:crafting_terminal" => Some(crate::ct_transfer::transfer(host, event.player, at, event.recipe, event.dry_run)),
+            b if crate::api::hosts::base_of(crate::api::hosts::base_menu(b)) == "ae2:crafting_terminal" => {
+                Some(crate::ct_transfer::transfer(host, event.player, at, event.recipe, event.dry_run))
+            }
             _ => None,
         }
     }
@@ -413,7 +419,7 @@ impl MenuPart for Menus {
 
 /// The blocks whose use opens their screen (each Java block's onActivated or use opening its menu).
 pub(crate) fn has_screen(block: &str) -> bool {
-    MENU_BLOCKS.contains(&block)
+    MENU_BLOCKS.contains(&crate::api::hosts::base_of(block))
         || crate::parts::has_screen(block)
         || crate::autocraft::has_screen(block)
         || crate::generators::has_screen(block)
@@ -422,13 +428,17 @@ pub(crate) fn has_screen(block: &str) -> bool {
         || crate::wireless::has_screen(block)
         || crate::qnb::has_screen(block)
         || crate::anchor::has_screen(block)
+        || crate::api::hosts::matrix_role(block).is_some()
         // SpatialIOPortBlock.onActivated (SpatialIOPortMenu).
         || block == "ae2:spatial_io_port"
 }
 
-/// A crafting block that is part of a formed CPU (its `structure` state).
-fn formed(host: &dyn Host, level: LevelRef, pos: Pos) -> bool {
-    level.block_property(host, pos, "structure") == Some("true")
+/// The state a multiblock member says it is formed with: a crafting CPU's or an assembler matrix's.
+fn formed_property(block: &str) -> Option<&'static str> {
+    if crate::net::is_crafting(block) {
+        return Some("structure");
+    }
+    crate::api::hosts::matrix_role(block).map(|_| "formed")
 }
 
 /// The answer the server's use of an AE2 block gives (`use_block`, the tunnels' `p2p_use`, and the uses claimed in
@@ -461,7 +471,7 @@ fn predict_claims(host: &dyn Host, click: &BlockClick<'_>) -> bool {
         // CrankBlock.onActivated: always turns.
         crate::misc_blocks::CRANK => true,
         b if crate::api::hosts::part_use(b).is_some() => !sneak,
-        b if has_screen(b) => !sneak && (!crate::net::is_crafting(b) || formed(host, level, pos)),
+        b if has_screen(b) => !sneak && formed_property(b).is_none_or(|p| level.block_property(host, pos, p) == Some("true")),
         _ => false,
     }
 }
@@ -496,9 +506,8 @@ fn use_block(host: &mut dyn ServerHost, click: &BlockClick<'_>) -> Option<Intera
     if !has_screen(&block) {
         return None;
     }
-    // A crafting block opens its CPU's status only when formed and on a powered network
-    // (AbstractCraftingUnitBlock.use: isFormed and isActive).
-    if crate::net::is_crafting(&block) && !(formed(&*host, level, pos) && crate::net::device_state(host.dimension(), pos).1) {
+    // A multiblock member opens only when formed and on a powered network (isFormed and isActive).
+    if formed_property(&block).is_some_and(|p| level.block_property(&*host, pos, p) != Some("true") || !crate::net::device_state(host.dimension(), pos).1) {
         return None;
     }
     crate::cells::ids(&*host);
@@ -716,7 +725,7 @@ pub(crate) fn run_device(host: &mut dyn ServerHost, pos: Pos, block: &str, field
         if crate::net::is_crafting(block) {
             { let _s = crate::perf::sub("autocraft::crafting_tick"); crate::autocraft::crafting_tick(host, pos, block, fields); }
         }
-        if block == "ae2:molecular_assembler" {
+        if crate::api::hosts::base_of(block) == "ae2:molecular_assembler" {
             { let _s = crate::perf::sub("autocraft::assembler_tick"); crate::autocraft::assembler_tick(host, pos, fields); }
         }
         if block == "ae2:charger" {
@@ -806,7 +815,26 @@ fn drive_submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
         _ => {}
     }
     draw.rotate_about([0.0, 0.0, 1.0], -90.0 * spin, c);
-    for (slot, look) in cells.iter().enumerate().take(10) {
+    drive_cells(draw, cells, crate::api::hosts::drive_slots(event.block) as usize);
+    draw.pop();
+}
+
+/// Cells 0..10 on the drive's front; a larger drive's cells 10.. on its back, the same two columns of five seen from there.
+fn drive_cells(draw: &mut dyn BlockEntityDrawContext, cells: &[Tag], slots: usize) {
+    const FACE: usize = 10;
+    let cells = &cells[..cells.len().min(slots)];
+    drive_face(draw, cells.iter().take(FACE));
+    if cells.len() > FACE {
+        draw.push();
+        draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.5, 0.5, 0.5]);
+        drive_face(draw, cells.iter().skip(FACE));
+        draw.pop();
+    }
+}
+
+/// One face's cells (at most ten), each in a hole with its status light.
+fn drive_face<'a>(draw: &mut dyn BlockEntityDrawContext, cells: impl Iterator<Item = &'a Tag>) {
+    for (slot, look) in cells.enumerate().take(10) {
         let Tag::String(look) = look else { continue };
         let look = look.to_string_lossy();
         let Some((sprite, state)) = crate::cells::look_sprite(&look) else { continue };
@@ -828,7 +856,6 @@ fn drive_submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) {
             draw.cube([lx, y1 - 1.5, -0.3], [lx + 1.0, y1 - 0.5, -0.2], [None, None, face([5.0, 2.0, 6.0, 3.0]), None, None, None], 0xFF00_0000 | light);
         }
     }
-    draw.pop();
 }
 
 /// A ticking entity's saved compound, item slots and menu data, read from its view.
@@ -1029,7 +1056,7 @@ impl BlockEntityPart for Device {
         if crate::effects::submit(host, event) {
             return;
         }
-        if event.block == "ae2:drive" {
+        if crate::api::hosts::base_of(event.block) == "ae2:drive" {
             drive_submit(host, event);
         }
         // [tools] Paint splotches.
@@ -1061,9 +1088,16 @@ impl BlockEntityPart for Device {
     }
 
     /// DriveBlockEntity's CellValidInventoryFilter: hoppers, pipes and shift-clicks put only storage cells into a
-    /// drive's slots.
+    /// drive's slots. An advanced provider's return slots (block or part) follow its Filtered Import.
     fn can_place_item(&self, event: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
-        (event.entity.id() == "ae2:drive").then(|| crate::cells::is_cell_item(crate::cells::sid(event.stack)))
+        match event.entity.id() {
+            id if crate::api::hosts::base_of(id) == "ae2:drive" => Some(crate::cells::is_cell_item(crate::cells::sid(event.stack))),
+            id if crate::bus::is_cell_block(id) => crate::bus::return_admits(event.entity, event.slot, event.stack),
+            _ => {
+                let block = crate::api::hosts::advanced_block(event.state.block())?;
+                crate::autocraft::return_admits(block, &event.entity.nbt, &event.entity.items, event.slot, event.stack)
+            }
+        }
     }
 
     fn menu_quick_move(&self, event: &mut MenuQuickMoveEvent<'_>) -> Flow {
@@ -1151,15 +1185,18 @@ fn block_quick_move(host: &mut dyn ServerHost, pos: Pos, container_slots: usize,
     }
     // An empty slot: nothing to move.
     let Some(stack) = source.clone() else { return Flow::Continue };
+    let block = here(&*host).map(|l| crate::net::block_id(&*host, l, pos)).unwrap_or_default();
+    if slot >= container_slots && crate::api::hosts::matrix_role(&block).is_some() {
+        return if crate::matrix::quick_move(host, pos, source) { Flow::Cancel } else { Flow::Continue };
+    }
     if crate::storage::quick_move(host, pos, slot, container_slots, entity, source) {
         return Flow::Cancel;
     }
     // A drive's or an ME chest's cell slots, from the inventory (AEBaseMenu.quickMoveStack: the stack goes to the
     // first slot that takes it), when this hook is asked (a LAN guest's click on main), one cell per slot.
     if slot >= container_slots && crate::cells::is_cell_item(crate::cells::sid(&stack)) {
-        let block = here(&*host).map(|l| crate::net::block_id(&*host, l, pos)).unwrap_or_default();
-        let cell_slots = match block.as_str() {
-            "ae2:drive" => 10,
+        let cell_slots = match crate::api::hosts::base_of(&block) {
+            "ae2:drive" => crate::api::hosts::drive_slots(&block) as usize,
             "ae2:chest" if !entity.items.is_empty() => 1,
             _ => 0,
         };
@@ -1271,7 +1308,8 @@ fn screen_click(host: &dyn ClientHost, opened: &str, data: &[i32], at: [f32; 2],
 /// it shows its terminal.
 fn hidden_slot(menu: &str, slot: usize, player: Option<u128>) -> bool {
     match (menu, slot) {
-        ("ae2:level_emitter" | "ae2:energy_level_emitter", 0) | ("ae2:crafting_terminal", 10) => true,
+        ("ae2:level_emitter" | "ae2:energy_level_emitter", 0) => true,
+        (m, 10) if crate::api::hosts::base_menu(m) == "ae2:crafting_terminal" => true,
         ("ae2:chest", 0) if crate::screens::on_server_thread() => player.is_some_and(crate::storage::chest_term_open),
         ("ae2:chest", 0) => crate::screens::chest_term_open(),
         _ => false,
@@ -1359,6 +1397,19 @@ mod tests {
     }
 
     #[test]
+    fn block_host_variants_open_a_screen() {
+        use crate::api::hosts::{HostKind, HostSpec, record_host};
+        for (id, kind) in [
+            ("test_screen:ex_drive", HostKind::Drive { slots: 20 }),
+            ("test_screen:ex_io_port", HostKind::IoPort { card_slots: 5, budget: [1; 6] }),
+            ("test_screen:ex_assembler", HostKind::MolecularAssembler { threads: 8, speed: 2 }),
+        ] {
+            let _ = record_host(HostSpec::new(id, kind).with_menu(id));
+            assert!(has_screen(id), "{id} opens a screen");
+        }
+    }
+
+    #[test]
     fn swap_block_remaps_tail_slots_for_extended_hosts() {
         use super::remap_slot;
         use crate::api::hosts::{HostKind, HostSpec, record_host};
@@ -1374,5 +1425,66 @@ mod tests {
         assert_eq!(remap_slot("ae2:pattern_provider", "test_swap:ex_provider", 3), Some(3));
         assert_eq!(remap_slot("ae2:pattern_provider", "test_swap:ex_provider", 9), Some(36));
         assert_eq!(remap_slot("ae2:pattern_provider", "test_swap:ex_provider", 17), Some(44));
+    }
+}
+
+#[cfg(test)]
+mod drive_render_tests {
+    use super::{drive_cells, java};
+    use mod_api::*;
+
+    #[derive(Default)]
+    struct Rec(Vec<String>);
+
+    impl BlockEntityDrawContext for Rec {
+        fn push(&mut self) {
+            self.0.push("push".into());
+        }
+        fn pop(&mut self) {
+            self.0.push("pop".into());
+        }
+        fn rotate_about(&mut self, axis: [f32; 3], degrees: f32, pivot: [f32; 3]) {
+            self.0.push(format!("rotate {axis:?} {degrees} {pivot:?}"));
+        }
+        fn cube(&mut self, from: [f32; 3], to: [f32; 3], _faces: [Option<CubeFace<'_>>; 6], _tint: u32) -> bool {
+            self.0.push(format!("cube {from:?} {to:?}"));
+            true
+        }
+    }
+
+    fn looks(n: usize) -> Vec<Tag> {
+        (0..n).map(|_| Tag::String(java("1k_item_cell:0"))).collect()
+    }
+
+    fn drawn(n: usize, slots: usize) -> Vec<String> {
+        let mut rec = Rec::default();
+        drive_cells(&mut rec, &looks(n), slots);
+        rec.0
+    }
+
+    #[test]
+    fn a_ten_slot_drive_draws_its_front_only() {
+        let ops = drawn(10, 10);
+        assert_eq!(ops.len(), 10);
+        assert!(ops.iter().all(|o| o.starts_with("cube")));
+        // A longer cells list than the drive's slots never reaches a back face.
+        assert_eq!(drawn(20, 10), ops);
+    }
+
+    #[test]
+    fn a_twenty_slot_drive_draws_cells_ten_to_nineteen_on_the_back_turned_half_about_y() {
+        let ops = drawn(20, 20);
+        let front = drawn(10, 10);
+        assert_eq!(ops.len(), 10 + 3 + 10);
+        assert_eq!(ops[..10], front[..]);
+        assert_eq!(ops[10], "push");
+        assert_eq!(ops[11], "rotate [0.0, 1.0, 0.0] 180 [0.5, 0.5, 0.5]");
+        assert_eq!(ops[12..22], front[..]);
+        assert_eq!(ops[22], "pop");
+    }
+
+    #[test]
+    fn a_half_full_twenty_slot_cells_list_draws_no_back_face() {
+        assert_eq!(drawn(10, 20), drawn(10, 10));
     }
 }

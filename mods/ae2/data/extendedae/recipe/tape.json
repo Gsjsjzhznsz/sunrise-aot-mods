@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "#c:iron_ingots",
+    "P": "minecraft:paper",
+    "G": "minecraft:slime_ball",
+    "F": "#c:fluix_dusts"
+  },
+  "pattern": [
+    "FG ",
+    "PIP",
+    " GF"
+  ],
+  "result": {
+    "id": "extendedae:me_packing_tape",
+    "count": 1
+  }
+}

@@ -179,24 +179,12 @@ mod tests {
         assert_eq!(dye.output["id"], "botania:mana_powder");
     }
 
-    const DEFERRED: [&str; 17] = [
-        "agricarnation_chibi",
-        "bellethorn_chibi",
+    const DEFERRED: [&str; 5] = [
         "blaze_quartz_deconstruct",
-        "bubbell_chibi",
-        "clayconia_chibi",
         "dark_quartz_deconstruct",
-        "elf_quartz_deconstruct",
-        "hopperhock_chibi",
-        "hydroangeas_motif",
-        "jiyuulia_chibi",
         "lavender_quartz_deconstruct",
-        "marimorphosis_chibi",
-        "rannuncarpus_chibi",
         "red_quartz_deconstruct",
-        "solegnolia_chibi",
         "sunny_quartz_deconstruct",
-        "tangleberrie_chibi",
     ];
 
     /// What `tools/import_assets.py` generates from the manifests, written to a temporary directory.
@@ -307,8 +295,8 @@ mod tests {
         assert_eq!(
             by_catalyst,
             BTreeMap::from([
-                (None, 11),
-                (Some("botania:alchemy_catalyst".to_owned()), 86),
+                (None, 13),
+                (Some("botania:alchemy_catalyst".to_owned()), 98),
                 (Some("botania:conjuration_catalyst".to_owned()), 19),
             ])
         );

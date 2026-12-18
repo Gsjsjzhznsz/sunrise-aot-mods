@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "N": "minecraft:nether_star",
+    "W": "extendedae:wireless_tool"
+  },
+  "pattern": [
+    " N ",
+    "NWN",
+    " N "
+  ],
+  "result": {
+    "id": "extendedae:wireless_advanced_tool",
+    "count": 1
+  }
+}

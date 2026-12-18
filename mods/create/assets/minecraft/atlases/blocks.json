@@ -1,0 +1,548 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_0"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_1"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_2"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_3"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_4"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_5"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_6"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_7"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_8"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_9"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_10"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_11"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_12"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_13"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_14"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_15"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_16"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_17"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_18"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_19"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_20"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_21"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:particle/steam_jet_22"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/checkerboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/thin_checkerboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/highlighted_checkerboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/glue"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:gui/icons"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/milk_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:item/package/cardboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:item/linked_controller"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:item/linked_controller_powered"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/andesite_casing_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/andesite_encased_cogwheel_side_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/brass_casing_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/brass_encased_cogwheel_side_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper/copper_shingles_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper/copper_tiles_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper/exposed_copper_shingles_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper/exposed_copper_tiles_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper/oxidized_copper_shingles_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper/oxidized_copper_tiles_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper/weathered_copper_shingles_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper/weathered_copper_tiles_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/copper_casing_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/creative_casing_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/creative_fluid_tank_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/fluid_tank_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/fluid_tank_inner_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/fluid_tank_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/girder_pole_side_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/linear_chassis_end_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/linear_chassis_end_sticky_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/linear_chassis_side_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/acacia_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/bamboo_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/birch_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/cherry_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/crimson_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/dark_oak_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/framed_glass_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/horizontal_framed_glass_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/industrial_iron_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/jungle_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/mangrove_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/oak_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/ornate_iron_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/spruce_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/andesite_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/asurine_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/calcite_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/crimsite_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/deepslate_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/diorite_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/dripstone_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/granite_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/limestone_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/ochrum_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/scorchia_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/scoria_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/tuff_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/cap/veridium_cut_cap_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/andesite_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/asurine_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/calcite_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/crimsite_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/deepslate_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/diorite_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/dripstone_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/granite_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/limestone_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/ochrum_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/scorchia_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/scoria_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/tuff_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/layered/veridium_cut_layered_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/andesite_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/asurine_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/calcite_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/crimsite_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/deepslate_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/diorite_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/dripstone_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/granite_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/limestone_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/ochrum_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/scorchia_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/scoria_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/tuff_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/stone_types/pillar/veridium_cut_pillar_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/vertical_framed_glass_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/warped_window_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/weathered_iron_window_1_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/weathered_iron_window_2_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/weathered_iron_window_3_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/palettes/weathered_iron_window_4_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/railway_casing_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/railway_casing_side_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/refined_radiance_casing_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/scaffold/andesite_scaffold_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/scaffold/andesite_scaffold_inside_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/scaffold/brass_scaffold_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/scaffold/brass_scaffold_inside_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/scaffold/copper_scaffold_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/scaffold/copper_scaffold_inside_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/secondary_linear_chassis_side_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/shadow_steel_casing_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/tunnel/brass_tunnel_top_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/vault/vault_bottom_large"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/vault/vault_bottom_medium"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/vault/vault_front_large"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/vault/vault_front_medium"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/vault/vault_side_large"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/vault/vault_side_medium"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/vault/vault_top_large"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/vault/vault_top_medium"
+    }
+  ]
+}

@@ -142,7 +142,7 @@ fn placer_look(source: &PlacementSource) -> (f32, f32) {
 /// `state_for_placement` of AE2's devices: the orientation strategies' states. None leaves the block's own placement.
 pub(crate) fn placement_state(level: &dyn LevelHost, event: &StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
     let block = level.state_block(event.state)?.to_string();
-    let name = block.strip_prefix("ae2:")?.to_owned();
+    let name = crate::api::hosts::base_of(&block).strip_prefix("ae2:")?.to_owned();
     let (yaw, pitch) = placer_look(&event.context.source);
     let state = event.state;
     if has_spin(&name) {
@@ -268,9 +268,9 @@ pub(crate) fn card_slots(block: &str) -> Option<(usize, usize)> {
         Some(_) => return None,
         None => {}
     }
-    match block {
+    match crate::api::hosts::base_of(block) {
         "ae2:inscriber" => Some((4, 4)),
-        "ae2:io_port" => Some((12, 3)),
+        "ae2:io_port" => Some((12, crate::api::hosts::io_port_spec(block).0)),
         "ae2:vibration_chamber" => Some((crate::generators::VIB_CARDS.start, crate::generators::VIB_CARDS.len())),
         "ae2:molecular_assembler" => Some((1, 5)),
         _ => None,
@@ -282,9 +282,12 @@ pub(crate) fn card_max(block: &str, card: &str) -> usize {
     if crate::parts::kind(block).is_some() {
         return crate::parts::card_limit(block, card);
     }
-    match (block, card) {
+    if let Some(n) = crate::api::hosts::extra_card_limit(block, card) {
+        return n;
+    }
+    match (crate::api::hosts::base_of(block), card) {
         ("ae2:inscriber", "ae2:speed_card") => 4,
-        ("ae2:io_port", "ae2:speed_card") => 3,
+        ("ae2:io_port", "ae2:speed_card") => crate::api::hosts::io_port_spec(block).0,
         ("ae2:io_port", "ae2:redstone_card") => 1,
         ("ae2:vibration_chamber", "ae2:energy_card" | "ae2:speed_card") => 3,
         ("ae2:molecular_assembler", "ae2:speed_card") => 5,

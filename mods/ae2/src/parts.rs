@@ -51,6 +51,11 @@ pub(crate) const BTN_PLACE: i32 = 20;
 pub(crate) const BACK: i32 = 1 << 8;
 /// A ghost cell: `GHOST | cell << 3 | action` (0 left, 1 right, 2 wheel up, 3 wheel down).
 pub(crate) const GHOST: i32 = 1 << 20;
+/// A stored cell of an interface with a stack multiplier: `STORAGE_CELL | cell << 3 | flags` (bit 0 right-click, bit 1
+/// shift). Acted on by `iface_fluids::menu_button`, which holds the player's cursor.
+pub(crate) const STORAGE_CELL: i32 = 1 << 18;
+/// The bits of a `STORAGE_CELL` button that name its cell and click.
+pub(crate) const STORAGE_MASK: i32 = STORAGE_CELL - 1;
 
 /// The redstone card's modes (RedstoneMode): ignore, active with signal, without, once per pulse.
 pub(crate) const REDSTONE_MODES: [&str; 3] = ["Active with signal", "Active without signal", "Active once per pulse"];
@@ -171,6 +176,10 @@ fn slot_rules_id(menu: &str, slot: usize, id: &str, may_place: &mut bool, max_st
         _ => return,
     };
     let block = host.unwrap_or(base);
+    if menu == "ae2:interface" && is_oversize(block) && slot < crate::api::hosts::interface_slots(block) {
+        *may_place = false;
+        return;
+    }
     if menu == "ae2:cell_workbench" && slot == 0 {
         // [tools] Portable cells, the matter cannon and the colour applicator too (ICellWorkbenchItem).
         *may_place = is_cell_item(id) || id == "ae2:view_cell" || crate::tool_cells::workbench_takes(id);
@@ -367,6 +376,7 @@ fn with_state<R>(f: impl FnOnce(&mut PartState) -> R) -> R {
 pub(crate) fn forget_all() {
     *BUS_CACHES.lock().unwrap_or_else(|e| e.into_inner()) = None; // fixA
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *SHADOWS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 pub(crate) fn note_max_stack(host: &dyn Host, key: &AeKey) {
@@ -451,8 +461,12 @@ pub(crate) fn tick(host: &mut dyn ServerHost, pos: Pos, block: &str, fields: &mu
             fields.data[1] = if cards(block, fields, "ae2:fuzzy_card") > 0 { nbt_i64(&fields.nbt, "fuzzy") as i32 } else { -1 };
             let now = net_tick(dim);
             if active && now % 5 == 0 {
-                interface_stock(host, pos, block, fields);
-                crate::iface_fluids::tick(host, pos, block, fields);
+                if multiplier(block) > 1 {
+                    oversize_stock(host, pos, block, fields);
+                } else {
+                    interface_stock(host, pos, block, fields);
+                    crate::iface_fluids::tick(host, pos, block, fields);
+                }
             }
             // `ticks`: asleep until its next stocking tick (TickRates.Interface's fastest, as it ran before).
             crate::ticks::request(if active { now + 5 - now % 5 } else { now + crate::ticks::IDLE });
@@ -552,7 +566,7 @@ fn io_bus(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str, pos: Po
     let face = dir_of(neg(f));
     // AE2's own blocks are no containers to a bus, but the interface (and a tunnel, and its machines).
     let tb = crate::net::block_id(&*host, level, target);
-    if tb.starts_with("ae2:") && kind(&tb) != Some(Kind::Interface) && !is_p2p(&tb) && !crate::autocraft::is_provider(&tb) && crate::net::is_device(&tb) && !matches!(tb.as_str(), "ae2:inscriber" | "ae2:charger" | "ae2:molecular_assembler") {
+    if tb.starts_with("ae2:") && kind(&tb) != Some(Kind::Interface) && !is_p2p(&tb) && !crate::autocraft::is_provider(&tb) && crate::net::is_device(&tb) && !matches!(crate::api::hosts::base_of(&tb), "ae2:inscriber" | "ae2:charger" | "ae2:molecular_assembler") {
         return;
     }
     let filter = bus_filter(&*host, block, fields);
@@ -1404,9 +1418,402 @@ pub(crate) fn interface_items(host: &mut dyn ServerHost, at: BlockSide) -> Optio
 /// An interface's exposed slots over `inner` (its own block's, or its side's run of a cable bus's).
 pub(crate) fn interface_over(host: &mut dyn ServerHost, level: LevelRef, pos: Pos, inner: Box<dyn ResourceHandler<ItemResource>>) -> Option<Box<dyn ResourceHandler<ItemResource>>> {
     let nbt = crate::bus::nbt_at(&*host, level, pos)?;
-    let slots = crate::api::hosts::interface_slots(&crate::net::block_id(&*host, level, pos));
+    let block = crate::net::block_id(&*host, level, pos);
+    if is_oversize(&block) {
+        return Some(Box::new(OversizeStock::<ItemResource>::new(&*host, level, pos, &block, &nbt)));
+    }
+    let slots = crate::api::hosts::interface_slots(&block);
     let config = ghosts(&nbt, slots).into_iter().map(|c| c.and_then(|(k, _)| item_resource(&*host, &k))).collect();
     Some(Box::new(InterfaceItems { inner, config }))
+}
+
+// ---- Oversize interfaces (`HostSpec::with_stack_multiplier` above 1)
+
+/// An interface block's stack multiplier: 1 for AE2's, whose stock stays in the game's container and mod tanks.
+pub(crate) fn multiplier(block: &str) -> u32 {
+    crate::api::hosts::stack_multiplier(block)
+}
+
+/// Whether `block` is an interface keeping its stock in generic NBT stacks (`nbt["oversize"]`).
+pub(crate) fn is_oversize(block: &str) -> bool {
+    kind(block) == Some(Kind::Interface) && multiplier(block) > 1
+}
+
+/// The saved stock: per slot `{key, amount}`, items and fluids alike (GenericStackInv).
+const OVERSIZE: &str = "oversize";
+/// An item slot's limit before its item's own is known.
+const ITEM_BASE: i64 = 64;
+
+/// What one oversize slot holds: its key and amount.
+pub(crate) type Stock = Option<(AeKey, i64)>;
+
+/// A slot's capacity of `key` at `mult`: an item's stack limit (`item_max`) or four buckets, times `mult`, saturating.
+pub(crate) fn slot_cap(key: &AeKey, item_max: i64, mult: u32) -> i64 {
+    let base = if key.key_type() == KeyType::Fluids { crate::iface_fluids::TANK_MB } else { item_max.max(1) };
+    base.saturating_mul(i64::from(mult.max(1)))
+}
+
+fn cap_of(host: &dyn Host, key: &AeKey, mult: u32) -> i64 {
+    note_max_stack(host, key);
+    slot_cap(key, max_stack_of(key), mult)
+}
+
+/// The most a config cell of interface `block` may ask of `key` (what its slot holds).
+pub(crate) fn stock_limit(host: &dyn Host, block: &str, key: &AeKey) -> i64 {
+    cap_of(host, key, multiplier(block))
+}
+
+pub(crate) fn read_stock(nbt: &Compound, n: usize) -> Vec<Stock> {
+    let mut out = vec![None; n];
+    if let Some(Tag::List(list)) = nbt.get(&java(OVERSIZE)) {
+        for (slot, t) in out.iter_mut().zip(list) {
+            let Tag::Compound(c) = t else { continue };
+            let key = match c.get(&java("key")) {
+                Some(Tag::String(k)) => key_from_string(&k.to_string_lossy()),
+                _ => None,
+            };
+            let amount = match c.get(&java("amount")) {
+                Some(Tag::Long(a)) => *a,
+                Some(Tag::Int(a)) => i64::from(*a),
+                _ => 0,
+            };
+            *slot = key.filter(|_| amount > 0).map(|k| (k, amount));
+        }
+    }
+    out
+}
+
+/// Writes the stock back; an empty stock leaves no tag.
+pub(crate) fn write_stock(nbt: &mut Compound, cells: &[Stock]) {
+    if cells.iter().all(Option::is_none) {
+        nbt.remove(&java(OVERSIZE));
+        return;
+    }
+    let list = cells
+        .iter()
+        .map(|cell| {
+            let mut c = Compound::new();
+            if let Some((key, amount)) = cell {
+                c.insert(java("key"), Tag::String(java(&key_to_string(key))));
+                c.insert(java("amount"), Tag::Long(*amount));
+            }
+            Tag::Compound(c)
+        })
+        .collect();
+    nbt.insert(java(OVERSIZE), Tag::List(list));
+}
+
+/// The stock lines of an interface's screen stream (`parts::stream`): `o <cell> <amount> <key>`.
+pub(crate) fn stock_lines(nbt: &Compound, n: usize) -> String {
+    let mut out = String::new();
+    for (i, cell) in read_stock(nbt, n).iter().enumerate() {
+        if let Some((key, amount)) = cell {
+            out.push_str(&format!("o {i} {amount} {}\n", key_to_string(key)));
+        }
+    }
+    out
+}
+
+/// What a slot should give back to the network, and what it should take from it, to hold what its config cell asks
+/// (at most `cap`): all of a key it isn't set to, what is over the amount.
+pub(crate) fn settle(held: &Stock, want: &Stock, cap: i64) -> (i64, i64) {
+    let target = want.as_ref().map_or(0, |(_, a)| (*a).clamp(0, cap.max(0)));
+    match (held, want) {
+        (Some((h, n)), Some((w, _))) if h == w => ((n - target).max(0), (target - n).max(0)),
+        (Some((_, n)), _) => (*n, 0),
+        (None, Some(_)) => (0, target),
+        (None, None) => (0, 0),
+    }
+}
+
+/// How much of `amount` of `key` a slot holding `held` takes, up to `cap`: none while it holds another key.
+pub(crate) fn takes(held: &Stock, key: &AeKey, amount: u32, cap: i64) -> i64 {
+    let have = match held {
+        Some((k, n)) if k == key => *n,
+        Some(_) => return 0,
+        None => 0,
+    };
+    (cap - have).clamp(0, i64::from(amount))
+}
+
+/// How much of `amount` of `key` a slot holding `held` gives: none of another key.
+pub(crate) fn gives(held: &Stock, key: &AeKey, amount: u32) -> i64 {
+    match held {
+        Some((k, n)) if k == key => (*n).clamp(0, i64::from(amount)),
+        _ => 0,
+    }
+}
+
+/// An oversize interface broken: its stock drops beside the block's own item, whole stacks of at most their limit.
+pub(crate) fn block_drops(pos: Pos, block: &str, data: Option<&Compound>, drops: &mut PreparedBlockDrops<'_>) {
+    let Some(nbt) = data.filter(|_| is_oversize(block)) else { return };
+    let at = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 0.5, f64::from(pos[2]) + 0.5];
+    let max_of = |key: &AeKey| u32::try_from(max_stack_of(key)).unwrap_or(u32::MAX);
+    for (key, count) in oversize_drops(nbt, crate::api::hosts::interface_slots(block), &max_of) {
+        let Some(stack) = known_stack_of(&key, count) else { continue };
+        if drops.push(ItemDrop::new(stack, at, [0.0; 3], 10)).is_err() {
+            crate::util::debug(&format!("parts: oversize drop of {} not kept", key.id()));
+        }
+    }
+}
+
+/// A broken oversize interface's items as whole stacks of at most `max_of(key)` (fluids drop nothing, as AE2's).
+pub(crate) fn oversize_drops(nbt: &Compound, n: usize, max_of: &dyn Fn(&AeKey) -> u32) -> Vec<(AeKey, u32)> {
+    let mut out = Vec::new();
+    for (key, amount) in read_stock(nbt, n).into_iter().flatten() {
+        if key.key_type() != KeyType::Items {
+            continue;
+        }
+        let per = i64::from(max_of(&key).max(1));
+        let mut left = amount;
+        while left > 0 {
+            let take = left.min(per);
+            out.push((key.clone(), take as u32));
+            left -= take;
+        }
+    }
+    out
+}
+
+/// InterfaceLogic.updateStorage with a stack multiplier: each configured slot stocked to its amount (at most its
+/// capacity) from the network, what is over it or not wanted back; with a Crafting Card what the network lacks is asked
+/// for. A stack in the game's container slots, where nothing may be placed, goes back too.
+fn oversize_stock(host: &mut dyn ServerHost, pos: Pos, block: &str, fields: &mut Fields) {
+    let slots = crate::api::hosts::interface_slots(block);
+    let mult = multiplier(block);
+    if fields.items.len() < slots + 1 {
+        fields.items.resize(slots + 1, None);
+    }
+    let scope = Scope::Grid(pos);
+    let crafting = cards(block, fields, "ae2:crafting_card") > 0;
+    for i in 0..slots {
+        let Some(stack) = fields.items[i].clone() else { continue };
+        let key = key_of(&*host, &stack);
+        let stored = storage::insert(host, scope, None, &key, i64::from(stack.count())).clamp(0, i64::from(stack.count()));
+        fields.items[i] = with_count(&stack, stack.count() - stored as u32);
+    }
+    let config = ghosts(&fields.nbt, slots);
+    let mut stock = read_stock(&fields.nbt, slots);
+    let before = stock.clone();
+    for i in 0..slots {
+        let want = config[i].clone().filter(|(k, _)| matches!(k.key_type(), KeyType::Items | KeyType::Fluids));
+        let cap = want.as_ref().map_or(0, |(k, _)| cap_of(&*host, k, mult));
+        let (back, _) = settle(&stock[i], &want, cap);
+        if back > 0
+            && let Some((key, n)) = stock[i].clone()
+        {
+            let stored = storage::insert(host, scope, None, &key, back).clamp(0, back);
+            stock[i] = (n > stored).then(|| (key, n - stored));
+        }
+        let (_, need) = settle(&stock[i], &want, cap);
+        let Some((key, _)) = want else { continue };
+        if need <= 0 {
+            continue;
+        }
+        let got = storage::extract(host, scope, None, &key, need).clamp(0, need);
+        if got > 0 {
+            let have = stock[i].as_ref().map_or(0, |(_, n)| *n);
+            stock[i] = Some((key.clone(), have.saturating_add(got)));
+        }
+        // InterfaceLogic.handleCrafting: with a Crafting Card, what the network didn't have is asked for.
+        if crafting && got < need {
+            crate::craft_cards::want(host.dimension(), pos, &key, need - got, crate::craft_cards::Who::Interface);
+        }
+    }
+    if stock != before {
+        write_stock(&mut fields.nbt, &stock);
+    }
+}
+
+/// The stock a transaction has changed and not yet committed (none outside one).
+#[derive(Default)]
+struct Pending(Mutex<Option<Vec<Stock>>>);
+
+impl Pending {
+    fn cells(&self) -> std::sync::MutexGuard<'_, Option<Vec<Stock>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn snapshot(&self) -> Option<Vec<Stock>> {
+        self.cells().clone()
+    }
+
+    fn restore(&self, snapshot: Option<Vec<Stock>>) {
+        *self.cells() = snapshot;
+    }
+}
+
+/// An interface's `Pending` stock, which the root commit writes into the block entity's data and an abort drops.
+struct Shadow {
+    dim: &'static str,
+    level: LevelRef,
+    pos: Pos,
+    pending: Pending,
+}
+
+static SHADOWS: Mutex<Option<HashMap<(&'static str, Pos), Arc<Shadow>>>> = Mutex::new(None);
+
+fn with_shadows<R>(f: impl FnOnce(&mut HashMap<(&'static str, Pos), Arc<Shadow>>) -> R) -> R {
+    let mut g = SHADOWS.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(HashMap::new))
+}
+
+impl SnapshotJournal for Shadow {
+    type Snapshot = Option<Vec<Stock>>;
+
+    fn create_snapshot(&self) -> Self::Snapshot {
+        self.pending.snapshot()
+    }
+
+    fn revert_to_snapshot(&self, snapshot: Self::Snapshot) {
+        let root_abort = snapshot.is_none();
+        self.pending.restore(snapshot);
+        if root_abort {
+            with_shadows(|m| m.remove(&(self.dim, self.pos)));
+        }
+    }
+
+    fn on_root_commit(&self, _original: Self::Snapshot, host: &mut dyn ServerHost) {
+        with_shadows(|m| m.remove(&(self.dim, self.pos)));
+        let Some(cells) = self.pending.cells().take() else { return };
+        let Some(mut nbt) = crate::bus::nbt_at(&*host, self.level, self.pos) else { return };
+        write_stock(&mut nbt, &cells);
+        let _ = crate::bus::set_nbt_at(host, self.level, self.pos, nbt);
+    }
+}
+
+/// What an oversize interface's slots hold, as one resource type (items or fluids) sees them.
+pub(crate) trait Stocked: Sized + 'static {
+    const TYPE: KeyType;
+    /// A slot's limit of this resource before the multiplier.
+    const BASE: i64;
+    fn key(host: &dyn Host, resource: &Self) -> Option<AeKey>;
+    fn resource(host: &dyn Host, key: &AeKey) -> Option<Self>;
+}
+
+impl Stocked for ItemResource {
+    const TYPE: KeyType = KeyType::Items;
+    const BASE: i64 = ITEM_BASE;
+    fn key(host: &dyn Host, resource: &Self) -> Option<AeKey> {
+        Some(key_of(host, resource.as_stack()))
+    }
+    fn resource(host: &dyn Host, key: &AeKey) -> Option<Self> {
+        item_resource(host, key)
+    }
+}
+
+impl Stocked for FluidResource {
+    const TYPE: KeyType = KeyType::Fluids;
+    const BASE: i64 = crate::iface_fluids::TANK_MB;
+    fn key(host: &dyn Host, resource: &Self) -> Option<AeKey> {
+        fluid_id(host, resource).map(|id| AeKey::fluid(&id, ""))
+    }
+    fn resource(host: &dyn Host, key: &AeKey) -> Option<Self> {
+        fluid_resource(host, key)
+    }
+}
+
+/// An oversize interface's slots to other mods: `R`'s side of the stock in `nbt["oversize"]`, each slot taking only
+/// its configured key (any while it has none), up to its capacity. A transaction's changes sit in a `Shadow` that
+/// the root commit writes into the block entity and an abort drops.
+pub(crate) struct OversizeStock<R> {
+    dim: &'static str,
+    level: LevelRef,
+    pos: Pos,
+    mult: u32,
+    config: Vec<Option<AeKey>>,
+    resource: std::marker::PhantomData<fn() -> R>,
+}
+
+impl<R: Stocked> OversizeStock<R> {
+    pub(crate) fn new(host: &dyn Host, level: LevelRef, pos: Pos, block: &str, nbt: &Compound) -> Self {
+        let config = ghosts(nbt, crate::api::hosts::interface_slots(block)).into_iter().map(|c| c.map(|(k, _)| k)).collect();
+        Self { dim: host.dimension(), level, pos, mult: multiplier(block), config, resource: std::marker::PhantomData }
+    }
+
+    fn slots(&self) -> usize {
+        self.config.len()
+    }
+
+    /// The slots as they stand, a transaction's uncommitted changes included.
+    fn cells(&self, host: &dyn Host) -> Vec<Stock> {
+        let pending = with_shadows(|m| m.get(&(self.dim, self.pos)).cloned()).and_then(|s| s.pending.cells().clone());
+        match pending {
+            Some(mut cells) => {
+                cells.resize(self.slots(), None);
+                cells
+            }
+            None => read_stock(&crate::bus::nbt_at(host, self.level, self.pos).unwrap_or_default(), self.slots()),
+        }
+    }
+
+    fn edit(&self, host: &mut dyn ServerHost, tx: &TransactionContext, change: impl FnOnce(&mut [Stock])) -> Result<(), TransactionError<Overanswered>> {
+        let shadow = with_shadows(|m| m.entry((self.dim, self.pos)).or_insert_with(|| Arc::new(Shadow { dim: self.dim, level: self.level, pos: self.pos, pending: Pending::default() })).clone());
+        shadow.update_snapshots(host, tx)?;
+        let mut cells = self.cells(&*host);
+        change(&mut cells);
+        *shadow.pending.cells() = Some(cells);
+        Ok(())
+    }
+
+    fn held(&self, host: &dyn Host, index: usize) -> Stock {
+        self.cells(host).get(index).cloned().flatten().filter(|(k, _)| k.key_type() == R::TYPE)
+    }
+
+    fn allows(&self, index: usize, key: &AeKey) -> bool {
+        key.key_type() == R::TYPE && self.config.get(index).is_some_and(|want| want.as_ref().is_none_or(|w| w == key))
+    }
+}
+
+impl<R: Stocked> ResourceHandler<R> for OversizeStock<R> {
+    fn size(&self, _host: &mut dyn ServerHost) -> usize {
+        self.slots()
+    }
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<R> {
+        let (key, _) = self.held(&*host, index)?;
+        R::resource(&*host, &key)
+    }
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.held(&*host, index).map_or(0, |(_, n)| n.clamp(0, i64::from(u32::MAX)) as u32)
+    }
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: Option<&R>) -> u32 {
+        if index >= self.slots() {
+            return 0;
+        }
+        let key = resource
+            .and_then(|r| R::key(&*host, r))
+            .or_else(|| self.held(&*host, index).map(|(k, _)| k))
+            .or_else(|| self.config[index].clone().filter(|k| k.key_type() == R::TYPE));
+        let cap = match key {
+            Some(key) => cap_of(&*host, &key, self.mult),
+            None => R::BASE.saturating_mul(i64::from(self.mult)),
+        };
+        cap.clamp(0, i64::from(u32::MAX)) as u32
+    }
+    fn is_valid(&self, host: &mut dyn ServerHost, index: usize, resource: &R) -> bool {
+        R::key(&*host, resource).is_some_and(|key| self.allows(index, &key))
+    }
+    fn insert_at(&self, host: &mut dyn ServerHost, tx: &TransactionContext, index: usize, resource: &R, amount: u32) -> Result<u32, TransactionError<Overanswered>> {
+        let Some(key) = R::key(&*host, resource).filter(|k| self.allows(index, k)) else { return Ok(0) };
+        // A slot holding the other resource type (a fluid, for items) is not empty.
+        let held = self.cells(&*host)[index].clone();
+        let moved = takes(&held, &key, amount, cap_of(&*host, &key, self.mult));
+        if moved > 0 {
+            let have = held.map_or(0, |(_, n)| n);
+            self.edit(host, tx, |cells| cells[index] = Some((key, have + moved)))?;
+        }
+        Ok(moved as u32)
+    }
+    fn extract_at(&self, host: &mut dyn ServerHost, tx: &TransactionContext, index: usize, resource: &R, amount: u32) -> Result<u32, TransactionError<Overanswered>> {
+        let Some(key) = R::key(&*host, resource) else { return Ok(0) };
+        let Some(held) = self.cells(&*host).get(index).cloned() else { return Ok(0) };
+        let moved = gives(&held, &key, amount);
+        if moved > 0 {
+            let have = held.map_or(0, |(_, n)| n);
+            self.edit(host, tx, |cells| cells[index] = (have > moved).then(|| (key, have - moved)))?;
+        }
+        Ok(moved as u32)
+    }
 }
 
 // ---- Level emitters
@@ -2090,7 +2497,7 @@ fn wb_clear_on(fields: &mut Fields) {
 /// CellWorkbenchBlockEntity.onChangeInventory and its menu's upgrade slots: a cell put in brings its partition (or
 /// takes the pane's, when it has none) and its cards; one taken out takes its cards and, in "clear on remove" copy
 /// mode, clears the pane; cards put in or taken out while it's there go onto the cell.
-fn workbench_tick(host: &dyn Host, fields: &mut Fields) {
+pub(crate) fn workbench_tick(host: &dyn Host, fields: &mut Fields) {
     if fields.items.len() < 1 + WB_UPGRADES {
         fields.items.resize(1 + WB_UPGRADES, None);
     }
@@ -2165,7 +2572,7 @@ fn workbench_tick(host: &dyn Host, fields: &mut Fields) {
     }
 }
 
-fn workbench_button(host: &dyn Host, fields: &mut Fields, id: i32, carried: &Option<ItemStack>) {
+pub(crate) fn workbench_button(host: &dyn Host, fields: &mut Fields, id: i32, carried: &Option<ItemStack>) {
     if id & !BACK == BTN_WB_COPY {
         let m = nbt_i64(&fields.nbt, "copy");
         set_nbt_i64(&mut fields.nbt, "copy", 1 - m);
@@ -2304,6 +2711,12 @@ pub(crate) fn menu_button(host: &mut dyn ServerHost, player: u128, pos: Pos, blo
             }
             _ => cells[cell] = None,
         }
+        if k == Kind::Interface
+            && multiplier(block) > 1
+            && let Some((key, a)) = cells[cell].as_mut()
+        {
+            *a = (*a).min(stock_limit(&*host, block, key));
+        }
         crate::util::debug(&format!("part {block}: ghost cell {cell} action {action} -> {:?}", cells[cell].as_ref().map(|(k, a)| (crate::util::pos_text(pos), format!("{k:?}"), *a))));
         set_ghosts(&mut fields.nbt, &cells);
         return;
@@ -2408,6 +2821,9 @@ fn set_setting(host: &mut dyn ServerHost, player: u128, rest: &[u8]) {
     if !crate::api::hosts::setting_declared(&block, key) {
         return;
     }
+    if crate::storage::remote_setting(player, key, value) {
+        return;
+    }
     let dim = host.dimension();
     queue_setting(dim, pos, key, value);
     crate::ticks::wake(dim, crate::util::real(pos));
@@ -2422,7 +2838,7 @@ fn queue_setting(dim: &'static str, pos: Pos, key: &str, value: &str) {
 }
 
 /// The settings typed into the part's screen since its last tick, into its nbt (`x:<key>`, as `PartView::setting` reads).
-fn apply_settings(dim: &'static str, pos: Pos, fields: &mut Fields) {
+pub(crate) fn apply_settings(dim: &'static str, pos: Pos, fields: &mut Fields) {
     for (key, value) in with_state(|s| s.settings.remove(&(dim, pos))).unwrap_or_default() {
         fields.nbt.insert(java(&format!("x:{key}")), Tag::String(java(&value)));
     }
@@ -2481,11 +2897,7 @@ fn stream(host: &mut dyn ServerHost, level: LevelRef) {
         };
         let mut text = format!("#part {block}\n");
         if block == "ae2:cell_workbench" {
-            for (i, k) in wb_config(&nbt).iter().enumerate() {
-                if !k.is_empty() {
-                    text.push_str(&format!("g {i} 1 {k}\n"));
-                }
-            }
+            text.push_str(&workbench_ghost_lines(&nbt));
         } else {
             for (i, c) in ghosts(&nbt, 63).iter().enumerate() {
                 if let Some((k, n)) = c {
@@ -2505,26 +2917,43 @@ fn stream(host: &mut dyn ServerHost, level: LevelRef) {
             let target = add(pos, facing(&*host, level, pos));
             text.push_str(&format!("target {}\n", crate::net::block_id(&*host, level, target)));
         }
-        if kind(&block) == Some(Kind::Interface) {
+        if is_oversize(&block) {
+            text.push_str(&stock_lines(&nbt, crate::api::hosts::interface_slots(&block)));
+        } else if kind(&block) == Some(Kind::Interface) {
             text.push_str(&crate::iface_fluids::stream_lines(&*host, level, pos));
         }
-        let hash = {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            text.hash(&mut h);
-            h.finish()
-        };
-        if with_state(|s| s.sent.get(&player) == Some(&hash)) {
-            continue;
-        }
-        let sent = crate::util::send_to_player(host, player, NET_PART, text.as_bytes());
-        if sent.is_err() {
-            debug(&format!("part stream: send to {player:x} failed: {sent:?}"));
-        }
-        if sent.is_ok() {
-            debug(&format!("part stream: {block} at {pos:?}, {} ghost lines", text.lines().filter(|l| l.starts_with("g ")).count()));
-            with_state(|s| s.sent.insert(player, hash));
-        }
+        send_config(host, player, &text);
+    }
+}
+
+fn workbench_ghost_lines(nbt: &Compound) -> String {
+    wb_config(nbt).iter().enumerate().filter(|(_, k)| !k.is_empty()).map(|(i, k)| format!("g {i} 1 {k}\n")).collect()
+}
+
+/// The portable workbench's pane for its screen, as a block workbench's is streamed.
+pub(crate) fn send_workbench_config(host: &mut dyn ServerHost, player: u128, nbt: &Compound) {
+    let text = format!("#part ae2:cell_workbench\n{}level 0\n", workbench_ghost_lines(nbt));
+    send_config(host, player, &text);
+}
+
+/// A `#part` message to `player`'s screen, when it differs from the last one sent.
+fn send_config(host: &mut dyn ServerHost, player: u128, text: &str) {
+    let hash = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut h);
+        h.finish()
+    };
+    if with_state(|s| s.sent.get(&player) == Some(&hash)) {
+        return;
+    }
+    let sent = crate::util::send_to_player(host, player, NET_PART, text.as_bytes());
+    if sent.is_err() {
+        debug(&format!("part stream: send to {player:x} failed: {sent:?}"));
+    }
+    if sent.is_ok() {
+        debug(&format!("part stream: {}, {} ghost lines", text.lines().next().unwrap_or(""), text.lines().filter(|l| l.starts_with("g ")).count()));
+        with_state(|s| s.sent.insert(player, hash));
     }
 }
 
@@ -2781,5 +3210,223 @@ mod bus_logic_tests {
         assert!(is_signal_block("test_ext:eae3_emitter"));
         assert_eq!(kind("test_ext:eae3_emitter"), Some(Kind::LevelEmitter));
         assert_eq!(upgrade_slots("test_ext:eae3_emitter"), (1, 1));
+    }
+}
+
+#[cfg(test)]
+mod oversize_tests {
+    use super::*;
+    use crate::api::hosts::{record_host, HostKind, HostSpec};
+
+    fn cobble() -> AeKey {
+        AeKey::item("minecraft:cobblestone", "", 0, 0)
+    }
+
+    fn water() -> AeKey {
+        AeKey::fluid("minecraft:water", "")
+    }
+
+    fn over() -> &'static str {
+        let spec = HostSpec::new("test_over:core_iface", HostKind::Interface { slots: 36 }).with_menu("test_over:core_iface").with_stack_multiplier(16);
+        record_host(spec).expect("record oversize test interface");
+        "test_over:core_iface"
+    }
+
+    #[test]
+    fn slot_capacity_is_the_base_times_the_multiplier() {
+        assert_eq!(slot_cap(&cobble(), 64, 16), 1024);
+        assert_eq!(slot_cap(&AeKey::item("minecraft:ender_pearl", "", 0, 0), 16, 16), 256);
+        assert_eq!(slot_cap(&water(), i64::MAX, 16), 64_000);
+        // AE2's interface: a stack, four buckets.
+        assert_eq!(slot_cap(&cobble(), 64, 1), 64);
+        assert_eq!(slot_cap(&water(), 64, 1), 4000);
+        assert_eq!(slot_cap(&cobble(), 64, 0), 64);
+    }
+
+    #[test]
+    fn slot_capacity_saturates() {
+        assert_eq!(slot_cap(&cobble(), i64::MAX, 16), i64::MAX);
+        assert_eq!(slot_cap(&cobble(), 64, u32::MAX), 64 * i64::from(u32::MAX));
+        assert_eq!(slot_cap(&water(), 64, u32::MAX), 4000 * i64::from(u32::MAX));
+        assert_eq!(slot_cap(&cobble(), 0, 16), 16);
+    }
+
+    #[test]
+    fn only_a_multiplier_above_one_is_oversize() {
+        assert_eq!(multiplier("ae2:interface"), 1);
+        assert!(!is_oversize("ae2:interface"));
+        assert!(!is_oversize("ae2:cable_interface"));
+        assert!(!is_oversize("ae2:import_bus"));
+        let block = over();
+        assert_eq!(multiplier(block), 16);
+        assert!(is_oversize(block));
+    }
+
+    #[test]
+    fn container_slots_take_nothing_with_a_multiplier() {
+        let block = over();
+        let (mut may_place, mut max_stack) = (true, 64);
+        slot_rules_id(block, 3, "minecraft:stone", &mut may_place, &mut max_stack);
+        assert!(!may_place);
+        // The card slot after the stored ones still takes its cards.
+        let (mut may_place, mut max_stack) = (true, 64);
+        slot_rules_id(block, 36, "ae2:fuzzy_card", &mut may_place, &mut max_stack);
+        assert!(may_place);
+        assert_eq!(max_stack, 1);
+        // AE2's own interface keeps its slots as they were.
+        let (mut may_place, mut max_stack) = (true, 64);
+        slot_rules_id("ae2:interface", 3, "minecraft:stone", &mut may_place, &mut max_stack);
+        assert!(may_place);
+        assert_eq!(max_stack, 64);
+    }
+
+    #[test]
+    fn the_stock_round_trips_through_nbt() {
+        let mut nbt = Compound::new();
+        let mut cells: Vec<Stock> = vec![None; 36];
+        cells[0] = Some((cobble(), 1024));
+        cells[7] = Some((water(), 64_000));
+        cells[35] = Some((AeKey::item("minecraft:stick", "", 0, 0), 3));
+        write_stock(&mut nbt, &cells);
+        assert_eq!(read_stock(&nbt, 36), cells);
+        // Slots past what a block has are not read; ones the save lacks are empty.
+        assert_eq!(read_stock(&nbt, 8), cells[..8]);
+        assert_eq!(read_stock(&nbt, 40)[36..], vec![None; 4]);
+        let Some(Tag::List(list)) = nbt.get(&java("oversize")) else { panic!("no oversize list") };
+        assert_eq!(list.len(), 36);
+        // An amount past what an int holds is kept whole.
+        cells[1] = Some((cobble(), 5_000_000_000));
+        write_stock(&mut nbt, &cells);
+        assert_eq!(read_stock(&nbt, 36)[1], cells[1]);
+    }
+
+    #[test]
+    fn an_empty_stock_leaves_no_tag_and_junk_reads_empty() {
+        let mut nbt = Compound::new();
+        write_stock(&mut nbt, &vec![None; 36]);
+        assert!(!nbt.contains_key(&java("oversize")));
+        write_stock(&mut nbt, &[Some((cobble(), 5))]);
+        assert!(nbt.contains_key(&java("oversize")));
+        write_stock(&mut nbt, &[None]);
+        assert!(!nbt.contains_key(&java("oversize")));
+        let mut junk = Compound::new();
+        let mut zero = Compound::new();
+        zero.insert(java("key"), Tag::String(java(&key_to_string(&cobble()))));
+        zero.insert(java("amount"), Tag::Long(0));
+        let mut bad = Compound::new();
+        bad.insert(java("key"), Tag::String(java("")));
+        bad.insert(java("amount"), Tag::Int(7));
+        let mut legacy = Compound::new();
+        legacy.insert(java("key"), Tag::String(java(&key_to_string(&water()))));
+        legacy.insert(java("amount"), Tag::Int(7));
+        junk.insert(java("oversize"), Tag::List(vec![Tag::Compound(zero), Tag::Compound(bad), Tag::Int(3), Tag::Compound(legacy)]));
+        assert_eq!(read_stock(&junk, 4), vec![None, None, None, Some((water(), 7))]);
+    }
+
+    #[test]
+    fn a_multiplier_of_one_never_touches_the_oversize_tag() {
+        // AE2's interface saves its stock as the container's slots and `fluids`: the tag is never written for it, and
+        // a stock streamed for it is empty.
+        let nbt = Compound::new();
+        assert!(read_stock(&nbt, 9).iter().all(Option::is_none));
+        assert_eq!(stock_lines(&nbt, 9), "");
+        assert!(!is_oversize("ae2:interface"));
+    }
+
+    #[test]
+    fn stock_lines_name_each_filled_cell() {
+        let mut nbt = Compound::new();
+        let mut cells: Vec<Stock> = vec![None; 36];
+        cells[2] = Some((cobble(), 1024));
+        cells[30] = Some((water(), 64_000));
+        write_stock(&mut nbt, &cells);
+        assert_eq!(stock_lines(&nbt, 36), format!("o 2 1024 {}\no 30 64000 {}\n", key_to_string(&cobble()), key_to_string(&water())));
+        assert_eq!(stock_lines(&nbt, 10), format!("o 2 1024 {}\n", key_to_string(&cobble())));
+    }
+
+    #[test]
+    fn restock_fills_to_the_amount_up_to_the_capacity() {
+        let cap = slot_cap(&cobble(), 64, 16);
+        let want = |n| Some((cobble(), n));
+        // An empty slot takes the amount, at most the capacity.
+        assert_eq!(settle(&None, &want(500), cap), (0, 500));
+        assert_eq!(settle(&None, &want(5000), cap), (0, 1024));
+        assert_eq!(settle(&None, &want(1024), cap), (0, 1024));
+        // A part-filled one the rest.
+        assert_eq!(settle(&Some((cobble(), 1000)), &want(1024), cap), (0, 24));
+        // What is over the amount goes back.
+        assert_eq!(settle(&Some((cobble(), 1024)), &want(100), cap), (924, 0));
+        // The same slot over its capacity (a smaller multiplier saved before) goes back down to it.
+        assert_eq!(settle(&Some((cobble(), 2000)), &want(5000), cap), (976, 0));
+        // No config: all of it back; nothing comes in.
+        assert_eq!(settle(&Some((cobble(), 300)), &None, cap), (300, 0));
+        assert_eq!(settle(&None, &None, cap), (0, 0));
+    }
+
+    #[test]
+    fn restock_returns_another_key_whole_and_stocks_fluids_by_the_bucket_cap() {
+        let cap = slot_cap(&water(), 64, 16);
+        assert_eq!(settle(&Some((cobble(), 70)), &Some((water(), 64_000)), cap), (70, 0));
+        assert_eq!(settle(&None, &Some((water(), 64_000)), cap), (0, 64_000));
+        assert_eq!(settle(&None, &Some((water(), 100_000)), cap), (0, 64_000));
+        assert_eq!(settle(&Some((water(), 64_000)), &Some((water(), 1000)), cap), (63_000, 0));
+        // AE2's four buckets.
+        assert_eq!(settle(&None, &Some((water(), 100_000)), slot_cap(&water(), 64, 1)), (0, 4000));
+        // A negative amount or capacity asks for nothing.
+        assert_eq!(settle(&None, &Some((water(), -5)), cap), (0, 0));
+        assert_eq!(settle(&None, &Some((water(), 5)), -1), (0, 0));
+    }
+
+    #[test]
+    fn breaking_drops_whole_stacks_of_the_items() {
+        let mut nbt = Compound::new();
+        let mut cells: Vec<Stock> = vec![None; 36];
+        cells[0] = Some((cobble(), 1024 + 70));
+        cells[1] = Some((water(), 64_000));
+        cells[2] = Some((AeKey::item("minecraft:ender_pearl", "", 0, 0), 16 * 16));
+        write_stock(&mut nbt, &cells);
+        let max = |k: &AeKey| if k.id() == "minecraft:ender_pearl" { 16 } else { 64 };
+        let drops = oversize_drops(&nbt, 36, &max);
+        let total = |id: &str| drops.iter().filter(|(k, _)| k.id() == id).map(|(_, n)| i64::from(*n)).sum::<i64>();
+        assert_eq!(total("minecraft:cobblestone"), 1094);
+        assert_eq!(total("minecraft:ender_pearl"), 256);
+        assert_eq!(total("minecraft:water"), 0);
+        assert!(drops.iter().all(|(k, n)| *n >= 1 && *n <= max(k)));
+        assert_eq!(drops.len(), 18 + 16);
+        assert!(oversize_drops(&Compound::new(), 36, &max).is_empty());
+    }
+
+    #[test]
+    fn a_pipe_fills_a_slot_to_its_capacity_and_empties_it() {
+        let cap = slot_cap(&cobble(), 64, 16);
+        // A hopper's inserts add up to 1,024, then the slot is full.
+        assert_eq!(takes(&None, &cobble(), 64, cap), 64);
+        assert_eq!(takes(&Some((cobble(), 1000)), &cobble(), 64, cap), 24);
+        assert_eq!(takes(&Some((cobble(), 1024)), &cobble(), 64, cap), 0);
+        assert_eq!(takes(&Some((cobble(), 5000)), &cobble(), 64, cap), 0);
+        assert_eq!(takes(&None, &cobble(), 5000, cap), 1024);
+        // Another key in the slot refuses; fluids go to 64,000.
+        assert_eq!(takes(&Some((water(), 10)), &cobble(), 64, cap), 0);
+        assert_eq!(takes(&Some((water(), 63_000)), &water(), 5000, slot_cap(&water(), 64, 16)), 1000);
+        // Extraction takes what is there of that key, at most what was asked.
+        assert_eq!(gives(&Some((cobble(), 1024)), &cobble(), 64), 64);
+        assert_eq!(gives(&Some((cobble(), 10)), &cobble(), 64), 10);
+        assert_eq!(gives(&Some((cobble(), 10)), &water(), 64), 0);
+        assert_eq!(gives(&None, &cobble(), 64), 0);
+    }
+
+    #[test]
+    fn an_aborted_transaction_puts_the_pending_stock_back() {
+        let pending = Pending::default();
+        assert_eq!(pending.snapshot(), None);
+        let first = pending.snapshot();
+        *pending.cells() = Some(vec![Some((cobble(), 10))]);
+        // A nested frame snapshots what the outer one made, and an abort restores exactly that.
+        let outer = pending.snapshot();
+        *pending.cells() = Some(vec![Some((cobble(), 99))]);
+        pending.restore(outer);
+        assert_eq!(pending.snapshot(), Some(vec![Some((cobble(), 10))]));
+        pending.restore(first);
+        assert_eq!(pending.snapshot(), None);
     }
 }

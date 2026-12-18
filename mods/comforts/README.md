@@ -1,35 +1,74 @@
-# Comforts for Sunrise
+# Comforts — Horizon port (0.2.0, SDK format)
 
-A pure typed-API port of [Comforts](https://github.com/illusivesoulworks/comforts) (26.x, LGPL-3.0-or-later) by Illusive Soulworks to Sunrise (Minecraft Java 26.3, Dev 2), adding sleeping bags, hammocks, and rope & nail without changing your respawn point.
+A native Horizon port of **Comforts 9.0.5+1.21.1** (`illusivesoulworks/comforts`,
+**LGPL-3.0-or-later**): a sleeping bag that sleeps through the night **without setting your
+respawn point**, with upstream's server config (time window, wake offsets, `restrictSleeping`,
+phantom rest, break chance).
 
-## Features
+**LOCAL-ONLY** until the maintainer approves publishing (ARCHITECTURE.md §8).
+LGPL-3.0-or-later is licence rank 1 (copyleft): publishable under the same licence with the
+complete corresponding source, which still needs the maintainer's approval.
 
-- **16 Sleeping Bags (`comforts:sleeping_bag_<color>`):**
-  - Crafted from 3 matching wool in a horizontal row, or by dyeing `comforts:sleeping_bag_white`.
-  - Auto-use enabled by default: right-click a surface to place, immediately sleep, and pick the bag back up on wake-up (preserving custom names); sneak right-click to place without auto-sleeping.
-  - Supports waterlogging, Nether/End bed explosions, optional break chance with Luck multiplier, optional wake-up status effects (`sleepingBagEffects`), and phantom timer toggle.
-  - Never overwrites the player's respawn point.
-- **16 Hammocks (`comforts:hammock_<color>`) & Rope and Nail (`comforts:rope_and_nail`):**
-  - Place two `comforts:rope_and_nail` blocks facing each other across 2 empty blocks (4 blocks apart wall-to-wall) on sturdy horizontal faces, then right-click a rope with a hammock cloth to hang it.
-  - Sleeps through the day to skip to dusk (`comforts:wake_up_from_nap` timeline marker), with optional `nightWakeTimeOffset`, waterlogging, and custom name preservation.
-  - Breaking either rope or either hammock half cleanly removes the hammock and resets the partner rope's `supporting` state.
-- **Configuration (`comforts-common.toml` and `comforts-server.toml`):**
-  - Common: `enableSleepingBagRecipes`, `enableHammockRecipes` (enforced dynamically via `comforts:conditional_shaped` and `comforts:conditional_shapeless` crafting recipe serializers, including `#c:ropes` conditional rope & nail recipes).
-  - Server: `autoUse`, `restrictSleeping`, `restMultiplier`, `hammockUse`, `sleepingBagUse` (`NIGHT`, `DAY`, `DAY_OR_NIGHT`, `USE_WITHOUT_SLEEPING`, including F5 perspective toggle while resting in `USE_WITHOUT_SLEEPING`), `daySleepingPercentage`, `dayWakeTimeOffset`, `nightWakeTimeOffset`, `sleepingBagsStopPhantoms`, `hammocksStopPhantoms`, `sleepingBagBreakChance`, `sleepingBagBreakChanceLuckMultiplier`, `sleepingBagEffects`.
-  - Server settings relevant to client UX (`autoUse`, `sleepingBagUse`, `hammockUse`) sync over `comforts:client_sync` on login and config reload.
-- **Assets & Localization:** All 16 colours of sleeping bags and hammocks, rope & nail (supporting and unsupporting models), block & item tags, timeline wake marker (`data/comforts/timeline/sleep_schedule.json`), loot tables, 66 conditional recipes, and all 17 upstream language files.
+This is the **flat SDK package** (mod API 0.2): Horizon's mod-API merge retired the `.hnmod`
+container, so one `comforts.hmod` carries the code *and* the content. The retired 0.1.0 bundle
+is kept as evidence at
+`../_shared/evidence/comforts/retired-hnmod-0.1.0/`; the migration record is in
+[`notes.md`](notes.md) §"Migration to the SDK format".
 
-## Known Differences on Dev 2
+## Layout
 
-- **Engine bed identification (`IBlockExtension.isBed`):** Player sleep on sleeping bags and hammocks runs through Comforts' sleep lifecycle and `can_continue_sleeping`, while engine-level bed checks (`Game::is_bed`, `LivingRef::start_sleeping`, `bed_wake_pose`) still match only `*_bed` block ids, so villagers do not claim sleeping bags or hammocks on their own (gap: sunrise-org/sunrise#5557).
-- **Daytime sleeping percentage & live status line:** `daySleepingPercentage` (when set, `>= 0`) replaces `players_sleeping_percentage` for daytime naps through the `sleepers_needed` hook, above or below the vanilla value. The daytime action-bar line (`comforts.skipping_day`) is shown live on every sleep count change through the `sleep_status_announce` hook, in place of vanilla's line.
-- **Cat bed AI & hammock jump tweak:** Sleeping bags and hammocks report `PathType::Walkable`, while cat lie-on-bed / sit-on-bed / relax-on-owner goals and the hammock `WalkNodeEvaluator` jump tweak await cat AI hooks (gap: sunrise-org/sunrise#5559).
-- **Remote sleeper pose offset & auto-sleep arm swing:** Local sleepers are positioned directly onto the lowered sleeping bag (`0.1875`) and hammock (`0.0625`) surfaces; remote sleeper vertical model offset (`-0.375` / `-0.5`) and clearing the auto-sleep arm swing animation await client player-render and arm-swing hooks (gap: sunrise-org/sunrise#5560).
-- **Block item display names:** Sleeping bags, hammocks, and rope & nail show raw `block.comforts.<id>` names in-game because Sunrise gives a declared block's item the block's translation key while upstream Comforts' language files define `item.comforts.<id>` keys (gap: sunrise-org/sunrise#5574).
+```
+horizon-mod.toml        the only manifest and identity (api 0.2, [native] pins, side both)
+Cargo.toml              one crate; its only dependency is horizon-mod-api from .horizon/sdk/
+src/lib.rs              the one #[mod_api::horizon_mod] impl Hooks + the glue and its tests
+src/runtime.rs          the pure sleep rules (byte-identical to the retired runtime.rs, 15 tests)
+assets/comforts/        models, blockstate, item icon, lang
+data/comforts/          the block declaration, loot table, recipe, tags, creative tab
+tools/e2e.sh            the in-game scenario (needs a launcher-built game; see the header)
+comforts.hmod           the delivered package (built by `cargo horizon-mod build`)
+FINDINGS.md             upstream analysis + the jar evidence
+notes.md                the record: file map, hook table, ladder, deviations, gaps, skills
+VALIDATION.md           the retired 0.1.0 verification table (historical)
+```
 
-## Credits & Licence
+`.horizon/sdk/` (the pinned SDK, fetched by any `cargo horizon-mod` command) and `target/` are
+gitignored and never packed.
 
-- Original mod by **Illusive Soulworks** (`LGPL-3.0-or-later`).
-- Block models and initial port assets credit **lavoide**.
-- Sunrise port by **arismoko**.
-- Licensed under `LGPL-3.0-or-later` (see `COPYING`, `COPYING.LESSER`, `LICENSE`, `NOTICE`).
+## What it does
+
+- One block, `comforts:sleeping_bed` ("Sleeping Bag"), the vanilla white-bed template:
+  `facing`/`part`/`occupied`, three pixels high, head-only self-drop, 3 white wool → 1.
+- Right-click it to sleep. The engine's bed path does the rest (reach, obstruction, the monster
+  check, the sleep list, the stat), so the night is skipped exactly as vanilla's is.
+- **It never sets the respawn point.** `player_set_spawn` cancels the point when the block there
+  is one of the port's beds; a vanilla bed in the same world still sets one, which is the
+  in-game differential.
+- `config/comforts-server.toml` (a world's `serverconfig/` copy wins), written from upstream's
+  defaults by the game and re-read on change: `sleepingBagUse`, `daySleepingPercentage`
+  (accepted, inert), `dayWakeTimeOffset`, `nightWakeTimeOffset`, `restrictSleeping`,
+  `sleepingBagsStopPhantoms`, `sleepingBagBreakChance`.
+
+## Not in this slice
+
+The other 15 dyed bags, the 16 hammocks, `rope_and_nail`, the auto-use sleeping bag item, wake
+effects, the luck multiplier, the SLP statistic and day sleeping as a block type. See `notes.md`
+§"Gaps after the migration".
+
+## Verify
+
+```sh
+ports/tools/build-slot.sh run --job comforts-sdk --port ports/comforts --step test -- \
+    bash -c 'cd ports/comforts && CARGO_INCREMENTAL=0 cargo test --offline'          # 23 tests
+ports/tools/build-slot.sh run --job comforts-sdk --port ports/comforts --step lint -- \
+    bash -c 'cd ports/comforts && cargo fmt --check && cargo clippy --all-targets -- -D warnings'
+rm -f Cargo.lock
+ports/tools/build-slot.sh run --job comforts-sdk --port ports/comforts --step build -- \
+    bash -c 'cd ports/comforts && cargo horizon-mod build'
+cargo horizon-mod check comforts.hmod
+cargo horizon-mod fits comforts.hmod --build nightly
+```
+
+The in-game leg needs a game the launcher built with this package
+(`horizon-launcher native-build ports/comforts --instance <i> --trust-native-code`), which is
+not installed in this environment: `tools/e2e.sh` takes `GAME=` (and an optional
+`CONTROL_GAME=` without the mod) and keeps its `SELFTEST=1` fail-capable run.

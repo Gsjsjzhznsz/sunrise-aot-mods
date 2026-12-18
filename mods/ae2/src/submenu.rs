@@ -23,7 +23,7 @@
 //! Their actions come on `ae2:craft` as `sub <window> <action>` and are taken only for the open sub-menu's window.
 
 use crate::cells::*;
-use crate::core::{AeKey, KeyType};
+use crate::core::AeKey;
 use crate::crafting::CalculationStrategy;
 use crate::craft_screens::{STEPS, button, draw_key, inside};
 use crate::screens::{spr, tr};
@@ -70,6 +70,8 @@ pub(crate) enum MenuHost {
     Block { pos: Pos, block: String, chest_term: bool },
     /// A wireless terminal in the player's inventory slot `slot` (ItemPlace::PlayerSlot's numbers).
     Item { slot: i32, item: String },
+    /// An item in `slot` crafting on its linked grid (`api::menu::open_craft_amount`): it has no menu to return to.
+    Linked { slot: i32, item: String, dim: &'static str, pos: Pos },
 }
 
 /// Where returnToMainMenu opens the host's menu again.
@@ -79,6 +81,8 @@ pub(crate) enum Target {
     /// A cable bus cell and the side of its part.
     Part(Pos, usize),
     Item(i32),
+    /// No screen.
+    Close,
 }
 
 impl MenuHost {
@@ -87,7 +91,7 @@ impl MenuHost {
         match self {
             MenuHost::Block { chest_term: true, .. } => "ae2:chest",
             MenuHost::Block { block, .. } => block,
-            MenuHost::Item { item, .. } => item,
+            MenuHost::Item { item, .. } | MenuHost::Linked { item, .. } => item,
         }
     }
 
@@ -99,6 +103,7 @@ impl MenuHost {
             }
             MenuHost::Block { pos, .. } => Target::Block(*pos),
             MenuHost::Item { slot, .. } => Target::Item(*slot),
+            MenuHost::Linked { .. } => Target::Close,
         }
     }
 
@@ -107,7 +112,7 @@ impl MenuHost {
     /// whose config cells keep amounts.
     pub(crate) fn takes(&self, menu: &str) -> bool {
         match (self, menu) {
-            (MenuHost::Item { .. }, CRAFT_AMOUNT | CRAFT_CONFIRM) => true,
+            (MenuHost::Item { .. } | MenuHost::Linked { .. }, CRAFT_AMOUNT | CRAFT_CONFIRM) => true,
             (MenuHost::Block { block, chest_term, .. }, CRAFT_AMOUNT | CRAFT_CONFIRM) => !chest_term && crate::storage::is_terminal(block),
             (MenuHost::Block { block, chest_term: false, .. }, PRIORITY) => crate::priority::has_priority(block) || crate::autocraft::is_provider(block),
             (MenuHost::Block { block, .. }, SET_STOCK) => {
@@ -196,12 +201,9 @@ pub(crate) fn stock_amount(key: &AeKey, text: &str, max: i64) -> Option<i64> {
 }
 
 /// GenericStackInv.getMaxAmount for an interface's config (`useRegisteredCapacities`, no overstacking): an item's
-/// stack size, four buckets of a fluid.
-fn stock_max(host: &dyn Host, key: &AeKey) -> i64 {
-    match key.key_type() {
-        KeyType::Fluids => crate::iface_fluids::TANK_MB,
-        _ => stack_of(host, key, 1).map_or(64, |s| i64::from(max_stack(host, &s))),
-    }
+/// stack size, four buckets of a fluid, times the block's stack multiplier.
+fn stock_max(host: &dyn Host, block: &str, key: &AeKey) -> i64 {
+    crate::parts::stock_limit(host, block, key)
 }
 
 /// CraftingCPUCycler (with allowNoSelection, as CraftConfirmMenu sets it): the CPUs the menu may pick, sorted as
@@ -456,6 +458,10 @@ pub(crate) fn container_open(player: u128, menu: &str, window: Option<i32>) {
 /// (`fromSubMenu`); a host that can't open any more closes the sub-menu instead.
 fn return_to_main(host: &mut dyn ServerHost, player: u128) {
     let Some(s) = session(player) else { return };
+    if s.host.target() == Target::Close {
+        close(host, player);
+        return;
+    }
     set_state(player, State::Leaving);
     let _ = send_to_player(host, player, NET_SUB, b"return");
     let opened = match (s.host.target(), &s.host) {
@@ -495,6 +501,7 @@ fn end_host(host: &mut dyn ServerHost, player: u128, s: &Sub) {
     match s.host {
         MenuHost::Block { .. } => crate::storage::closed(player),
         MenuHost::Item { .. } => crate::wireless::sub_ended(host, player),
+        MenuHost::Linked { .. } => {}
     }
     debug(&format!("submenu: {player:x}'s {} closed, host {} let go", s.menu, s.host.icon()));
 }
@@ -544,6 +551,10 @@ pub(crate) fn player_tick(host: &mut dyn ServerHost, player: u128) {
     let alive = match s.host {
         MenuHost::Block { .. } => crate::storage::viewer_alive(&*host, player),
         MenuHost::Item { .. } => crate::wireless::session_ok(player),
+        MenuHost::Linked { slot, ref item, dim, pos } => {
+            crate::api::wireless::linked_node(&*host, &(dim.to_owned(), pos)).is_some()
+                && ItemPlace::PlayerSlot { player, slot }.stack_owned(host).is_some_and(|st| sid(&st) == item)
+        }
     };
     if !alive {
         close(host, player);
@@ -663,6 +674,31 @@ fn open_amount(host: &mut dyn ServerHost, player: u128, menu_host: MenuHost, key
     open(host, player, sub, Body::Amount { key, amount })
 }
 
+/// The linked grid the player's open sub-menu crafts on, when an item opened it.
+pub(crate) fn linked_grid(player: u128) -> Option<(&'static str, Pos)> {
+    match session(player)?.host {
+        MenuHost::Linked { dim, pos, .. } => Some((dim, pos)),
+        _ => None,
+    }
+}
+
+/// CraftAmountMenu.open with MenuLocators.forInventorySlot, crafting on the grid of `grid`.
+pub(crate) fn open_linked_amount(host: &mut dyn ServerHost, player: u128, slot: i32, grid: (&'static str, Pos), key: AeKey) -> bool {
+    ids(&*host);
+    if is_open(player) {
+        return false;
+    }
+    let Some(stack) = ItemPlace::PlayerSlot { player, slot }.stack_owned(host) else { return false };
+    // Closed first: a menu replaced under an open sub-menu would keep its host's record (`keeps_host`).
+    if let Some(menu) = host.player(player).and_then(|p| p.container_menu(&*host))
+        && menu.container_id(&*host).is_some_and(|w| w > 0)
+    {
+        menu.close_container(host);
+    }
+    let amount = initial_amount(&key);
+    open_amount(host, player, MenuHost::Linked { slot, item: sid(&stack).to_owned(), dim: grid.0, pos: grid.1 }, key, amount)
+}
+
 /// CraftConfirmMenu.openWithCraftingList (Ctrl with JEI's "+" on a crafting terminal): the first ingredient's plan,
 /// the others after it.
 pub(crate) fn open_confirm_list(host: &mut dyn ServerHost, player: u128, mut list: Vec<(AeKey, i64)>) {
@@ -701,7 +737,7 @@ pub(crate) fn open_message<'a>(host: &mut dyn ServerHost, player: u128, words: &
             let Some(slot) = words.next().and_then(|w| w.parse::<usize>().ok()).filter(|s| *s < n) else { return };
             let Some(nbt) = here(&*host).and_then(|l| crate::bus::nbt_at(&*host, l, *pos)) else { return };
             let Some((key, amount)) = crate::parts::ghosts(&nbt, n).into_iter().nth(slot).flatten() else { return };
-            let max = stock_max(&*host, &key);
+            let max = stock_max(&*host, block, &key);
             let mut sub = Sub::new(SET_STOCK, h);
             sub.key = Some(key.clone());
             sub.slot = slot;
@@ -829,7 +865,7 @@ fn set_priority(host: &mut dyn ServerHost, pos: Pos, block: &str, value: i64) {
         debug(&format!("submenu: priority of {block} at {pos:?} not written"));
         return;
     }
-    if matches!(block, "ae2:drive" | "ae2:chest") {
+    if matches!(crate::api::hosts::base_of(block), "ae2:drive" | "ae2:chest") {
         crate::storage::remount(host.dimension());
     }
 }
@@ -848,7 +884,7 @@ fn set_stock(host: &mut dyn ServerHost, pos: Pos, block: &str, slot: usize, key:
     let Some(level) = here(&*host) else { return };
     let Some(mut nbt) = crate::bus::nbt_at(&*host, level, pos) else { return };
     let count = stock_cells(block);
-    let amount = amount.min(stock_max(&*host, key));
+    let amount = amount.min(stock_max(&*host, block, key));
     if !apply_stock_edit(&mut nbt, count, slot, key, amount) {
         return;
     }
@@ -1129,6 +1165,15 @@ mod tests {
 
     fn row(n: usize, bytes: i64, co: i64) -> crate::autocraft::CpuRow {
         crate::autocraft::CpuRow { loc: ("minecraft:overworld", [n as i32, 0, 0]), number: n, bytes, co }
+    }
+
+    #[test]
+    fn a_linked_host_crafts_and_returns_to_no_screen() {
+        let linked = MenuHost::Linked { slot: 103, item: "test:helmet".to_owned(), dim: "minecraft:the_nether", pos: [1, 2, 3] };
+        assert!(linked.takes(CRAFT_AMOUNT) && linked.takes(CRAFT_CONFIRM) && !linked.takes(PRIORITY) && !linked.takes(SET_STOCK));
+        assert!(linked.target() == Target::Close);
+        assert_eq!(linked.icon(), "test:helmet");
+        assert_eq!(linked_grid(0x5EA3), None);
     }
 
     #[test]

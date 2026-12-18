@@ -1,0 +1,22 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:registered",
+      "registry": "minecraft:item",
+      "value": "mysticalagriculture:imperium_essence"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " E ",
+    "EAE",
+    " E "
+  ],
+  "key": {
+    "E": "mysticalagriculture:imperium_essence",
+    "A": "minecraft:golden_apple"
+  },
+  "result": {
+    "id": "mysticalagradditions:imperium_apple"
+  }
+}

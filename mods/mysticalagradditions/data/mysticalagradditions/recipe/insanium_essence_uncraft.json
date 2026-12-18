@@ -1,0 +1,17 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:registered",
+      "registry": "minecraft:item",
+      "value": "mysticalagriculture:supremium_essence"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "mysticalagradditions:insanium_essence"
+  ],
+  "result": {
+    "id": "mysticalagriculture:supremium_essence",
+    "count": 4
+  }
+}

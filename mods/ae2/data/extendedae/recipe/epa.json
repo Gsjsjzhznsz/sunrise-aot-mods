@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "L": "minecraft:redstone_lamp",
+    "P": "ae2:pattern_access_terminal",
+    "C": "ae2:logic_processor"
+  },
+  "pattern": [
+    " L ",
+    "CPC",
+    " C "
+  ],
+  "result": {
+    "id": "extendedae:ex_pattern_access_part",
+    "count": 1
+  }
+}

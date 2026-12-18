@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "ae2:red_lumen_paint_ball",
+    "I": "ae2:speed_card",
+    "G": "extendedae:assembler_matrix_wall"
+  },
+  "pattern": [
+    "BIB",
+    "BGB",
+    "BIB"
+  ],
+  "result": {
+    "id": "extendedae:assembler_matrix_speed",
+    "count": 2
+  }
+}

@@ -1,14 +1,19 @@
 [package]
-name = "mod-comforts"
-version = "0.5.5"
+# Port of Comforts 9.0.5+1.21.1 (Illusive Soulworks, LGPL-3.0-or-later), Minecraft Java
+# 1.21.1 NeoForge; the port targets Horizon 26.3 at the pin in horizon-mod.toml.
+# Clean-room Rust rewrite from the mod's behaviour (notes.md); local-only until publishing is
+# approved, publishable under the LGPL-3.0-or-later with this source.
+#
+# Cargo's name and version are not the mod's identity: horizon-mod.toml is.
+name = "comforts"
+version = "0.2.1"
 edition = "2024"
 license = "LGPL-3.0-or-later"
-description = "Comforts for Sunrise: sleeping bags and hammocks without changing your spawn point"
-# Ported from: Comforts 26.x (illusivesoulworks/comforts, LGPL-3.0-or-later).
-# Cargo's name and version are not the mod's identity: sunrise-mod.toml is.
+description = "Comforts for Horizon: a sleeping bag that sleeps through the night without setting the spawn point"
 publish = false
 
 [dependencies]
-# The pinned SDK's API crate, fetched into .sunrise/sdk/ by any `cargo sunrise-mod` command.
-sunrise-mod-api = { path = ".sunrise/sdk/api/crates/sunrise-mod-api" }
-serde_json = "1"
+# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command (the
+# launcher builds against its own copy of the same build). Any other registry dependency must be
+# pinned with `horizon-launcher native-lock .` before building.
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }

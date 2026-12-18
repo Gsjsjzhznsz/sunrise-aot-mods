@@ -119,6 +119,8 @@ pub(crate) struct CpuEntry {
     key: Option<AeKey>,
 }
 
+type AsmJob = (AeKey, Vec<(usize, AeKey)>, Option<i32>);
+
 #[derive(Default)]
 pub(crate) struct CraftClient {
     /// The terminal's crafting status tab is open (CraftingStatusScreen over the terminal): the grid's CPUs, the one
@@ -132,8 +134,8 @@ pub(crate) struct CraftClient {
     /// The open terminal's network: how many CPUs are busy, and what they make.
     jobs: usize,
     job_keys: Vec<AeKey>,
-    /// The open assembler's craft: its pattern and grid cells.
-    asm: Option<(AeKey, Vec<(usize, AeKey)>)>,
+    /// The open assembler's threads as last streamed: pattern, grid cells and progress if streamed; None when idle.
+    asm: Vec<Option<AsmJob>>,
     cpu_scroll: usize,
     /// The request menus' screen (CraftAmountScreen, CraftConfirmScreen, and CraftErrorScreen over the latter).
     overlay: Option<Overlay>,
@@ -274,7 +276,7 @@ pub(crate) fn screen(block: &str) -> Option<MenuScreenLayout> {
         let slots = (0..9).map(|i| Some([8.0 + 18.0 * i as f32, 45.0])).chain((0..9).map(|i| Some([8.0 + 18.0 * i as f32, 97.0]))).collect();
         return Some(base(176.0, 213.0, slots, 131.0, 8.0));
     }
-    if block == "ae2:molecular_assembler" {
+    if crate::api::hosts::base_of(block) == "ae2:molecular_assembler" {
         // molecular_assembler.json: the pattern at 126,16 (shown), five cards beside it, the grid from 29,30, the
         // output at 126,48; the inventory at 116.
         let mut slots = vec![Some([126.0, 16.0])];
@@ -323,13 +325,13 @@ pub(crate) fn screen_draw(host: &dyn ClientHost, block: &str, data: &[i32], d: &
         d.sprite("ae2:gui/states", [32.0, 64.0, 16.0, 16.0], [o[0] + 157.0, o[1] + 3.0, 16.0, 16.0], None);
         return true;
     }
-    if block == "ae2:molecular_assembler" {
+    if crate::api::hosts::base_of(block) == "ae2:molecular_assembler" {
         spr(d, "ae2:gui/molecular_assembler", o, [0.0, 0.0], [0.0, 0.0, 176.0, 197.0]);
         crate::screens::side_panel(d, o, 176.0, 5);
         d.text(&tr(host, "block.ae2.molecular_assembler", "Molecular Assembler"), [o[0] + 8.0, o[1] + 6.0], TEXT, false);
         d.text(&tr(host, "container.inventory", "Inventory"), [o[0] + 8.0, o[1] + 105.0], TEXT, false);
         // The progress bar (MolecularAssemblerScreen: 6 by 17 from 148, 66 up).
-        if let Some((pattern, grid)) = with(|c| c.asm.clone()) {
+        if let Some((pattern, grid, _)) = with(|c| c.asm.first().cloned().flatten()) {
             draw_key(host, d, &pattern, [o[0] + 126.0, o[1] + 16.0], None);
             for (i, k) in grid {
                 draw_key(host, d, &k, [o[0] + 29.0 + 18.0 * (i % 3) as f32, o[1] + 30.0 + 18.0 * (i / 3) as f32], None);
@@ -1580,10 +1582,7 @@ pub(crate) fn from_server(host: &mut dyn ClientHost, channel: &str, data: &[u8])
             true
         }
         NET_ASM => {
-            let mut lines = text.lines();
-            let asm = lines.next().and_then(key_from_string).map(|p| {
-                (p, lines.filter_map(|l| l.split_once(' ').and_then(|(i, k)| Some((i.parse().ok()?, key_from_string(k)?)))).collect())
-            });
+            let asm = parse_asm(&text);
             with(|c| c.asm = asm);
             true
         }
@@ -1599,9 +1598,70 @@ pub(crate) fn from_server(host: &mut dyn ClientHost, channel: &str, data: &[u8])
     }
 }
 
+/// The assembler stream: `pattern` (or `-`) and `index key` lines, or per thread a `#<n>[ <percent>]` header first.
+fn parse_asm(text: &str) -> Vec<Option<AsmJob>> {
+    let job = |lines: &[&str], progress: Option<i32>| -> Option<AsmJob> {
+        let pattern = key_from_string(lines.first()?)?;
+        let grid = lines[1..].iter().filter_map(|l| l.split_once(' ').and_then(|(i, k)| Some((i.parse().ok()?, key_from_string(k)?)))).collect();
+        Some((pattern, grid, progress))
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    if !lines.first().is_some_and(|l| l.starts_with('#')) {
+        return vec![job(&lines, None)];
+    }
+    let mut out: Vec<Option<AsmJob>> = Vec::new();
+    for block in lines.split(|l| l.starts_with('#')).skip(1).zip(lines.iter().filter(|l| l.starts_with('#'))) {
+        let (body, header) = block;
+        let mut fields = header[1..].split(' ');
+        let Some(thread) = fields.next().and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < 64) else { continue };
+        let progress = fields.next().and_then(|p| p.parse().ok());
+        if out.len() <= thread {
+            out.resize(thread + 1, None);
+        }
+        out[thread] = job(body, progress);
+    }
+    out
+}
+
+/// The open assembler's threads with progress; thread 0 without a streamed one takes the menu's first data slot.
+pub(crate) fn assembler_jobs() -> Vec<Option<crate::api::menu::AssemblerJobView>> {
+    let first = screen_data().first().copied().unwrap_or(0).clamp(0, 100);
+    with(|c| c.asm.clone())
+        .into_iter()
+        .enumerate()
+        .map(|(t, job)| {
+            job.map(|(pattern, grid, progress)| crate::api::menu::AssemblerJobView {
+                pattern,
+                grid,
+                progress: progress.unwrap_or(if t == 0 { first } else { 0 }).clamp(0, 100),
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assembler_stream_is_one_thread_or_numbered_blocks() {
+        let pattern = "ae2:processing_pattern|0|0|";
+        let grid = "minecraft:stick|0|0|";
+        let one = parse_asm(&format!("{pattern}\n0 {grid}\n4 {grid}\n"));
+        assert_eq!(one.len(), 1);
+        let (p, cells, progress) = one[0].clone().unwrap();
+        assert_eq!(p, key_from_string(pattern).unwrap());
+        assert_eq!(cells.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 4]);
+        assert_eq!(progress, None);
+        assert_eq!(parse_asm("-\n"), vec![None]);
+
+        let many = parse_asm(&format!("#0 40\n{pattern}\n1 {grid}\n#1\n-\n#2 7\n{pattern}\n"));
+        assert_eq!(many.len(), 3);
+        assert_eq!(many[0].as_ref().map(|j| (j.1.len(), j.2)), Some((1, Some(40))));
+        assert!(many[1].is_none());
+        assert_eq!(many[2].as_ref().map(|j| (j.1.len(), j.2)), Some((0, Some(7))));
+        assert!(parse_asm("#x\n-\n").is_empty());
+    }
 
     #[test]
     fn screen_data_is_the_last_draws_slots() {

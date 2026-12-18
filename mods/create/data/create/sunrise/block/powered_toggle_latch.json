@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:repeater",
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0
+  },
+  "item": true,
+  "state_properties": {
+    "powering": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "powering": "false"
+  }
+}

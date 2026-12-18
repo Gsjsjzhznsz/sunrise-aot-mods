@@ -1,0 +1,6 @@
+{
+  "parent": "ae2:block/hz_part/pattern_access_terminal_off",
+  "textures": {
+    "front": "extendedae:block/hz/ex_pattern_access_terminal_front"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "template": "minecraft:iron_block",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "requires_tool": true,
+    "occludes": false
+  },
+  "item": false,
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "z",
+        "x"
+      ]
+    },
+    "waterlogged": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "axis": "x",
+    "waterlogged": "false"
+  }
+}

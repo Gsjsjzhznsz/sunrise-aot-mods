@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "#c:iron_ingots",
+    "G": "ae2:quartz_glass",
+    "C": "minecraft:stonecutter",
+    "T": "ae2:sky_stone_tank",
+    "1": "ae2:calculation_processor_press",
+    "2": "ae2:engineering_processor_press",
+    "3": "ae2:logic_processor_press",
+    "4": "ae2:silicon_press"
+  },
+  "pattern": [
+    "IGI",
+    "1C2",
+    "3T4"
+  ],
+  "result": {
+    "id": "extendedae:circuit_cutter",
+    "count": 1
+  }
+}

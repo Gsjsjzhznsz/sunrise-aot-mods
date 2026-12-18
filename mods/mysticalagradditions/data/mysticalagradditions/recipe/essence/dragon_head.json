@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:registered",
+      "registry": "minecraft:item",
+      "value": "mysticalagriculture:blank_skull"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "EEE",
+    "ESE",
+    "EEE"
+  ],
+  "key": {
+    "E": "mysticalagradditions:dragon_egg_essence",
+    "S": "mysticalagriculture:blank_skull"
+  },
+  "result": {
+    "id": "minecraft:dragon_head",
+    "count": 1
+  }
+}

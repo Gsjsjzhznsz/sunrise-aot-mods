@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "mysticalagriculture:prosperity_gemstone",
+    "mysticalagradditions:insanium_essence",
+    "mysticalagradditions:insanium_essence"
+  ],
+  "result": {
+    "id": "mysticalagradditions:insanium_gemstone",
+    "count": 1
+  }
+}

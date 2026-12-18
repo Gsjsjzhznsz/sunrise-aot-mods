@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "Q": "advanced_ae:quantum_storage_256",
+    "S": "advanced_ae:shattered_singularity",
+    "U": "advanced_ae:quantum_unit",
+    "C": "advanced_ae:quantum_core"
+  },
+  "pattern": [
+    "QQQ",
+    "SUS",
+    "SCS"
+  ],
+  "result": {
+    "id": "advanced_ae:data_entangler"
+  },
+  "show_notification": true
+}

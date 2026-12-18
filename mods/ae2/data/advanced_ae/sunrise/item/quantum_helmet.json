@@ -1,0 +1,44 @@
+{
+  "template": "minecraft:netherite_helmet",
+  "max_stack_size": 1,
+  "rarity": "epic",
+  "components": {
+    "minecraft:equippable": {
+      "slot": "head",
+      "asset_id": "advanced_ae:quantum_armor",
+      "equip_sound": "minecraft:item.armor.equip_netherite"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "id": "minecraft:armor.helmet",
+        "amount": 4,
+        "operation": "add_value",
+        "slot": "head"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "id": "minecraft:armor.helmet",
+        "amount": 10.0,
+        "operation": "add_value",
+        "slot": "head"
+      },
+      {
+        "type": "minecraft:knockback_resistance",
+        "id": "minecraft:armor.helmet",
+        "amount": 0.25,
+        "operation": "add_value",
+        "slot": "head"
+      }
+    ],
+    "minecraft:damage_resistant": {
+      "types": "#minecraft:is_fire"
+    },
+    "minecraft:enchantable": {
+      "value": 15
+    },
+    "minecraft:repairable": {
+      "items": "advanced_ae:quantum_alloy"
+    }
+  }
+}

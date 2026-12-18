@@ -1,0 +1,93 @@
+{
+  "template": "minecraft:glass",
+  "item": false,
+  "properties": {
+    "hardness": 2.2,
+    "sounds": "minecraft:glass",
+    "requires_tool": false,
+    "explosion_resistance": 11.0,
+    "occludes": false
+  },
+  "state_properties": {
+    "light_level": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15"
+      ]
+    },
+    "waterlogged": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "light_level": "0",
+    "waterlogged": "false"
+  },
+  "state_light": {
+    "properties": [
+      "light_level"
+    ],
+    "values": {
+      "0": 0,
+      "1": 1,
+      "2": 2,
+      "3": 3,
+      "4": 4,
+      "5": 5,
+      "6": 6,
+      "7": 7,
+      "8": 8,
+      "9": 9,
+      "10": 10,
+      "11": 11,
+      "12": 12,
+      "13": 13,
+      "14": 14,
+      "15": 15
+    },
+    "default": 0
+  },
+  "shapes_from_block_entity": true,
+  "shapes": {
+    "values": {
+      "false": [
+        [
+          0.375,
+          0.375,
+          0.375,
+          0.625,
+          0.625,
+          0.625
+        ]
+      ],
+      "true": [
+        [
+          0.375,
+          0.375,
+          0.375,
+          0.625,
+          0.625,
+          0.625
+        ]
+      ]
+    },
+    "properties": [
+      "waterlogged"
+    ]
+  }
+}

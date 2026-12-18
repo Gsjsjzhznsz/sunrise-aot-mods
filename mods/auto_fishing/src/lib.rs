@@ -1,55 +1,45 @@
-//! LetMeFish for Sunrise (native .smod): the hooks that feed the
+//! Auto Fishing for Horizon (native .hmod): the hooks that feed the
 //! pure-logic engine in `engine.rs`.
 //!
 //! The engine keeps all state behind one mutex; the hooks do the game's I/O:
-//! - `client_tick_pre` polls the local player's fishing hook through
-//!   `client_session().client_fishing_hook()` and notes a bite to the
-//!   engine — the read carries the bobber's position and whether a fish
-//!   is biting, so no sound hook is needed (the old Preview build had
-//!   no bobber read at all and heard the splash instead, which the
-//!   sound-hook version mismatch blocked). The engine still checks the
-//!   bite against the cast that went out (in range, in the cast
-//!   direction, at least 100 ticks after it), so the read cannot reel
-//!   a line that is not this session's. Then it reads the local
-//!   player's inventory from the open menu, runs the engine, and acts
-//!   on its answer: hotbar selection, rod swaps and junk throws
-//!   through menu clicks, reel-in/recast through a raw `UseItem`
-//!   packet;
+//! - `client_tick_pre` reads the local player's inventory from the open
+//!   menu, runs the engine, and acts on its answer: hotbar selection,
+//!   rod swaps and junk throws through menu clicks, reel-in/recast
+//!   through a raw `UseItem` packet;
+//! - `play_level_sound_at_position` hears the bobber's splash and notes
+//!   it to the engine — the mod API has no client read of the bobber, so
+//!   the splash sound is the bite signal (the .hnmod reads a nibble flag
+//!   instead), and the engine checks the splash against the cast that
+//!   went out (in range, in the cast direction, at least 100 ticks
+//!   after it) so a nearby fisher's splash does not reel this line;
+//!   there is no landing splash to anchor on — the sound is the
+//!   bite's alone;
 //! - `right_click_item` notes the player's own casts and reels, so a
 //!   session starts only on a cast by hand and ends on a reel by hand;
-//! - `register_client_commands` declares `/autofish` (plus its `/letmefish` alias and the `/lmf` short alias) and their usages to
-//!   the chat tree, each with an executor, so typing it colours and
-//!   completes like the game's own commands instead of showing red as
-//!   unknown;
-//! - `register` declares the nine settings on the mod's page, in Fishing and Timing clusters;
+//! - `command` answers `/autofish`;
+//! - `register_client_commands` declares `/autofish` and its usages to
+//!   the chat tree, so typing it colours and completes like the game's
+//!   own commands instead of showing red as unknown;
+//! - `register` declares the nine settings on the mod's page;
 //! - `client_player_logging_in` resets the session per connection.
 //!
-//! The nine registered settings hold the values the settings page
-//! edits. The junk list lives in the mod's own file under the game's
-//! `config/` folder (`autofish-junk` holds the comma-joined list), so
-//! the commands can still change it. This is the first Sunrise build,
-//! so there is no previous .smod saved state to migrate: state starts
-//! fresh (the .hmod 1.0.5's state lives in the Horizon game, which
-//! this build cannot reach).
-//!
-//! Chat lines the mod prints are branded in two colours — the tag amber
-//! (#dc8d2c) and bold, the message body moon grey (#c3c6cf) — in the glue
-//! `say()` helper only; the engine keeps returning plain lines.
+//! The seven registered settings hold the values the settings page
+//! edits. The junk list lives in the mod's data files
+//! (`horizon-mod-data/auto_fishing/`): `junk` holds the comma-joined
+//! list, so the commands can still change it.
 
 use mod_api::{
-    self, ClientHost, ClientPlayerLoggingInEvent, ClientTickPreEvent, Command,
-    CommandArgument, CommandArgumentValue, CommandInvocation, Flow, Hooks, Host, HostSide, Identifier, ItemKey,
-    MenuClick, RegisterClientCommandsEvent, Registrar, RegistrationContext, RightClickItemEvent,
-    ServerboundPlayPacket, SettingChangedEvent, SettingKey, SettingSpec, SettingValue, SwapWith,
-    Text,
+    self, ClientHost, ClientPlayerLoggingInEvent, ClientTickPreEvent, Command, CommandEvent,
+    ConfigPath, Flow, Hooks, HostSide, Identifier, ItemKey, MenuClick,
+    PlayLevelSoundAtPositionEvent, RegisterClientCommandsEvent, RegistrationContext, Registrar,
+    RightClickItemEvent, ServerboundPlayPacket, SettingChangedEvent, SettingSpec, SwapWith, Text,
 };
-use mod_api::text::TextStyle;
-use std::sync::{LazyLock, Mutex};
+use std::sync::Mutex;
 
 mod engine;
 
 /// The settings the mod's page edits; the junk list lives in the
-/// `autofish-junk` file, so the commands can still change it.
+/// `junk` data file, so the commands can still change it.
 const REGISTERED_SETTINGS: [&str; 9] = [
     "enabled",
     "mode",
@@ -62,7 +52,7 @@ const REGISTERED_SETTINGS: [&str; 9] = [
     "junk_enabled",
 ];
 
-const JUNK_FILE: &str = "autofish-junk";
+const JUNK_FILE: &str = "junk";
 
 /// The player's own inventory menu, as the client shows it: 46 slots
 /// (crafting result, grid and armour, then the main inventory and the
@@ -72,23 +62,6 @@ const INVENTORY_MENU_SLOTS: usize = 46;
 /// The `UseItem` packet's hand: the main hand.
 const MAIN_HAND: u32 = 0;
 
-/// The owner-bound keys `register` returned for the nine settings.
-#[derive(Clone, Copy)]
-struct SettingKeys {
-    enabled: SettingKey,
-    mode: SettingKey,
-    mode_v2: SettingKey,
-    protect_at: SettingKey,
-    recast_delay: SettingKey,
-    catch_delay: SettingKey,
-    jitter_enabled: SettingKey,
-    jitter_max: SettingKey,
-    junk_enabled: SettingKey,
-}
-
-static SETTING_KEYS: LazyLock<Mutex<Option<SettingKeys>>> =
-    LazyLock::new(|| Mutex::new(None));
-
 #[derive(Default)]
 struct Mod {
     /// Whether a failed packet send has been told to the player this
@@ -96,108 +69,57 @@ struct Mod {
     send_failed: Mutex<bool>,
 }
 
-/// The registered setting key for a setting name, if `register` ran.
-fn setting_key(name: &str) -> Option<SettingKey> {
-    let keys = SETTING_KEYS.lock().unwrap_or_else(|e| e.into_inner());
-    let keys = (*keys)?;
-    Some(match name {
-        "enabled" => keys.enabled,
-        "mode" => keys.mode,
-        "mode_v2" => keys.mode_v2,
-        "protect_at" => keys.protect_at,
-        "recast_delay" => keys.recast_delay,
-        "catch_delay" => keys.catch_delay,
-        "jitter_enabled" => keys.jitter_enabled,
-        "jitter_max" => keys.jitter_max,
-        "junk_enabled" => keys.junk_enabled,
-        _ => return None,
-    })
+/// One data file as text, if it exists and is UTF-8.
+fn read_data(host: &dyn ClientHost, name: &str) -> Option<String> {
+    let path = ConfigPath::new(name).ok()?;
+    let bytes = host.data_files().read(&path).ok()?;
+    String::from_utf8(bytes).ok()
 }
 
-/// One file under the game's `config/` folder as text, if it exists
-/// and is UTF-8.
-fn read_file(host: &dyn ClientHost, name: &str) -> Option<String> {
-    std::fs::read_to_string(host.config_dir().join(name)).ok()
-}
-
-/// Replace one file under the game's `config/` folder with `text`.
-fn write_file(host: &dyn ClientHost, name: &str, text: &str) {
-    let _ = std::fs::create_dir_all(host.config_dir());
-    let _ = std::fs::write(host.config_dir().join(name), text);
+/// Replace one data file with `text`.
+fn write_data(host: &dyn ClientHost, name: &str, text: &str) {
+    if let Ok(path) = ConfigPath::new(name) {
+        let _ = host.data_files().write(&path, text.as_bytes());
+    }
 }
 
 /// Read the settings and data files into the engine. The registered settings
-/// come from the host's typed reads; the junk list comes from its file.
+/// come from the host's typed reads; the junk list comes from its data file.
 fn load(host: &dyn ClientHost) {
-    let junk = read_file(host, JUNK_FILE);
+    let junk = read_data(host, JUNK_FILE);
     engine::load(&|key| match key {
-        "enabled" => setting_key(key)
-            .and_then(|k| host.setting_bool(k).ok())
-            .map(|b| b.to_string()),
-        "jitter_enabled" => setting_key(key)
-            .and_then(|k| host.setting_bool(k).ok())
-            .map(|b| b.to_string()),
-        "junk_enabled" => setting_key(key)
-            .and_then(|k| host.setting_bool(k).ok())
-            .map(|b| b.to_string()),
+        "enabled" => host.setting_bool(key).map(|b| b.to_string()),
+        "jitter_enabled" => host.setting_bool(key).map(|b| b.to_string()),
+        "junk_enabled" => host.setting_bool(key).map(|b| b.to_string()),
         // The mode the 1.0.3 slider saved (1..4), read as a range:
         // the only way to see a 1.0.3 value — the host answers None
         // for a key no range is registered under. The engine migrates
         // it to the choice below on load.
-        "mode" => setting_key(key)
-            .and_then(|k| host.setting_f64(k).ok())
-            .map(|f| format!("{f}")),
+        "mode" => host.setting_f64(key).map(|f| format!("{}", f)),
         // The mode is a choice on the settings page: the host keeps
         // the option index, and the engine's modes are index + 1.
-        "mode_v2" => setting_key(key)
-            .and_then(|k| host.setting_choice(k).ok())
-            .map(|i| format!("{i}")),
-        "protect_at" => setting_key(key)
-            .and_then(|k| host.setting_f64(k).ok())
-            .map(|f| format!("{}", f as u64)),
-        "recast_delay" => setting_key(key)
-            .and_then(|k| host.setting_f64(k).ok())
-            .map(|f| format!("{}", f as u64)),
-        "catch_delay" => setting_key(key)
-            .and_then(|k| host.setting_f64(k).ok())
-            .map(|f| format!("{}", f as u64)),
-        "jitter_max" => setting_key(key)
-            .and_then(|k| host.setting_f64(k).ok())
-            .map(|f| format!("{}", f as u64)),
+        "mode_v2" => host.setting_choice(key).map(|i| format!("{}", i)),
+        "protect_at" => host.setting_f64(key).map(|f| format!("{}", f as u64)),
+        "recast_delay" => host.setting_f64(key).map(|f| format!("{}", f as u64)),
+        "catch_delay" => host.setting_f64(key).map(|f| format!("{}", f as u64)),
+        "jitter_max" => host.setting_f64(key).map(|f| format!("{}", f as u64)),
         "junk" => junk.clone(),
         _ => None,
     });
 }
 
 /// Write the engine's queued store writes: registered settings through the
-/// host, the junk list through its file.
-fn persist(host: &mut dyn ClientHost) {
+/// host, the junk list through its data file.
+fn persist(host: &dyn ClientHost) {
     let store = engine::take_store();
     if store.is_empty() {
         return;
     }
     for (key, value) in store {
-        if key == "junk" {
-            write_file(host, JUNK_FILE, &value);
+        if key == JUNK_FILE {
+            write_data(host, JUNK_FILE, &value);
         } else if REGISTERED_SETTINGS.contains(&key.as_str()) {
-            if let Some(k) = setting_key(&key) {
-                let setting = match key.as_str() {
-                    "mode" => value
-                        .parse::<f64>()
-                        .map(SettingValue::Range)
-                        .unwrap_or(SettingValue::Range(2.0)),
-                    "mode_v2" => value
-                        .parse::<usize>()
-                        .map(SettingValue::Choice)
-                        .unwrap_or(SettingValue::Choice(1)),
-                    "protect_at" | "recast_delay" | "catch_delay" | "jitter_max" => value
-                        .parse::<f64>()
-                        .map(SettingValue::Range)
-                        .unwrap_or(SettingValue::Range(0.0)),
-                    _ => SettingValue::Toggle(value == "true"),
-                };
-                let _ = host.set_setting(k, setting);
-            }
+            host.set_setting(engine::ID, &key, &value);
         }
     }
 }
@@ -214,7 +136,7 @@ fn rod_key(host: &dyn ClientHost) -> Option<ItemKey> {
 
 /// An item's id (`minecraft:rotten_flesh`), for the junk list.
 fn item_id(host: &dyn ClientHost, key: ItemKey) -> Option<String> {
-    key.id(host).map(str::to_string)
+    Some(key.id(host))
 }
 
 /// An engine inventory slot (0..9 hotbar, 9..36 the rest) as a slot of
@@ -343,30 +265,6 @@ fn write_varint(out: &mut Vec<u8>, mut value: u32) {
     }
 }
 
-/// Send one branded chat line: the tag in amber (#dc8d2c), bold, and the
-/// message body in moon grey (#c3c6cf), two spans in one line. Built in
-/// the glue `say()` helper only; the engine keeps returning plain lines.
-/// `TextStyle` is `#[non_exhaustive]`, so it is built from its default
-/// and the fields set, not from a struct literal.
-fn say(host: &mut dyn ClientHost, line: &str) {
-    let mut tag_style = TextStyle::default();
-    tag_style.color = Some("#dc8d2c".to_string());
-    tag_style.bold = Some(true);
-    let mut body_style = TextStyle::default();
-    body_style.color = Some("#c3c6cf".to_string());
-    let text = Text::literal("[LetMeFish] ")
-        .with_style(tag_style)
-        .append(Text::literal(line).with_style(body_style));
-    let _ = host.chat_line(text);
-}
-
-/// Send the engine's answer: its chat lines, branded.
-fn answer(host: &mut dyn ClientHost, lines: Vec<String>) {
-    for line in lines {
-        say(host, &line);
-    }
-}
-
 /// Send the reel-in / recast as a raw `UseItem` packet: main hand,
 /// the engine's sequence, and the player's look. False when the
 /// packet was refused; the first refusal of a session is told to the
@@ -389,10 +287,9 @@ fn send_use_item(host: &mut dyn ClientHost, sequence: i32, reported: &Mutex<bool
             let mut reported = reported.lock().unwrap_or_else(|e| e.into_inner());
             if !*reported {
                 *reported = true;
-                say(
-                    host,
-                    &format!("AutoFish: Could not send the fishing packet: {error:?}"),
-                );
+                let _ = host.chat_line(Text::literal(format!(
+                    "[AutoFish] Could not send the fishing packet: {error:?}"
+                )));
             }
             false
         }
@@ -484,85 +381,10 @@ fn do_drop(host: &mut dyn ClientHost, snap: &engine::Snapshot, slot: usize) -> b
     )
 }
 
-/// Poll the local player's fishing hook: when a fish is biting, note
-/// the bobber's position to the engine, which checks it against the
-/// cast that went out before it counts as a bite. Called at the start
-/// of every tick, before `engine::tick` consumes the bite.
-fn poll_bite(host: &dyn ClientHost) {
-    let Some(hook) = host.client_session().client_fishing_hook() else {
-        return;
-    };
-    if hook.biting {
-        engine::note_bite([hook.position.x, hook.position.y, hook.position.z]);
-    }
-}
-
-/// Render one parsed argument back to the text the player typed: a
-/// `String` (word/string/greedy text) arrives as typed, numbers as
-/// decimal.
-fn render_argument(value: &CommandArgumentValue) -> String {
-    match value {
-        CommandArgumentValue::String(text) => text.clone(),
-        CommandArgumentValue::Integer(n) => n.to_string(),
-        CommandArgumentValue::Long(n) => n.to_string(),
-        CommandArgumentValue::Number(n) => {
-            if n.fract() == 0.0 && n.is_finite() {
-                format!("{}", *n as i64)
-            } else {
-                format!("{n}")
-            }
-        }
-        CommandArgumentValue::Boolean(b) => b.to_string(),
-        _ => String::new(),
-    }
-}
-
-/// Rebuild the typed command line from a v3 invocation, WITH a leading
-/// slash: the engine's `command()` strips an optional `/` and answers the
-/// bare root, so the rebuilt line keeps the slash exactly as typed.
-fn rebuild_command_line(literals: &[String], arguments: &[CommandArgument]) -> String {
-    let mut line = format!("/{}", literals.join(" "));
-    for argument in arguments {
-        line.push(' ');
-        line.push_str(&render_argument(&argument.value));
-    }
-    line
-}
-
-/// One registered usage's executor: rebuild the command line the engine
-/// answers (`"/" + literals + rendered arguments`, exactly as the player
-/// typed it) and run it like the old `command` hook did. Returns `Some(0)`
-/// on success; `None` when the mod is off or the line is not one of the
-/// mod's commands.
-fn execute_command(host: &mut dyn ClientHost, invocation: &CommandInvocation) -> Option<i32> {
-    if !host.on(engine::ID) {
-        return None;
-    }
-    load(host);
-    let line = rebuild_command_line(&invocation.literals, &invocation.arguments);
-    let out = engine::command(&line)?;
-    answer(host, out.lines);
-    persist(host);
-    Some(0)
-}
-
-/// The settings-page cluster a setting belongs to. Every key in
-/// REGISTERED_SETTINGS must map here; an unmapped key is a bug, not a
-/// silent misfiling under another cluster.
-fn setting_category(key: &str) -> &'static str {
-    match key {
-        // Fishing behaviour.
-        "enabled" | "mode" | "mode_v2" | "protect_at" | "junk_enabled" => "Fishing",
-        // Timing.
-        "recast_delay" | "catch_delay" | "jitter_enabled" | "jitter_max" => "Timing",
-        _ => panic!("LetMeFish setting without a cluster: {key}"),
-    }
-}
-
-#[mod_api::sunrise_mod]
+#[mod_api::horizon_mod]
 impl Hooks for Mod {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
-        let enabled = r.register_setting(SettingSpec::toggle("enabled", "LetMeFish", true));
+        let _ = r.register_setting(SettingSpec::toggle("enabled", "Auto Fishing", true));
         // The mode is a choice, not a slider: the page's button cycles
         // the named modes, so the player can see what each one does.
         // Default index 1 = mode 2, the previous default. The old
@@ -570,8 +392,8 @@ impl Hooks for Mod {
         // read a mode saved by 1.0.3 — the host answers None for a key
         // no setting is registered under — and the engine migrates
         // that value to this choice on load, keeping the two in sync.
-        let mode = r.register_setting(SettingSpec::range("mode", "Mode (1–4)", 1.0, 4.0, 1.0, 2.0));
-        let mode_v2 = r.register_setting(SettingSpec::choice(
+        let _ = r.register_setting(SettingSpec::range("mode", "Mode (1–4)", 1.0, 4.0, 1.0, 2.0));
+        let _ = r.register_setting(SettingSpec::choice(
             "mode_v2",
             "Mode",
             [
@@ -582,9 +404,15 @@ impl Hooks for Mod {
             ],
             1,
         ));
-        let protect_at =
-            r.register_setting(SettingSpec::range("protect_at", "Protect at", 1.0, 20.0, 1.0, 5.0));
-        let recast_delay = r.register_setting(SettingSpec::range(
+        let _ = r.register_setting(SettingSpec::range(
+            "protect_at",
+            "Protect at",
+            1.0,
+            20.0,
+            1.0,
+            5.0,
+        ));
+        let _ = r.register_setting(SettingSpec::range(
             "recast_delay",
             "Recast delay",
             0.0,
@@ -592,7 +420,7 @@ impl Hooks for Mod {
             1.0,
             17.0,
         ));
-        let catch_delay = r.register_setting(SettingSpec::range(
+        let _ = r.register_setting(SettingSpec::range(
             "catch_delay",
             "Catch delay",
             0.0,
@@ -600,9 +428,12 @@ impl Hooks for Mod {
             1.0,
             0.0,
         ));
-        let jitter_enabled =
-            r.register_setting(SettingSpec::toggle("jitter_enabled", "Random delays", true));
-        let jitter_max = r.register_setting(SettingSpec::range(
+        let _ = r.register_setting(SettingSpec::toggle(
+            "jitter_enabled",
+            "Random delays",
+            true,
+        ));
+        let _ = r.register_setting(SettingSpec::range(
             "jitter_max",
             "Jitter range",
             0.0,
@@ -610,41 +441,7 @@ impl Hooks for Mod {
             1.0,
             5.0,
         ));
-        let junk_enabled =
-            r.register_setting(SettingSpec::toggle("junk_enabled", "Junk filter", false));
-        if let (
-            Ok(enabled),
-            Ok(mode),
-            Ok(mode_v2),
-            Ok(protect_at),
-            Ok(recast_delay),
-            Ok(catch_delay),
-            Ok(jitter_enabled),
-            Ok(jitter_max),
-            Ok(junk_enabled),
-        ) = (
-            enabled, mode, mode_v2, protect_at, recast_delay, catch_delay, jitter_enabled,
-            jitter_max, junk_enabled,
-        ) {
-            let mut keys = SETTING_KEYS.lock().unwrap_or_else(|e| e.into_inner());
-            *keys = Some(SettingKeys {
-                enabled,
-                mode,
-                mode_v2,
-                protect_at,
-                recast_delay,
-                catch_delay,
-                jitter_enabled,
-                jitter_max,
-                junk_enabled,
-            });
-        }
-        // Settings are grouped on the mod's page: fishing behaviour in
-        // one cluster, timing in another. The junk filter sits with
-        // Fishing rather than in a one-setting Filter cluster.
-        for key in REGISTERED_SETTINGS {
-            let _ = r.categorize_setting(key, setting_category(key));
-        }
+        let _ = r.register_setting(SettingSpec::toggle("junk_enabled", "Junk filter", false));
     }
 
     fn client_tick_pre(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPreEvent) {
@@ -655,7 +452,6 @@ impl Hooks for Mod {
             return;
         }
         load(host);
-        poll_bite(host);
         let snap = snapshot(host);
         let out = engine::tick(snap.clone());
         let mut failed = false;
@@ -675,7 +471,7 @@ impl Hooks for Mod {
             if send_use_item(host, out.sequence, &self.send_failed) {
                 if out.cast_out {
                     // The recast went out: record where from and in
-                    // which direction, so a later bite can be
+                    // which direction, so a later splash can be
                     // checked against the cast.
                     engine::note_cast(camera_pos(host), look_dir(host));
                 }
@@ -691,15 +487,39 @@ impl Hooks for Mod {
         if let Some(slot) = out.drop_slot {
             do_drop(host, &snap, slot);
         }
-        answer(host, out.lines);
+        for line in out.lines {
+            let _ = host.chat_line(Text::literal(line));
+        }
         persist(host);
     }
 
-    fn right_click_item(
+    fn play_level_sound_at_position(
         &self,
         host: HostSide<'_>,
-        _event: &mut RightClickItemEvent<'_>,
+        event: &mut PlayLevelSoundAtPositionEvent,
     ) -> Flow {
+        // A both-sides hook: this mod only runs on the client.
+        let HostSide::Client(host) = host else {
+            return Flow::Continue;
+        };
+        if !host.on(engine::ID) {
+            return Flow::Continue;
+        }
+        let Some(splash) = ident("minecraft:entity.fishing_bobber.splash") else {
+            return Flow::Continue;
+        };
+        if *event.sound != splash {
+            return Flow::Continue;
+        }
+        // The engine decides whether this splash fits this session's
+        // cast (in range, in the cast direction, at least 100 ticks
+        // after it): a splash from another player's bobber is
+        // ignored.
+        engine::note_bite(event.position);
+        Flow::Continue
+    }
+
+    fn right_click_item(&self, host: HostSide<'_>, _event: &mut RightClickItemEvent) -> Flow {
         // A both-sides hook: this mod only runs on the client.
         let HostSide::Client(host) = host else {
             return Flow::Continue;
@@ -725,22 +545,41 @@ impl Hooks for Mod {
         _host: &mut dyn ClientHost,
         event: &mut RegisterClientCommandsEvent<'_>,
     ) {
-        // Declare every usage to the chat tree, each with its executor
-        // attached, so the client colours, completes and lists them as
-        // the game's own instead of showing red. The usages come from
-        // the engine, so the tree cannot drift from what the mod
-        // actually runs. Asked at connect, never per frame; level 0
-        // throughout, the only level a client command may have.
-        for usage in engine::COMMAND_USAGES {
-            event
-                .commands
-                .push(Command::new(usage).executes_client(execute_command));
-        }
+        // Declare every usage to the chat tree (Starling 0.9.0's
+        // `register_client_commands`, NeoForge's
+        // `RegisterClientCommandsEvent`): without this the client has
+        // no `/autofish` in its tree, so typing it shows red as an
+        // unknown command with no completion, even though the
+        // `command` hook below still answers it after send. The
+        // usages come from the engine, so the tree cannot drift from
+        // what the mod actually runs. Asked at connect, never per
+        // frame; level 0 throughout, the only level a client command
+        // may have.
+        event
+            .commands
+            .extend(engine::COMMAND_USAGES.iter().map(|u| Command::new(u)));
     }
 
-    fn setting_changed(&self, _host: &dyn Host, _event: &mut SettingChangedEvent<'_>) {
-        // No refresh here: load() re-reads the settings on every tick
-        // and command, so the new value is picked up at once.
+    fn command(&self, host: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        if !host.on(engine::ID) {
+            return Flow::Continue;
+        }
+        load(host);
+        let Some(out) = engine::command(&event.command) else {
+            return Flow::Continue;
+        };
+        for line in out.lines {
+            let _ = host.chat_line(Text::literal(line));
+        }
+        persist(host);
+        Flow::Cancel
+    }
+
+    fn setting_changed(&self, host: &mut dyn ClientHost, _event: &mut SettingChangedEvent<'_>) {
+        if !host.on(engine::ID) {
+            return;
+        }
+        load(host);
     }
 
     fn client_player_logging_in(
@@ -756,35 +595,5 @@ impl Hooks for Mod {
         }
         load(host);
         engine::reset();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rebuild_command_line_has_leading_slash() {
-        assert_eq!(
-            rebuild_command_line(&["autofish".to_string(), "status".to_string()], &[]),
-            "/autofish status"
-        );
-        assert_eq!(rebuild_command_line(&["lmf".to_string()], &[]), "/lmf");
-    }
-
-    #[test]
-    fn setting_categories_cover_every_setting() {
-        for key in REGISTERED_SETTINGS {
-            assert!(!setting_category(key).is_empty(), "empty cluster for {key}");
-        }
-        assert_eq!(setting_category("enabled"), "Fishing");
-        assert_eq!(setting_category("mode"), "Fishing");
-        assert_eq!(setting_category("mode_v2"), "Fishing");
-        assert_eq!(setting_category("protect_at"), "Fishing");
-        assert_eq!(setting_category("junk_enabled"), "Fishing");
-        assert_eq!(setting_category("recast_delay"), "Timing");
-        assert_eq!(setting_category("catch_delay"), "Timing");
-        assert_eq!(setting_category("jitter_enabled"), "Timing");
-        assert_eq!(setting_category("jitter_max"), "Timing");
     }
 }

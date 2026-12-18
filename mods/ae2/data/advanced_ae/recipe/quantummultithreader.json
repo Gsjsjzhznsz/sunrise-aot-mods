@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "Q": "advanced_ae:quantum_processor",
+    "A": "advanced_ae:quantum_accelerator",
+    "U": "advanced_ae:quantum_unit",
+    "C": "advanced_ae:quantum_core"
+  },
+  "pattern": [
+    "QQQ",
+    "AUA",
+    "ACA"
+  ],
+  "result": {
+    "id": "advanced_ae:quantum_multi_threader"
+  },
+  "show_notification": true
+}

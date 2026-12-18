@@ -1,0 +1,6 @@
+{
+  "parent": "ae2:block/hz_part/crafting_terminal",
+  "textures": {
+    "front": "extendedae:block/hz/ex_crafting_terminal_front"
+  }
+}

@@ -20,6 +20,8 @@ fn panel(width: f32, n: usize) -> impl Iterator<Item = Option<[f32; 2]>> {
     (0..n).map(move |i| Some([width + 2.0 + 8.0, 8.0 + 18.0 * i as f32]))
 }
 
+/// The most stored cells an interface streams to its screen (an interface has 36 at most).
+const MAX_STORED: usize = 64;
 /// The level emitter's NumberEntryWidget: +1 +10 +100 +1000 above the box, the same less below.
 const STEPS: [(f32, f32, i64); 4] = [(20.0, 22.0, 1), (48.0, 28.0, 10), (82.0, 32.0, 100), (120.0, 38.0, 1000)];
 const LEVEL_ROWS: [f32; 2] = [17.0, 59.0];
@@ -36,6 +38,8 @@ const FUZZY_BUTTON: [([f32; 2], &str); 5] = [
 pub(crate) struct PartClient {
     block: String,
     ghosts: Vec<Option<(AeKey, i64, Option<ItemStack>)>>,
+    /// An interface with a stack multiplier's stored cells (`o <cell> <amount> <key>`).
+    storage: Vec<Stock>,
     level: i64,
     level_text: String,
     level_focus: bool,
@@ -58,6 +62,11 @@ fn with_client<R>(f: impl FnOnce(&mut PartClient) -> R) -> R {
 
 pub(crate) fn client_ghost(i: usize) -> Option<(AeKey, i64)> {
     with_client(|c| c.ghosts.get(i).cloned().flatten().map(|(k, n, _)| (k, n)))
+}
+
+/// Stored cell `cell` of the open interface with a stack multiplier, as last streamed: its key and amount.
+pub(crate) fn client_storage(cell: usize) -> Option<(AeKey, i64)> {
+    with_client(|c| c.storage.get(cell).cloned().flatten())
 }
 
 /// A declared setting of the open part as last streamed (`s <key> <value>`).
@@ -91,7 +100,11 @@ pub(crate) fn screen(block: &str) -> Option<MenuScreenLayout> {
         // io_bus.json / storage_bus.json: storagebus.png, 176 by 251, the upgrade panel beside it.
         Kind::Import | Kind::Export | Kind::StorageBus => base(176.0, 251.0, panel(176.0, 5).collect(), 169.0),
         // interface.json: the stored items from 8, 71; its card beside.
-        Kind::Interface => base(176.0, 205.0, (0..9).map(|i| Some([8.0 + 18.0 * i as f32, 71.0])).chain(panel(176.0, 1)).collect(), 123.0),
+        // A stack multiplier keeps the stock out of the container's slots: the row is drawn and clicked as cells.
+        Kind::Interface => {
+            let stored = multiplier(block) <= 1;
+            base(176.0, 205.0, (0..9).map(|i| stored.then(|| [8.0 + 18.0 * i as f32, 71.0])).chain(panel(176.0, 1)).collect(), 123.0)
+        }
         Kind::LevelEmitter => base(176.0, 184.0, std::iter::once(None).chain(panel(176.0, 1)).collect(), 102.0),
         Kind::EnergyEmitter => base(176.0, 184.0, vec![None], 102.0),
         // cell_workbench.json: the cell at 152, 8; its cards beside.
@@ -327,8 +340,16 @@ pub(crate) fn screen_draw(host: &dyn ClientHost, block: &str, data: &[i32], d: &
             d.text(&tr(host, "gui.ae2.Config", "Config"), at([8.0, 24.0]), TEXT, false);
             d.text(&tr(host, "gui.ae2.StoredItems", "Stored Items"), at([8.0, 91.0]), TEXT, false);
             side_panel(d, o, 176.0, 1);
-            // The fluid stock in the stored row (`iface_fluids`).
-            crate::iface_fluids::draw(host, d, o);
+            if multiplier(block) > 1 {
+                for i in 0..cell_count(block) {
+                    if let Some((key, n)) = client_storage(i) {
+                        draw_key(host, d, &key, None, at([8.0 + 18.0 * i as f32, 71.0]), Some(n));
+                    }
+                }
+            } else {
+                // The fluid stock in the stored row (`iface_fluids`).
+                crate::iface_fluids::draw(host, d, o);
+            }
             // InterfaceScreen.SetAmountButton over each configured cell (Icon.WRENCH).
             with_client(|c| {
                 for (i, g) in c.ghosts.iter().enumerate().take(9) {
@@ -431,6 +452,15 @@ fn set_level_text(c: &mut PartClient, text: String) {
     }
 }
 
+/// A click on the stored row of an interface with a stack multiplier: the server moves what the cursor holds or takes a
+/// stack from the cell.
+fn storage_button(block: &str, at: [f32; 2], right: bool) -> Option<i32> {
+    if kind(block) != Some(Kind::Interface) || multiplier(block) <= 1 {
+        return None;
+    }
+    crate::iface_fluids::tank_under(at).map(|i| STORAGE_CELL | (i as i32) << 3 | i32::from(right))
+}
+
 pub(crate) fn screen_click(_host: &dyn ClientHost, block: &str, data: &[i32], at: [f32; 2], right: bool) -> Option<Option<i32>> {
     if crate::api::menu::part_screen(block).is_some() {
         return None;
@@ -484,8 +514,12 @@ pub(crate) fn screen_click(_host: &dyn ClientHost, block: &str, data: &[i32], at
         }
         return Some(Some(GHOST | ((i as i32) << 3) | i32::from(right)));
     }
+    if let Some(id) = storage_button(block, at, right) {
+        return Some(Some(id));
+    }
     // A stored cell holding (or configured for) a fluid: a bucket on it fills or empties its tank.
     if k == Kind::Interface
+        && multiplier(block) <= 1
         && let Some(i) = crate::iface_fluids::tank_under(at)
         && (crate::iface_fluids::client_tank(i).is_some() || with_client(|c| c.ghosts.get(i).cloned().flatten()).is_some_and(|g| g.0.key_type() == KeyType::Fluids))
     {
@@ -510,7 +544,13 @@ pub(crate) fn screen_tooltip(host: &dyn ClientHost, block: &str, data: &[i32], a
             return true;
         }
     }
-    if k == Kind::Interface && crate::iface_fluids::tooltip(host, at, lines) {
+    if k == Kind::Interface && multiplier(block) > 1 {
+        if let Some((key, n)) = crate::iface_fluids::tank_under(at).and_then(client_storage) {
+            lines.push(key_name(host, &key));
+            lines.push(format!("§7{}", key.format_amount(n, AmountFormat::Full)));
+            return true;
+        }
+    } else if k == Kind::Interface && crate::iface_fluids::tooltip(host, at, lines) {
         return true;
     }
     if let Some(i) = cell_under(block, at)
@@ -581,6 +621,7 @@ pub(crate) fn closing() {
     with_client(|c| {
         c.level_focus = false;
         c.ghosts.clear();
+        c.storage.clear();
         c.settings.clear();
         c.block.clear();
         c.target.clear();
@@ -619,6 +660,7 @@ pub(crate) fn from_server(channel: &str, data: &[u8]) -> bool {
     crate::iface_fluids::client_message(&text);
     with_client(|c| {
         c.ghosts.clear();
+        c.storage.clear();
         c.settings.clear();
         for l in text.lines() {
             if let Some(b) = l.strip_prefix("#part ") {
@@ -635,6 +677,18 @@ pub(crate) fn from_server(channel: &str, data: &[u8]) -> bool {
                     c.ghosts.resize(i + 1, None);
                 }
                 c.ghosts[i] = Some((k, n, None));
+            } else if let Some(rest) = l.strip_prefix("o ") {
+                let mut parts = rest.splitn(3, ' ');
+                let (Some(i), Some(n), Some(k)) = (parts.next().and_then(|i| i.parse::<usize>().ok()), parts.next().and_then(|n| n.parse::<i64>().ok()), parts.next().and_then(key_from_string)) else {
+                    continue;
+                };
+                if i >= MAX_STORED {
+                    continue;
+                }
+                if c.storage.len() <= i {
+                    c.storage.resize(i + 1, None);
+                }
+                c.storage[i] = Some((k, n));
             } else if let Some(n) = l.strip_prefix("level ").and_then(|n| n.parse::<i64>().ok()) {
                 c.level = n;
                 if !c.level_focus {
@@ -712,5 +766,68 @@ level 0"));
         assert!(screen("test_ext:part_screen_bus").is_none());
         assert_eq!(crate::craft_screens::screen("test_ext:part_screen_bus").map(|l| l.width), Some(200.0));
         assert!(screen("ae2:storage_bus").is_some());
+    }
+
+    fn over_block() -> &'static str {
+        use crate::api::hosts::{HostKind, HostSpec, record_host};
+        let spec = HostSpec::new("test_over:screen_iface", HostKind::Interface { slots: 36 }).with_menu("test_over:screen_iface").with_stack_multiplier(16);
+        record_host(spec).expect("record oversize test interface");
+        "test_over:screen_iface"
+    }
+
+    #[test]
+    fn client_storage_reads_streamed_cells() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        client_forget();
+        assert_eq!(client_storage(0), None);
+        let cobble = AeKey::item("minecraft:cobblestone", "", 0, 0);
+        let water = AeKey::fluid("minecraft:water", "");
+        let msg = format!("#part x:oversize\no 0 1024 {}\no 35 64000 {}\no 99 1 {}\no x 1 {}\no 3 y {}", key_to_string(&cobble), key_to_string(&water), key_to_string(&cobble), key_to_string(&cobble), key_to_string(&cobble));
+        assert!(from_server(NET_PART, msg.as_bytes()));
+        assert_eq!(client_storage(0), Some((cobble.clone(), 1024)));
+        assert_eq!(client_storage(35), Some((water, 64_000)));
+        assert_eq!(client_storage(1), None);
+        // Past what an interface has, and unreadable lines, are left out.
+        assert_eq!(client_storage(99), None);
+        assert_eq!(client_storage(3), None);
+        // A later message replaces the cells; closing the screen clears them.
+        assert!(from_server(NET_PART, format!("#part x:oversize\no 1 5 {}", key_to_string(&cobble)).as_bytes()));
+        assert_eq!(client_storage(0), None);
+        assert_eq!(client_storage(1), Some((cobble, 5)));
+        closing();
+        assert_eq!(client_storage(1), None);
+        client_forget();
+    }
+
+    #[test]
+    fn a_multiplier_hides_the_container_slots_and_clicks_the_cells() {
+        let block = over_block();
+        let slots = screen(block).expect("an interface layout").slots;
+        assert_eq!(slots.len(), 10);
+        assert!(slots[..9].iter().all(Option::is_none));
+        assert!(slots[9].is_some());
+        // AE2's interface keeps its nine slots and its tank clicks.
+        let ae2 = screen("ae2:interface").expect("AE2's interface layout").slots;
+        assert!(ae2[..9].iter().all(Option::is_some));
+        let cell = |i: usize| [8.0 + 18.0 * i as f32 + 4.0, 71.0 + 4.0];
+        assert_eq!(storage_button(block, cell(0), false), Some(STORAGE_CELL));
+        assert_eq!(storage_button(block, cell(4), true), Some(STORAGE_CELL | 4 << 3 | 1));
+        assert_eq!(storage_button(block, [200.0, 71.0], false), None);
+        assert_eq!(storage_button(block, [8.0, 60.0], false), None);
+        assert_eq!(storage_button("ae2:interface", cell(0), false), None);
+        assert_eq!(storage_button("ae2:import_bus", cell(0), false), None);
+    }
+
+    #[test]
+    fn storage_buttons_do_not_collide_with_the_interface_menu_ids() {
+        let id = |cell: i32, flags: i32| STORAGE_CELL | cell << 3 | flags;
+        for cell in 0..36 {
+            for flags in 0..4 {
+                let b = id(cell, flags);
+                assert_eq!(b & !STORAGE_MASK, STORAGE_CELL);
+                assert_ne!(b & !0xF, crate::iface_fluids::TANK_BUTTON);
+                assert!(b < GHOST && b > BACK | BTN_PLACE);
+            }
+        }
     }
 }

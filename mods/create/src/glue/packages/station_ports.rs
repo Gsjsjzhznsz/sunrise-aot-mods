@@ -1,0 +1,912 @@
+//! Postboxes joined to train stations (`GlobalStation.connectedPorts`, `GlobalPackagePort`,
+//! `TrainStationFrogportTarget`). A postbox in hand used on a station chooses it
+//! (`PackagePortTargetSelectionHandler.onUse`); the next postbox placed within reach
+//! (`packagePortRange`, no "can't reach down" for a postbox) joins it with its address.
+//!
+//! While a train stands at a station (on arrival and every 21 ticks, `runMailTransfer`), each
+//! carriage takes the packages of the station's postboxes that are not for that postbox's
+//! address, and gives each package it holds to the first postbox whose address takes it. A
+//! postbox not loaded is reached through its offline buffer (`offlineBuffer`, `primed`), which
+//! fills it again when it loads (`restoreOfflineBuffer`) and follows what it holds while loaded
+//! (`saveOfflineBuffer`). The joins are kept as the overworld's
+//! `SavedData` (`world_data`).
+//!
+//! The schedule's package instructions find their stations here (`package_stations`):
+//! `DeliverPackagesInstruction` the stations with a postbox for a package aboard,
+//! `FetchPackagesInstruction` the stations whose postboxes hold packages to send matching its
+//! filter.
+
+use super::{body, parcel, with};
+use crate::glue::server::ServerLevel;
+use crate::glue::world::{level_id, with_world};
+use crate::glue::world_data::WorldData;
+use crate::platform::{Compound, ItemStack, PlayerRef, Registrar, Tag};
+use create_engine::network::Place;
+use create_engine::package;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
+const SLOTS: usize = create_engine::port::SLOTS;
+
+/// A postbox joined to a station: where, the address it took, its offline buffer and whether
+/// that has news its block entity may not have saved.
+#[derive(Clone, Debug)]
+pub(super) struct StationPort {
+    pub pos: [i32; 3],
+    pub address: String,
+    pub buffer: Vec<Option<ItemStack>>,
+    pub primed: bool,
+}
+
+/// A station by level and position.
+type At = (usize, [i32; 3]);
+
+/// A train's station last tick and the ticks since its last transfer.
+type Standing = ([i32; 3], u32);
+
+thread_local! {
+    static PORTS: RefCell<HashMap<At, Vec<StationPort>>> = RefCell::new(HashMap::new());
+    /// Each player's chosen station (`activePackageTarget`), by level.
+    static CHOSEN: RefCell<HashMap<u128, At>> = RefCell::new(HashMap::new());
+    /// Each train's station last tick and the ticks since its last transfer.
+    static AT: RefCell<HashMap<(usize, u32), Standing>> = RefCell::new(HashMap::new());
+    /// The postboxes traded with in this tick, until their level's own tick shows it.
+    static TRADED: RefCell<Vec<(usize, [i32; 3])>> = const { RefCell::new(Vec::new()) };
+    static LOADED: Cell<bool> = const { Cell::new(false) };
+    static DIRTY: Cell<bool> = const { Cell::new(false) };
+}
+
+static SAVED: WorldData = WorldData::new("create:station_ports", "station_ports.nbt");
+
+pub(super) fn register(r: &mut dyn Registrar) {
+    SAVED.register(r);
+}
+
+pub(super) fn reset() {
+    PORTS.with_borrow_mut(HashMap::clear);
+    CHOSEN.with_borrow_mut(HashMap::clear);
+    AT.with_borrow_mut(HashMap::clear);
+    TRADED.with_borrow_mut(Vec::clear);
+    LOADED.set(false);
+    DIRTY.set(false);
+}
+
+/// `onUse` on the server: `player` chose the station at `station`.
+pub(super) fn choose(player: PlayerRef, dim: usize, station: [i32; 3]) {
+    CHOSEN.with_borrow_mut(|c| c.insert(player.uuid(), (dim, station)));
+}
+
+/// `flushSettings` for a postbox placed at `pos` by `player`: joined to the station chosen when
+/// it is in reach (`validateDiff` for a postbox: within `packagePortRange` of the placed block's
+/// bottom centre), else why not. False when no station was chosen.
+pub(super) fn placed(lv: &mut ServerLevel<'_>, player: PlayerRef, pos: [i32; 3]) -> bool {
+    let Some(station) = CHOSEN.with_borrow_mut(|c| c.remove(&player.uuid())) else {
+        return false;
+    };
+    if station.0 != lv.dim {
+        return false;
+    }
+    let s = station.1;
+    let source = [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]),
+        f64::from(pos[2]) + 0.5,
+    ];
+    let target = s.map(|v| f64::from(v) + 0.5);
+    let d: f64 = (0..3).map(|i| (target[i] - source[i]).powi(2)).sum();
+    if d.sqrt() > 5.0 {
+        let mut style = crate::platform::text::TextStyle::default();
+        style.color = Some("#ff7171".to_owned());
+        let _ = player.action_bar(
+            lv.host,
+            crate::platform::Text::translate("create.package_port.too_far", Vec::new())
+                .with_style(style),
+        );
+        return true;
+    }
+    let dim = lv.dim;
+    with(dim, |pk| {
+        if let Some(p) = pk.ports.get_mut(&pos) {
+            p.station = Some(s);
+        }
+    });
+    super::mark_unsaved(dim, &[pos]);
+    attach(dim, pos);
+    true
+}
+
+/// `StationBlockEntity.attachPackagePort` for the postbox at `pos` (loaded, with a station): a
+/// new join takes its address; an old one fills it from its offline buffer if that has news.
+pub(super) fn attach(dim: usize, pos: [i32; 3]) {
+    let Some((station, address)) = with(dim, |pk| {
+        let p = pk.ports.get(&pos)?;
+        Some((p.station?, p.filter.clone()))
+    }) else {
+        return;
+    };
+    let restore = PORTS.with_borrow_mut(|m| {
+        let list = m.entry((dim, station)).or_default();
+        match list.iter_mut().find(|p| p.pos == pos) {
+            None => {
+                list.push(StationPort {
+                    pos,
+                    address,
+                    buffer: vec![None; SLOTS],
+                    primed: false,
+                });
+                None
+            }
+            Some(p) if p.primed => {
+                p.primed = false;
+                Some(p.buffer.clone())
+            }
+            Some(_) => None,
+        }
+    });
+    DIRTY.set(true);
+    if let Some(buffer) = restore {
+        with(dim, |pk| {
+            if let Some(port) = pk.ports.get_mut(&pos) {
+                for (slot, s) in port.items.iter_mut().zip(buffer) {
+                    *slot = s.map(parcel);
+                }
+                pk.touch(pos);
+                pk.wake(pos);
+            }
+        });
+        super::mark_unsaved(dim, &[pos]);
+    }
+}
+
+/// `filterChanged`: the postbox at `pos` (joined to a station) joins it again with its address
+/// now (`deregister`, `register`: a new join, its offline buffer empty).
+pub(super) fn filter_changed(dim: usize, pos: [i32; 3]) {
+    let Some((station, filter)) = with(dim, |pk| {
+        pk.ports
+            .get(&pos)
+            .and_then(|p| Some((p.station?, p.filter.clone())))
+    }) else {
+        return;
+    };
+    let same = PORTS.with_borrow(|m| {
+        m.get(&(dim, station))
+            .and_then(|l| l.iter().find(|p| p.pos == pos))
+            .is_some_and(|p| p.address == filter)
+    });
+    if same {
+        return;
+    }
+    detach(dim, pos);
+    attach(dim, pos);
+}
+
+/// `removePackagePort`: the postbox at `pos` went.
+pub(super) fn detach(dim: usize, pos: [i32; 3]) {
+    PORTS.with_borrow_mut(|m| {
+        for (k, list) in m.iter_mut() {
+            if k.0 == dim {
+                list.retain(|p| p.pos != pos);
+            }
+        }
+        m.retain(|_, l| !l.is_empty());
+    });
+    DIRTY.set(true);
+}
+
+#[cfg(test)]
+pub(super) fn joined(dim: usize, station: [i32; 3]) -> Vec<[i32; 3]> {
+    PORTS.with_borrow(|m| {
+        m.get(&(dim, station))
+            .into_iter()
+            .flatten()
+            .map(|p| p.pos)
+            .collect()
+    })
+}
+
+/// `saveOfflineBuffer`: the postbox at `pos` holds `items` now.
+pub(super) fn save_buffer(dim: usize, pos: [i32; 3], items: &[Option<ItemStack>]) {
+    PORTS.with_borrow_mut(|m| {
+        for (k, list) in m.iter_mut() {
+            if k.0 != dim {
+                continue;
+            }
+            for p in list.iter_mut().filter(|p| p.pos == pos) {
+                if p.buffer != items {
+                    p.buffer = items.to_vec();
+                    DIRTY.set(true);
+                }
+            }
+        }
+    });
+}
+
+/// A postbox's slots: its own while it is loaded, else its offline buffer.
+fn slots_of(dim: usize, port: &StationPort) -> (Vec<Option<ItemStack>>, bool) {
+    let loaded = with(dim, |pk| {
+        pk.ports.get(&port.pos).map(|p| {
+            p.items
+                .iter()
+                .map(|s| s.as_ref().map(|b| b.stack.clone()))
+                .collect()
+        })
+    });
+    match loaded {
+        Some(items) => (items, true),
+        None => (port.buffer.clone(), false),
+    }
+}
+
+/// Writes a postbox's slots back: into it while loaded, else into its buffer (primed).
+fn put_slots(
+    dim: usize,
+    station: [i32; 3],
+    pos: [i32; 3],
+    items: Vec<Option<ItemStack>>,
+    loaded: bool,
+) {
+    if loaded {
+        with(dim, |pk| {
+            if let Some(port) = pk.ports.get_mut(&pos) {
+                for (slot, s) in port.items.iter_mut().zip(items.iter()) {
+                    *slot = s.clone().map(parcel);
+                }
+                pk.touch(pos);
+                pk.wake(pos);
+            }
+        });
+        super::mark_unsaved(dim, &[pos]);
+    }
+    PORTS.with_borrow_mut(|m| {
+        if let Some(p) = m
+            .get_mut(&(dim, station))
+            .and_then(|l| l.iter_mut().find(|p| p.pos == pos))
+        {
+            p.buffer = items;
+            p.primed = true;
+        }
+    });
+    DIRTY.set(true);
+}
+
+fn is_package(lv: &ServerLevel<'_>, s: &ItemStack) -> bool {
+    package::is_package(&body::item_id(&*lv.host, s))
+}
+
+/// `insertItemStacked` into `slots` (one package a slot here: packages don't stack): what is
+/// left.
+fn insert_stacked(slots: &mut [Option<ItemStack>], stack: ItemStack) -> Option<ItemStack> {
+    let empty = slots.iter_mut().find(|s| s.is_none())?;
+    *empty = Some(stack);
+    None
+}
+
+/// `GlobalStation.runMailTransfer` for the train `train` (its `cars`) at `station`: each
+/// carriage takes the postboxes' packages not for them, then gives its packages to the first
+/// postbox whose address takes each. The postbox at a loaded place puts out its particles.
+fn mail_transfer(lv: &mut ServerLevel<'_>, station: [i32; 3], train: u32, cars: usize) {
+    let dim = lv.dim;
+    let Some(ports) = PORTS.with_borrow(|m| m.get(&(dim, station)).cloned()) else {
+        return;
+    };
+    let mut touched: Vec<[i32; 3]> = Vec::new();
+    for car in 0..cars {
+        let key = crate::glue::trains::cargo_key(train, car);
+        let mut storage = crate::glue::contraptions::actors::lent_back(dim, key);
+        if !storage.iter().any(|(_, s)| s.exposed()) {
+            crate::glue::contraptions::actors::lend_storage(dim, key, storage);
+            continue;
+        }
+        // Import from the station.
+        for port in &ports {
+            // Its slots as they are now (an earlier carriage may have traded).
+            let now = PORTS.with_borrow(|m| {
+                m.get(&(dim, station))
+                    .and_then(|l| l.iter().find(|p| p.pos == port.pos).cloned())
+            });
+            let Some(now) = now else { continue };
+            let (mut slots, loaded) = slots_of(dim, &now);
+            let mut changed = false;
+            for slot in slots.iter_mut() {
+                let Some(stack) = slot.clone() else { continue };
+                if !is_package(lv, &stack)
+                    || package::match_address(&body::address(&stack), &port.address)
+                {
+                    continue;
+                }
+                let mut put = false;
+                for (_, s) in storage
+                    .iter_mut()
+                    .filter(|(_, s)| crate::glue::contraptions::actors::takes_any(s))
+                {
+                    if let Some(free) = s.iter_mut().find(|x| x.is_none()) {
+                        *free = Some(stack.clone());
+                        put = true;
+                        break;
+                    }
+                }
+                if put {
+                    *slot = None;
+                    changed = true;
+                }
+            }
+            if changed {
+                put_slots(dim, station, port.pos, slots, loaded);
+                if loaded {
+                    touched.push(port.pos);
+                }
+            }
+        }
+        // Export to the station.
+        for (_, s) in storage.iter_mut().filter(|(_, s)| s.exposed()) {
+            for slot in s.iter_mut() {
+                let Some(stack) = slot.clone() else { continue };
+                if !is_package(lv, &stack) {
+                    continue;
+                }
+                let address = body::address(&stack);
+                for port in &ports {
+                    if !package::match_address(&address, &port.address) {
+                        continue;
+                    }
+                    // Its slots as they are now (an earlier package may have gone in).
+                    let now = PORTS.with_borrow(|m| {
+                        m.get(&(dim, station))
+                            .and_then(|l| l.iter().find(|p| p.pos == port.pos).cloned())
+                    });
+                    let Some(now) = now else { continue };
+                    let (mut slots, loaded) = slots_of(dim, &now);
+                    if insert_stacked(&mut slots, stack.clone()).is_some() {
+                        continue;
+                    }
+                    *slot = None;
+                    put_slots(dim, station, port.pos, slots, loaded);
+                    if loaded {
+                        touched.push(port.pos);
+                    }
+                    break;
+                }
+            }
+        }
+        crate::glue::contraptions::actors::lend_storage(dim, key, storage);
+    }
+    touched.sort_unstable();
+    touched.dedup();
+    TRADED.with_borrow_mut(|t| t.extend(touched.into_iter().map(|pos| (dim, pos))));
+}
+
+/// `PostboxBlockEntity.spawnParticles`: a few happy villager sparks over it.
+fn spawn_particles(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let Some(&key) = super::HAPPY.get() else {
+        return;
+    };
+    let options = crate::platform::ParticleOptions::simple(key);
+    let at = [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]) + 0.5,
+        f64::from(pos[2]) + 0.5,
+    ];
+    let _ = lv
+        .level
+        .send_particles(&mut *lv.host, &options, None, at, [0.3; 3], 0.0, 5);
+}
+
+/// Reads the joins once, as the world opens: before the postboxes' columns load, which take what
+/// was delivered meanwhile (`attach`).
+fn open(lv: &mut ServerLevel<'_>) {
+    if lv.dimension == "minecraft:overworld" && !LOADED.get() {
+        LOADED.set(load(lv));
+    }
+}
+
+/// The overworld's turn, in every level: each train standing at a station with postboxes trades
+/// with them on arrival and every 21 ticks after (`ticksSinceLastMailTransfer > 20`).
+fn trade(overworld: &mut ServerLevel<'_>) {
+    TRADED.with_borrow_mut(Vec::clear);
+    if PORTS.with_borrow(HashMap::is_empty) {
+        return;
+    }
+    for dim in 0..with_world(|w| w.dims.len()).unwrap_or(0) {
+        if let Some(id) = level_id(dim)
+            && let Some(mut lv) = ServerLevel::new(&mut *overworld.host, &id)
+        {
+            trade_in(&mut lv);
+        }
+    }
+}
+
+pub(super) fn idle_tick(lv: &mut ServerLevel<'_>) {
+    if lv.dim == 0 {
+        open(lv);
+        trade(lv);
+    }
+}
+
+/// The level's tick: every second the loaded postboxes' buffers follow them.
+pub(super) fn level_tick(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    idle_tick(lv);
+    let traded = TRADED.with_borrow_mut(|t| {
+        let mine: Vec<_> = t.iter().filter(|t| t.0 == dim).map(|t| t.1).collect();
+        t.retain(|t| t.0 != dim);
+        mine
+    });
+    for pos in traded {
+        spawn_particles(lv, pos);
+    }
+    settle(dim);
+    if lv.game_time() % 20 == 0 && PORTS.with_borrow(|m| m.keys().any(|k| k.0 == dim)) {
+        let loaded: Vec<([i32; 3], Vec<Option<ItemStack>>)> = PORTS.with_borrow(|m| {
+            m.iter()
+                .filter(|(k, _)| k.0 == dim)
+                .flat_map(|(_, l)| l.iter().map(|p| p.pos))
+                .filter_map(|pos| {
+                    with(dim, |pk| {
+                        let port = pk.ports.get(&pos)?;
+                        Some((
+                            pos,
+                            port.items
+                                .iter()
+                                .map(|s| s.as_ref().map(|b| b.stack.clone()))
+                                .collect(),
+                        ))
+                    })
+                })
+                .collect()
+        });
+        for (pos, items) in loaded {
+            save_buffer(dim, pos, &items);
+        }
+    }
+}
+
+/// The level ticks, so its loaded postboxes are saved with their columns: their buffers have no
+/// news for them.
+fn settle(dim: usize) {
+    let primed: Vec<At> = PORTS.with_borrow(|m| {
+        m.iter()
+            .filter(|(k, _)| k.0 == dim)
+            .flat_map(|(_, l)| l.iter().filter(|p| p.primed).map(|p| (dim, p.pos)))
+            .collect()
+    });
+    for (dim, pos) in primed {
+        if !with(dim, |pk| pk.ports.contains_key(&pos)) {
+            continue;
+        }
+        PORTS.with_borrow_mut(|m| {
+            for (_, l) in m.iter_mut().filter(|(k, _)| k.0 == dim) {
+                for p in l.iter_mut().filter(|p| p.pos == pos) {
+                    p.primed = false;
+                }
+            }
+        });
+        DIRTY.set(true);
+    }
+}
+
+fn trade_in(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    if PORTS.with_borrow(|m| m.keys().any(|k| k.0 == dim)) {
+        let standing: Vec<(u32, usize, [i32; 3])> = with_world(|w| {
+            w.railway
+                .homed_in(dim)
+                .filter_map(|t| {
+                    // `GlobalStation.runMailTransfer` trades with `getPresentTrain` only.
+                    let station = t.train.at_station?;
+                    (w.railway.present_train(station)?.id == t.id).then_some((
+                        t.id,
+                        t.cars.len(),
+                        station.pos,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+        AT.with_borrow_mut(|a| {
+            a.retain(|k, _| k.0 != dim || standing.iter().any(|s| s.0 == k.1));
+        });
+        for (train, cars, station) in standing {
+            let due = AT.with_borrow_mut(|a| {
+                let e = a.entry((dim, train)).or_insert((station, u32::MAX));
+                if e.0 != station || e.1 == u32::MAX {
+                    // `arriveAt`.
+                    *e = (station, 0);
+                    return true;
+                }
+                e.1 += 1;
+                if e.1 > 20 {
+                    e.1 = 0;
+                    return true;
+                }
+                false
+            });
+            if due {
+                mail_transfer(lv, station, train, cars);
+            }
+        }
+    }
+}
+
+/// The joins are written when they changed, as the server starts a world save.
+pub(super) fn world_save_start(lv: &mut ServerLevel<'_>) {
+    open(lv);
+    if LOADED.get() && DIRTY.get() {
+        save(lv);
+    }
+}
+
+/// The stations a package instruction may go to (`DeliverPackagesInstruction.start`,
+/// `FetchPackagesInstruction.start`): for a delivery (`fetch` None), those with a postbox whose
+/// address takes a package in `aboard`; for a retrieval, those whose postboxes hold a package to
+/// send (not for the postbox's own address) whose address matches the filter (blank: any).
+pub(crate) fn package_stations(
+    lv: &ServerLevel<'_>,
+    fetch: Option<&str>,
+    aboard: &[ItemStack],
+) -> Vec<Place> {
+    let dim = lv.dim;
+    let ports: Vec<([i32; 3], StationPort)> = PORTS.with_borrow(|m| {
+        m.iter()
+            .filter(|(k, _)| k.0 == dim)
+            .flat_map(|(k, l)| l.iter().map(|p| (k.1, p.clone())))
+            .collect()
+    });
+    let stations: Vec<Place> =
+        with_world(|w| w.railway.stations.keys().copied().collect()).unwrap_or_default();
+    let mut out: Vec<Place> = Vec::new();
+    for (station, port) in ports {
+        let station = Place { dim, pos: station };
+        if !stations.contains(&station) || out.contains(&station) {
+            continue;
+        }
+        let found = match fetch {
+            None => aboard.iter().any(|s| {
+                is_package(lv, s) && package::match_address(&body::address(s), &port.address)
+            }),
+            Some(filter) => {
+                let filter = if filter.trim().is_empty() {
+                    "*"
+                } else {
+                    filter
+                };
+                slots_of(dim, &port).0.iter().flatten().any(|s| {
+                    let address = body::address(s);
+                    is_package(lv, s)
+                        && !package::match_address(&address, &port.address)
+                        && glob(filter, &address)
+                })
+            }
+        };
+        if found {
+            out.push(station);
+        }
+    }
+    out
+}
+
+/// `Glob.toRegexPattern(filter, "")` matched against `text`: `*` any run, `?` any one
+/// character, the rest literal, the whole text.
+fn glob(filter: &str, text: &str) -> bool {
+    fn go(p: &[char], t: &[char]) -> bool {
+        match p.split_first() {
+            None => t.is_empty(),
+            Some(('*', rest)) => (0..=t.len()).any(|i| go(rest, &t[i..])),
+            Some(('?', rest)) => !t.is_empty() && go(rest, &t[1..]),
+            Some((c, rest)) => t.first() == Some(c) && go(rest, &t[1..]),
+        }
+    }
+    let p: Vec<char> = filter.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    go(&p, &t)
+}
+
+fn stack_tag(lv: &ServerLevel<'_>, s: &ItemStack) -> Option<Tag> {
+    s.to_nbt(&*lv.host).map(Tag::Compound)
+}
+
+fn save(lv: &ServerLevel<'_>) {
+    let list: Vec<Tag> = PORTS.with_borrow(|m| {
+        m.iter()
+            .flat_map(|(k, l)| l.iter().map(move |p| (k, p)))
+            .map(|((dim, station), p)| {
+                let items: Vec<Tag> = p
+                    .buffer
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, s)| {
+                        let Tag::Compound(mut c) = stack_tag(lv, s.as_ref()?)? else {
+                            return None;
+                        };
+                        c.insert("Slot".into(), Tag::Int(i as i32));
+                        Some(Tag::Compound(c))
+                    })
+                    .collect();
+                let level = crate::glue::world::level_id(*dim).unwrap_or_default();
+                Tag::compound([
+                    ("Level", Tag::String(level.as_str().into())),
+                    ("Station", Tag::IntArray(station.to_vec())),
+                    ("Pos", Tag::IntArray(p.pos.to_vec())),
+                    ("Address", Tag::String(p.address.as_str().into())),
+                    ("Primed", Tag::Byte(i8::from(p.primed))),
+                    ("OfflineBuffer", Tag::List(items)),
+                ])
+            })
+            .collect()
+    });
+    let data = Compound::from([("Ports".into(), Tag::List(list))]);
+    if SAVED.save(&*lv.host, data) {
+        DIRTY.set(false);
+    }
+}
+
+/// False while the joins can't be read.
+fn load(lv: &mut ServerLevel<'_>) -> bool {
+    let data = match SAVED.load(lv) {
+        Some(Some(data)) => data,
+        Some(None) => return true,
+        None => return false,
+    };
+    let Some(Tag::List(list)) = data.get(&"Ports".into()) else {
+        return true;
+    };
+    let ints = |c: &Compound, k: &str| -> Option<[i32; 3]> {
+        match c.get(&k.into()) {
+            Some(Tag::IntArray(v)) if v.len() == 3 => Some([v[0], v[1], v[2]]),
+            _ => None,
+        }
+    };
+    let host: &dyn crate::platform::Host = &*lv.host;
+    PORTS.with_borrow_mut(|m| {
+        for t in list {
+            let Tag::Compound(c) = t else { continue };
+            let level = match c.get(&"Level".into()) {
+                Some(Tag::String(s)) => s.to_string_lossy(),
+                _ => continue,
+            };
+            let Some(dim) = crate::glue::world::level_index(&level) else {
+                continue;
+            };
+            let (Some(station), Some(pos)) = (ints(c, "Station"), ints(c, "Pos")) else {
+                continue;
+            };
+            let mut buffer = vec![None; SLOTS];
+            if let Some(Tag::List(items)) = c.get(&"OfflineBuffer".into()) {
+                for i in items {
+                    let Tag::Compound(i) = i else { continue };
+                    let slot = match i.get(&"Slot".into()) {
+                        Some(Tag::Int(v)) => *v as usize,
+                        _ => continue,
+                    };
+                    if let (Some(b), Some(s)) = (buffer.get_mut(slot), ItemStack::from_nbt(host, i))
+                    {
+                        *b = Some(s);
+                    }
+                }
+            }
+            let entry = m.entry((dim, station)).or_default();
+            entry.retain(|p| p.pos != pos);
+            entry.push(StationPort {
+                pos,
+                address: match c.get(&"Address".into()) {
+                    Some(Tag::String(s)) => s.to_string_lossy(),
+                    _ => String::new(),
+                },
+                buffer,
+                primed: matches!(c.get(&"Primed".into()), Some(Tag::Byte(1))),
+            });
+        }
+    });
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::glue::contraptions::actors::{Stored, carried_storage, lend_storage};
+    use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+
+    const STATION: [i32; 3] = [0, 64, 0];
+    const POSTBOX: [i32; 3] = [2, 64, 0];
+
+    #[test]
+    fn mail_skips_a_carriage_s_dispensers_droppers_and_toolboxes() {
+        isolated_assembly(
+            "glue::packages::station_ports::tests::mail_skips_a_carriage_s_dispensers_droppers_and_toolboxes",
+            || {
+                let (mut s, _world) = TestServer::with_carts(&[], |_| {});
+                let mut outgoing = s.package();
+                body::set_address(&mut outgoing, Some("elsewhere"));
+                let mut home = s.package();
+                body::set_address(&mut home, Some("home"));
+                let key = crate::glue::trains::cargo_key(7, 0);
+                let dispenser = |slots: Vec<Option<ItemStack>>| Stored {
+                    slots,
+                    internal: true,
+                };
+                let port = |buffer| StationPort {
+                    pos: POSTBOX,
+                    address: "home".into(),
+                    buffer,
+                    primed: false,
+                };
+                let postbox = || PORTS.with_borrow(|m| m[&(0, STATION)][0].buffer.clone());
+
+                let mut held = vec![None; 9];
+                held[0] = Some(home.clone());
+                PORTS.with_borrow_mut(|m| {
+                    m.insert((0, STATION), vec![port(vec![Some(outgoing.clone())])])
+                });
+                lend_storage(0, key, vec![([0, 1, 0], dispenser(held.clone()))]);
+                mail_transfer(&mut s.level(), STATION, 7, 1);
+                assert_eq!(postbox(), vec![Some(outgoing.clone())]);
+                assert_eq!(
+                    carried_storage(0, key),
+                    Some(vec![([0, 1, 0], dispenser(held.clone()))])
+                );
+
+                PORTS.with_borrow_mut(|m| {
+                    m.insert((0, STATION), vec![port(vec![Some(outgoing.clone()), None])])
+                });
+                let barrel: Stored = vec![None; 27].into();
+                let toolbox: Stored = vec![None; create_engine::toolbox::SLOTS].into();
+                lend_storage(
+                    0,
+                    key,
+                    vec![
+                        ([0, 1, 0], dispenser(held.clone())),
+                        ([2, 1, 0], toolbox.clone()),
+                        ([1, 1, 0], barrel),
+                    ],
+                );
+                mail_transfer(&mut s.level(), STATION, 7, 1);
+                assert_eq!(postbox(), vec![None, None]);
+                let after = carried_storage(0, key).unwrap();
+                assert_eq!(after[0].1, dispenser(held));
+                assert_eq!(after[1].1, toolbox);
+                assert_eq!(after[2].1.slots[0], Some(outgoing));
+            },
+        );
+    }
+
+    /// Its station's copy of what a postbox holds (`offlineBuffer`) goes with the postbox: a
+    /// train standing there while it rides takes nothing.
+    #[test]
+    fn a_postbox_taken_leaves_no_copy_at_its_station() {
+        use crate::glue::subsystem::Subsystem as _;
+        use create_engine::Block;
+        use create_engine::contraption::Transform;
+        isolated_assembly(
+            "glue::packages::station_ports::tests::a_postbox_taken_leaves_no_copy_at_its_station",
+            || {
+                let (mut s, world) = TestServer::with_carts(&[], |_| {});
+                crate::glue::world::with_test_world(world, || {
+                    let package = s.package();
+                    with(0, |pk| {
+                        let port = pk.port(POSTBOX, false);
+                        port.items[0] = Some(parcel(package.clone()));
+                        port.station = Some(STATION);
+                    });
+                    attach(0, POSTBOX);
+                    save_buffer(0, POSTBOX, &[Some(package)]);
+                    let mut data = Compound::new();
+                    let (packages, block) = (super::super::Packages, Block::WhitePostbox);
+                    packages.carry_out(&mut s.level(), POSTBOX, block, &mut data);
+                    assert!(PORTS.with_borrow(HashMap::is_empty));
+                    packages.carry_in(&mut s.level(), POSTBOX, block, &data, Transform::NONE);
+                    let joined = PORTS.with_borrow(|m| m[&(0, STATION)].clone());
+                    assert_eq!(joined.len(), 1);
+                    assert!(!joined[0].primed && joined[0].buffer.iter().all(Option::is_none));
+                    let held = with(0, |pk| pk.ports[&POSTBOX].items.iter().flatten().count());
+                    assert_eq!(held, 1);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn two_carriages_trade_once_at_a_postbox_that_is_not_loaded() {
+        isolated_assembly(
+            "glue::packages::station_ports::tests::two_carriages_trade_once_at_a_postbox_that_is_not_loaded",
+            || {
+                let (mut s, world) = TestServer::with_create(&[], &[]);
+                crate::glue::world::with_test_world(world, || {
+                    let mut home = s.package();
+                    body::set_address(&mut home, Some("home"));
+                    let mut away = s.package();
+                    body::set_address(&mut away, Some("away"));
+                    let train = 77;
+                    for (car, first) in [(0, Some(home.clone())), (1, None)] {
+                        lend_storage(
+                            0,
+                            crate::glue::trains::cargo_key(train, car),
+                            vec![([1, 1, 0], vec![first, None, None].into())],
+                        );
+                    }
+                    let mut buffer = vec![None; SLOTS];
+                    buffer[0] = Some(away.clone());
+                    PORTS.with_borrow_mut(|m| {
+                        let port = StationPort {
+                            pos: POSTBOX,
+                            address: "home".into(),
+                            buffer,
+                            primed: false,
+                        };
+                        m.insert((0, STATION), vec![port])
+                    });
+                    mail_transfer(&mut s.level(), STATION, train, 2);
+                    let mut held = Vec::new();
+                    for car in 0..2 {
+                        let key = crate::glue::trains::cargo_key(train, car);
+                        for (_, s) in crate::glue::contraptions::actors::lent_back(0, key) {
+                            for k in s.iter().flatten() {
+                                held.push((car, body::address(k)));
+                            }
+                        }
+                    }
+                    let port = PORTS.with_borrow(|m| m[&(0, STATION)][0].clone());
+                    let post: Vec<_> = port.buffer.iter().flatten().map(body::address).collect();
+                    assert_eq!(held, [(0, "away".into())]);
+                    assert_eq!(post, ["home"]);
+                });
+            },
+        );
+    }
+
+    /// `GlobalStation.runMailTransfer` runs with the railway's tick: while the game leaves the
+    /// overworld out, a train there still trades, and what it left stays news for the postbox
+    /// until its level ticks.
+    #[test]
+    fn mail_changes_hands_in_a_level_that_does_not_tick() {
+        isolated_assembly(
+            "glue::packages::station_ports::tests::mail_changes_hands_in_a_level_that_does_not_tick",
+            || {
+                let (mut s, world) = TestServer::with_create(&[], &[]);
+                s.nether = true;
+                s.unloaded.extend((-3..3).map(|x| [x, 0]));
+                crate::glue::world::with_test_world(world, || {
+                    let mut letter = s.package();
+                    body::set_address(&mut letter, Some("home"));
+                    let train = crate::glue::trains::test_train(0.0);
+                    with_world(|w| {
+                        let place = Place {
+                            dim: 0,
+                            pos: STATION,
+                        };
+                        w.railway.stations.insert(place, "Home".into());
+                        w.railway.trains[0].train.at_station = Some(place);
+                    });
+                    lend_storage(
+                        0,
+                        crate::glue::trains::cargo_key(train, 0),
+                        vec![([1, 1, 0], vec![Some(letter.clone()), None].into())],
+                    );
+                    LOADED.set(true);
+                    PORTS.with_borrow_mut(|m| {
+                        let port = StationPort {
+                            pos: POSTBOX,
+                            address: "home".into(),
+                            buffer: vec![None; SLOTS],
+                            primed: false,
+                        };
+                        m.insert((0, STATION), vec![port])
+                    });
+                    with(0, |pk| {
+                        pk.port(POSTBOX, false).station = Some(STATION);
+                    });
+                    let port = || PORTS.with_borrow(|m| m[&(0, STATION)][0].clone());
+                    s.server_tick(true, &["minecraft:the_nether"]);
+                    assert_eq!(port().buffer[0], Some(letter.clone()));
+                    assert!(
+                        port().primed,
+                        "its column is not saved while it does not tick"
+                    );
+                    let held = with(0, |pk| pk.ports[&POSTBOX].items[0].is_some());
+                    assert!(held);
+                    s.server_tick(true, &["minecraft:overworld"]);
+                    assert!(!port().primed);
+                    assert_eq!(port().buffer[0], Some(letter.clone()));
+                });
+            },
+        );
+    }
+}

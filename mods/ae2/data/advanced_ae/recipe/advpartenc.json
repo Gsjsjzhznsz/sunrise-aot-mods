@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "Q": "ae2:charged_certus_quartz_crystal",
+    "R": "minecraft:redstone",
+    "E": "ae2:engineering_processor"
+  },
+  "pattern": [
+    "QRQ",
+    "RER",
+    "QRQ"
+  ],
+  "result": {
+    "id": "advanced_ae:adv_pattern_encoder"
+  },
+  "show_notification": true
+}

@@ -1,0 +1,104 @@
+{
+  "template": "minecraft:gold_block",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "requires_tool": true,
+    "sounds": "minecraft:gold_block"
+  },
+  "item": true,
+  "state_light": {
+    "properties": [
+      "blaze"
+    ],
+    "values": {
+      "none": 0,
+      "smouldering": 8,
+      "fading": 15,
+      "kindled": 15,
+      "seething": 15
+    }
+  },
+  "shapes": {
+    "properties": [
+      "blaze"
+    ],
+    "values": {
+      "none": [
+        [
+          0.0625,
+          0.0,
+          0.0625,
+          0.9375,
+          0.875,
+          0.9375
+        ]
+      ],
+      "smouldering": [
+        [
+          0.0625,
+          0.0,
+          0.0625,
+          0.9375,
+          0.875,
+          0.9375
+        ]
+      ],
+      "fading": [
+        [
+          0.0625,
+          0.0,
+          0.0625,
+          0.9375,
+          0.875,
+          0.9375
+        ]
+      ],
+      "kindled": [
+        [
+          0.0625,
+          0.0,
+          0.0625,
+          0.9375,
+          0.875,
+          0.9375
+        ]
+      ],
+      "seething": [
+        [
+          0.0625,
+          0.0,
+          0.0625,
+          0.9375,
+          0.875,
+          0.9375
+        ]
+      ]
+    }
+  },
+  "state_properties": {
+    "blaze": {
+      "type": "enum",
+      "values": [
+        "none",
+        "smouldering",
+        "fading",
+        "kindled",
+        "seething"
+      ]
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "blaze": "none",
+    "facing": "north"
+  }
+}

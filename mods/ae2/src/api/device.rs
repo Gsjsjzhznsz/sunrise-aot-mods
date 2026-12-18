@@ -77,6 +77,30 @@ fn same_grid_in(dimension: &'static str, a: Pos, b: Pos) -> bool {
     grid(a).is_some_and(|g| grid(b) == Some(g))
 }
 
+/// GridHelper.createConnection between two reported nodes: report every tick, gone 40 ticks later; unordered.
+pub fn report_grid_link(host: &mut dyn ServerHost, a: Pos, b: Pos) {
+    if let Some((a, b)) = link_ends(a, b) {
+        crate::net::report_link(host.dimension(), a, b);
+    }
+}
+
+/// The link is gone (an end broken, unpaired or out of range): it leaves at once.
+pub fn remove_grid_link(host: &mut dyn ServerHost, a: Pos, b: Pos) {
+    if let Some((a, b)) = link_ends(a, b) {
+        crate::net::remove_link(host.dimension(), a, b);
+    }
+}
+
+/// Whether the link joined its two nodes into one grid at the last rebuild.
+pub fn grid_link_up(host: &dyn Host, a: Pos, b: Pos) -> bool {
+    link_ends(a, b).is_some_and(|(a, b)| crate::net::link_up(host.dimension(), a, b))
+}
+
+/// The one key of a link: its ends in order; None for a node with itself.
+fn link_ends(a: Pos, b: Pos) -> Option<(Pos, Pos)> {
+    (a != b).then(|| (a.min(b), a.max(b)))
+}
+
 /// The block or hosted part at a node position, as the grid walk names it; None for air or an unloaded level.
 pub fn node_block(host: &dyn Host, pos: Pos) -> Option<String> {
     let level = host.level(host.dimension())?;
@@ -122,6 +146,15 @@ mod tests {
         assert!(!same_grid_in(dim, a, c));
         assert!(!same_grid_in(dim, a, off));
         assert!(!same_grid_in(dim, off, a));
+    }
+
+    #[test]
+    fn a_link_is_one_unordered_pair() {
+        let (a, b) = ([0, 64, 0], [20, 64, 0]);
+        assert_eq!(link_ends(a, b), Some((a, b)));
+        assert_eq!(link_ends(b, a), Some((a, b)));
+        assert_eq!(link_ends(a, a), None);
+        assert!(!crate::net::link_up("test:eae3d_links", a, b));
     }
 
     #[test]

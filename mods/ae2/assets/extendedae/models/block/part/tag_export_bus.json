@@ -1,0 +1,6 @@
+{
+  "parent": "ae2:block/hz_part/export_bus",
+  "textures": {
+    "front": "extendedae:block/part/tag_export_bus"
+  }
+}

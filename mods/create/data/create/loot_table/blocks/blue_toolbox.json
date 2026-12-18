@@ -1,0 +1,49 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "create:blue_toolbox",
+          "modifier": [
+            {
+              "type": "minecraft:copy_components",
+              "source": "block_entity",
+              "include": [
+                "minecraft:custom_name"
+              ]
+            },
+            {
+              "type": "minecraft:copy_custom_data",
+              "source": "block_entity",
+              "ops": [
+                {
+                  "source": "Items",
+                  "target": "\"create:toolbox_inventory\".Items",
+                  "op": "replace"
+                },
+                {
+                  "source": "Compartments",
+                  "target": "\"create:toolbox_inventory\".Compartments",
+                  "op": "replace"
+                },
+                {
+                  "source": "UniqueId",
+                  "target": "\"create:toolbox_uuid\"",
+                  "op": "replace"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "rolls": 1.0,
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
+    }
+  ],
+  "random_sequence": "create:blocks/blue_toolbox"
+}

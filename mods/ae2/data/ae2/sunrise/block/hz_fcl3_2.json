@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:beacon",
+  "item": false,
+  "properties": {
+    "hardness": 2.2,
+    "sounds": "minecraft:glass",
+    "requires_tool": false,
+    "light": 3,
+    "explosion_resistance": 11.0
+  }
+}

@@ -65,7 +65,7 @@ pub(crate) fn menu_button(host: &mut dyn ServerHost, player: u128, block: &str, 
             set_nbt_i64(&mut fields.nbt, "priority", v);
             // The grid's cells were mounted with the old one: mount them again (a storage bus or plane reads its
             // priority each tick).
-            if matches!(block, "ae2:drive" | "ae2:chest") {
+            if matches!(crate::api::hosts::base_of(block), "ae2:drive" | "ae2:chest") {
                 crate::storage::remount(host.dimension());
             }
             v

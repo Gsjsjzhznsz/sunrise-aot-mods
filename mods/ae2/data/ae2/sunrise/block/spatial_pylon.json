@@ -1,0 +1,40 @@
+{
+  "template": "minecraft:barrel",
+  "properties": {
+    "hardness": 2.2,
+    "sounds": "minecraft:iron_block",
+    "explosion_resistance": 11.0
+  },
+  "state_properties": {
+    "span": {
+      "type": "enum",
+      "values": [
+        "none",
+        "x_start",
+        "x_middle",
+        "x_end",
+        "y_start",
+        "y_middle",
+        "y_end",
+        "z_start",
+        "z_middle",
+        "z_end"
+      ]
+    },
+    "state": {
+      "type": "enum",
+      "values": [
+        "offline",
+        "powered",
+        "online"
+      ]
+    }
+  },
+  "default_state": {
+    "span": "none",
+    "state": "offline"
+  },
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
+}

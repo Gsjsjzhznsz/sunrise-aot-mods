@@ -1,0 +1,22 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": "ae2:annihilation_core",
+    "B": "extendedae:ingredient_buffer",
+    "F": "ae2:formation_core",
+    "L": "ae2:logic_processor",
+    "C": "ae2:calculation_processor",
+    "E": "ae2:engineering_processor",
+    "I": "extendedae:ex_interface"
+  },
+  "pattern": [
+    "ABF",
+    "LCE",
+    "AIF"
+  ],
+  "result": {
+    "id": "extendedae:oversize_interface",
+    "count": 1
+  }
+}

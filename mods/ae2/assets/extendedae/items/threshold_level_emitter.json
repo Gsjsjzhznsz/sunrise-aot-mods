@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "extendedae:block/part/threshold_level_emitter_item"
+  }
+}

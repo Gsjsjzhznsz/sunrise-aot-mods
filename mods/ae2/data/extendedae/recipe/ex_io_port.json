@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": "ae2:logic_processor",
+    "B": "ae2:engineering_processor",
+    "C": "ae2:speed_card",
+    "M": "ae2:io_port"
+  },
+  "pattern": [
+    "ACB",
+    "CMC",
+    "BCA"
+  ],
+  "result": {
+    "id": "extendedae:ex_io_port",
+    "count": 1
+  }
+}

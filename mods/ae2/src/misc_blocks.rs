@@ -218,13 +218,18 @@ pub(crate) const CRANK_MAX: f64 = 1600.0;
 pub(crate) const ACCEL_POWER: &str = "crankPower";
 
 /// ICrankable.get: whether `block` (facing `front`) takes a crank on its side `d` (from it toward the crank). The
-/// charger and inscriber take one anywhere but their front, the growth accelerator on its front and back only.
+/// charger, inscriber and registered targets take one anywhere but their front, the accelerator on its front and back.
 pub(crate) fn takes_crank(block: &str, front: Option<Pos>, d: Pos) -> bool {
     match block {
         "ae2:charger" | "ae2:inscriber" => front.is_none_or(|f| f != d),
         "ae2:growth_accelerator" => front.is_none_or(|f| d == f || d == [-f[0], -f[1], -f[2]]),
-        _ => false,
+        _ => crate::api::hosts::crank_max(block).is_some() && front.is_none_or(|f| f != d),
     }
+}
+
+/// The most AE a crank fills `block`'s buffer to: a registered target's own, else AE2's.
+fn crank_cap(block: &str) -> f64 {
+    crate::api::hosts::crank_max(block).unwrap_or(CRANK_MAX)
 }
 
 /// What a crank at `pos` facing `facing` turns: the block behind it, if it takes a crank there.
@@ -250,7 +255,7 @@ fn stored(nbt: &Compound, block: &str) -> f64 {
 fn can_turn(host: &dyn Host, level: LevelRef, t: Pos, block: &str) -> bool {
     host.block_entity(level, t)
         .and_then(|b| b.data(host))
-        .is_some_and(|nbt| stored(&nbt, block) < CRANK_MAX)
+        .is_some_and(|nbt| stored(&nbt, block) < crank_cap(block))
 }
 
 /// CrankBlock.onActivated → CrankBlockEntity.power. Some when the crank took the click.
@@ -312,7 +317,7 @@ fn crank_tick(host: &mut dyn ServerHost, pos: Pos, fields: &mut Fields) {
     let Some(mut nbt) = be.data(&*host) else {
         return;
     };
-    let now = (stored(&nbt, &block) + AE_PER_TURN).min(CRANK_MAX);
+    let now = (stored(&nbt, &block) + AE_PER_TURN).min(crank_cap(&block));
     if block == "ae2:growth_accelerator" {
         set_nbt_i64(&mut nbt, ACCEL_POWER, now as i64);
     } else {
@@ -469,6 +474,20 @@ mod tests {
             [1, 0, 0]
         ));
         assert!(!takes_crank("minecraft:stone", None, [0, 1, 0]));
+    }
+
+    #[test]
+    fn registered_crank_targets_take_any_side_but_the_front_up_to_their_max() {
+        assert!(!takes_crank("tcrank:ex_charger", None, [0, 1, 0]));
+        assert_eq!(crank_cap("tcrank:ex_charger"), CRANK_MAX);
+        crate::api::hosts::register_crank_target("tcrank:ex_charger", 3200.0).unwrap();
+        let north = Some([0, 0, -1]);
+        assert!(takes_crank("tcrank:ex_charger", north, [0, 1, 0]));
+        assert!(takes_crank("tcrank:ex_charger", north, [0, 0, 1]));
+        assert!(!takes_crank("tcrank:ex_charger", north, [0, 0, -1]));
+        assert!(takes_crank("tcrank:ex_charger", None, [0, 0, -1]));
+        assert_eq!(crank_cap("tcrank:ex_charger"), 3200.0);
+        assert_eq!(crank_cap("ae2:charger"), CRANK_MAX);
     }
 
     #[test]

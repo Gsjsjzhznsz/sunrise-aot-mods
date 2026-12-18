@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "north": "advanced_ae:block/hz/quantum_structure_6",
+    "south": "advanced_ae:block/hz/quantum_structure_10",
+    "east": "advanced_ae:block/hz/quantum_structure_2",
+    "west": "advanced_ae:block/hz/quantum_structure_2",
+    "up": "advanced_ae:block/hz/quantum_structure_8",
+    "down": "advanced_ae:block/hz/quantum_structure_8",
+    "particle": "advanced_ae:block/hz/quantum_structure_6"
+  },
+  "render_type": "minecraft:translucent"
+}

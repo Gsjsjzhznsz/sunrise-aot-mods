@@ -1,4 +1,4 @@
-//! LetMeFish for Horizon (native .hmod): reels in when a fish bites,
+//! Auto Fishing for Horizon (native .hmod): reels in when a fish bites,
 //! then casts again — with break protection and hotbar/inventory rod
 //! swapping.
 //!
@@ -35,8 +35,8 @@
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 pub const ID: &str = "auto_fishing";
-pub const NAME: &str = "LetMeFish";
-pub const VERSION: &str = "1.1.1";
+pub const NAME: &str = "Auto Fishing";
+pub const VERSION: &str = "1.0.5";
 pub const DESCRIPTION: &str = "Automates fishing input: reels in on the bite and casts again, with break protection, inventory rod swapping and random delays. Many servers forbid automated fishing — check the rules first.";
 
 /// Recast-delay choices the settings page cycles through, in ticks.
@@ -226,7 +226,7 @@ impl Config {
     /// The settings page's buttons, in order.
     fn buttons(&self) -> Vec<String> {
         vec![
-            format!("LetMeFish: {}", if self.enabled { "On" } else { "Off" }),
+            format!("Auto Fishing: {}", if self.enabled { "On" } else { "Off" }),
             format!("Mode: {} - {}", self.mode, MODE_NAMES[(self.mode - 1) as usize]),
             format!("Protect at: {} durability", self.protect_at),
             format!("Recast delay: {} ticks", self.recast_delay),
@@ -749,7 +749,7 @@ fn cast_for_recast(s: &mut State, snap: &Snapshot) -> TickOut {
             if !s.warned_no_rod {
                 s.warned_no_rod = true;
                 out.lines.push(
-                    "AutoFish: No usable fishing rod: hold a rod, or turn break protection off."
+                    "[AutoFish] No usable fishing rod: hold a rod, or turn break protection off."
                         .to_string(),
                 );
             }
@@ -891,47 +891,6 @@ pub const COMMAND_USAGES: &[&str] = &[
     "autofish junk list",
     "autofish junk clear",
     "autofish junk preset",
-    // Alias root: the same tree under the display name. `/autofish` stays
-    // the documented one (see HELP); the alias exists so either works.
-    "letmefish",
-    "letmefish status",
-    "letmefish help",
-    "letmefish toggle",
-    "letmefish mode <mode:integer>",
-    "letmefish protect <durability:integer>",
-    "letmefish delay <ticks:integer>",
-    "letmefish catch <ticks:integer>",
-    "letmefish jitter <ticks:integer>",
-    "letmefish jitter <state:word>",
-    "letmefish jitter",
-    "letmefish junk",
-    "letmefish junk on",
-    "letmefish junk off",
-    "letmefish junk add <item:word>",
-    "letmefish junk remove <item:word>",
-    "letmefish junk list",
-    "letmefish junk clear",
-    "letmefish junk preset",
-    // Short alias root: the same tree under `/lmf`.
-    "lmf",
-    "lmf status",
-    "lmf help",
-    "lmf toggle",
-    "lmf mode <mode:integer>",
-    "lmf protect <durability:integer>",
-    "lmf delay <ticks:integer>",
-    "lmf catch <ticks:integer>",
-    "lmf jitter <ticks:integer>",
-    "lmf jitter <state:word>",
-    "lmf jitter",
-    "lmf junk",
-    "lmf junk on",
-    "lmf junk off",
-    "lmf junk add <item:word>",
-    "lmf junk remove <item:word>",
-    "lmf junk list",
-    "lmf junk clear",
-    "lmf junk preset",
 ];
 
 const HELP: &[&str] = &[
@@ -947,7 +906,6 @@ const HELP: &[&str] = &[
     "/autofish junk on/off - throw away listed junk, whole stacks (default off)",
     "/autofish junk add <item> / remove <item> / list / clear / preset - manage the junk list",
     "/autofish status - mode, delays, junk, whether a session is running",
-    "/letmefish, /lmf - the same commands under the display name and a short alias",
 ];
 
 fn on_off(b: bool) -> &'static str {
@@ -963,10 +921,7 @@ fn on_off(b: bool) -> &'static str {
 pub fn command(line: &str) -> Option<CommandOut> {
     let line = line.strip_prefix('/').unwrap_or(line);
     let mut words = line.split_whitespace();
-    // Three roots, one mod: `/autofish` is the documented command;
-    // `/letmefish` is the alias under the display name, `/lmf` the short
-    // alias. Any root runs the same parser.
-    if !matches!(words.next()?, "autofish" | "letmefish" | "lmf") {
+    if words.next()? != "autofish" {
         return None;
     }
     let mut out = CommandOut::default();
@@ -975,7 +930,7 @@ pub fn command(line: &str) -> Option<CommandOut> {
     match args.as_slice() {
         [] | ["status"] => {
             out.lines.push(format!(
-                "AutoFish: {} - mode {} ({}), protect at {} durability, recast delay {} ticks, catch delay {} ticks, jitter {} (up to {} ticks), junk filter {} ({} items), {}",
+                "[AutoFish] {} - mode {} ({}), protect at {} durability, recast delay {} ticks, catch delay {} ticks, jitter {} (up to {} ticks), junk filter {} ({} items), {}",
                 on_off(s.config.enabled),
                 s.config.mode,
                 MODE_NAMES[(s.config.mode - 1) as usize],
@@ -1004,7 +959,7 @@ pub fn command(line: &str) -> Option<CommandOut> {
             }
             s.queue_config();
             out.lines.push(format!(
-                "AutoFish: Auto fishing {}.",
+                "[AutoFish] Auto fishing {}.",
                 on_off(s.config.enabled)
             ));
         }
@@ -1013,12 +968,12 @@ pub fn command(line: &str) -> Option<CommandOut> {
                 s.config.mode = m;
                 s.queue_config();
                 out.lines.push(format!(
-                    "AutoFish: Mode {} ({}).",
+                    "[AutoFish] Mode {} ({}).",
                     m, MODE_NAMES[(m - 1) as usize]
                 ));
             }
             _ => out.lines.push(
-                "AutoFish: Mode is 1-4: 1 current rod, 2 + break protection, 3 all hotbar + inventory rods, 4 + break protection."
+                "[AutoFish] Mode is 1-4: 1 current rod, 2 + break protection, 3 all hotbar + inventory rods, 4 + break protection."
                     .to_string(),
             ),
         },
@@ -1027,53 +982,53 @@ pub fn command(line: &str) -> Option<CommandOut> {
                 s.config.protect_at = d;
                 s.queue_config();
                 out.lines.push(format!(
-                    "AutoFish: Protect at: {d} durability remaining."
+                    "[AutoFish] Protect at: {d} durability remaining."
                 ));
             }
             _ => out.lines.push(
-                "AutoFish: Protect at is 1-20 durability (default 5).".to_string(),
+                "[AutoFish] Protect at is 1-20 durability (default 5).".to_string(),
             ),
         },
         ["delay", n] => match n.parse::<u64>() {
             Ok(d) if d <= 100 => {
                 s.config.recast_delay = d;
                 s.queue_config();
-                out.lines.push(format!("AutoFish: Recast delay: {d} ticks."));
+                out.lines.push(format!("[AutoFish] Recast delay: {d} ticks."));
             }
             _ => out.lines.push(
-                "AutoFish: Recast delay is 0-100 ticks (default 17).".to_string(),
+                "[AutoFish] Recast delay is 0-100 ticks (default 17).".to_string(),
             ),
         },
         ["catch", n] => match n.parse::<u64>() {
             Ok(d) if d <= 20 => {
                 s.config.catch_delay = d;
                 s.queue_config();
-                out.lines.push(format!("AutoFish: Catch delay: {d} ticks."));
+                out.lines.push(format!("[AutoFish] Catch delay: {d} ticks."));
             }
             _ => out.lines.push(
-                "AutoFish: Catch delay is 0-20 ticks (default 0).".to_string(),
+                "[AutoFish] Catch delay is 0-20 ticks (default 0).".to_string(),
             ),
         },
         ["jitter", n] => match *n {
             "on" => {
                 s.config.jitter_enabled = true;
                 s.queue_config();
-                out.lines.push("AutoFish: Random delays on.".to_string());
+                out.lines.push("[AutoFish] Random delays on.".to_string());
             }
             "off" => {
                 s.config.jitter_enabled = false;
                 s.queue_config();
-                out.lines.push("AutoFish: Random delays off.".to_string());
+                out.lines.push("[AutoFish] Random delays off.".to_string());
             }
             _ => match n.parse::<u64>() {
                 Ok(d) if d <= 20 => {
                     s.config.jitter_max = d;
                     s.queue_config();
                     out.lines
-                        .push(format!("AutoFish: Jitter range: up to {d} ticks."));
+                        .push(format!("[AutoFish] Jitter range: up to {d} ticks."));
                 }
                 _ => out.lines.push(
-                    "AutoFish: Jitter is 0-20 ticks (default 5), or on/off.".to_string(),
+                    "[AutoFish] Jitter is 0-20 ticks (default 5), or on/off.".to_string(),
                 ),
             },
         },
@@ -1081,7 +1036,7 @@ pub fn command(line: &str) -> Option<CommandOut> {
             s.config.jitter_enabled = !s.config.jitter_enabled;
             s.queue_config();
             out.lines.push(format!(
-                "AutoFish: Random delays {}.",
+                "[AutoFish] Random delays {}.",
                 on_off(s.config.jitter_enabled)
             ));
         }
@@ -1089,7 +1044,7 @@ pub fn command(line: &str) -> Option<CommandOut> {
             s.config.junk_enabled = true;
             s.queue_config();
             out.lines.push(format!(
-                "AutoFish: Junk filter on ({} items listed).",
+                "[AutoFish] Junk filter on ({} items listed).",
                 s.config.junk.len()
             ));
         }
@@ -1097,23 +1052,23 @@ pub fn command(line: &str) -> Option<CommandOut> {
             s.config.junk_enabled = false;
             s.queue_config();
             out.lines
-                .push("AutoFish: Junk filter off.".to_string());
+                .push("[AutoFish] Junk filter off.".to_string());
         }
         ["junk", "add", item] => {
             let item = item.trim().to_string();
             if item.is_empty() {
                 out.lines.push(
-                    "AutoFish: Give an item, e.g. /autofish junk add minecraft:rotten_flesh."
+                    "[AutoFish] Give an item, e.g. /autofish junk add minecraft:rotten_flesh."
                         .to_string(),
                 );
             } else if s.config.junk.iter().any(|j| j == &item) {
                 out.lines
-                    .push(format!("AutoFish: {item} is already on the junk list."));
+                    .push(format!("[AutoFish] {item} is already on the junk list."));
             } else {
                 s.config.junk.push(item.clone());
                 s.queue_config();
                 out.lines
-                    .push(format!("AutoFish: Added {item} to the junk list."));
+                    .push(format!("[AutoFish] Added {item} to the junk list."));
             }
         }
         ["junk", "remove", item] => {
@@ -1121,22 +1076,22 @@ pub fn command(line: &str) -> Option<CommandOut> {
             s.config.junk.retain(|j| j != item);
             if s.config.junk.len() == before {
                 out.lines
-                    .push(format!("AutoFish: {item} is not on the junk list."));
+                    .push(format!("[AutoFish] {item} is not on the junk list."));
             } else {
                 s.queue_config();
                 out.lines
-                    .push(format!("AutoFish: Removed {item} from the junk list."));
+                    .push(format!("[AutoFish] Removed {item} from the junk list."));
             }
         }
         ["junk", "list"] | ["junk"] => {
             if s.config.junk.is_empty() {
                 out.lines.push(
-                    "AutoFish: Junk list is empty. Try /autofish junk preset, or add items with /autofish junk add <item>."
+                    "[AutoFish] Junk list is empty. Try /autofish junk preset, or add items with /autofish junk add <item>."
                         .to_string(),
                 );
             } else {
                 out.lines.push(format!(
-                    "AutoFish: Junk list ({}): {}.",
+                    "[AutoFish] Junk list ({}): {}.",
                     s.config.junk.len(),
                     s.config.junk.join(", ")
                 ));
@@ -1146,7 +1101,7 @@ pub fn command(line: &str) -> Option<CommandOut> {
             s.config.junk.clear();
             s.queue_config();
             out.lines
-                .push("AutoFish: Junk list cleared.".to_string());
+                .push("[AutoFish] Junk list cleared.".to_string());
         }
         ["junk", "preset"] => {
             let mut added = Vec::new();
@@ -1163,11 +1118,11 @@ pub fn command(line: &str) -> Option<CommandOut> {
             s.queue_config();
             if added.is_empty() {
                 out.lines.push(
-                    "AutoFish: The usual junk is already on the list.".to_string(),
+                    "[AutoFish] The usual junk is already on the list.".to_string(),
                 );
             } else {
                 out.lines.push(format!(
-                    "AutoFish: Added to the junk list: {}. Turn it on with /autofish junk on.",
+                    "[AutoFish] Added to the junk list: {}. Turn it on with /autofish junk on.",
                     added.join(", ")
                 ));
             }
@@ -1871,46 +1826,6 @@ mod tests {
                 "registered usage not answered: {usage}"
             );
         }
-    }
-
-    #[test]
-    fn letmefish_alias_answers_with_autofish_label() {
-        // `/letmefish` is the alias root: it runs the same parser, and the
-        // status line labels the command AutoFish, not LetMeFish - the glue
-        // already prepends the [LetMeFish] brand tag, so a bracketed tag
-        // here would double the name in chat.
-        reset();
-        let out = command("/letmefish status").expect("alias status");
-        assert!(out.lines[0].starts_with("AutoFish: On - mode 2"));
-        assert!(!out.lines.iter().any(|l| l.contains("[AutoFish]")));
-        assert!(!out.lines.iter().any(|l| l.contains("[LetMeFish]")));
-        let out = command("/letmefish toggle").expect("alias toggle");
-        assert!(out.lines.iter().any(|l| l.starts_with("AutoFish: ")));
-        assert!(command("/letmefish nope").is_some());
-    }
-
-    #[test]
-    fn lmf_alias_answers_with_autofish_label() {
-        // `/lmf` is the short alias root: it runs the same parser, and the
-        // status line labels the command AutoFish, not LetMeFish - the glue
-        // already prepends the [LetMeFish] brand tag, so a bracketed tag
-        // here would double the name in chat.
-        reset();
-        let out = command("/lmf status").expect("alias status");
-        assert!(out.lines[0].starts_with("AutoFish: On - mode 2"));
-        assert!(!out.lines.iter().any(|l| l.contains("[AutoFish]")));
-        assert!(!out.lines.iter().any(|l| l.contains("[LetMeFish]")));
-        let out = command("/lmf toggle").expect("alias toggle");
-        assert!(out.lines.iter().any(|l| l.starts_with("AutoFish: ")));
-        assert!(command("/lmf nope").is_some());
-    }
-
-    #[test]
-    fn status_line_uses_autofish_label() {
-        reset();
-        let out = command("/autofish status").expect("status");
-        assert!(out.lines[0].starts_with("AutoFish: On - mode 2"));
-        assert!(!out.lines.iter().any(|l| l.contains("[AutoFish]")));
     }
 
     #[test]

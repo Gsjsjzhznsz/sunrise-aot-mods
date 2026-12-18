@@ -31,6 +31,10 @@ const FUZZY_MODES: [([f32; 2], &str); 5] = [
 
 static PAGE: AtomicUsize = AtomicUsize::new(0);
 
+pub(super) fn client_forget() {
+    PAGE.store(0, Ordering::Relaxed);
+}
+
 fn cell_at(page: usize, j: usize) -> usize {
     page * PAGE_CELLS + j
 }
@@ -183,6 +187,13 @@ mod tests {
 
     fn centre(p: [f32; 2]) -> [f32; 2] {
         [p[0] + 8.0, p[1] + 8.0]
+    }
+
+    #[test]
+    fn client_forget_returns_to_the_first_page() {
+        PAGE.store(1, Ordering::Relaxed);
+        client_forget();
+        assert_eq!(PAGE.load(Ordering::Relaxed), 0);
     }
 
     #[test]

@@ -1,0 +1,230 @@
+//! Footing for players on moving structures, on a dedicated server. A structure is no block, and a
+//! player whom their client stands on one counts as floating, for which the server disconnects
+//! them after 80 ticks; Create sets that count back (`ContraptionCollider.collideEntities`,
+//! `aboveGroundTickCount`), which a mod can't (API_GAPS.md). So each player the server finds on a
+//! structure gets a small collider inside the blocks under their feet, where no client sees it.
+//! Who rides one is told on any server ([`rides`]).
+
+use super::super::server::ServerLevel;
+use super::contacts::Placing;
+use crate::platform::{
+    Collider, ColliderBox, Dist, EntityRef, EntitySpawn, GeneralEntityCategory, GeneralSavePolicy,
+    PlayerRef, Registrar, RemovalReason, SpawnBody,
+};
+use create_engine::collider::Aabb;
+use create_engine::contact::{Afloat, LATE};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+pub const FOOTING: &str = "create:contraption_footing";
+
+struct Standing {
+    afloat: Afloat,
+    footing: Option<EntityRef>,
+}
+
+thread_local! {
+    /// The players on structures, or on one not long ago ([`Afloat::stays`]), by level and player.
+    static STANDING: RefCell<HashMap<(usize, u32), Standing>> = RefCell::new(HashMap::new());
+}
+
+/// Whether the player `id` rides a structure as far as their client has told ([`Afloat::rides`]).
+pub fn rides(dim: usize, id: u32) -> bool {
+    STANDING.with_borrow(|m| m.get(&(dim, id)).is_some_and(|on| on.afloat.rides()))
+}
+
+/// The player `id` was let off a structure's seat at `at`.
+pub fn let_off(dim: usize, id: u32, at: [f64; 3]) {
+    let afloat = Afloat::let_off(at);
+    STANDING.with_borrow_mut(|m| {
+        let footing = m.remove(&(dim, id)).and_then(|on| on.footing);
+        m.insert((dim, id), Standing { afloat, footing });
+    });
+}
+
+#[cfg(test)]
+pub fn rode(dim: usize, id: u32) {
+    let mut afloat = Afloat::at([0.0; 3]);
+    (0..20).for_each(|_| assert!(afloat.stays(true, true, false)));
+    let on = Standing {
+        afloat,
+        footing: None,
+    };
+    STANDING.with_borrow_mut(|m| m.insert((dim, id), on));
+}
+
+/// The player `id` stands on the level's ground.
+#[cfg(test)]
+pub fn landed(dim: usize, id: u32) {
+    STANDING.with_borrow_mut(|m| {
+        if let Some(on) = m.get_mut(&(dim, id)) {
+            on.afloat.stays(false, false, true);
+        }
+    });
+}
+
+pub fn register(r: &mut dyn Registrar) {
+    if let Err(e) = r.declare_general_entity(
+        "contraption_footing",
+        GeneralEntityCategory::Misc,
+        0.5,
+        0.1,
+        None,
+        GeneralSavePolicy::NoSave,
+        false,
+        false,
+        true,
+        Some(crate::platform::PushReaction::IgnoreEntity),
+        0,
+        1,
+        1,
+        &[],
+    ) {
+        crate::create_log!("[create] {FOOTING} type was refused: {e:?}");
+    }
+}
+
+pub fn world_closed() {
+    STANDING.with_borrow_mut(HashMap::clear);
+}
+
+pub fn tick(lv: &mut ServerLevel<'_>, structures: &[Placing]) {
+    let kicks = lv.host.dist() == Dist::DedicatedServer;
+    let mut last: HashMap<(usize, u32), Standing> =
+        STANDING.with_borrow_mut(|m| m.extract_if(|k, _| k.0 == lv.dim).collect());
+    if structures.iter().any(|p| p.held.is_none()) {
+        let bodies: Vec<_> = lv
+            .players()
+            .into_iter()
+            .filter_map(|p| Some((p.entity().id(), bounds(lv, p.entity())?)))
+            .collect();
+        for player in lv.players() {
+            let key = (lv.dim, player.entity().id());
+            let Some(Stands {
+                at,
+                bounds,
+                held,
+                bore,
+                takes,
+            }) = stands(lv, player.entity(), structures)
+            else {
+                continue;
+            };
+            let known = last.remove(&key).or(held.then(|| Standing {
+                afloat: Afloat::at(at),
+                footing: None,
+            }));
+            let Some(mut on) = known else {
+                continue;
+            };
+            let under = Afloat::under(bounds);
+            let ground = !held
+                && (super::super::collision_boxes(lv.level, &*lv.host, under)
+                    .is_some_and(|b| !b.is_empty())
+                    || keeps_up(lv, player, at));
+            if !on.afloat.stays(held, bore, ground) {
+                last.insert(key, on);
+                continue;
+            }
+            let placed = on.footing.take();
+            if on.afloat.needs_footing(at, takes) && kicks {
+                let others = bodies.iter().filter(|b| b.0 != key.1);
+                let others: Vec<_> = others.map(|b| b.1).collect();
+                on.footing = put(lv, placed, at, &on.afloat.footing(&others));
+            } else if let Some(e) = placed {
+                e.remove(&mut *lv.host, RemovalReason::Discarded);
+            }
+            STANDING.with_borrow_mut(|m| m.insert(key, on));
+        }
+    }
+    for e in last.into_values().filter_map(|on| on.footing) {
+        e.remove(&mut *lv.host, RemovalReason::Discarded);
+    }
+}
+
+/// Where a player is, their box, whether a structure holds them up there and bears them, and where
+/// it takes them.
+struct Stands {
+    at: [f64; 3],
+    bounds: Aabb,
+    held: bool,
+    bore: bool,
+    takes: Option<[f64; 3]>,
+}
+
+/// Whether a player `at` needs no ground: they fly, swim or climb.
+fn keeps_up(lv: &ServerLevel<'_>, player: PlayerRef, at: [f64; 3]) -> bool {
+    let feet = at.map(|v| v.floor() as i32);
+    player.abilities(&*lv.host).is_some_and(|a| a.flying)
+        || player.entity().is_in_water(&*lv.host) == Some(true)
+        || lv
+            .level
+            .block_state(&*lv.host, feet)
+            .is_some_and(|st| super::in_tag(&*lv.host, st, "minecraft:climbable"))
+}
+
+fn bounds(lv: &ServerLevel<'_>, player: EntityRef) -> Option<Aabb> {
+    let [min, max] = player.bounding_box(&*lv.host)?;
+    Some([min[0], min[1], min[2], max[0], max[1], max[2]])
+}
+
+fn stands(lv: &ServerLevel<'_>, player: EntityRef, structures: &[Placing]) -> Option<Stands> {
+    if player.is_passenger(&*lv.host) == Some(true) {
+        return None;
+    }
+    let at = player.position(&*lv.host)?;
+    let bounds = bounds(lv, player)?;
+    let near: Vec<_> = structures
+        .iter()
+        .filter(|p| p.held.is_none())
+        .map(|p| (p, p.standing(&|_| None)))
+        .filter(|(p, s)| {
+            let motion = s.contact_point_motion(at);
+            let late = f64::from(LATE) * motion.iter().map(|v| v.abs()).fold(0.0, f64::max);
+            let reach = p.shape.reach + late + 4.0;
+            (0..3).all(|i| (at[i] - p.at[i]).abs() < reach)
+        })
+        .map(|(_, s)| s)
+        .collect();
+    let near: Vec<_> = near.iter().filter(|s| s.held_up(bounds)).collect();
+    let takes = near.iter().map(|s| s.contact_point_motion(at));
+    let takes = takes.max_by(|a, b| a[1].total_cmp(&b[1]));
+    let held = !near.is_empty();
+    Some(Stands {
+        at,
+        bounds,
+        held,
+        bore: near.iter().any(|s| s.bears(bounds)),
+        takes,
+    })
+}
+
+/// The footing `boxes` under a player `at`, `last` if there was one. Its collider is set anew where
+/// it goes: the game carries a body by a collider's move.
+fn put(
+    lv: &mut ServerLevel<'_>,
+    last: Option<EntityRef>,
+    at: [f64; 3],
+    boxes: &[Aabb],
+) -> Option<EntityRef> {
+    let at = [at[0], boxes.first()?[1], at[2]];
+    let footing = match last.filter(|e| lv.host.entity(e.id()).is_some()) {
+        Some(e) => {
+            let _ = e.set_collider(&mut *lv.host, None);
+            e.teleport_to(&mut *lv.host, at, None);
+            e
+        }
+        None => {
+            let spawn = EntitySpawn::new(SpawnBody::General);
+            lv.level.spawn_entity(&mut *lv.host, FOOTING, at, &spawn)?
+        }
+    };
+    let boxes = boxes.iter().map(|b| ColliderBox {
+        min: [b[0] - at[0], b[1] - at[1], b[2] - at[2]],
+        max: [b[3] - at[0], b[4] - at[1], b[5] - at[2]],
+    });
+    if let Err(e) = footing.set_collider(&mut *lv.host, Some(Collider::new(boxes.collect()))) {
+        crate::create_log!("[create] a footing's collider was refused: {e:?}");
+    }
+    Some(footing)
+}

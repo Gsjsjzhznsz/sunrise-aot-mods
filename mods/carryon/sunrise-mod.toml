@@ -1,0 +1,17 @@
+# Carry On for Sunrise: native code in src/ with its data/ and assets/.
+id = "carryon"
+name = "Carry On"
+version = "0.6.0"
+description = "Hold the carry key and right-click with empty hands to pick up chests, other block entities and small mobs, and carry them."
+authors = ["Sunrise port: Joeypc6", "Tschipp", "Purplicious_Cow", "cy4n", "arismoko"]
+license = "LGPL-3.0-only"
+credits = "Carry On by Tschipp. Ported to Minecraft 26.3 by lavoide, and to Sunrise by arismoko; maintained by Joeypc6."
+homepage = "https://github.com/Joeypc6/CarryOn-Sunrise"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

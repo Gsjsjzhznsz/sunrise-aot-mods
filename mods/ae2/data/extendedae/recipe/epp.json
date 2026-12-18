@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "P": "#ae2:pattern_provider",
+    "C": "ae2:capacity_card",
+    "Z": "ae2:engineering_processor"
+  },
+  "pattern": [
+    "PC",
+    "CZ"
+  ],
+  "result": {
+    "id": "extendedae:ex_pattern_provider",
+    "count": 1
+  }
+}

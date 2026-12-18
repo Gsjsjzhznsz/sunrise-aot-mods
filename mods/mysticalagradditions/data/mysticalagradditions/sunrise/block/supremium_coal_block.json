@@ -1,0 +1,15 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 5.0,
+    "explosion_resistance": 6.0,
+    "requires_tool": false
+  },
+  "item": true,
+  "components": {
+    "minecraft:cooking_fuel": {
+      "burn_time": 345600,
+      "speed_multiplier": 1.0
+    }
+  }
+}

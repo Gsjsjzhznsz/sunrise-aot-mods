@@ -211,19 +211,15 @@
   "strangely_charming": {
    "site": "sunrise",
    "mod_id": "strangely_charming",
-   "state": "build-failed",
-   "version": "v1.0.4",
-   "source_url": "https://github.com/evanderfox/strangely-charming/releases/download/v1.0.4/strangely_charming-1.0.4.smod",
+   "state": "fetched",
+   "version": "v1.0.6",
+   "source_url": "https://github.com/evanderfox/strangely-charming/releases/download/v1.0.6/strangely_charming-1.0.6.smod",
    "repository": "evanderfox/strangely-charming",
    "repo_path": ".",
    "files": 27701,
-   "sha256": "4f58c0dd8baab28be1f1f40eed9fb614b6fa36e7c6ef2cf6c5766aeb448343dc",
-   "bytes": 52657440,
-   "fetched_at": "2026-12-08T11:42:54.909270+00:00",
-   "crate_name": "strangely_charming",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "build_error": "|           ^^^^^^^^^^^^ | | | error[E0599]: no method named `velocity` found for struct `mod_api::EntityRef` in the current scope | --> extras/mods/strangely_charming/src/tumbleweeds.rs:92:17 | | | error[E0599]: no method named `set_velocity` found for struct `mod_api::EntityRef` in the current scope | --> extras/mods/strangely_charming/src/tumbleweeds.rs:133:11 | | | 133 |         e.set_velocity(h, velocity); | |           ^^^^^^^^^^^^ | | | error: could not compile `strangely_charming` (lib) due to 50 previous errors; 23 warnings emitted"
+   "sha256": "4431dc48bed27f132502082905e1be4e10f521b509de2f297ea49e0fec559390",
+   "bytes": 52658002,
+   "fetched_at": "2026-12-18T17:31:58.025968+00:00"
   },
   "ironfurnaces": {
    "site": "sunrise",
@@ -292,44 +288,30 @@
    "manifest_source": "sunrise-mod.toml"
   },
   "universal_viewer": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "universal_viewer",
-   "state": "gen-failed",
-   "version": "v0.2.5",
-   "source_url": "https://github.com/Aiken1609/uni-viewer-sunrise/releases/download/v0.2.5/universal_viewer-0.2.5.smod",
-   "repository": "Aiken1609/uni-viewer-sunrise",
+   "state": "fetched",
+   "version": "0.2.1",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/universal_viewer-0.2.1/universal_viewer-0.2.1.hmod",
+   "repository": null,
    "repo_path": ".",
-   "files": 11,
-   "sha256": "7529bd979095a04f17ed9c2b202b270cc1ee1f0df7677da7647fc283a14f473c",
-   "bytes": 137864,
-   "fetched_at": "2026-12-08T11:42:52.979326+00:00",
-   "crate_name": "mod-universal_viewer",
-   "hooks_export": null,
-   "manifest_source": "sunrise-mod.toml",
-   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+   "files": 10,
+   "sha256": "3510ff788b5dcfd44ee782b7d3f969d4ab68285a223d83eeb9797e556a14056a",
+   "bytes": 101955,
+   "fetched_at": "2026-12-18T17:31:59.162024+00:00"
   },
   "storagedrawers": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "storagedrawers",
-   "state": "build-failed",
-   "version": "v2.3.0-alpha.1",
-   "source_url": "https://github.com/Joeypc6/StorageDrawers-Sunrise/releases/download/v2.3.0-alpha.1/storagedrawers-2.3.0-alpha.1.smod",
-   "repository": "Joeypc6/StorageDrawers-Sunrise",
+   "state": "fetched",
+   "version": "horizon-0.3.9",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/storagedrawers-0.3.9/storagedrawers-horizon-0.3.9.hmod",
+   "repository": null,
    "repo_path": ".",
-   "files": 707,
-   "sha256": "eb33cccefa8d247454ebb45a48a58edff2bace3839d1d6f79c517daf0ecc220c",
-   "bytes": 991313,
-   "fetched_at": "2026-12-08T11:42:53.311768+00:00",
-   "crate_name": "mod-storagedrawers",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "intermod_deps": [
-    "g"
-   ],
-   "intermod_dep_dirs": [
-    "i"
-   ],
-   "build_error": "--> extras/mods/guideme/src/lib.rs:266:47 | | | error[E0053]: method `screen_mouse_scrolled_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:273:48 | | | error[E0053]: method `screen_char_typed_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:280:44 | | | error[E0061]: this function takes 3 arguments but 2 arguments were supplied | --> extras/mods/guideme/src/view.rs:873:10 | | | error: could not compile `mod-guideme` (lib) due to 7 previous errors"
+   "files": 1483,
+   "sha256": "5b48e3cdfd07dc3e65a512c2b73b1ee909c6c7ba30b417d57e470bdd5e02f3fc",
+   "bytes": 720579,
+   "fetched_at": "2026-12-18T17:31:59.728533+00:00"
   },
   "safe-spawn": {
    "site": "sunrise",
@@ -536,27 +518,17 @@
    "build_error": "--> extras/mods/guideme/src/lib.rs:266:47 | | | error[E0053]: method `screen_mouse_scrolled_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:273:48 | | | error[E0053]: method `screen_char_typed_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:280:44 | | | error[E0061]: this function takes 3 arguments but 2 arguments were supplied | --> extras/mods/guideme/src/view.rs:873:10 | | | error: could not compile `mod-guideme` (lib) due to 7 previous errors"
   },
   "elevatorid": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "elevatorid",
-   "state": "build-failed",
-   "version": "v1.16.12",
-   "source_url": "https://github.com/Joeypc6/Elevator-Sunrise/releases/download/v1.16.12/elevatorid-1.16.12.smod",
-   "repository": "Joeypc6/Elevator-Sunrise",
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/elevatorid-0.2.2/elevatorid.hmod",
+   "repository": null,
    "repo_path": ".",
-   "files": 233,
-   "sha256": "a17c74111e4a3e30300f0623590234856004a312d83ff2829af30b50f8e47f6d",
-   "bytes": 580426,
-   "fetched_at": "2026-12-08T11:42:55.224326+00:00",
-   "crate_name": "mod-elevatorid",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "intermod_deps": [
-    "g"
-   ],
-   "intermod_dep_dirs": [
-    "i"
-   ],
-   "build_error": "--> extras/mods/guideme/src/lib.rs:266:47 | | | error[E0053]: method `screen_mouse_scrolled_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:273:48 | | | error[E0053]: method `screen_char_typed_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:280:44 | | | error[E0061]: this function takes 3 arguments but 2 arguments were supplied | --> extras/mods/guideme/src/view.rs:873:10 | | | error: could not compile `mod-guideme` (lib) due to 7 previous errors"
+   "files": 197,
+   "sha256": "f17dcbc7f3f4df8aec1392fef3cb40af93bff7d4ba1e80df8317ea3a7048de0e",
+   "bytes": 139378,
+   "fetched_at": "2026-12-18T17:31:58.917314+00:00"
   },
   "jade": {
    "site": "sunrise",
@@ -695,20 +667,17 @@
    "build_error": "--> extras/mods/guideme/src/lib.rs:266:47 | | | error[E0053]: method `screen_mouse_scrolled_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:273:48 | | | error[E0053]: method `screen_char_typed_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:280:44 | | | error[E0061]: this function takes 3 arguments but 2 arguments were supplied | --> extras/mods/guideme/src/view.rs:873:10 | | | error: could not compile `mod-guideme` (lib) due to 7 previous errors"
   },
   "auto_fishing": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "auto_fishing",
-   "state": "built-ok",
-   "version": "auto_fishing/v1.1.2",
-   "source_url": "https://github.com/SkyeSlav/letmefish/releases/download/auto_fishing/v1.1.2/auto_fishing-1.1.2.smod",
-   "repository": "SkyeSlav/letmefish",
-   "repo_path": "smod",
-   "files": 9,
-   "sha256": "aed352b0f2639fa430194fdbd7ce87e1e57d6157b51c21f39138441aea00e3fc",
-   "bytes": 39536,
-   "fetched_at": "2026-12-08T11:42:55.901981+00:00",
-   "crate_name": "mod-auto_fishing",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/auto_fishing-1.0.5/auto-fishing-1.0.5.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 8,
+   "sha256": "4a38d9526789de56bb6ac113c0c5e452eebf8d2bed424da4064bc57d287b2290",
+   "bytes": 33613,
+   "fetched_at": "2026-12-18T17:31:58.372423+00:00"
   },
   "badwithernocookie": {
    "site": "sunrise",
@@ -829,21 +798,17 @@
    "build_error": "--> extras/mods/creature/src/lib.rs:343:18 | | | error[E0609]: no field `edit` on type `&mut BuildCreativeModeTabContentsEvent<'_>` | --> extras/mods/creature/src/lib.rs:347:35 | | | error[E0609]: no field `entity` on type `&mut EntityJoinLevelEvent<'_>` | --> extras/mods/creature/src/lib.rs:358:48 | | | error[E0308]: arguments to this function are incorrect | --> extras/mods/creature/src/lib.rs:372:45 | | | error: could not compile `mod-creature` (lib) due to 144 previous errors"
   },
   "comforts": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "comforts",
-   "state": "build-failed",
-   "version": "comforts/v0.5.5",
-   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/comforts/v0.5.5/comforts-0.5.5.smod",
-   "repository": "arismoko/sunrise-ports",
-   "repo_path": "comforts",
-   "files": 389,
-   "sha256": "8ab5fcb295d849dadd68e8c549796dfc470339d8f177b5f82eaf92e2caa27f50",
-   "bytes": 1235353,
-   "fetched_at": "2026-12-08T11:42:57.241233+00:00",
-   "crate_name": "mod-comforts",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "build_error": "error[E0053]: method `screen_key_pressed_post` has an incompatible type for trait | --> extras/mods/comforts/src/lib.rs:2221:15 | | | error[E0593]: closure is expected to take 2 arguments, but it takes 1 argument | --> extras/mods/comforts/src/lib.rs:1765:29 | | | error[E0593]: closure is expected to take 2 arguments, but it takes 1 argument | --> extras/mods/comforts/src/lib.rs:1766:29 | | | error: could not compile `mod-comforts` (lib) due to 3 previous errors"
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/comforts-0.2.1/comforts.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 21,
+   "sha256": "1bec3751abbdd259ada3e9cc10f1f02b1618209cd971e50b6c5a9e9293196bb9",
+   "bytes": 39557,
+   "fetched_at": "2026-12-18T17:31:58.610416+00:00"
   },
   "mythic-upgrades": {
    "site": "sunrise",
@@ -1154,29 +1119,17 @@
    "build_error": "|              ^^^^^^^^^^^ ------  -----------  ---------------------- unexpected argument #3 of type `&std::string::String` | |                          |       | | |                          |       expected `SettingValue`, found `&str` | |                          expected `SettingKey`, found `&str` | | | error[E0061]: this method takes 2 arguments but 3 arguments were supplied | --> extras/mods/gamma_utils_sunrise/src/lib.rs:107:14 | | | error[E0599]: no method named `mod_key` found for reference `&dyn ClientHost` in the current scope | --> extras/mods/gamma_utils_sunrise/src/lib.rs:162:37 | | | error: could not compile `mod-gamma_utils_sunrise` (lib) due to 7 previous errors"
   },
   "hostilenetworks": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "hostilenetworks",
-   "state": "build-failed",
-   "version": "v7.0.2",
-   "source_url": "https://github.com/Joeypc6/HostileNeuralNetworks-Sunrise/releases/download/v7.0.2/hostilenetworks-7.0.2.smod",
-   "repository": "Joeypc6/HostileNeuralNetworks-Sunrise",
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/hostilenetworks-0.2.3/hostilenetworks.hmod",
+   "repository": null,
    "repo_path": ".",
-   "files": 212,
-   "sha256": "b9d63ac8e51e99a43b25aa53af438679306c1ec99f7a283f1d31efcd7ed60ee6",
-   "bytes": 278042,
-   "fetched_at": "2026-12-08T11:42:59.039452+00:00",
-   "crate_name": "mod-hostilenetworks",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "intermod_deps": [
-    "g",
-    "j"
-   ],
-   "intermod_dep_dirs": [
-    "i",
-    "d"
-   ],
-   "build_error": "--> extras/mods/guideme/src/lib.rs:266:47 | | | error[E0053]: method `screen_mouse_scrolled_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:273:48 | | | error[E0053]: method `screen_char_typed_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:280:44 | | | error[E0061]: this function takes 3 arguments but 2 arguments were supplied | --> extras/mods/guideme/src/view.rs:873:10 | | | error: could not compile `mod-guideme` (lib) due to 7 previous errors"
+   "files": 54,
+   "sha256": "8843ad1134f20f53917ad45fc873348b1cdf65cc4a260442ca09d65ee603c432",
+   "bytes": 64607,
+   "fetched_at": "2026-12-18T17:31:58.802232+00:00"
   },
   "storm_spirits": {
    "site": "sunrise",
@@ -1504,37 +1457,30 @@
    "manifest_source": "sunrise-mod.toml"
   },
   "trinkets": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "trinkets",
-   "state": "gen-failed",
-   "version": "trinkets/v0.5.3",
-   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/trinkets/v0.5.3/trinkets-0.5.3.smod",
-   "repository": "arismoko/sunrise-ports",
-   "repo_path": "trinkets",
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/trinkets-0.4.2/trinkets.hmod",
+   "repository": null,
+   "repo_path": ".",
    "files": 72,
-   "sha256": "e92d7ff22ab52cfdf2a4538e5160430c6d7910f90f9b4a9313786a04f5e370d2",
-   "bytes": 424691,
-   "fetched_at": "2026-12-08T11:43:02.050159+00:00",
-   "crate_name": "mod-trinkets",
-   "hooks_export": null,
-   "manifest_source": "sunrise-mod.toml",
-   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+   "sha256": "d936bfc5627f5030d659d221310fe1bb9b555356a10239ab2b055ba77a5df8f0",
+   "bytes": 34008,
+   "fetched_at": "2026-12-18T17:31:59.130705+00:00"
   },
   "botania": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "botania",
-   "state": "built-ok",
-   "version": "v0.7.0-alpha.1",
-   "source_url": "https://github.com/Nugwa628/Botania-Sunrise/releases/download/v0.7.0-alpha.1/botania-0.7.0-alpha.1.smod",
-   "repository": "Nugwa628/Botania-Sunrise",
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/botania-0.2.0/botania.hmod",
+   "repository": null,
    "repo_path": ".",
-   "files": 2270,
-   "sha256": "95ea483ca6cbbf743c291ff27df02f53760d7ded1fb478902e7695966e47b85c",
-   "bytes": 1501342,
-   "fetched_at": "2026-12-08T11:43:02.311277+00:00",
-   "crate_name": "mod-botania",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "files": 43,
+   "sha256": "55a86bcfdab8b04a188664e42302db4e29c2a0bfe3882bb616eeef2e839b73b5",
+   "bytes": 40928,
+   "fetched_at": "2026-12-18T17:31:58.382083+00:00"
   },
   "block-runner": {
    "site": "sunrise",
@@ -1620,21 +1566,17 @@
    "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
   },
   "earshot": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "earshot",
-   "state": "build-failed",
-   "version": "v2.0.13",
-   "source_url": "https://github.com/arismoko/earshot/releases/download/v2.0.13/earshot-2.0.13.smod",
-   "repository": "arismoko/earshot",
+   "state": "fetched",
+   "version": "2.1.3",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/earshot-2.1.3/earshot-2.1.3.hmod",
+   "repository": null,
    "repo_path": ".",
-   "files": 108,
-   "sha256": "039800142a5679eb1873d94f033528b7be032f931db849a90ca5f65b46edc921",
-   "bytes": 1206131,
-   "fetched_at": "2026-12-08T11:43:02.806554+00:00",
-   "crate_name": "mod-earshot",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "build_error": "error: The \"wasm_js\" backend requires the `wasm_js` feature for `getrandom`. For more information see: https://docs.rs/getrandom/0.3.4/#webassembly-support | --> /home/z/my-project/tools/cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.3.4/src/backends.rs:40:17 | | | error: could not compile `getrandom` (lib) due to 1 previous error"
+   "files": 105,
+   "sha256": "79e7f018569a0a94b61049eaf95a9ad7a4bfbe52aa5cdf09d4840a8fc226ec74",
+   "bytes": 468517,
+   "fetched_at": "2026-12-18T17:31:59.149735+00:00"
   },
   "jellyfish": {
    "site": "sunrise",
@@ -1764,27 +1706,15 @@
   "ae2": {
    "site": "sunrise",
    "mod_id": "ae2",
-   "state": "build-failed",
-   "version": "v15.4.17",
-   "source_url": "https://github.com/Joeypc6/AE2-Sunrise/releases/download/v15.4.17/ae2-15.4.17.smod",
+   "state": "fetched",
+   "version": "v15.4.19",
+   "source_url": "https://github.com/Joeypc6/AE2-Sunrise/releases/download/v15.4.19/ae2-15.4.19.smod",
    "repository": "Joeypc6/AE2-Sunrise",
    "repo_path": ".",
-   "files": 11538,
-   "sha256": "1d0fbbe1572ce0b9ff0e95f0120bee7950166520652ac0005d3e6f09b6b5f64a",
-   "bytes": 11097203,
-   "fetched_at": "2026-12-08T11:43:06.204830+00:00",
-   "crate_name": "mod-ae2",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "intermod_deps": [
-    "g",
-    "j"
-   ],
-   "intermod_dep_dirs": [
-    "i",
-    "d"
-   ],
-   "build_error": "--> extras/mods/guideme/src/lib.rs:266:47 | | | error[E0053]: method `screen_mouse_scrolled_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:273:48 | | | error[E0053]: method `screen_char_typed_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:280:44 | | | error[E0061]: this function takes 3 arguments but 2 arguments were supplied | --> extras/mods/guideme/src/view.rs:873:10 | | | error: could not compile `mod-guideme` (lib) due to 7 previous errors"
+   "files": 12693,
+   "sha256": "6774623bb73b3d8fa83a1274f1ad311334a7515956bed6a3c9d520cc3ab52421",
+   "bytes": 12167444,
+   "fetched_at": "2026-12-18T17:31:56.805242+00:00"
   },
   "sunrise_tweaks": {
    "site": "sunrise",
@@ -1884,20 +1814,17 @@
    "manifest_source": "sunrise-mod.toml"
   },
   "clumps": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "clumps",
-   "state": "built-ok",
-   "version": "clumps/v0.6.2",
-   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/clumps/v0.6.2/clumps-0.6.2.smod",
-   "repository": "arismoko/sunrise-ports",
-   "repo_path": "clumps",
-   "files": 10,
-   "sha256": "fcd7751e8ad782ae1ce88b360661a54c83086a938d89a29099cf3a0351fe01a3",
-   "bytes": 1036626,
-   "fetched_at": "2026-12-08T11:43:05.502979+00:00",
-   "crate_name": "mod-clumps",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/clumps-26.3.2/clumps.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 6,
+   "sha256": "43af825f42673998c648483b5d8b74984f60c7f0b84f4df23b332aafe09f7929",
+   "bytes": 2905828,
+   "fetched_at": "2026-12-18T17:31:58.428557+00:00"
   },
   "preferred-gamerules": {
    "site": "sunrise",
@@ -1966,20 +1893,17 @@
    "build_error": "error[E0053]: method `screen_mouse_button_pressed_pre` has an incompatible type for trait | --> extras/mods/fast_totem/src/lib.rs:39:15 | | | error: could not compile `mod-fast_totem` (lib) due to 1 previous error"
   },
   "autologin": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "autologin",
-   "state": "built-ok",
-   "version": "autologin/v1.2.2",
-   "source_url": "https://github.com/SkyeSlav/letmein/releases/download/autologin/v1.2.2/autologin-1.2.2.smod",
-   "repository": "SkyeSlav/letmein",
-   "repo_path": "smod",
+   "state": "fetched",
+   "version": "1.1.8",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/autologin-1.1.8/autologin-1.1.8.hmod",
+   "repository": null,
+   "repo_path": ".",
    "files": 8,
-   "sha256": "820c1af9b7325cab6e2b645b674986b657435decfcce7059abf17c7e022378fa",
-   "bytes": 32098,
-   "fetched_at": "2026-12-08T11:43:05.945881+00:00",
-   "crate_name": "mod-autologin",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "sha256": "46955524fe0488719bdca5edab5b7e2345b1d83ed246e13b27a850b31d7902cb",
+   "bytes": 119368,
+   "fetched_at": "2026-12-18T17:31:58.530225+00:00"
   },
   "ladybugs": {
    "site": "sunrise",
@@ -2021,20 +1945,17 @@
    "manifest_source": "sunrise-mod.toml"
   },
   "cloudglass": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "cloudglass",
-   "state": "built-ok",
-   "version": "v1.1.6",
-   "source_url": "https://github.com/arismoko/cloud_glass/releases/download/v1.1.6/cloudglass-1.1.6.smod",
-   "repository": "arismoko/cloud_glass",
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/cloudglass-0.2.2/cloudglass.hmod",
+   "repository": null,
    "repo_path": ".",
-   "files": 170,
-   "sha256": "a53918aef7dc83ecf57fbce7db1effe8aa40450eaa8df7d61b7546081ebf6e77",
-   "bytes": 929879,
-   "fetched_at": "2026-12-08T11:43:06.190795+00:00",
-   "crate_name": "mod-cloudglass",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "files": 165,
+   "sha256": "bc86c31e60c7f540329ed01dbf3bf03c2a920b822084ba3763e59780e9fc6f06",
+   "bytes": 59244,
+   "fetched_at": "2026-12-18T17:31:58.375444+00:00"
   },
   "sunrise_zoom": {
    "site": "sunrise",
@@ -2056,19 +1977,15 @@
   "lete114_leaf_pop": {
    "site": "sunrise",
    "mod_id": "lete114_leaf_pop",
-   "state": "build-failed",
-   "version": "v0.1.3",
-   "source_url": "https://github.com/lete114/LeafPop/releases/download/v0.1.3/lete114_leaf_pop-0.1.3.smod",
+   "state": "fetched",
+   "version": "v0.1.4",
+   "source_url": "https://github.com/lete114/LeafPop/releases/download/v0.1.4/lete114_leaf_pop-0.1.4.smod",
    "repository": "lete114/LeafPop",
    "repo_path": ".",
    "files": 15,
-   "sha256": "8a3778bb42a662c9962a923be38f2471018a2665247688b1e75f8fde9e4f799f",
-   "bytes": 144462,
-   "fetched_at": "2026-12-08T11:43:06.654368+00:00",
-   "crate_name": "leaf_pop",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "build_error": "--> extras/mods/lete114_leaf_pop/src/lib.rs:344:35 | | | 344 |                     let _ = level.destroy_block(host, leaf.pos, true, None, false); | |                                   ^^^^^^^^^^^^^                             ----- argument #5 of type `Option<EntityRef>` is missing | | | error[E0061]: this method takes 6 arguments but 5 arguments were supplied | --> extras/mods/lete114_leaf_pop/src/lib.rs:370:19 | | | 370 |     let _ = level.destroy_block(host, pos, true, None, false); | |                   ^^^^^^^^^^^^^                        ----- argument #5 of type `Option<EntityRef>` is missing | | | error: could not compile `leaf_pop` (lib) due to 9 previous errors"
+   "sha256": "0c8cdb30490ca4227029064db0c96aa105713b93ef6c3515e60da4eb87601001",
+   "bytes": 145576,
+   "fetched_at": "2026-12-18T17:31:52.749705+00:00"
   },
   "frontier": {
    "site": "sunrise",
@@ -2216,21 +2133,17 @@
    "build_error": "--> extras/mods/guideme/src/lib.rs:266:47 | | | error[E0053]: method `screen_mouse_scrolled_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:273:48 | | | error[E0053]: method `screen_char_typed_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:280:44 | | | error[E0061]: this function takes 3 arguments but 2 arguments were supplied | --> extras/mods/guideme/src/view.rs:873:10 | | | error: could not compile `mod-guideme` (lib) due to 7 previous errors"
   },
   "clickthrough": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "clickthrough",
-   "state": "build-failed",
-   "version": "v0.1.0",
-   "source_url": "https://github.com/RaggedyBlueBox/sunrise-clickthrough/releases/download/v0.1.0/clickthrough-0.1.0.smod",
-   "repository": "RaggedyBlueBox/sunrise-clickthrough",
+   "state": "fetched",
+   "version": "0.3.1",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/clickthrough-0.3.1/clickthrough-0.3.1.hmod",
+   "repository": null,
    "repo_path": ".",
-   "files": 8,
-   "sha256": "c84d2408dd67ebc2e3a0f29d7a2c0cf40a3c2f1a6cb2b8fff0774d6b3b2e5f8b",
-   "bytes": 26992,
-   "fetched_at": "2026-12-08T11:43:07.547109+00:00",
-   "crate_name": "mod-clickthrough",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "build_error": "--> extras/mods/clickthrough/src/lib.rs:347:32 | | | 347 |     let Some(entities) = level.entities_in(host, min, max) else { | |                                ^^^^^^^^^^^ | | | error[E0599]: no method named `as_str` found for enum `Option<T>` in the current scope | --> extras/mods/clickthrough/src/lib.rs:443:36 | | | 443 |             state.block().id(host).as_str(), | |                                    ^^^^^^ method not found in `Option<&str>` | | | error: could not compile `mod-clickthrough` (lib) due to 19 previous errors"
+   "files": 7,
+   "sha256": "f5c54cd4aeb5e41de7812b78b045857d51ce4317c73e0818ac290ce9fdbb4173",
+   "bytes": 2916996,
+   "fetched_at": "2026-12-18T17:31:58.600828+00:00"
   },
   "silents-gems": {
    "site": "sunrise",
@@ -2306,21 +2219,17 @@
    "build_error": "--> extras/mods/creature/src/lib.rs:343:18 | | | error[E0609]: no field `edit` on type `&mut BuildCreativeModeTabContentsEvent<'_>` | --> extras/mods/creature/src/lib.rs:347:35 | | | error[E0609]: no field `entity` on type `&mut EntityJoinLevelEvent<'_>` | --> extras/mods/creature/src/lib.rs:358:48 | | | error[E0308]: arguments to this function are incorrect | --> extras/mods/creature/src/lib.rs:372:45 | | | error: could not compile `mod-creature` (lib) due to 144 previous errors"
   },
   "things": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "things",
-   "state": "gen-failed",
-   "version": "things/v0.5.3",
-   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/things/v0.5.3/things-0.5.3.smod",
-   "repository": "arismoko/sunrise-ports",
-   "repo_path": "things",
-   "files": 223,
-   "sha256": "182c2290f2060393667f588fbce3129479da38c48206d557dc426cc27758095d",
-   "bytes": 435823,
-   "fetched_at": "2026-12-08T11:43:08.712003+00:00",
-   "crate_name": "mod-things",
-   "hooks_export": null,
-   "manifest_source": "sunrise-mod.toml",
-   "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/things-0.4.1/things.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 279,
+   "sha256": "b817a10f7c01473cbd3a236e6e3e4ed8c4d72271f551ab723b7003999817eb69",
+   "bytes": 300207,
+   "fetched_at": "2026-12-18T17:31:58.884121+00:00"
   },
   "pipes": {
    "site": "sunrise",
@@ -2385,20 +2294,17 @@
    "build_error": "--> extras/mods/creature/src/lib.rs:343:18 | | | error[E0609]: no field `edit` on type `&mut BuildCreativeModeTabContentsEvent<'_>` | --> extras/mods/creature/src/lib.rs:347:35 | | | error[E0609]: no field `entity` on type `&mut EntityJoinLevelEvent<'_>` | --> extras/mods/creature/src/lib.rs:358:48 | | | error[E0308]: arguments to this function are incorrect | --> extras/mods/creature/src/lib.rs:372:45 | | | error: could not compile `mod-creature` (lib) due to 144 previous errors"
   },
   "clutter": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "clutter",
-   "state": "built-ok",
-   "version": "clutter/v0.3.3",
-   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/clutter/v0.3.3/clutter-0.3.3.smod",
-   "repository": "arismoko/sunrise-ports",
-   "repo_path": "clutter",
-   "files": 12265,
-   "sha256": "f745b6a0787bd2f9a2f8ac9ba5390cf883bdab4734b3be6344817550d8a3b332",
-   "bytes": 5490262,
-   "fetched_at": "2026-12-08T11:43:10.855016+00:00",
-   "crate_name": "mod-clutter",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/clutter-0.2.2/clutter.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 12280,
+   "sha256": "0e19834ba685dbd26b191414b931d5e392f887a827f0e7b4b8c508a3174bea23",
+   "bytes": 5351694,
+   "fetched_at": "2026-12-18T17:31:59.886202+00:00"
   },
   "yungs-extras": {
    "site": "sunrise",
@@ -2434,20 +2340,17 @@
    "manifest_source": "sunrise-mod.toml"
   },
   "bebpm": {
-   "site": "sunrise",
+   "site": "horizon",
    "mod_id": "bebpm",
-   "state": "built-ok",
-   "version": "bebpm/v1.0.2",
-   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/bebpm/v1.0.2/bebpm-1.0.2.smod",
-   "repository": "arismoko/sunrise-ports",
-   "repo_path": "bebpm",
-   "files": 13,
-   "sha256": "dc8c4acc1556b34f1e9331b826c70ab8fc12a6da6df81af50122549f5751e52a",
-   "bytes": 587195,
-   "fetched_at": "2026-12-08T11:43:09.784622+00:00",
-   "crate_name": "mod-bebpm",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml"
+   "state": "fetched",
+   "version": "",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/bebpm-0.4.0/bebpm.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 7,
+   "sha256": "fa7e6a0fec531f1afed4bc187c6f2495ee41f847775536660b263e302460e17e",
+   "bytes": 7843,
+   "fetched_at": "2026-12-18T17:31:58.354938+00:00"
   },
   "easy-anvils": {
    "site": "sunrise",
@@ -3235,7 +3138,7 @@
   "carryon": {
    "site": "horizon",
    "mod_id": "carryon",
-   "state": "gen-failed",
+   "state": "fetched",
    "version": "",
    "source_url": "https://dl.playhorizon.dev/mods/releases/carryon-0.3.0/carryon.hmod",
    "repository": null,
@@ -3243,11 +3146,7 @@
    "files": 22,
    "sha256": "88bf321c3f88e46df8a2d8b93227ef572140a9a0744360c1078a0e9ae0de3013",
    "bytes": 49921,
-   "fetched_at": "2026-12-08T11:43:11.216653+00:00",
-   "crate_name": "mod-carryon",
-   "hooks_export": "hooks",
-   "manifest_source": "horizon-mod.toml",
-   "error": "package.name 与 carry-on（build-failed 占位） 重复（两站同模组，保留优先站点）"
+   "fetched_at": "2026-12-18T17:31:58.444753+00:00"
   },
   "centered_crosshair": {
    "site": "horizon",
@@ -5316,7 +5215,7 @@
   "mysticalagradditions": {
    "site": "horizon",
    "mod_id": "mysticalagradditions",
-   "state": "build-failed",
+   "state": "fetched",
    "version": "",
    "source_url": "https://dl.playhorizon.dev/mods/releases/mysticalagradditions-0.2.1/mysticalagradditions.hmod",
    "repository": null,
@@ -5324,16 +5223,12 @@
    "files": 181,
    "sha256": "637258ae3f0844c849e4d182b9a24075f03e3a66edafc95a30906924820c7217",
    "bytes": 92210,
-   "fetched_at": "2026-12-08T11:43:14.093493+00:00",
-   "crate_name": "mysticalagradditions",
-   "hooks_export": "hooks",
-   "manifest_source": "horizon-mod.toml",
-   "build_error": "error[E0107]: struct takes 2 lifetime arguments but 1 lifetime argument was supplied | --> extras/mods/mysticalagradditions/src/lib.rs:55:65 | | | 55 |     fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_>) { | |                                                                 ^^^^^^^^^^^^^^ -- supplied 1 lifetime argument | |                                                                 | | |                                                                 expected 2 lifetime arguments | | | error[E0046]: not all trait items implemented, missing: `subscribed` | --> extras/mods/mysticalagradditions/src/lib.rs:47:1 | | | error: could not compile `mysticalagradditions` (lib) due to 6 previous errors; 1 warning emitted"
+   "fetched_at": "2026-12-18T17:31:58.765831+00:00"
   },
   "mysticalagriculture": {
    "site": "horizon",
    "mod_id": "mysticalagriculture",
-   "state": "build-failed",
+   "state": "fetched",
    "version": "",
    "source_url": "https://dl.playhorizon.dev/mods/releases/mysticalagriculture-0.2.1/mysticalagriculture.hmod",
    "repository": null,
@@ -5341,11 +5236,7 @@
    "files": 49,
    "sha256": "bdb1fb31d9b6d5db40e8057626cfdd0541b01418ef7345be33badbce432e38d1",
    "bytes": 30400,
-   "fetched_at": "2026-12-08T11:43:13.995063+00:00",
-   "crate_name": "mysticalagriculture",
-   "hooks_export": "hooks",
-   "manifest_source": "horizon-mod.toml",
-   "build_error": "error[E0107]: struct takes 2 lifetime arguments but 1 lifetime argument was supplied | --> extras/mods/mysticalagriculture/src/lib.rs:47:65 | | | 47 |     fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_>) { | |                                                                 ^^^^^^^^^^^^^^ -- supplied 1 lifetime argument | |                                                                 | | |                                                                 expected 2 lifetime arguments | | | error[E0046]: not all trait items implemented, missing: `subscribed` | --> extras/mods/mysticalagriculture/src/lib.rs:39:1 | | | error: could not compile `mysticalagriculture` (lib) due to 6 previous errors; 1 warning emitted"
+   "fetched_at": "2026-12-18T17:31:58.856686+00:00"
   },
   "mythicupgrades": {
    "site": "horizon",
@@ -7182,6 +7073,76 @@
    "hooks_export": null,
    "manifest_source": "horizon-mod.toml",
    "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
+  },
+  "create": {
+   "site": "sunrise",
+   "mod_id": "create",
+   "state": "fetched",
+   "version": "create/v6.0.11-0.2.3",
+   "source_url": "https://github.com/OlaHulleberg/create-sunrise/releases/download/create/v6.0.11-0.2.3/create-6.0.11-0.2.3.smod",
+   "repository": "OlaHulleberg/create-sunrise",
+   "repo_path": "create",
+   "files": 6861,
+   "sha256": "0c6c3a5745968a348879930d1701ae1b6b1d3bc68b0bdef33a5bddbfacfa469d",
+   "bytes": 6036307,
+   "fetched_at": "2026-12-18T17:31:55.954206+00:00"
+  },
+  "daybreak": {
+   "site": "sunrise",
+   "mod_id": "daybreak",
+   "state": "fetched",
+   "version": "v0.1.0",
+   "source_url": "https://github.com/Strpdslvr/daybreak/releases/download/v0.1.0/daybreak-0.1.0.smod",
+   "repository": "Strpdslvr/daybreak",
+   "repo_path": ".",
+   "files": 24,
+   "sha256": "c7944bb8f56141bc92fab19ef2ab5d2428af0032885d8c1595a8bfe4b8b99f61",
+   "bytes": 76685,
+   "fetched_at": "2026-12-18T17:31:52.567679+00:00"
+  },
+  "dynamic_elytra": {
+   "site": "sunrise",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-18T17:31:52.240637+00:00"
+  },
+  "gunworks": {
+   "site": "sunrise",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-18T17:31:52.214601+00:00"
+  },
+  "helicopters": {
+   "site": "sunrise",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-18T17:31:52.227536+00:00"
+  },
+  "no_way": {
+   "site": "sunrise",
+   "mod_id": "no_way",
+   "state": "fetched",
+   "version": "v1.4.1",
+   "source_url": "https://github.com/apikun/mcm-no-way/releases/download/v1.4.1/no_way-1.4.1.smod",
+   "repository": "apikun/mcm-no-way",
+   "repo_path": ".",
+   "files": 10,
+   "sha256": "b564caefbc26ee99fbda9d6870f208de95fdaf4876d0870165cdb87e1a3a8da8",
+   "bytes": 106848,
+   "fetched_at": "2026-12-18T17:31:52.607939+00:00"
+  },
+  "travelerstitles": {
+   "site": "sunrise",
+   "mod_id": "travelerstitles",
+   "state": "fetched",
+   "version": "v0.6.0",
+   "source_url": "https://github.com/Joeypc6/TravelersTitles-Sunrise/releases/download/v0.6.0/travelerstitles-0.6.0.smod",
+   "repository": "Joeypc6/TravelersTitles-Sunrise",
+   "repo_path": ".",
+   "files": 26,
+   "sha256": "3633ea701070078d5170b413cf9d217f768345b04bec3af4808166e8ce78b2bf",
+   "bytes": 1856764,
+   "fetched_at": "2026-12-18T17:31:52.730985+00:00"
   }
  }
 }

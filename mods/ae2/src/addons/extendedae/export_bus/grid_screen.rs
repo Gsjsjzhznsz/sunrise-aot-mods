@@ -176,6 +176,10 @@ fn pressed() -> MutexGuard<'static, Option<Pressed>> {
     PRESSED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub(super) fn client_forget() {
+    *pressed() = None;
+}
+
 fn parse_mode(setting: Option<String>) -> Option<i64> {
     setting.and_then(|v| v.trim().parse().ok())
 }
@@ -419,6 +423,14 @@ mod tests {
         assert_eq!(shown_mode(Some(1), &mut pressed(), false), 1);
         assert!(pressed().is_none());
         assert_eq!(shown_mode(Some(0), &mut pressed(), false), 0);
+    }
+
+    #[test]
+    fn client_forget_drops_a_pressed_mode() {
+        let _serial = serial();
+        *pressed() = Some(Pressed { value: 1, frames: SHOW_PRESSED_FRAMES });
+        client_forget();
+        assert!(pressed().is_none());
     }
 
     #[test]

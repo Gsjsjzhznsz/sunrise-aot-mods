@@ -1,0 +1,1175 @@
+//! Create 6.0.11 for Sunrise, as a native mod on the mod SDK.
+//!
+//! Create's rules are the `create-engine` crate (`src/engine`): plain Rust with no game types,
+//! unit-tested on their own. `glue` drives them through the mod API: each hook below is written
+//! once and handed to every subsystem (`glue::SUBSYSTEMS`); per-block moments are Parts.
+
+pub mod api;
+mod glue;
+mod platform;
+
+use crate::platform::{
+    AttackEntityEvent, BlockChangedEvent, BlockPart, BreakBlockEvent, BreakProgressPositionsEvent,
+    ChunkLoadEvent, ChunkSentEvent, ChunkUnloadEvent, ChunkUnwatchEvent, ClientChunkUnloadEvent,
+    ClientHost, ClientLevelLoadEvent, ClientLevelUnloadEvent, ClientPlayerLoggingOutEvent,
+    ClientTickPostEvent, EnchantedEntityLootEvent, EntityInteractEvent, EntityJoinLevelEvent,
+    EntityMountEvent, EntityPlaceEvent, Flow, Hooks, HostSide, InputKeyEvent,
+    InteractionKeyMappingTriggeredEvent, InteractionResult, LeftClickBlockEvent, LevelHost,
+    LevelLoadEvent, LevelSaveEvent, LevelTickPostEvent, LevelWriteHost, LivingDropsEvent,
+    MapDecorationsEvent, ModContainerViewersEvent, MouseScrollingEvent, NeighborChangedEvent,
+    PlayerChangedDimensionEvent, PlayerLoggedInEvent, PlayerLoggedOutEvent, PlayerRespawnedEvent,
+    PlayerStartTrackingEvent, PlayerStopTrackingEvent, PlayerTickPostEvent, RegisterCommandsEvent,
+    Registrar, RegistrationContext, RenderGuiPostEvent, RightClickBlockEvent, RightClickItemEvent,
+    ScreenCharTypedPreEvent, ScreenClosingEvent, ScreenKeyPressedPreEvent,
+    ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent,
+    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, SectionVisibility, SectionVisibilityEvent,
+    ServerHost, ServerStoppedEvent, ServerStoppingEvent, ShouldCheckWeakPowerEvent,
+    StandaloneModelsEvent, TagsUpdatedEvent, WorldSaveStartEvent,
+};
+use glue::server::ServerLevel;
+use glue::{SUBSYSTEMS, persist, states, world};
+
+#[derive(Default)]
+struct Create;
+
+/// Each subsystem is told a player joined.
+fn joined(host: &mut dyn ServerHost, player: u128) {
+    glue::net::joined(player);
+    glue::clients::joined(&*host, player);
+    glue::schematics::player_logged_in(player);
+    if !world::is_open() {
+        return;
+    }
+    let Some(player) = host.player(player) else {
+        return;
+    };
+    for s in SUBSYSTEMS {
+        s.player_joined(host, player);
+    }
+}
+
+/// Each subsystem is told a player came into a level.
+fn entered_level(host: &mut dyn ServerHost, player: u128) {
+    glue::clients::entered_level(&*host, player);
+    if !world::is_open() {
+        return;
+    }
+    let Some(player) = host.player(player) else {
+        return;
+    };
+    for s in SUBSYSTEMS {
+        s.player_entered_level(host, player);
+    }
+}
+
+/// The index of `chunk`'s level.
+fn level_of(host: &dyn ServerHost, chunk: crate::platform::ChunkRef) -> Option<usize> {
+    world::level_index(chunk.level().dimension().id(host)?)
+}
+
+#[crate::platform::sunrise_mod]
+impl Hooks for Create {
+    fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
+        glue::log::register(cx);
+        states::register(r);
+        glue::contraptions::actors::reset_controlled();
+        api::arms::reset();
+        persist::register(r);
+        glue::trains::portal::register(r);
+        glue::packages::riding::register(r);
+
+        for &block in create_engine::Block::ALL.iter() {
+            states::block_part(r, block, CreateBlock);
+        }
+        for &block in create_engine::Block::ALL
+            .iter()
+            .filter(|&&b| create_engine::weak_power::refuses(b))
+        {
+            states::block_part(r, block, NoWeakPower);
+        }
+        glue::net::register(r, SUBSYSTEMS);
+        for s in SUBSYSTEMS {
+            s.register(r, cx);
+        }
+    }
+
+    fn standalone_models(&self, _cx: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
+        let mut models = Vec::new();
+        for s in SUBSYSTEMS {
+            s.standalone_models(&mut models);
+        }
+        for model in models {
+            event.register_model(model);
+        }
+    }
+
+    /// `AllBlocks.CONTROLLER_RAIL.color(..)`: the controller rail's middle in the redstone
+    /// colour of its `power` (`RedStoneWireBlock.getColorForPower`).
+    fn register_block_tint_sources(
+        &self,
+        _cx: &RegistrationContext,
+        event: &mut crate::platform::RegisterBlockTintSourcesEvent<'_>,
+    ) {
+        event.sources.register(
+            vec![crate::platform::TintLayer::Vanilla(
+                crate::platform::VanillaTint::Redstone,
+            )],
+            vec!["create:controller_rail".to_owned()],
+        );
+    }
+
+    /// The server is going down: its levels' carts will leave without being removed.
+    fn server_stopping(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppingEvent) {
+        for s in SUBSYSTEMS {
+            s.server_stopping();
+        }
+    }
+
+    /// The server is gone, after a failed start too: Create's world closes.
+    fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
+        for s in SUBSYSTEMS {
+            s.world_closed();
+        }
+        world::close();
+        persist::clear();
+        glue::entity_data::clear();
+        glue::net::clear();
+        glue::clients::clear();
+        glue::forget_columns();
+    }
+
+    /// A level opened, before any of its chunks: the first opens Create's world.
+    fn level_load(&self, host: &mut dyn ServerHost, event: &mut LevelLoadEvent<'_>) {
+        if !world::is_open() && world::open(&*host) {
+            for s in SUBSYSTEMS {
+                s.world_opened(host);
+            }
+        }
+        if let (Some(dim), Some(level)) = (
+            world::level_index(event.dimension),
+            host.level(event.dimension),
+        ) {
+            world::note_level(level, dim);
+        }
+    }
+
+    fn server_tick(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::ServerTickEvent<'_>,
+    ) {
+        match event.phase {
+            crate::platform::ServerTickPhase::ServerTickStart { world_running } => {
+                world::set_running(world_running);
+                world::begin_tick();
+                if world::is_open() {
+                    glue::items::refresh_item_groups(host);
+                }
+            }
+            crate::platform::ServerTickPhase::ServerTickEnd { .. } if world::is_open() => {
+                glue::processing::toolbelt::inventories_sent(host);
+                glue::trains::portal::resolve(host);
+                glue::packages::riding::server_tick(host);
+                glue::packages::drop_spilled(host);
+                for dim in 0..world::with_world(|w| w.dims.len()).unwrap_or(0) {
+                    glue::idle_tick(host, dim);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn tags_updated(&self, cx: &dyn crate::platform::ReloadContext, event: &mut TagsUpdatedEvent) {
+        if !matches!(
+            event.cause,
+            crate::platform::TagsUpdateCause::ServerDataLoad { .. }
+        ) {
+            return;
+        }
+        for s in SUBSYSTEMS {
+            s.tags_updated(cx);
+        }
+    }
+
+    fn chunk_load(&self, host: &mut dyn ServerHost, event: &mut ChunkLoadEvent<'_>) {
+        glue::ensure_column(host, event.dimension, event.chunk);
+    }
+
+    fn chunk_unload(&self, host: &mut dyn ServerHost, event: &mut ChunkUnloadEvent<'_>) {
+        let Some(dim) = world::level_index(event.dimension) else {
+            return;
+        };
+        if let Some(level) = host.level(event.dimension) {
+            glue::entity_data::column_unloaded(level, event.chunk);
+        }
+        glue::forget_column(dim, event.chunk);
+        for s in SUBSYSTEMS {
+            s.chunk_unload(dim, event.chunk);
+        }
+    }
+
+    /// Every committed server block change: vanilla changes notify adjacent
+    /// fluid pipes; Create changes also reach the other subsystems.
+    fn block_changed(&self, level: &dyn LevelHost, event: &mut BlockChangedEvent) {
+        let (old, new) = (states::id_or_none(event.old), states::id_or_none(event.new));
+        let Some(dim) = world::level_index(event.dimension.key().id()) else {
+            return;
+        };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        glue::addon_parts::removed(level, dim, pos, event.old, event.new, event.flags);
+        if old == 0 && new == 0 {
+            world::with_world(|w| {
+                w.fluid_neighbour_changed(dim, pos);
+                if event.old != event.new {
+                    w.funnel_neighbour_changed(dim, pos);
+                }
+            });
+        } else {
+            glue::block_changed(dim, pos, old, new, event.flags);
+        }
+        glue::addon_parts::placed(level, dim, pos, event.old, event.new, event.flags);
+    }
+
+    fn fluid_tick(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut crate::platform::FluidTickEvent<'_>,
+    ) -> Flow {
+        for s in SUBSYSTEMS {
+            s.fluid_tick(level, event);
+        }
+        if event.cancelled {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
+    }
+
+    fn fluid_passage(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut crate::platform::FluidPassageEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.fluid_passage(level, event);
+        }
+    }
+
+    fn level_tick_pre(&self, host: HostSide, event: &mut crate::platform::LevelTickPreEvent) {
+        let host = match host {
+            HostSide::Server(host) => host,
+            HostSide::Client(host) => {
+                glue::contraptions::contacts::client_tick_begins(host);
+                return;
+            }
+        };
+        let Some(dimension) = event.level.dimension().id(&*host).map(str::to_owned) else {
+            return;
+        };
+        let Some(dim) = world::level_index(&dimension) else {
+            return;
+        };
+        // The overworld ticks first: what Create runs from its tick comes before this level's.
+        if dim != 0 {
+            glue::idle_tick(host, 0);
+        }
+        world::note_ticked(dim);
+        let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+            return;
+        };
+        glue::load_entities(&mut lv);
+        if !world::running() {
+            return;
+        }
+        glue::fluids::tick_pipe_shapes(&mut lv);
+        world::with_world(|w| w.dims[lv.dim].fluid_transport.begin_tick());
+        glue::kinetics::block_ticks(&mut lv);
+    }
+
+    fn level_tick_post(&self, host: HostSide, event: &mut LevelTickPostEvent) {
+        let HostSide::Server(host) = host else {
+            return;
+        };
+        let Some(dimension) = event.level.dimension().id(&*host).map(str::to_owned) else {
+            return;
+        };
+        glue::net::flush(host);
+        let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+            return;
+        };
+        // Data a placement or a command gave a block entity during the tick is read before the
+        // entity's first tick, as `loadWithComponents` reads it at once.
+        glue::load_entities(&mut lv);
+        // A frozen server ticks no block entity, so only what Create runs from its own level
+        // tick goes on (`CommonEvents.onServerWorldTick`: the railways).
+        let running = world::running();
+        glue::kinetics::show_freeze(&mut lv);
+        glue::settle_unheard(&mut lv);
+        for s in SUBSYSTEMS {
+            if running || s.runs_frozen() {
+                s.level_tick(&mut lv);
+            }
+        }
+        persist::publish(&mut lv);
+    }
+
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+        joined(host, event.player);
+    }
+
+    /// `PlayerChangedDimensionEvent`: a portal or a teleport landed the player in another level.
+    fn player_changed_dimension(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut PlayerChangedDimensionEvent<'_>,
+    ) {
+        entered_level(host, event.player);
+    }
+
+    /// `PlayerRespawnEvent`: the player's new body is in the world, perhaps in another level.
+    fn player_respawned(&self, host: &mut dyn ServerHost, event: &mut PlayerRespawnedEvent<'_>) {
+        entered_level(host, event.player);
+    }
+
+    fn player_start_tracking(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut PlayerStartTrackingEvent<'_>,
+    ) {
+        if world::is_open() {
+            for s in SUBSYSTEMS {
+                s.player_start_tracking(host, event.player, event.entity);
+            }
+        }
+    }
+
+    fn player_stop_tracking(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut PlayerStopTrackingEvent<'_>,
+    ) {
+        if world::is_open() {
+            for s in SUBSYSTEMS {
+                s.player_stop_tracking(host, event.player, event.entity);
+            }
+        }
+    }
+
+    fn player_logged_out(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
+        glue::equipment::player_logged_out(event.player);
+        glue::logistics::arms::player_logged_out(event.player);
+        glue::schematics::player_logged_out(event.player);
+        glue::trains::player_logged_out(event.player);
+        glue::trains::rider_logged_out(host, event.player);
+    }
+
+    fn chunk_sent(&self, host: &mut dyn ServerHost, event: &mut ChunkSentEvent) {
+        if let Some(dim) = level_of(&*host, event.chunk) {
+            glue::schematics::chunk_sent(event.player.uuid(), dim, event.chunk.pos());
+        }
+    }
+
+    fn chunk_unwatch(&self, host: &mut dyn ServerHost, event: &mut ChunkUnwatchEvent) {
+        if let Some(dim) = level_of(&*host, event.chunk) {
+            glue::schematics::chunk_unwatched(event.player.uuid(), dim, event.chunk.pos());
+        }
+    }
+
+    fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        glue::lang::install(host);
+        glue::decor::ladders::client_tick(host);
+        glue::kinetics::set_client_frozen(host.tick_rate().is_some_and(|t| t.frozen));
+        for s in SUBSYSTEMS {
+            s.client_tick(host);
+        }
+    }
+
+    fn client_attack_target(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut crate::platform::ClientAttackTargetEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.client_attack_target(host, event.targets))
+    }
+
+    fn client_pick(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut crate::platform::ClientPickEvent<'_>,
+    ) {
+        glue::equipment::grip_pick(host, event);
+        glue::trains::curve_pick::pick_outlines(host, event);
+        glue::trains::curve_pick::pick(host, event);
+    }
+
+    fn section_visibility(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut SectionVisibilityEvent<'_>,
+    ) -> Option<SectionVisibility> {
+        glue::decor::ladders::section_visibility(host, event.input)
+    }
+
+    fn map_decorations(&self, host: &dyn ClientHost, event: &mut MapDecorationsEvent<'_>) {
+        for s in SUBSYSTEMS {
+            s.map_decorations(host, event);
+        }
+    }
+
+    fn client_chunk_unload(
+        &self,
+        _host: &mut dyn ClientHost,
+        event: &mut ClientChunkUnloadEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.client_chunk_unload(event.chunk);
+        }
+    }
+
+    fn model_baking_completed(
+        &self,
+        host: &mut dyn ClientHost,
+        _event: &mut crate::platform::ModelBakingCompletedEvent,
+    ) {
+        for s in SUBSYSTEMS {
+            s.models_baked(host);
+        }
+    }
+
+    fn entity_place(&self, host: &mut dyn ServerHost, event: &mut EntityPlaceEvent) -> Flow {
+        let mut placed = glue::subsystem::Placed {
+            placer: event.placer,
+            pos: event.pos,
+            state: event.state,
+            cancelled: event.cancelled,
+        };
+        let flow = until_cancel(|s| s.entity_place(host, &mut placed));
+        event.cancelled = placed.cancelled;
+        flow
+    }
+
+    fn register_particle_providers(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterParticleProvidersEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.particle_providers(&mut *event.providers);
+        }
+    }
+
+    fn register_entity_renderers(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterEntityRenderersEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.entity_renderers(event.renderers);
+        }
+    }
+
+    /// The glue's textured world pipelines (`glue::pipelines`, the placement ghosts').
+    fn register_render_pipelines(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterRenderPipelinesEvent<'_>,
+    ) {
+        glue::pipelines::register(event);
+        glue::interaction::register_pipelines(event);
+    }
+
+    fn register_item_models(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterItemModelsEvent<'_>,
+    ) {
+        glue::equipment::register_grip_pose(event);
+    }
+
+    fn render_frame_pre(
+        &self,
+        _host: &mut dyn ClientHost,
+        _event: &mut crate::platform::RenderFramePreEvent,
+    ) {
+        glue::equipment::grip_frame();
+    }
+
+    fn render_hand(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut crate::platform::RenderHandEvent<'_, '_>,
+    ) -> Flow {
+        glue::equipment::grip_hand(event.render);
+        Flow::Continue
+    }
+
+    fn register_special_model_renderer(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterSpecialModelRendererEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.special_model_renderers(&mut *event.renderers);
+        }
+    }
+
+    fn right_click_block(&self, mut host: HostSide, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        until_cancel(|s| s.right_click_block(reborrow(&mut host), event))
+    }
+
+    fn right_click_item(&self, mut host: HostSide, event: &mut RightClickItemEvent<'_>) -> Flow {
+        until_cancel(|s| s.right_click_item(reborrow(&mut host), event))
+    }
+
+    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut LeftClickBlockEvent) -> Flow {
+        until_cancel(|s| s.left_click_block(host, event))
+    }
+
+    fn player_pick_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::PlayerPickItemEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.player_pick_item(host, event))
+    }
+
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        until_cancel(|s| s.break_block(host, event))
+    }
+
+    fn block_drops(
+        &self,
+        level: &dyn LevelHost,
+        event: &mut crate::platform::BlockDropsEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.block_drops(level, event))
+    }
+
+    fn loot_drops(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::LootDropsEvent<'_, '_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.loot_drops(&*host, event);
+        }
+    }
+
+    fn entity_interact(
+        &self,
+        mut host: HostSide,
+        event: &mut EntityInteractEvent<'_>,
+    ) -> Option<InteractionResult> {
+        SUBSYSTEMS
+            .iter()
+            .find_map(|s| s.entity_interact(reborrow(&mut host), event))
+    }
+
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut AttackEntityEvent<'_>) -> Flow {
+        until_cancel(|s| s.attack_entity(host, event))
+    }
+
+    fn projectile_impact(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::ProjectileImpactEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.projectile_impact(host, event))
+    }
+
+    fn entity_mount(&self, host: &mut dyn ServerHost, event: &mut EntityMountEvent<'_>) -> Flow {
+        until_cancel(|s| s.entity_mount(host, event))
+    }
+
+    fn entity_join_level(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut EntityJoinLevelEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.entity_join_level(host, event))
+    }
+
+    fn entity_leave_level(
+        &self,
+        host: HostSide,
+        event: &mut crate::platform::EntityLeaveLevelEvent<'_>,
+    ) {
+        if let HostSide::Server(host) = host {
+            for s in SUBSYSTEMS {
+                s.entity_leave_level(&mut *host, event);
+            }
+        }
+    }
+
+    fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+        until_cancel(|s| s.living_drops(host, event))
+    }
+
+    fn enchanted_entity_loot(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut EnchantedEntityLootEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.enchanted_entity_loot(host, event);
+        }
+    }
+
+    fn player_container_open(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::PlayerContainerOpenEvent<'_>,
+    ) {
+        glue::contraptions::container_opened(host, event);
+    }
+
+    fn player_tick_pre(&self, mut host: HostSide, event: &mut crate::platform::PlayerTickPreEvent) {
+        for s in SUBSYSTEMS {
+            s.player_tick_pre(reborrow(&mut host), event);
+        }
+    }
+
+    fn player_tick_post(&self, mut host: HostSide, event: &mut PlayerTickPostEvent) {
+        for s in SUBSYSTEMS {
+            s.player_tick(reborrow(&mut host), event);
+        }
+    }
+
+    fn living_equipment_change(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::LivingEquipmentChangeEvent<'_>,
+    ) {
+        glue::equipment::feet_changed(&*host, event);
+    }
+
+    /// `HeavyBootsOnPlayerMixin`: diving boots keep their wearer from starting to swim.
+    fn can_start_swimming(
+        &self,
+        host: &dyn crate::platform::Host,
+        event: &mut crate::platform::CanStartSwimmingEvent,
+    ) -> Option<bool> {
+        glue::equipment::can_start_swimming(host, event)
+    }
+
+    fn entity_tick_post(
+        &self,
+        host: HostSide,
+        event: &mut crate::platform::EntityTickPostEvent<'_>,
+    ) {
+        if let HostSide::Server(host) = host {
+            glue::equipment::entity_ticked(&*host, event.entity);
+            glue::processing::stacks::take_landed(host, event.dimension, event.entity);
+        }
+    }
+
+    fn entity_move(
+        &self,
+        context: &dyn crate::platform::LoopContext,
+        event: &mut crate::platform::EntityMoveEvent<'_>,
+    ) -> Flow {
+        glue::contraptions::contacts::moved(context.side(), event);
+        Flow::Continue
+    }
+
+    fn teleport_command(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::TeleportCommandEvent<'_>,
+    ) -> Flow {
+        if !event.cancelled {
+            glue::contraptions::contacts::teleporting(host, event.entity);
+        }
+        Flow::Continue
+    }
+
+    fn living_fall(
+        &self,
+        context: &dyn crate::platform::LoopContext,
+        event: &mut crate::platform::LivingFallEvent<'_>,
+    ) -> Flow {
+        glue::contraptions::contacts::fall(context.side(), event.entity, &mut event.distance);
+        Flow::Continue
+    }
+
+    fn living_model_posed(
+        &self,
+        _context: &dyn crate::platform::LoopContext,
+        event: &mut crate::platform::LivingModelPosedEvent<'_>,
+    ) {
+        glue::packages::riding::living_model_posed(event);
+    }
+
+    fn humanoid_setup_anim(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::HumanoidSetupAnimEvent<'_>,
+    ) {
+        glue::packages::riding::humanoid_setup_anim(host, event);
+    }
+
+    fn get_arm_pose(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::GetArmPoseEvent<'_>,
+    ) -> Option<crate::platform::ArmPose> {
+        glue::packages::riding::get_arm_pose(host, event)
+    }
+
+    fn arm_pose_transform(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut crate::platform::ArmPoseTransformEvent<'_>,
+    ) {
+        glue::packages::riding::arm_pose_transform(event);
+    }
+
+    fn living_travel_moved(
+        &self,
+        context: &dyn crate::platform::LoopContext,
+        event: &mut crate::platform::LivingTravelMovedEvent<'_>,
+    ) {
+        glue::equipment::lava_travel(context, event);
+    }
+
+    fn living_breathe(
+        &self,
+        _host: &mut dyn ServerHost,
+        event: &mut crate::platform::LivingBreatheEvent,
+    ) {
+        glue::equipment::living_breathe(event);
+    }
+
+    fn living_incoming_damage(
+        &self,
+        level: &mut dyn crate::platform::HitHost,
+        event: &mut crate::platform::LivingIncomingDamageEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.living_incoming_damage(level, event))
+    }
+
+    fn living_knockback(
+        &self,
+        level: &mut dyn crate::platform::LevelRandomHost,
+        event: &mut crate::platform::LivingKnockbackEvent<'_>,
+    ) -> Flow {
+        for s in SUBSYSTEMS {
+            s.living_knockback(level, event);
+        }
+        Flow::Continue
+    }
+
+    fn render_fog(&self, host: &dyn ClientHost, event: &mut crate::platform::RenderFogEvent<'_>) {
+        for s in SUBSYSTEMS {
+            s.render_fog(host, event);
+        }
+    }
+
+    /// Each subsystem's usages, run by that subsystem.
+    fn register_commands(&self, host: &mut dyn ServerHost, event: &mut RegisterCommandsEvent<'_>) {
+        for (i, s) in SUBSYSTEMS.iter().enumerate() {
+            let mut usages = Vec::new();
+            s.register_commands(host, &mut usages);
+            for usage in usages {
+                event
+                    .commands
+                    .push(usage.executes(move |host, source, command| {
+                        let mut call = glue::subsystem::CommandCall { source, command };
+                        match SUBSYSTEMS[i].run_mod_command(host, &mut call) {
+                            Flow::Cancel => Ok(1),
+                            _ => Err(Box::new(crate::platform::Text::literal(
+                                "create_debug: unknown arguments",
+                            ))),
+                        }
+                    }));
+            }
+        }
+    }
+
+    /// A column whose ticket level leaves entity ticking (`ChunkLevel` above 31, or unloaded).
+    fn chunk_ticket_level_updated(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::ChunkTicketLevelUpdatedEvent,
+    ) {
+        if event.new.level().is_some_and(|l| l <= 31) {
+            return;
+        }
+        let Some(dimension) = event
+            .chunk
+            .level()
+            .dimension()
+            .id(&*host)
+            .map(|d| d.to_string())
+        else {
+            return;
+        };
+        let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+            return;
+        };
+        let chunk = event.chunk.pos();
+        for s in SUBSYSTEMS {
+            s.chunk_left_ticking(&mut lv, chunk);
+        }
+    }
+
+    fn world_save_start(&self, host: &mut dyn ServerHost, _event: &mut WorldSaveStartEvent) {
+        let Some(mut lv) = ServerLevel::new(host, "minecraft:overworld") else {
+            return;
+        };
+        for s in SUBSYSTEMS {
+            s.world_save_start(&mut lv);
+        }
+    }
+
+    fn level_save(&self, host: &mut dyn ServerHost, event: &mut LevelSaveEvent<'_>) {
+        for s in SUBSYSTEMS {
+            s.level_save(host, event);
+        }
+    }
+
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        for s in SUBSYSTEMS {
+            s.input_key(host, event);
+        }
+        for s in SUBSYSTEMS {
+            s.input_handled(host);
+        }
+    }
+
+    fn mouse_button_post(
+        &self,
+        host: &mut dyn ClientHost,
+        _event: &mut crate::platform::MouseButtonPostEvent,
+    ) {
+        for s in SUBSYSTEMS {
+            s.input_handled(host);
+        }
+    }
+
+    fn compute_camera_angles(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::ComputeCameraAnglesEvent,
+    ) {
+        for s in SUBSYSTEMS {
+            s.compute_camera_angles(host, event);
+        }
+    }
+
+    fn mouse_scrolling(&self, host: &mut dyn ClientHost, event: &mut MouseScrollingEvent) -> Flow {
+        until_cancel(|s| s.mouse_scrolling(host, event))
+    }
+
+    fn client_mining_predict(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::ClientMiningPredictEvent,
+    ) -> Flow {
+        until_cancel(|s| s.client_mining_predict(host, event))
+    }
+
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut InteractionKeyMappingTriggeredEvent,
+    ) -> Flow {
+        until_cancel(|s| s.interaction_key(host, event))
+    }
+
+    fn movement_input_update(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::MovementInputUpdateEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.movement_input_update(host, event.input);
+        }
+        glue::equipment::sample_movement(event.input);
+    }
+
+    fn data_pack_files(
+        &self,
+        _host: &mut dyn ServerHost,
+        event: &mut crate::platform::DataPackFilesEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.data_pack_files(event.files);
+        }
+    }
+
+    fn client_information_updated(
+        &self,
+        _host: &mut dyn ServerHost,
+        event: &mut crate::platform::ClientInformationUpdatedEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.client_info(event.player, event.new);
+        }
+    }
+
+    fn living_entity_use_item_tick(
+        &self,
+        host: HostSide,
+        event: &mut crate::platform::LivingEntityUseItemTickEvent<'_>,
+    ) -> Flow {
+        if let HostSide::Server(host) = host {
+            for s in SUBSYSTEMS {
+                s.use_item_tick(&mut *host, event);
+            }
+        }
+        Flow::Continue
+    }
+
+    fn living_entity_use_item_finish(
+        &self,
+        host: HostSide,
+        event: &mut crate::platform::LivingEntityUseItemFinishEvent<'_>,
+    ) {
+        if let HostSide::Server(host) = host {
+            for s in SUBSYSTEMS {
+                s.use_item_finished(&mut *host, event);
+            }
+        }
+    }
+
+    fn submit_custom_geometry(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::SubmitCustomGeometryEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.submit_custom_geometry(host, event);
+        }
+    }
+
+    fn prepare_render_buffers(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::PrepareRenderBuffersEvent<'_>,
+    ) {
+        crate::glue::subsystem::clear_prepared_overlays();
+        for s in SUBSYSTEMS {
+            s.prepare_render_buffers(host, event);
+        }
+    }
+
+    fn render_level_stage(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::RenderLevelStageEvent<'_>,
+    ) {
+        crate::glue::subsystem::draw_prepared_overlays(event);
+        for s in SUBSYSTEMS {
+            s.render_level_stage(host, event);
+        }
+    }
+
+    fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
+        for s in SUBSYSTEMS {
+            s.render_gui_post(host, event);
+        }
+    }
+
+    fn mod_container_viewers(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut ModContainerViewersEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.mod_container_viewers(host, event);
+        }
+    }
+
+    fn add_server_reload_listeners(
+        &self,
+        _cx: &dyn crate::platform::ReloadContext,
+        event: &mut crate::platform::AddServerReloadListenersEvent<'_>,
+    ) {
+        glue::items::add_reload_listeners(event.listeners);
+    }
+
+    fn player_item_smithed(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::PlayerItemSmithedEvent<'_>,
+    ) {
+        glue::advancements::item_smithed(host, event);
+    }
+
+    fn item_tooltip(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::ItemTooltipEvent<'_>,
+    ) {
+        glue::items::item_tooltip(host, event);
+    }
+
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        glue::closing::drawn(event.screen.menu);
+        for s in SUBSYSTEMS {
+            s.screen_render_post(host, event);
+        }
+    }
+
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.screen_mouse_pressed(&*host, event))
+    }
+
+    fn screen_mouse_button_released_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.screen_mouse_released(&*host, event))
+    }
+
+    fn screen_mouse_scrolled_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenMouseScrolledPreEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.screen_mouse_scrolled(&*host, event))
+    }
+
+    fn screen_key_pressed_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.screen_key_pressed(&*host, event))
+    }
+
+    fn screen_key_released_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut crate::platform::ScreenKeyReleasedPreEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.screen_key_released(&*host, event))
+    }
+
+    fn screen_char_typed_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
+        until_cancel(|s| s.screen_char_typed(&*host, event))
+    }
+
+    fn screen_closing(&self, host: &dyn ClientHost, event: &mut ScreenClosingEvent<'_>) {
+        glue::closing::closing(host, event.screen);
+    }
+
+    fn client_level_load(&self, _host: &mut dyn ClientHost, _event: &mut ClientLevelLoadEvent<'_>) {
+        glue::decor::ladders::level_loaded();
+    }
+
+    fn client_level_unload(
+        &self,
+        host: &mut dyn ClientHost,
+        _event: &mut ClientLevelUnloadEvent<'_>,
+    ) {
+        glue::client_reset(host);
+    }
+
+    fn client_player_logging_out(
+        &self,
+        _host: &mut dyn ClientHost,
+        _event: &mut ClientPlayerLoggingOutEvent,
+    ) {
+        for s in SUBSYSTEMS {
+            s.client_logging_out();
+        }
+    }
+
+    fn client_setup(
+        &self,
+        cx: &mut dyn crate::platform::ClientSetupContext,
+        _event: &mut crate::platform::ClientSetupEvent,
+    ) {
+        glue::pipelines::bind_steam_jets(cx.render_assets());
+    }
+
+    /// Refresh handles and models after a new resource generation is published.
+    fn client_resources_reloaded(
+        &self,
+        cx: &dyn crate::platform::ClientReloadHost,
+        _event: &mut crate::platform::ClientResourcesReloadedEvent,
+    ) {
+        glue::models::forget();
+        glue::stock::shop::resources_reloaded();
+        glue::schematics::forget_models();
+        glue::pipelines::bind_steam_jets(cx.render_assets());
+    }
+}
+
+/// Asks each subsystem in order until one cancels.
+fn until_cancel(mut f: impl FnMut(&dyn glue::subsystem::Subsystem) -> Flow) -> Flow {
+    for s in SUBSYSTEMS {
+        if let Flow::Cancel = f(*s) {
+            return Flow::Cancel;
+        }
+    }
+    Flow::Continue
+}
+
+/// The same host again, for the next subsystem.
+fn reborrow<'a>(host: &'a mut HostSide<'_>) -> HostSide<'a> {
+    match host {
+        HostSide::Server(h) => HostSide::Server(&mut **h),
+        HostSide::Client(h) => HostSide::Client(&mut **h),
+    }
+}
+
+/// Every Create block's part: the engine's per-block moments. Subsystems attach their own
+/// parts to their own blocks for the rest.
+struct CreateBlock;
+
+#[crate::platform::sunrise_part]
+impl BlockPart for CreateBlock {
+    /// A neighbour of a Create block changed (`neighborChanged`). Runs inside the write: a
+    /// clutch or gearshift follows its signal at once; the subsystems note it and act in the
+    /// level tick.
+    fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) {
+        let Some(state) = states::id(event.state) else {
+            return;
+        };
+        let Some(dim) = world::level_index(event.dimension.key().id()) else {
+            return;
+        };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        glue::kinetics::transmission_neighbor_changed(level, dim, pos, state);
+        for s in SUBSYSTEMS {
+            s.neighbor_changed(dim, pos, state);
+        }
+    }
+
+    /// `LevelRendererMixin`: a crack on one part of a multiblock shows on its other parts.
+    fn break_progress_positions(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut BreakProgressPositionsEvent<'_>,
+    ) {
+        glue::cracks::positions(&*host, event);
+    }
+}
+
+/// The blocks whose `shouldCheckWeakPower` returns false in Create
+/// (`create_engine::weak_power`): the power they receive is read through them by nothing beside
+/// them, so a lever on a sequenced gearshift powers no clutch next to it.
+struct NoWeakPower;
+
+#[crate::platform::sunrise_part]
+impl BlockPart for NoWeakPower {
+    fn should_check_weak_power(
+        &self,
+        _host: &dyn LevelHost,
+        event: &mut ShouldCheckWeakPowerEvent,
+    ) {
+        event.check = false;
+    }
+}

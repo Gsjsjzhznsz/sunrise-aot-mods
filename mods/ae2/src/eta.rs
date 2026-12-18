@@ -271,6 +271,13 @@ fn with_measured(rate: f64, latency: f64, count: usize, unknown: bool, measured:
     }
 }
 
+/// A formed matrix's craft: ticks one takes at its speed cores, and each craft core's crafts a tick (all its threads).
+pub(super) fn matrix_crafts(matrix: &crate::matrix::Matrix) -> (f64, Vec<(Pos, f64)>) {
+    let (cards, speed) = matrix.pace();
+    let ticks = asm_ticks(cards, speed) as f64;
+    (ticks, matrix.crafters.iter().map(|(q, threads)| (*q, *threads as f64 / ticks)).collect())
+}
+
 /// A pattern's machines (see `Machines`), over the providers that hold it, each once: copies in one provider push to
 /// the same machines, and a machine two providers push to is one machine. None: nothing can make it.
 ///
@@ -290,8 +297,21 @@ fn pattern_machines(host: &mut dyn ServerHost, patterns: &PatternList, paces: &H
         };
         let block = crate::net::block_id(&*host, level, at);
         if !is_processing(pattern) {
+            if core_slots(&block).is_some() {
+                if let Some(matrix) = crate::net::matrix_of(d, at) {
+                    let (ticks, crafters) = matrix_crafts(&matrix);
+                    for (q, per_tick) in crafters {
+                        if !used.contains(&(d, q)) {
+                            rate += per_tick;
+                            latency = latency.max(ticks);
+                            used.push((d, q));
+                        }
+                    }
+                }
+                continue;
+            }
             for (q, _) in targets(&*host, level, at, &block) {
-                if !used.contains(&(d, q)) && crate::net::block_id(&*host, level, q) == "ae2:molecular_assembler" {
+                if !used.contains(&(d, q)) && crate::api::hosts::base_of(&crate::net::block_id(&*host, level, q)) == "ae2:molecular_assembler" {
                     let ticks = ASM_TICKS[speed_cards(&*host, level, q).min(5)] as f64;
                     rate += 1.0 / ticks;
                     latency = latency.max(ticks);

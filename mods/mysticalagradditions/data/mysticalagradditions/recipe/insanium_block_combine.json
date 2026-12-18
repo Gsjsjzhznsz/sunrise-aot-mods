@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:registered",
+      "registry": "minecraft:item",
+      "value": "mysticalagriculture:supremium_block"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " E ",
+    "ECE",
+    " E "
+  ],
+  "key": {
+    "E": "mysticalagriculture:supremium_block",
+    "C": "mysticalagriculture:master_infusion_crystal"
+  },
+  "result": {
+    "id": "mysticalagradditions:insanium_block",
+    "count": 1
+  }
+}

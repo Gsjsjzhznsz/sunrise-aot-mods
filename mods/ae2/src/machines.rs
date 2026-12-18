@@ -6,6 +6,7 @@
 //! Ported from the upstream Horizon port (`../ae2-horizon/mixins/ae2/me.rs`: `inscriber_tick`, `io_port_tick`,
 //! `condenser_tick` and their screens), with AE2 15.4's Java as the reference for the rules.
 
+use crate::api::hosts::{base_of, block_for_menu, menu_of};
 use crate::cells::*;
 use crate::util::*;
 use mod_api::*;
@@ -16,7 +17,7 @@ pub(crate) const CONDENSER: &str = "ae2:condenser";
 
 /// The machines this module runs.
 pub(crate) fn is_machine(block: &str) -> bool {
-    matches!(block, INSCRIBER | IO_PORT | CONDENSER)
+    matches!(base_of(block), INSCRIBER | IO_PORT | CONDENSER)
 }
 
 /// Their menus (content menu types, `data/ae2/sunrise/menu/*.json`), as many slots as these containers.
@@ -32,7 +33,7 @@ pub(crate) const BACK: i32 = 1 << 8;
 
 /// The container each declares (`r.block_container`): what the menu shows. Automation goes through `items` instead.
 pub(crate) fn container_of(block: &str) -> Option<ModContainer> {
-    match block {
+    match base_of(block) {
         // Top press, middle, bottom press, output; four acceleration cards.
         INSCRIBER => Some(ModContainer {
             slots: crate::inscriber::SLOTS,
@@ -42,15 +43,14 @@ pub(crate) fn container_of(block: &str) -> Option<ModContainer> {
             insert_rules: Vec::new(),
             menu: Some(INSCRIBER.to_owned()),
         }),
-        // Six cells in, six out, three cards (IOPortBlockEntity: top and bottom reach the inputs, the sides the
-        // outputs).
+        // Six cells in, six out, the cards (IOPortBlockEntity: top and bottom reach the inputs, the sides the outputs).
         IO_PORT => Some(ModContainer {
-            slots: crate::io_port::SLOTS,
+            slots: crate::io_port::slots(block),
             faces: std::array::from_fn(|f| if f < 2 { (0..6).collect() } else { (6..12).collect() }),
             inputs: (0..6).collect(),
             outputs: (6..12).collect(),
             insert_rules: Vec::new(),
-            menu: Some(IO_PORT.to_owned()),
+            menu: Some(menu_of(block).unwrap_or(IO_PORT).to_owned()),
         }),
         // Input (destroyed into power), output, storage component.
         CONDENSER => Some(ModContainer {
@@ -89,9 +89,9 @@ pub(crate) fn fluids_of(block: &str) -> Option<ModFluidTanks> {
 
 /// The block entity's tick (`devices::run_device`).
 pub(crate) fn tick(host: &mut dyn ServerHost, pos: Pos, block: &str, fields: &mut Fields) {
-    match block {
+    match base_of(block) {
         INSCRIBER => crate::inscriber::tick(host, pos, fields),
-        IO_PORT => crate::io_port::tick(host, pos, fields),
+        IO_PORT => crate::io_port::tick(host, pos, block, fields),
         CONDENSER => crate::condenser::tick(host, pos, fields),
         _ => {}
     }
@@ -120,9 +120,10 @@ pub(crate) fn card_fits(limits: &[(&str, usize)], slots: &[Option<&ItemStack>], 
 
 /// `menu_slot_rules` on these menus: AE2's RestrictedInputSlots, the machines' filters and the cards.
 pub(crate) fn slot_rules(host: &dyn Host, menu: &str, slot: usize, stack: &ItemStack, context: &MenuSlotContext, may_place: &mut bool, max_stack: &mut u32) {
-    match menu {
+    let block = block_for_menu(menu).unwrap_or(menu);
+    match base_of(block) {
         INSCRIBER => crate::inscriber::slot_rules(host, context, slot, stack, may_place, max_stack),
-        IO_PORT => crate::io_port::slot_rules(context, slot, stack, may_place, max_stack),
+        IO_PORT => crate::io_port::slot_rules(block, context, slot, stack, may_place, max_stack),
         CONDENSER => crate::condenser::slot_rules(context, slot, stack, may_place, max_stack),
         _ => {}
     }
@@ -158,9 +159,9 @@ pub(crate) fn menu_button(host: &mut dyn ServerHost, player: u128, pos: Pos, blo
     }
     let back = id & BACK != 0;
     let id = id & !BACK;
-    match block {
+    match base_of(block) {
         INSCRIBER => crate::inscriber::button(fields, id, back),
-        IO_PORT => crate::io_port::button(fields, id, back),
+        IO_PORT => crate::io_port::button(block, fields, id, back),
         CONDENSER => crate::condenser::button(fields, id, back),
         _ => {}
     }
@@ -179,7 +180,7 @@ pub(crate) fn cycle(nbt: &mut Compound, key: &str, modes: i64, back: bool) {
 /// straight to the block entity's slots in the caller's transaction.
 pub(crate) struct MachineItems {
     pub(crate) be: BlockEntityRef,
-    pub(crate) block: &'static str,
+    pub(crate) block: String,
     /// The container slots this face reaches, in order.
     pub(crate) slots: Vec<usize>,
 }
@@ -196,9 +197,9 @@ impl MachineItems {
     }
 
     fn read(&self, host: &dyn Host) -> (Compound, Vec<Option<ItemStack>>) {
-        let n = match self.block {
+        let n = match base_of(&self.block) {
             INSCRIBER => crate::inscriber::SLOTS,
-            IO_PORT => crate::io_port::SLOTS,
+            IO_PORT => crate::io_port::slots(&self.block),
             _ => crate::condenser::SLOTS,
         };
         let nbt = self.be.data(host).unwrap_or_default();
@@ -210,7 +211,7 @@ impl MachineItems {
     fn insert_limit(&self, host: &dyn Host, slot: usize, stack: &ItemStack) -> u32 {
         let (nbt, items) = self.read(host);
         let at = Access { nbt: &nbt, items: &items };
-        let limit = match self.block {
+        let limit = match base_of(&self.block) {
             INSCRIBER => crate::inscriber::insert_limit(host, &at, slot, stack),
             IO_PORT => crate::io_port::insert_limit(slot, stack),
             _ => crate::condenser::insert_limit(slot),
@@ -220,7 +221,7 @@ impl MachineItems {
 
     /// A slot's own limit, for no resource in particular (the internal inventories' stack limits).
     fn general_limit(&self, host: &dyn Host, slot: usize) -> u32 {
-        match self.block {
+        match base_of(&self.block) {
             INSCRIBER => {
                 let small = self.be.data(host).is_some_and(|n| nbt_i64(&n, "small_buffer") != 0);
                 if slot <= 2 && small { 4 } else { 64 }
@@ -232,7 +233,7 @@ impl MachineItems {
 
     fn may_extract(&self, host: &dyn Host, slot: usize) -> bool {
         let nbt = self.be.data(host).unwrap_or_default();
-        match self.block {
+        match base_of(&self.block) {
             INSCRIBER => crate::inscriber::may_extract(&nbt, slot),
             IO_PORT => crate::io_port::may_extract(slot),
             _ => crate::condenser::may_extract(slot),
@@ -297,12 +298,12 @@ impl ResourceHandler<ItemResource> for MachineItems {
 }
 
 /// A face's handler over `slots` of the machine at `at`.
-pub(crate) fn handler(host: &mut dyn ServerHost, at: &BlockSide, block: &'static str, slots: Vec<usize>) -> Option<Box<dyn ResourceHandler<ItemResource>>> {
+pub(crate) fn handler(host: &mut dyn ServerHost, at: &BlockSide, block: &str, slots: Vec<usize>) -> Option<Box<dyn ResourceHandler<ItemResource>>> {
     let be = host.block_entity(at.level, at.pos)?;
-    Some(Box::new(MachineItems { be, block, slots }))
+    Some(Box::new(MachineItems { be, block: block.to_owned(), slots }))
 }
 
-// ---- Screens (client)
+// ---- Screens (client): AE2's blocks only, as a variant's own menu draws its screen
 
 pub(crate) fn screen(block: &str) -> Option<MenuScreenLayout> {
     match block {
@@ -387,6 +388,23 @@ pub(crate) fn base_screen(width: f32, height: f32, slots: Vec<[f32; 2]>, invento
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::hosts::{HostKind, HostSpec, record_host};
+
+    #[test]
+    fn an_io_port_variant_runs_as_one_but_draws_its_own_screen() {
+        let ex = [2048, 4096, 16384, 65536, 262144, 1048576];
+        let spec = HostSpec::new("tmach:ex_io", HostKind::IoPort { card_slots: 5, budget: ex }).with_menu("tmach:ex_io_menu");
+        record_host(spec).unwrap();
+        assert!(is_machine("tmach:ex_io") && has_screen("tmach:ex_io"));
+        let c = container_of("tmach:ex_io").unwrap();
+        assert_eq!((c.slots, c.menu.as_deref()), (17, Some("tmach:ex_io_menu")));
+        let ae2 = container_of(IO_PORT).unwrap();
+        assert_eq!((ae2.slots, ae2.menu.as_deref()), (15, Some(IO_PORT)));
+        assert_eq!((c.faces, c.inputs, c.outputs), (ae2.faces, ae2.inputs, ae2.outputs));
+        assert!(screen(IO_PORT).is_some() && screen("tmach:ex_io").is_none());
+        assert_eq!(screen_click("tmach:ex_io", &[], bar_place(0), false), None);
+        assert!(!is_machine("tmach:unregistered") && container_of("tmach:unregistered").is_none());
+    }
 
     #[test]
     fn cycling_settings_wraps_both_ways() {

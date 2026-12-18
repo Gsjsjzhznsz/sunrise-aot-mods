@@ -98,6 +98,10 @@ pub(crate) fn register(r: &mut dyn Registrar, _cx: &RegistrationContext) {
     precise::register();
 }
 
+pub(crate) fn client_forget() {
+    text::client_forget();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

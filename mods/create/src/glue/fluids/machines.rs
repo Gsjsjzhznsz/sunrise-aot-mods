@@ -1,0 +1,682 @@
+//! Spouts and item drains, and the `create:filling` / `create:emptying` recipes they run (read
+//! with processing's recipes, from the same store). A sequenced assembly's filling
+//! step comes first (`SequencedAssemblyRecipe.getRecipe`): the assemblies and the progress on a
+//! stack are processing's.
+
+use super::super::processing::{self, recipes};
+use super::super::redstone::analog_touched;
+use super::super::server::ServerLevel;
+use super::super::world::with_world;
+use super::saved;
+use crate::glue::names::Named as _;
+use crate::platform::{Compound, HostTransaction, ItemStack, ServerHost, Tag};
+use create_engine::spout::{self, Filling};
+use create_engine::{belt, sequenced};
+
+/// `count` of `item`; a potion named with its contents (`tank::potion_item`, as a filled water
+/// bottle, `spout::WATER_BOTTLE`) holds them (`PotionContents` of its potion), and a stack a
+/// belt named with its components (a package carried across a drain) keeps them.
+pub(super) fn stack_of(host: &dyn ServerHost, item: &str, count: u32) -> Option<ItemStack> {
+    crate::glue::logistics::items::stack_of(host, item, count)
+}
+
+/// The item a stack is to spouts, drains and tanks: its id, and a potion with its whole
+/// contents (`tank::potion_item`; its other components, a name or enchantments, aside, as
+/// `PotionFluidHandler.getFluidFromPotionItem` reads only the contents).
+pub(super) fn item_name(host: &dyn crate::platform::Host, stack: &ItemStack) -> String {
+    crate::glue::logistics::items::potion_name(host, stack)
+        .unwrap_or_else(|| stack.item().name(host))
+}
+
+/// A sequenced assembly's filling step for `item` at `progress`: the assembly, the step's
+/// fluid and amount.
+fn sequenced_filling(
+    item: &str,
+    progress: Option<&sequenced::Progress>,
+) -> Option<(sequenced::Assembly, create_engine::tank::Ingredient, u32)> {
+    let (a, step) = processing::sequenced_for(item, progress, "create:filling", None)?;
+    let (fluid, amount) = step.fluid?;
+    Some((a, create_engine::tank::Ingredient::of_key(&fluid)?, amount))
+}
+
+/// The step as the one filling recipe the spout may run: `item` with the step's fluid becomes
+/// the assembly's transitional item.
+fn step_filling(
+    item: &str,
+    a: &sequenced::Assembly,
+    fluid: create_engine::tank::Ingredient,
+    amount: u32,
+) -> [Filling; 1] {
+    [Filling {
+        item: item.to_string(),
+        fluid,
+        amount,
+        result: a.transitional.clone(),
+    }]
+}
+
+/// Spouts holding fluid (`SpoutBlockEntity.whenItemHeld` on the depot two below, `tick`): the
+/// held item is filled after the 20-tick cycle (at its 5th-last tick); a sequenced assembly's
+/// filling step first, when the spout holds that step's fluid, the step done as processing does
+/// it on a depot.
+pub(crate) fn spout_on_depot(lv: &mut ServerLevel<'_>, depot: [i32; 3]) {
+    let dim = lv.dim;
+    let pos = [depot[0], depot[1] + 2, depot[2]];
+    let Some(mut s) = with_world(|w| w.dims[dim].spouts.get(&pos).copied()).flatten() else {
+        return;
+    };
+    let Some(mut held_state) =
+        with_world(|w| w.dims[dim].depots.get(&depot).copied().flatten()).flatten()
+    else {
+        return;
+    };
+    // The depot asked `isBlocked` before (`depot::process_held`).
+    if !recipes::ready() {
+        return;
+    }
+    let before = s;
+    let was_locked = held_state.locked;
+    let entity = lv.host.block_entity(lv.level, depot);
+    // The depot's held stack (slot 0).
+    let held = entity
+        .and_then(|e| e.item_slot(&*lv.host, 0).ok().flatten())
+        .map(|stack| (item_name(&*lv.host, &stack), stack.count()));
+    let sequenced = held
+        .as_ref()
+        .and_then(|_| processing::sequenced_on_depot(lv, depot, "create:filling", None))
+        .and_then(|(a, progress, step)| {
+            let (fluid, amount) = step.fluid?;
+            let fluid = create_engine::tank::Ingredient::of_key(&fluid)?;
+            s.fluid
+                .is_some_and(|f| fluid.test(f.0))
+                .then_some((a, progress, fluid, amount))
+        });
+    let filled = recipes::with(|r| {
+        let item = held.as_ref().map(|h| h.0.as_str());
+        match &sequenced {
+            Some((a, _, fluid, amount)) => {
+                let step = step_filling(item?, a, *fluid, *amount);
+                item.map(|item| spout::on_depot(&mut s, &mut held_state, item, &step))
+            }
+            None => item.map(|item| spout::on_depot(&mut s, &mut held_state, item, &r.filling)),
+        }
+    })
+    .flatten();
+    let locked = held_state.locked;
+    let filled = match filled {
+        Some(spout::OnBelt::Fill(out)) => Some(out),
+        _ => None,
+    };
+    if let (Some(out), Some(_)) = (&filled, &held) {
+        crate::glue::advancements::spouted(lv, pos, out);
+    }
+    match (filled, &sequenced, held, entity) {
+        (Some(_), Some((a, progress, _, _)), Some((_, count)), _) => {
+            let state = with_world(|w| w.dims[dim].depots.get(&depot).copied().flatten()).flatten();
+            if let Some(mut state) = state {
+                state.fan.clear();
+                let count = count.min(255) as u8;
+                let next = processing::sequenced_step_on_depot(
+                    lv,
+                    depot,
+                    count,
+                    state,
+                    a,
+                    progress.as_ref(),
+                );
+                with_world(|w| {
+                    if let Some(h) = w.dims[dim].depots.get_mut(&depot) {
+                        *h = Some(next);
+                    }
+                });
+            }
+        }
+        (Some(out), None, Some((item, count)), Some(entity)) => {
+            if let Some(over) = fill_held(lv.host, entity, &item, count, &out) {
+                // `applyToAllItems`: what the outputs can't take is dropped on the depot.
+                let c = depot.map(f64::from);
+                let _ = lv.level.spawn_item(
+                    &mut *lv.host,
+                    c[0] + 0.5,
+                    c[1] + 1.0,
+                    c[2] + 0.5,
+                    over,
+                    10,
+                );
+            }
+            // `applyToAllItems`: the held output back at the centre (`spout::on_depot`).
+            with_world(|w| {
+                if let Some(h) = w.dims[dim].depots.get_mut(&depot) {
+                    *h = Some(held_state);
+                }
+                w.depot_changed(dim, depot);
+            });
+        }
+        _ => {}
+    }
+    with_world(|w| {
+        if let Some(Some(h)) = w.dims[dim].depots.get_mut(&depot) {
+            h.locked = locked;
+        }
+        if locked != was_locked {
+            w.depot_changed(dim, depot);
+        }
+    });
+    put_spout(dim, pos, s, before);
+}
+
+/// The spout at `pos` is `s` again after its belt or depot callback (it was `before`): a fill
+/// started or done is saved (`notifyUpdate`), a tank that changed is read by comparators.
+fn put_spout(dim: usize, pos: [i32; 3], s: spout::Spout, before: spout::Spout) {
+    with_world(|w| {
+        w.dims[dim].spouts.insert(pos, s);
+        if s != before {
+            w.mark_unsaved(dim, pos);
+        }
+    });
+    if s.fluid != before.fluid {
+        analog_touched(dim, pos);
+    }
+}
+
+/// The spout's belt callbacks (`SpoutBlockEntity`'s `BeltProcessingBehaviour`) for a stack on
+/// the belt segment two under the spout `above`: None without a spout there; held while it can
+/// be filled, one of it filled at the cycle's end (a sequenced assembly's filling step first,
+/// with that step's fluid).
+pub(super) fn spout_on_belt(
+    lv: &mut ServerLevel<'_>,
+    above: [i32; 3],
+    item: &mut belt::Item,
+    locked: bool,
+) -> Option<belt::Process> {
+    use belt::Process;
+    use spout::OnBelt;
+    let dim = lv.dim;
+    let mut s = with_world(|w| w.dims[dim].spouts.get(&above).copied()).flatten()?;
+    if !recipes::ready() {
+        return Some(Process::Pass);
+    }
+    let sequenced = sequenced_filling(&item.item, item.progress.as_ref());
+    let before = s;
+    let result = recipes::with(|r| match &sequenced {
+        Some((a, fluid, amount)) => {
+            let step = step_filling(&item.item, a, *fluid, *amount);
+            spout::on_belt(&mut s, &item.item, &step, locked)
+        }
+        None => spout::on_belt(&mut s, &item.item, &r.filling, locked),
+    })?;
+    put_spout(dim, above, s, before);
+    Some(match result {
+        OnBelt::Pass => Process::Pass,
+        OnBelt::Hold => Process::Hold,
+        OnBelt::Fill(out) => {
+            crate::glue::advancements::spouted(lv, above, &out);
+            item.fan.clear();
+            let outputs = match &sequenced {
+                Some((a, _, _)) => {
+                    let at = [above[0], above[1] - 2, above[2]];
+                    processing::sequenced_on_belt(lv, at, item, a)
+                }
+                None => {
+                    let mut o = item.processing_copy();
+                    o.item = out;
+                    o.count = 1;
+                    o.progress = None;
+                    vec![o]
+                }
+            };
+            let held = item.left_after_one();
+            Process::Convert {
+                held: held.into_iter().collect(),
+                outputs,
+            }
+        }
+    })
+}
+
+/// `convertToAndLeaveHeld`: one of the `count` held `item`s becomes `out`; the rest stays held,
+/// the filled one goes to the outputs as the depot stacks them (`insertItemStacked`). The filled
+/// stack when the outputs are full, for the caller to drop.
+fn fill_held(
+    host: &mut dyn ServerHost,
+    entity: crate::platform::BlockEntityRef,
+    item: &str,
+    count: u32,
+    out: &str,
+) -> Option<ItemStack> {
+    let filled = stack_of(&*host, out, 1)?;
+    let rest = if count > 1 {
+        stack_of(&*host, item, count - 1)
+    } else {
+        None
+    };
+    let mut over = None;
+    let _ = host.transaction(|host, tx| {
+        match rest {
+            None => {
+                entity
+                    .set_item_slot(host, tx, 0, Some(filled.clone()))
+                    .map_err(|_| ())?;
+            }
+            Some(rest) => {
+                entity
+                    .set_item_slot(host, tx, 0, Some(rest))
+                    .map_err(|_| ())?;
+                let outputs = create_engine::depot::OUTPUTS;
+                let slots: Vec<(u32, Option<ItemStack>)> = outputs
+                    .map(|i| (i as u32, entity.item_slot(&*host, i as u32).ok().flatten()))
+                    .collect();
+                let stacked = slots.iter().find(|(_, s)| {
+                    s.as_ref().is_some_and(|s| {
+                        let max = host.max_stack_size(s.item()).unwrap_or(64);
+                        s.is_stackable_with(&filled) && s.count() < max
+                    })
+                });
+                if let Some((i, Some(s))) = stacked {
+                    let mut s = s.clone();
+                    s.grow(1).map_err(|_| ())?;
+                    entity
+                        .set_item_slot(host, tx, *i, Some(s))
+                        .map_err(|_| ())?;
+                } else if let Some((i, _)) = slots.iter().find(|(_, s)| s.is_none()) {
+                    entity
+                        .set_item_slot(host, tx, *i, Some(filled.clone()))
+                        .map_err(|_| ())?;
+                } else {
+                    over = Some(filled.clone());
+                }
+            }
+        }
+        Ok::<(), ()>(())
+    });
+    over
+}
+
+/// Item drains holding a stack (`ItemDrainBlockEntity.tick`): it moves across, is emptied in
+/// the middle, and at the far side is handed on to a belt, depot or drain there
+/// (`DirectBeltInputBehaviour`), or thrown off when nothing solid is in its way; else it waits.
+pub(crate) fn tick_drain(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    use create_engine::drain::Tick;
+    let dim = lv.dim;
+    let emptying = recipes::with(|r| r.emptying.clone()).unwrap_or_default();
+    let Some(t) = with_world(|w| {
+        let d = w.dims[dim].drains.get_mut(&pos)?;
+        let t = create_engine::drain::tick(d, &emptying);
+        if t == Tick::Emptied {
+            w.dims[dim].analog_checks.push(pos);
+            w.mark_unsaved(dim, pos);
+        }
+        Some(t)
+    })
+    .flatten() else {
+        return;
+    };
+    if t == Tick::Emptied {
+        crate::glue::advancements::award_placer(lv, pos, "drain");
+    }
+    let Tick::Out(side) = t else {
+        return;
+    };
+    let Some(held) =
+        with_world(|w| w.dims[dim].drains.get(&pos).and_then(|d| d.held.clone())).flatten()
+    else {
+        return;
+    };
+    // `tryExportingToBeltFunnel`: a pulling belt funnel on top facing against the item's way
+    // takes it first; one that takes none of it holds it.
+    if let Some(stack) = stack_of(&*lv.host, &held.item, u32::from(held.count))
+        && let Some(left) = crate::glue::logistics::export_up(lv, pos, side.opposite(), &stack)
+    {
+        let left = left.min(u32::from(held.count)) as u8;
+        if left != held.count {
+            with_world(|w| {
+                if let Some(d) = w.dims[dim].drains.get_mut(&pos) {
+                    match d.held.as_mut() {
+                        Some(h) if left > 0 => h.count = left,
+                        _ => d.held = None,
+                    }
+                }
+                w.mark_unsaved(dim, pos);
+            });
+        }
+        return;
+    }
+    let next = super::offset(pos, side);
+    let left = match insert_into_drain(lv, next, side, &held.item, held.count) {
+        Some(left) => {
+            if left == 0 {
+                crate::glue::advancements::award_placer(lv, pos, "chained_drain");
+            }
+            Some(left)
+        }
+        None => {
+            let item = create_engine::belt::Item::new(&held.item, held.count, 0, false);
+            crate::glue::logistics::insert_into_from(lv, next, side, &item, false)
+        }
+    };
+    let left = match left {
+        Some(left) => left,
+        // No input there: thrown off over an open side, else it waits.
+        None if !crate::glue::logistics::has_collision(lv, next) => {
+            if let Some(stack) = stack_of(&*lv.host, &held.item, u32::from(held.count)) {
+                let o = side.offset().map(f64::from);
+                let at = [
+                    f64::from(pos[0]) + 0.5 + o[0] * 0.75,
+                    f64::from(pos[1]) + 0.5 + o[1] * 0.75 + 6.0 / 16.0,
+                    f64::from(pos[2]) + 0.5 + o[2] * 0.75,
+                ];
+                let motion = [o[0] / 8.0, o[1] / 8.0 + 1.0 / 8.0, o[2] / 8.0];
+                lv.drop_stack(at, motion, stack, 10);
+            }
+            0
+        }
+        None => return,
+    };
+    if left != held.count {
+        with_world(|w| {
+            if let Some(d) = w.dims[dim].drains.get_mut(&pos) {
+                match d.held.as_mut() {
+                    Some(h) if left > 0 => h.count = left,
+                    _ => d.held = None,
+                }
+            }
+            w.mark_unsaved(dim, pos);
+        });
+    }
+}
+
+/// What lay on drains that went drops where they were (`ItemDrainBlock.onRemove`).
+pub(crate) fn drop_drained(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    let drops = with_world(|w| std::mem::take(&mut w.dims[dim].drain_drops)).unwrap_or_default();
+    for (pos, item, count) in drops {
+        let at = pos.map(|v| f64::from(v) + 0.5);
+        crate::glue::logistics::items::drop_item(lv, at, [0.0; 3], &item, u32::from(count), 10);
+    }
+}
+
+/// `insert_into_drain`, or (`simulate`) what it would leave without taking any.
+pub(crate) fn insert_into_drain_sim(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    side: create_engine::kinetics::Dir,
+    item: &str,
+    count: u8,
+    simulate: bool,
+) -> Option<u8> {
+    if !simulate {
+        return insert_into_drain(lv, pos, side, item, count);
+    }
+    let dim = lv.dim;
+    let emptying = recipes::with(|r| r.emptying.clone()).unwrap_or_default();
+    let mut d = with_world(|w| w.dims[dim].drains.get(&pos).cloned()).flatten()?;
+    let took = create_engine::drain::insert(&mut d, item, count, side, &emptying);
+    Some(count - took)
+}
+
+/// `count` of `item` coming into the drain at `pos` travelling toward `side`
+/// (`tryInsertingFromSide`): how many are left over. None when no drain is there.
+pub(crate) fn insert_into_drain(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    side: create_engine::kinetics::Dir,
+    item: &str,
+    count: u8,
+) -> Option<u8> {
+    let dim = lv.dim;
+    let emptying = recipes::with(|r| r.emptying.clone()).unwrap_or_default();
+    with_world(|w| {
+        let d = w.dims[dim].drains.get_mut(&pos)?;
+        let took = create_engine::drain::insert(d, item, count, side, &emptying);
+        if took > 0 {
+            w.mark_unsaved(dim, pos);
+        }
+        Some(count - took)
+    })
+    .flatten()
+}
+
+/// `ItemDrainBlock.updateEntityAfterFallOn`: a stack landing on a drain goes in travelling the
+/// way the item moved, north for one that fell straight (`Direction.getNearest` of no motion,
+/// which is what the landing event gives); what it can't take stays an item.
+pub(super) fn drain_landed(lv: &mut ServerLevel<'_>, pos: [i32; 3], stack: &mut Option<ItemStack>) {
+    let Some(s) = stack.as_ref() else {
+        return;
+    };
+    // Any stack, named with its components as the belts name it (a potion with its contents).
+    let id = crate::glue::logistics::items::key_of(&*lv.host, s);
+    let side = create_engine::kinetics::Dir::North;
+    let count = s.count().min(64) as u8;
+    let Some(left) = insert_into_drain(lv, pos, side, &id, count) else {
+        return;
+    };
+    if left != count {
+        *stack = s.clone().shrink(u32::from(count - left));
+    }
+}
+
+/// `ItemDrainBlock.useItemOn` with nothing to empty: the drain's held stack goes back to the
+/// player (`placeItemBackInInventory`).
+pub(super) fn give_back_drained(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    player: crate::platform::PlayerRef,
+) {
+    let dim = lv.dim;
+    let Some(held) =
+        with_world(|w| w.dims[dim].drains.get_mut(&pos).and_then(|d| d.held.take())).flatten()
+    else {
+        return;
+    };
+    with_world(|w| w.mark_unsaved(dim, pos));
+    if let Some(stack) = stack_of(&*lv.host, &held.item, u32::from(held.count)) {
+        super::super::items::give_back(lv.host, player, stack);
+    }
+}
+
+/// Spouts' and drains' tanks and drains' stacks an older version saved with a column, under
+/// `create_machines`
+/// (`SmartFluidTankBehaviour`'s and `ItemDrainBlockEntity`'s `HeldItem`, `ProcessingTicks`):
+/// `spout_records` holds a [`spout::record`] each (`spouts`, a column saved before them, a
+/// [`spout::LEGACY_RECORD`]); `drains` x, y, z, fluid (255: none), amount each; `drain_items` a
+/// compound per held stack.
+const KEY: &str = "create_machines";
+
+/// One `drain_items` entry of an older column: the drain's position, then its held stack and
+/// `ProcessingTicks` read by the decoder the save loader and a carried drain share
+/// (`saved::held_of`, `saved::processing_ticks`); none without a three-number `Pos`.
+fn legacy_drain_item(c: &Compound) -> Option<([i32; 3], create_engine::drain::Drain)> {
+    let Some(Tag::IntArray(p)) = c.get(&"Pos".into()) else {
+        return None;
+    };
+    let &[x, y, z] = p.as_slice() else {
+        return None;
+    };
+    let drain = create_engine::drain::Drain {
+        held: saved::held_of(c),
+        processing: saved::processing_ticks(c),
+        fluid: None,
+    };
+    Some(([x, y, z], drain))
+}
+
+/// What an older version saved with a column of its spouts and drains, put back (the blocks
+/// found later keep it).
+pub(super) fn chunk_load(dim: usize, data: &Compound) {
+    let Some(Tag::Compound(own)) = data.get(&KEY.into()) else {
+        return;
+    };
+    let ints = |k: &str| match own.get(&k.into()) {
+        Some(Tag::IntArray(v)) => v.clone(),
+        _ => Vec::new(),
+    };
+    let keys = super::fluid_keys(own, KEY);
+    let fluid = |c: &[i32]| {
+        create_engine::tank::Codes::fluid(&keys, c[3]).map(|f| (f, saved::tank_amount(c[4])))
+    };
+    let (legacy, spouts, drains) = (ints("spouts"), ints("spout_records"), ints("drains"));
+    let items = match own.get(&"drain_items".into()) {
+        Some(Tag::List(l)) => l.clone(),
+        _ => Vec::new(),
+    };
+    with_world(|w| {
+        let d = &mut w.dims[dim];
+        let legacy = legacy.as_chunks::<{ spout::LEGACY_RECORD }>().0.iter();
+        let records = spouts.as_chunks::<{ spout::RECORD }>().0.iter();
+        for r in legacy
+            .map(|r| r.as_slice())
+            .chain(records.map(|r| r.as_slice()))
+        {
+            let (pos, s) = spout::read(r, &keys);
+            d.spouts.insert(pos, s);
+        }
+        for c in drains.as_chunks::<5>().0 {
+            d.drains.entry([c[0], c[1], c[2]]).or_default().fluid = fluid(c);
+        }
+        for t in items {
+            let Tag::Compound(c) = t else {
+                continue;
+            };
+            let Some((pos, drain)) = legacy_drain_item(&c) else {
+                continue;
+            };
+            let dr = d.drains.entry(pos).or_default();
+            dr.processing = drain.processing;
+            dr.held = drain.held;
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(pos: Tag, item: Tag, count: i32, belt: Tag, ticks: i32) -> Compound {
+        Compound::from([
+            ("Pos".into(), pos),
+            ("Item".into(), item),
+            ("Count".into(), Tag::Int(count)),
+            ("BeltPosition".into(), belt),
+            ("From".into(), Tag::Int(2)),
+            ("ProcessingTicks".into(), Tag::Int(ticks)),
+        ])
+    }
+
+    fn at(x: i32, y: i32, z: i32) -> Tag {
+        Tag::IntArray(vec![x, y, z])
+    }
+
+    fn cogwheel() -> Tag {
+        Tag::String("create:cogwheel".into())
+    }
+
+    #[test]
+    fn legacy_drain_items_read_through_the_shared_drain_decoder() {
+        let belt = |p: f32| Tag::Float(p.to_bits());
+        let read = |c: &Compound| legacy_drain_item(c).unwrap();
+
+        let (pos, drain) = read(&entry(at(1, -2, 3), cogwheel(), 5, belt(0.25), 17));
+        assert_eq!(pos, [1, -2, 3]);
+        assert_eq!(drain.processing, 17);
+        let held = drain.held.unwrap();
+        assert_eq!((held.count, held.position, held.prev), (5, 0.25, 0.25));
+
+        // A count up to the item stack's 99, a belt position within the belt, ticks not below 0.
+        let (_, drain) = read(&entry(at(0, 0, 0), cogwheel(), 99, belt(7.0), -4));
+        assert_eq!(drain.processing, 0);
+        let held = drain.held.unwrap();
+        assert_eq!((held.count, held.position), (99, 1.0));
+        let (_, drain) = read(&entry(at(0, 0, 0), cogwheel(), 0, belt(f32::NAN), 0));
+        let held = drain.held.unwrap();
+        assert_eq!((held.count, held.position), (1, 0.0));
+
+        // No item: no held stack, as for a carried or saved drain.
+        let empty = Tag::String("".into());
+        assert!(
+            read(&entry(at(0, 0, 0), empty, 1, belt(0.5), 3))
+                .1
+                .held
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn legacy_drain_items_need_a_three_number_position() {
+        let belt = Tag::Float(0);
+        assert!(legacy_drain_item(&entry(at(1, 2, 3), cogwheel(), 1, belt.clone(), 0)).is_some());
+        assert!(
+            legacy_drain_item(&entry(
+                Tag::IntArray(vec![1, 2]),
+                cogwheel(),
+                1,
+                belt.clone(),
+                0
+            ))
+            .is_none()
+        );
+        assert!(legacy_drain_item(&entry(Tag::Int(1), cogwheel(), 1, belt, 0)).is_none());
+    }
+
+    /// `ItemDrainBlock.onRemove`, for Create's drain and another mod's, whatever takes its place.
+    #[test]
+    fn what_lies_on_a_drain_drops_once_when_it_goes() {
+        use crate::glue::trains::test_server::{AIR, TestServer, isolated_assembly};
+        use crate::glue::{SUBSYSTEMS, kinetics, states};
+        use crate::platform::BlockUpdateFlags as Flags;
+        use create_engine::{Block, kinetics::Dir};
+
+        const POS: [i32; 3] = [4, 64, 4];
+        const NAMES: [&str; 2] = ["create:item_drain", "addon:item_drain"];
+        const DEPOT: &str = "create:depot";
+
+        fn write(s: &mut TestServer, is: &str, flags: Flags) {
+            let old = s.level().block(POS);
+            s.place(POS, is);
+            let new = s.level().block(POS);
+            for sub in SUBSYSTEMS {
+                sub.block_changed(0, POS, old, new, flags);
+            }
+        }
+
+        isolated_assembly(
+            "glue::fluids::machines::tests::what_lies_on_a_drain_drops_once_when_it_goes",
+            || {
+                let (mut s, world) = TestServer::with_extra_states_and_items(
+                    &[(NAMES[0], 0), (NAMES[1], 0), (DEPOT, 0)],
+                    &["create:filter"],
+                    |r| {
+                        kinetics::register_kinetics(r);
+                        states::add_alias(r, NAMES[1], Block::ItemDrain).unwrap();
+                    },
+                );
+                crate::glue::world::with_test_world(world, || {
+                    let mut named = s.stack_of("create:filter", 1);
+                    let name = ("minecraft:custom_name".into(), Tag::String("Bo".into()));
+                    named.set_components(Compound::from([name])).unwrap();
+                    let named = crate::glue::logistics::items::key_of(&s, &named);
+                    assert!(named.contains('#'), "{named}");
+                    let cleared = Flags::SKIP_BLOCK_ENTITY_SIDE_EFFECTS;
+                    for [name, other] in [NAMES, [NAMES[1], NAMES[0]]] {
+                        for (item, n) in [("create:filter", 3), (&named, 1)] {
+                            for new in [AIR, DEPOT, other] {
+                                for flags in [Flags::NEIGHBORS, cleared] {
+                                    write(&mut s, name, Flags::NEIGHBORS);
+                                    let lv = &mut s.level();
+                                    let left = insert_into_drain(lv, POS, Dir::North, item, n);
+                                    assert_eq!(left, Some(0));
+                                    write(&mut s, new, flags);
+                                    write(&mut s, AIR, Flags::NEIGHBORS);
+                                    drop_drained(&mut s.level());
+                                    drop_drained(&mut s.level());
+                                    let fell: Vec<u32> = s.dropped.drain(..).map(|d| d.1).collect();
+                                    let want = (flags != cleared).then_some(u32::from(n));
+                                    assert_eq!(fell, Vec::from_iter(want), "{name} {new} {n}");
+                                }
+                            }
+                        }
+                    }
+                });
+            },
+        );
+    }
+}

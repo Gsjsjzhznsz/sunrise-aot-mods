@@ -71,7 +71,8 @@ pub(crate) fn layout(host: &dyn Host, recipe: &str) -> Option<Vec<Option<Vec<Str
 
 /// `menu_transfer` on a crafting terminal at `pos` (a block, or a part at its hosted position).
 pub(crate) fn transfer(host: &mut dyn ServerHost, player: u128, pos: Pos, recipe: &str, dry_run: bool) -> RecipeTransferResult {
-    if recipe.len() > 256 || layout(&*host, recipe).is_none() {
+    // An extended terminal's other modes share the grid: "+" fills it in crafting mode only.
+    if recipe.len() > 256 || layout(&*host, recipe).is_none() || storage::open_mode(&*host, player) != 0 {
         return RecipeTransferResult::NotIntoMenu;
     }
     // AE2's "+" moves what there is; missing items are skipped.
@@ -130,7 +131,7 @@ pub(crate) fn player_tick(host: &mut dyn ServerHost, player: u128) {
         return;
     };
     let Some((term, block, _)) = storage::viewer_for_button(&*host, player) else { return };
-    if term != pos || block != "ae2:crafting_terminal" {
+    if term != pos || crate::api::hosts::base_of(&block) != "ae2:crafting_terminal" || storage::open_mode(&*host, player) != 0 {
         return;
     }
     let Some(level) = here(&*host) else { return };

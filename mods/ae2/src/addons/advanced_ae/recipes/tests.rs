@@ -264,6 +264,307 @@ fn every_shipped_slice2_file_parses() {
     assert_parses(&SLICE2);
 }
 
+struct Crafted {
+    name: &'static str,
+    json: &'static str,
+    shaped: bool,
+    grid: &'static [&'static [&'static str]],
+    result: &'static str,
+}
+
+const SLICE3: [Crafted; 7] = [
+    Crafted {
+        name: "smalladvpatpro",
+        json: include_str!("../../../../data/advanced_ae/recipe/smalladvpatpro.json"),
+        shaped: true,
+        grid: &[&["ae2:pattern_provider", "minecraft:redstone"], &["minecraft:ender_pearl", "ae2:logic_processor"]],
+        result: "advanced_ae:small_adv_pattern_provider",
+    },
+    Crafted {
+        name: "smalladvpatpro2",
+        json: include_str!("../../../../data/advanced_ae/recipe/smalladvpatpro2.json"),
+        shaped: false,
+        grid: &[&["advanced_ae:small_adv_pattern_provider_part"]],
+        result: "advanced_ae:small_adv_pattern_provider",
+    },
+    Crafted {
+        name: "smalladvpatpropart",
+        json: include_str!("../../../../data/advanced_ae/recipe/smalladvpatpropart.json"),
+        shaped: false,
+        grid: &[&["advanced_ae:small_adv_pattern_provider"]],
+        result: "advanced_ae:small_adv_pattern_provider_part",
+    },
+    Crafted {
+        name: "eaeadvpatpro",
+        json: include_str!("../../../../data/advanced_ae/recipe/eaeadvpatpro.json"),
+        shaped: true,
+        grid: &[&["extendedae:ex_pattern_provider", "minecraft:redstone"], &["minecraft:ender_pearl", "ae2:logic_processor"]],
+        result: "advanced_ae:adv_pattern_provider",
+    },
+    Crafted {
+        name: "smallappupgrade",
+        json: include_str!("../../../../data/advanced_ae/recipe/smallappupgrade.json"),
+        shaped: true,
+        grid: &[&["#c:ingots", "minecraft:redstone"], &["minecraft:ender_pearl", "ae2:logic_processor"]],
+        result: "advanced_ae:adv_pattern_provider_upgrade",
+    },
+    Crafted {
+        name: "largeappupgrade",
+        json: include_str!("../../../../data/advanced_ae/recipe/largeappupgrade.json"),
+        shaped: true,
+        grid: &[&["#c:ingots", "ae2:capacity_card"], &["ae2:capacity_card", "ae2:engineering_processor"]],
+        result: "advanced_ae:adv_pattern_provider_capacity_upgrade",
+    },
+    Crafted {
+        name: "advpartenc",
+        json: include_str!("../../../../data/advanced_ae/recipe/advpartenc.json"),
+        shaped: true,
+        grid: &[
+            &["ae2:charged_certus_quartz_crystal", "minecraft:redstone", "ae2:charged_certus_quartz_crystal"],
+            &["minecraft:redstone", "ae2:engineering_processor", "minecraft:redstone"],
+            &["ae2:charged_certus_quartz_crystal", "minecraft:redstone", "ae2:charged_certus_quartz_crystal"],
+        ],
+        result: "advanced_ae:adv_pattern_encoder",
+    },
+];
+
+fn registered(id: &str) -> bool {
+    let shipped = |file: String| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file).is_file();
+    if let Some((ns, path)) = id.strip_prefix('#').and_then(|tag| tag.split_once(':')) {
+        return shipped(format!("data/{ns}/tags/item/{path}.json"));
+    }
+    match id.split_once(':') {
+        Some(("minecraft", _)) => true,
+        Some((ns, path)) => ["item", "block"].iter().any(|kind| shipped(format!("data/{ns}/sunrise/{kind}/{path}.json"))),
+        None => false,
+    }
+}
+
+#[test]
+fn every_slice3_crafting_file_parses_and_names_registered_ids() {
+    for want in &SLICE3 {
+        let json: Value = serde_json::from_str(want.json).unwrap_or_else(|e| panic!("{}: {e}", want.name));
+        let id = |v: &Value| v.as_str().unwrap_or_else(|| panic!("{}: not an id: {v}", want.name)).to_owned();
+        let grid: Vec<Vec<String>> = if want.shaped {
+            assert_eq!(json["type"], "minecraft:crafting_shaped", "{}", want.name);
+            let rows: Vec<String> = json["pattern"].as_array().unwrap().iter().map(&id).collect();
+            let symbols: HashSet<char> = rows.iter().flat_map(|row| row.chars()).collect();
+            assert_eq!(json["key"].as_object().unwrap().len(), symbols.len(), "{}: unused key", want.name);
+            rows.iter().map(|row| row.chars().map(|c| id(&json["key"][c.to_string()])).collect()).collect()
+        } else {
+            assert_eq!(json["type"], "minecraft:crafting_shapeless", "{}", want.name);
+            vec![json["ingredients"].as_array().unwrap().iter().map(&id).collect()]
+        };
+        assert_eq!(grid, want.grid, "{}", want.name);
+        assert_eq!(json["result"], serde_json::json!({ "id": want.result }), "{}", want.name);
+        for used in grid.iter().flatten().map(String::as_str).chain([want.result]) {
+            assert!(registered(used), "{}: {used} is not registered", want.name);
+        }
+    }
+}
+
+struct Shaped {
+    name: &'static str,
+    json: &'static str,
+    pattern: [&'static str; 3],
+    keys: &'static [(char, &'static str)],
+    result: &'static str,
+}
+
+macro_rules! shaped {
+    ($name:literal, $pattern:expr, $keys:expr, $result:expr) => {
+        Shaped {
+            name: $name,
+            json: include_str!(concat!("../../../../data/advanced_ae/recipe/", $name, ".json")),
+            pattern: $pattern,
+            keys: &$keys,
+            result: $result,
+        }
+    };
+}
+
+const BASE: (char, &str) = ('C', "advanced_ae:quantum_upgrade_base");
+const ALLOY: &str = "advanced_ae:quantum_alloy";
+const PLATE: &str = "advanced_ae:quantum_alloy_plate";
+const PROCESSOR: &str = "advanced_ae:quantum_processor";
+const STORAGE: &str = "advanced_ae:quantum_storage_component";
+const WAP: &str = "ae2:wireless_access_point";
+const SPEED: &str = "ae2:speed_card";
+const REDSTONE: &str = "#c:dusts/redstone";
+
+macro_rules! armor {
+    ($name:literal, $piece:literal) => {
+        shaped!(
+            $name,
+            ["PWP", "PNP", "AQA"],
+            [('P', PROCESSOR), ('W', WAP), ('N', concat!("minecraft:netherite_", $piece)), ('A', PLATE), ('Q', STORAGE)],
+            concat!("advanced_ae:quantum_", $piece)
+        )
+    };
+}
+
+const SLICE5: [Shaped; 28] = [
+    armor!("quantum_helmet", "helmet"),
+    armor!("quantum_chest", "chestplate"),
+    armor!("quantum_leggings", "leggings"),
+    armor!("quantum_boots", "boots"),
+    shaped!("quantum_base_card", [" Q ", "QPQ", " Q "], [('Q', PROCESSOR), ('P', PLATE)], BASE.1),
+    shaped!("walk_speed_card", [" R ", "ACA", " R "], [BASE, ('A', SPEED), ('R', REDSTONE)], "advanced_ae:walk_speed_card"),
+    shaped!("sprint_speed_card", ["ARA", "RCR", "ARA"], [BASE, ('A', SPEED), ('R', REDSTONE)], "advanced_ae:sprint_speed_card"),
+    shaped!("step_assist_card", [" S ", "SCS", " S "], [BASE, ('S', "advanced_ae:quantum_alloy_stairs")], "advanced_ae:step_assist_card"),
+    shaped!(
+        "jump_height_card",
+        [" C ", " G ", "BEB"],
+        [BASE, ('G', "minecraft:gunpowder"), ('B', "minecraft:blaze_powder"), ('E', "minecraft:end_crystal")],
+        "advanced_ae:jump_height_card"
+    ),
+    shaped!(
+        "lava_immunity_card",
+        [" T ", " C ", "QLQ"],
+        [BASE, ('T', "minecraft:totem_of_undying"), ('Q', "ae2:quartz_glass"), ('L', "minecraft:lava_bucket")],
+        "advanced_ae:lava_immunity_card"
+    ),
+    shaped!(
+        "flight_card",
+        ["PEP", "FCF", "PTP"],
+        [BASE, ('P', PLATE), ('E', "minecraft:elytra"), ('F', "minecraft:feather"), ('T', "minecraft:tnt")],
+        "advanced_ae:flight_card"
+    ),
+    shaped!(
+        "water_breathing_card",
+        [" E ", "PCP", " H "],
+        [BASE, ('E', "ae2:entropy_manipulator"), ('P', "minecraft:pufferfish"), ('H', "minecraft:heart_of_the_sea")],
+        "advanced_ae:water_breathing_card"
+    ),
+    shaped!(
+        "auto_feed_card",
+        [" W ", "ACM", " E "],
+        [BASE, ('W', WAP), ('A', "minecraft:golden_carrot"), ('M', "minecraft:glistering_melon_slice"), ('E', "minecraft:enchanted_golden_apple")],
+        "advanced_ae:auto_feeding_card"
+    ),
+    shaped!(
+        "auto_stock_card",
+        [" W ", "BCB", " M "],
+        [BASE, ('W', WAP), ('B', "minecraft:shulker_box"), ('M', "ae2:controller")],
+        "advanced_ae:auto_stock_card"
+    ),
+    shaped!("magnet_card", ["IIA", "IC ", "IIA"], [BASE, ('I', "minecraft:iron_ingot"), ('A', ALLOY)], "advanced_ae:magnet_card"),
+    shaped!(
+        "hp_buffer_card",
+        [" T ", "ICO", " E "],
+        [BASE, ('T', "minecraft:totem_of_undying"), ('I', "ae2:import_bus"), ('O', "ae2:export_bus"), ('E', "ae2:portable_item_cell_64k")],
+        "advanced_ae:hp_buffer_card"
+    ),
+    shaped!(
+        "evasion_card",
+        ["PSP", "HCH", "PSP"],
+        [BASE, ('P', PLATE), ('S', SPEED), ('H', "minecraft:rabbit_hide")],
+        "advanced_ae:evasion_card"
+    ),
+    shaped!(
+        "regeneration_card",
+        [" A ", "RCM", " O "],
+        [BASE, ('A', "minecraft:cake"), ('R', "minecraft:cooked_rabbit"), ('M', "minecraft:mushroom_stew"), ('O', "minecraft:cookie")],
+        "advanced_ae:regeneration_card"
+    ),
+    shaped!(
+        "strength_card",
+        [" N ", "FCQ", " D "],
+        [BASE, ('N', "minecraft:netherite_sword"), ('F', "ae2:fluix_sword"), ('Q', "ae2:certus_quartz_sword"), ('D', "minecraft:diamond_sword")],
+        "advanced_ae:strength_card"
+    ),
+    shaped!("attack_speed_card", ["SSS", "QCQ", "SSS"], [BASE, ('S', SPEED), ('Q', PROCESSOR)], "advanced_ae:attack_speed_card"),
+    shaped!(
+        "luck_card",
+        ["AFA", "NCN", "AFA"],
+        [BASE, ('A', "minecraft:amethyst_block"), ('F', "minecraft:rabbit_foot"), ('N', "minecraft:nether_star")],
+        "advanced_ae:luck_card"
+    ),
+    shaped!(
+        "reach_card",
+        ["E E", "OCO", "S S"],
+        [BASE, ('E', "minecraft:end_rod"), ('O', "minecraft:lightning_rod"), ('S', "minecraft:echo_shard")],
+        "advanced_ae:reach_card"
+    ),
+    shaped!(
+        "swim_speed_card",
+        [" B ", "HCH", " R "],
+        [BASE, ('B', "minecraft:oak_boat"), ('H', "minecraft:heart_of_the_sea"), ('R', "minecraft:firework_rocket")],
+        "advanced_ae:swim_speed_card"
+    ),
+    shaped!(
+        "night_vision_card",
+        [" B ", "GCG", " S "],
+        [BASE, ('B', "minecraft:beacon"), ('G', "minecraft:glowstone_dust"), ('S', "minecraft:sea_lantern")],
+        "advanced_ae:night_vision_card"
+    ),
+    shaped!(
+        "flight_drift_card",
+        [" R ", "QCQ", " L "],
+        [BASE, ('R', "minecraft:recovery_compass"), ('Q', PROCESSOR), ('L', "minecraft:lodestone")],
+        "advanced_ae:flight_drift_card"
+    ),
+    shaped!(
+        "recharging_card",
+        ["SWS", "QCQ", "EDE"],
+        [BASE, ('S', "ae2:charged_staff"), ('W', WAP), ('Q', PROCESSOR), ('E', "ae2:energy_card"), ('D', "ae2:dense_energy_cell")],
+        "advanced_ae:recharging_card"
+    ),
+    shaped!(
+        "portable_workbench_card",
+        [" W ", "PCP", "ABA"],
+        [BASE, ('W', WAP), ('P', PROCESSOR), ('A', ALLOY), ('B', "ae2:cell_workbench")],
+        "advanced_ae:portable_workbench_card"
+    ),
+    shaped!(
+        "pick_craft_card",
+        [" W ", "PCP", "ABA"],
+        [BASE, ('W', WAP), ('P', PROCESSOR), ('A', ALLOY), ('B', "minecraft:crafting_table")],
+        "advanced_ae:pick_craft_card"
+    ),
+];
+
+const SLICE5_RESETS: [(&str, &str); 4] = [
+    ("advanced_ae:quantum_helmet", include_str!("../../../../data/advanced_ae/recipe/quantum_helmet_item_reset.json")),
+    ("advanced_ae:quantum_chestplate", include_str!("../../../../data/advanced_ae/recipe/quantum_chestplate_item_reset.json")),
+    ("advanced_ae:quantum_leggings", include_str!("../../../../data/advanced_ae/recipe/quantum_leggings_item_reset.json")),
+    ("advanced_ae:quantum_boots", include_str!("../../../../data/advanced_ae/recipe/quantum_boots_item_reset.json")),
+];
+
+#[test]
+fn every_slice5_crafting_file_matches_upstream_and_names_known_ids() {
+    let made: HashSet<&str> = SLICE5.iter().map(|want| want.result).collect();
+    assert_eq!(made.len(), SLICE5.len());
+    for want in &SLICE5 {
+        let json: Value = serde_json::from_str(want.json).unwrap_or_else(|e| panic!("{}: {e}", want.name));
+        let key: serde_json::Map<String, Value> = want.keys.iter().map(|(c, id)| (c.to_string(), Value::from(*id))).collect();
+        let symbols: HashSet<char> = want.pattern.iter().flat_map(|row| row.chars()).filter(|c| *c != ' ').collect();
+        assert_eq!(symbols, want.keys.iter().map(|(c, _)| *c).collect(), "{}", want.name);
+        let file = serde_json::json!({
+            "type": "minecraft:crafting_shaped",
+            "category": "misc",
+            "key": key,
+            "pattern": want.pattern,
+            "result": { "id": want.result },
+            "show_notification": true,
+        });
+        assert_eq!(json, file, "{}", want.name);
+        for (_, used) in want.keys {
+            assert!(registered(used), "{}: {used} is not registered", want.name);
+        }
+    }
+    for (piece, json) in SLICE5_RESETS {
+        assert!(made.contains(piece), "{piece}");
+        let file = serde_json::json!({
+            "type": "minecraft:crafting_shapeless",
+            "category": "misc",
+            "ingredients": [piece],
+            "result": { "id": piece },
+        });
+        assert_eq!(serde_json::from_str::<Value>(json).unwrap(), file, "{piece}");
+    }
+}
+
 #[test]
 fn load_sorts_by_id_and_skips_a_file_without_energy() {
     const NO_ENERGY: &str = r##"{"type":"advanced_ae:reaction",

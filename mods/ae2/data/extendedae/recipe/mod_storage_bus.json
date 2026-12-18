@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "ae2:calculation_processor",
+    "R": "#c:redstone_dusts",
+    "B": "ae2:storage_bus",
+    "K": "minecraft:book"
+  },
+  "pattern": [
+    " C ",
+    "RBR",
+    " K "
+  ],
+  "result": {
+    "id": "extendedae:mod_storage_bus",
+    "count": 1
+  }
+}

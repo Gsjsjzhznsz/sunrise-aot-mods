@@ -1,85 +1,35 @@
-//! Cloud Glass — the one `impl Hooks` at the crate root.
+//! Cloud Glass — the one `impl Hooks` at the crate root, and the pure colour registry.
 //!
-//! The sixteen blocks are content in `data/` and `assets/`: each declares its dye's stained
-//! glass as the template with an empty collision table, so it keeps glass's look, sound and
-//! properties and can be walked through. The code here is what content can't say:
+//! The sixteen semi-transparent, no-collision blocks are **content**, not code: their
+//! declarations, models, textures, recipes, loot and tags live in `data/` and `assets/`
+//! inside this same `.hmod`, exactly as the retired content package carried them. Nothing
+//! is registered from Rust.
 //!
-//! - a block part per colour, which tints a beacon beam with its dye (upstream's
-//!   `BeaconBeamBlock`) and refuses liquids (upstream's `LiquidBlockContainer`), so water
-//!   neither flows into nor washes away a block it could otherwise pass;
-//! - a HUD layer that tints the screen while the player's eyes are inside a block.
-//!
-//! [`runtime`] is the port's pure model: the dye colours and the overlay's rules.
+//! [`runtime`] is the port's pure model, carried byte-identical from the retired bundle's
+//! `runtime.rs`. Its non-test half pins the dye colours upstream's eye overlay tints with, the
+//! overlay's ARGB and the eye-block rule; the rest of the module is the registry description
+//! and its tests, so `cargo test` checks the carried facts without the game. [`support`] is
+//! the glue: the one `gui_layer_pre` moment. Keep game access out of `runtime`.
 
 pub mod runtime;
+pub mod support;
 
-use mod_api::{
-    self, BeaconColorMultiplierEvent, BlockPart, CanPlaceLiquidEvent, ClientHost, DrawContext,
-    GuiLayerPlacement, Hooks, Host, LevelSide, RegisterGuiLayersEvent, Registrar,
-    RegistrationContext,
-};
-
-/// One colour's block: its beacon tint and its refusal of liquids.
-struct CloudGlass {
-    /// The dye's diffuse colour, `0xRRGGBB`.
-    diffuse: u32,
-}
-
-#[mod_api::sunrise_part]
-impl BlockPart for CloudGlass {
-    /// `BeaconBeamBlock.getColor`: the beam takes the dye's colour.
-    fn beacon_color_multiplier(&self, _: &dyn Host, event: &mut BeaconColorMultiplierEvent<'_>) {
-        *event.color = Some(0xFF00_0000 | self.diffuse);
-    }
-
-    /// `CloudGlassBlock.canPlaceLiquid`: no liquid, from a bucket or from a flow.
-    fn can_place_liquid(&self, _: LevelSide, _: &mut CanPlaceLiquidEvent) -> Option<bool> {
-        Some(false)
-    }
-}
-
-/// Upstream's `ClientTick` layer, above vanilla's camera overlays: fill the screen with the dye's
-/// colour at alpha `0x80` while the block containing the player's eyes is cloud glass.
-fn draw_eye_tint(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
-    let Some(player) = host.local_player() else {
-        return;
-    };
-    let Some(eye) = player.entity().eye_position(host) else {
-        return;
-    };
-    let Some(level) = player.level(host) else {
-        return;
-    };
-    let Some(block) = level.block(host, runtime::block_at(eye)) else {
-        return;
-    };
-    let Some(argb) = block.id(host).and_then(runtime::overlay_argb) else {
-        return;
-    };
-    let [width, height] = draw.size();
-    draw.fill([0.0, 0.0, width, height], argb);
-}
-
+/// The mod instance the generated `hooks()` boxes once for the session.
 #[derive(Default)]
 struct Mod;
 
-#[mod_api::sunrise_mod]
-impl Hooks for Mod {
-    /// The part on each of the sixteen blocks.
-    fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
-        for (colour, diffuse) in runtime::DIFFUSE {
-            let block = r.block_key(&runtime::block_id(colour));
-            r.block_part(block, CloudGlass { diffuse });
-        }
-    }
-
-    /// The eye tint, registered as upstream does it: above the camera overlays, which in the
-    /// layer order is right below the crosshair.
-    fn register_gui_layers(&self, _: &RegistrationContext, event: &mut RegisterGuiLayersEvent<'_>) {
-        event.layers.register(
-            "cloudglass:eye_tint".to_owned(),
-            GuiLayerPlacement::Below("minecraft:crosshair".to_owned()),
-            Box::new(draw_eye_tint),
-        );
+#[mod_api::horizon_mod]
+impl mod_api::Hooks for Mod {
+    /// Before the layer above vanilla's camera overlays: the eye overlay
+    /// upstream's `ClientTick` registers there. [`support::on_gui_layer_pre`]
+    /// reads the block at the player's eye and fills the frame with its dye
+    /// colour at alpha `0x80`.
+    fn gui_layer_pre(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut mod_api::GuiLayerPreEvent<'_>,
+    ) -> mod_api::Flow {
+        support::on_gui_layer_pre(host, event);
+        mod_api::Flow::Continue
     }
 }

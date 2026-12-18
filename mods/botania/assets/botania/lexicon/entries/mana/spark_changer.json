@@ -1,0 +1,22 @@
+{
+  "category": "mana",
+  "icon": "botania:spark_changer",
+  "name": "botania.entry.sparkChanger",
+  "pages": [
+    {
+      "text": "botania.page.sparkChanger0",
+      "type": "text"
+    },
+    {
+      "text": "botania.page.sparkChanger1",
+      "type": "text"
+    },
+    {
+      "recipes": [
+        "botania:spark_changer"
+      ],
+      "text": "botania.page.sparkChanger2",
+      "type": "crafting"
+    }
+  ]
+}

@@ -1,0 +1,364 @@
+//! What the fluid blocks keep for a block that rides a moving structure
+//! (`Subsystem::carry_out`, Create's block entity NBT): a spout's tank, an item drain's tank and
+//! held stack (`SmartFluidTankBehaviour`, `HeldItem`, `ProcessingTicks`), a smart fluid pipe's
+//! filter (`FilteringBehaviour`), a creative fluid tank's fluid and a hose pulley's hose and tank
+//! (`Offset`, `Tank`). (A fluid tank's contents ride with its tank: `contraptions::actors`.)
+
+use super::machines::stack_of;
+use super::saved::{HOSE, hose_of, hose_to_tag};
+use crate::glue::server::ServerLevel;
+use crate::glue::world::with_world;
+use crate::platform::{Compound, ItemStack, Tag};
+use create_engine::Block;
+use create_engine::fluids::SmartFilter;
+use create_engine::tank::{Codes, Fluid};
+
+const SPOUT: &str = "SpoutTank";
+const DRAIN: &str = "DrainTank";
+const DRAIN_ITEM: &str = "DrainHeld";
+const PIPE_FILTER: &str = "PipeFilter";
+const CREATIVE: &str = "CreativeFluid";
+
+/// A tank's fluid and amount under `key` (a potion's key beside it: `super::put_fluid_keys`).
+fn put_tank(out: &mut Compound, key: &str, f: Option<(Fluid, u32)>) {
+    let mut codes = Codes::default();
+    let fluid = codes.code(f.map(|f| f.0));
+    let n = f.map_or(0, |f| f.1 as i32);
+    out.insert(key.into(), Tag::IntArray(vec![fluid, n]));
+    super::put_fluid_keys(out, key, codes);
+}
+
+fn tank_of(data: &Compound, key: &str) -> Option<Option<(Fluid, u32)>> {
+    match data.get(&key.into()) {
+        Some(Tag::IntArray(v)) if v.len() == 2 => {
+            let keys = super::fluid_keys(data, key);
+            Some(Codes::fluid(&keys, v[0]).map(|f| (f, super::saved::tank_amount(v[1]))))
+        }
+        _ => None,
+    }
+}
+
+/// A fluid under `key` as an int (a potion's key beside it).
+fn put_fluid(out: &mut Compound, key: &str, f: Option<Fluid>) -> i32 {
+    let mut codes = Codes::default();
+    let code = codes.code(f);
+    super::put_fluid_keys(out, key, codes);
+    code
+}
+
+pub(super) fn carry_out(lv: &ServerLevel<'_>, pos: [i32; 3], block: Block, out: &mut Compound) {
+    let dim = lv.dim;
+    with_world(|w| {
+        let d = &mut w.dims[dim];
+        match block {
+            Block::Spout => {
+                if let Some(s) = d.spouts.remove(&pos) {
+                    put_tank(out, SPOUT, s.fluid);
+                }
+            }
+            Block::ItemDrain => {
+                if let Some(dr) = d.drains.remove(&pos) {
+                    put_tank(out, DRAIN, dr.fluid);
+                    if let Some(h) = dr.held {
+                        out.insert(
+                            DRAIN_ITEM.into(),
+                            Tag::Compound(Compound::from([
+                                ("Item".into(), Tag::String(h.item.as_str().into())),
+                                ("Count".into(), Tag::Int(i32::from(h.count))),
+                                ("BeltPosition".into(), Tag::Float(h.position.to_bits())),
+                                ("From".into(), Tag::Int(h.from.index())),
+                                ("ProcessingTicks".into(), Tag::Int(dr.processing)),
+                            ])),
+                        );
+                    }
+                }
+            }
+            Block::SmartFluidPipe => {
+                if let Some(f) = d.plumbing.filters.remove(&pos) {
+                    let fluid = put_fluid(out, PIPE_FILTER, f.fluid);
+                    out.insert(
+                        PIPE_FILTER.into(),
+                        Tag::List(vec![Tag::String(f.item.as_str().into()), Tag::Int(fluid)]),
+                    );
+                }
+            }
+            Block::CreativeFluidTank => {
+                if let Some(Some(f)) = d.plumbing.creative.get(&pos).copied() {
+                    let code = put_fluid(out, CREATIVE, Some(f));
+                    out.insert(CREATIVE.into(), Tag::Int(code));
+                }
+            }
+            Block::HosePulley => {
+                if let Some(h) = d.plumbing.take_hose(pos) {
+                    out.insert(HOSE.into(), Tag::Compound(hose_to_tag(h.offset, h.tank)));
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+/// The held stack and `ProcessingTicks` [`carry_out`] wrote under `DRAIN_ITEM`, read as the
+/// save loader reads a drain's (`saved::held_of`, `saved::processing_ticks`: one decoder, one
+/// set of bounds).
+fn held_of(c: &Compound) -> Option<(create_engine::drain::Held, i32)> {
+    super::saved::held_of(c).map(|h| (h, super::saved::processing_ticks(c)))
+}
+
+/// What lay on a drain that could not go back, dropped as a broken one's (Create loses it there).
+pub(super) fn carry_drops(lv: &ServerLevel<'_>, data: &Compound) -> Vec<ItemStack> {
+    let Some(Tag::Compound(c)) = data.get(&DRAIN_ITEM.into()) else {
+        return Vec::new();
+    };
+    held_of(c)
+        .and_then(|(h, _)| stack_of(&*lv.host, &h.item, u32::from(h.count)))
+        .into_iter()
+        .collect()
+}
+
+pub(super) fn carry_in(lv: &ServerLevel<'_>, pos: [i32; 3], block: Block, data: &Compound) {
+    let dim = lv.dim;
+    match block {
+        Block::Spout => {
+            if let Some(fluid) = tank_of(data, SPOUT) {
+                with_world(|w| w.dims[dim].spouts.entry(pos).or_default().fluid = fluid);
+            }
+        }
+        Block::ItemDrain => {
+            let Some(fluid) = tank_of(data, DRAIN) else {
+                return;
+            };
+            let held = match data.get(&DRAIN_ITEM.into()) {
+                Some(Tag::Compound(c)) => held_of(c),
+                _ => None,
+            };
+            with_world(|w| {
+                let dr = w.dims[dim].drains.entry(pos).or_default();
+                dr.fluid = fluid;
+                if let Some((h, processing)) = held {
+                    dr.held = Some(h);
+                    dr.processing = processing;
+                }
+            });
+        }
+        Block::SmartFluidPipe => {
+            let Some(Tag::List(v)) = data.get(&PIPE_FILTER.into()) else {
+                return;
+            };
+            let (Some(Tag::String(item)), Some(Tag::Int(f))) = (v.first(), v.get(1)) else {
+                return;
+            };
+            let filter = SmartFilter {
+                item: item.to_string_lossy(),
+                fluid: Codes::fluid(&super::fluid_keys(data, PIPE_FILTER), *f),
+            };
+            with_world(|w| {
+                let p = &mut w.dims[dim].plumbing;
+                p.filters.insert(pos, filter);
+                p.filter_changes.push(pos);
+            });
+        }
+        Block::CreativeFluidTank => {
+            if let Some(Tag::Int(f)) = data.get(&CREATIVE.into()) {
+                let fluid = Codes::fluid(&super::fluid_keys(data, CREATIVE), *f);
+                with_world(|w| w.read_creative_tank(dim, pos, fluid, None));
+            }
+        }
+        Block::HosePulley => {
+            if let Some(Tag::Compound(c)) = data.get(&HOSE.into()) {
+                let (offset, tank) = hose_of(c);
+                with_world(|w| w.read_hose(dim, pos, offset, tank));
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drain_item(position: Tag, ticks: i32) -> Compound {
+        Compound::from([
+            ("Item".into(), Tag::String("minecraft:water_bucket".into())),
+            ("Count".into(), Tag::Int(1)),
+            ("BeltPosition".into(), position),
+            ("From".into(), Tag::Int(2)),
+            ("ProcessingTicks".into(), Tag::Int(ticks)),
+        ])
+    }
+
+    #[test]
+    fn valid_held_stack_reads_back_unchanged() {
+        let (held, ticks) = held_of(&drain_item(Tag::Float(0.5f32.to_bits()), 17)).unwrap();
+        assert_eq!((held.position, held.prev, ticks), (0.5, 0.5, 17));
+        assert_eq!(
+            (held.item.as_str(), held.count),
+            ("minecraft:water_bucket", 1)
+        );
+    }
+
+    #[test]
+    fn non_finite_belt_position_is_not_stored() {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let (held, _) = held_of(&drain_item(Tag::Float(bad.to_bits()), 0)).unwrap();
+            assert_eq!((held.position, held.prev), (0.0, 0.0));
+        }
+        let (held, _) = held_of(&drain_item(Tag::Float(9.0f32.to_bits()), 0)).unwrap();
+        assert_eq!(held.position, 1.0);
+    }
+
+    #[test]
+    fn negative_processing_ticks_clamp_to_zero() {
+        for bad in [-1, i32::MIN] {
+            let (_, ticks) = held_of(&drain_item(Tag::Float(0), bad)).unwrap();
+            assert_eq!(ticks, 0);
+        }
+    }
+
+    /// A drain carried and the same drain saved read back with the same bounds.
+    #[test]
+    fn carried_and_saved_drains_agree_on_every_bound() {
+        let positions = [f32::NAN, f32::INFINITY, -3.5, 0.25, 1.0, 7.0];
+        for count in [i32::MIN, 0, 1, 64, 99, 100, 255, i32::MAX] {
+            for position in positions {
+                for ticks in [i32::MIN, -1, 0, 17, i32::MAX] {
+                    let mut carried = drain_item(Tag::Float(position.to_bits()), ticks);
+                    carried.insert("Count".into(), Tag::Int(count));
+                    let mut held = carried.clone();
+                    held.remove(&"ProcessingTicks".into());
+                    let saved = Compound::from([
+                        ("ProcessingTicks".into(), Tag::Int(ticks)),
+                        ("HeldItem".into(), Tag::Compound(held)),
+                    ]);
+                    let drain = super::super::saved::drain_of(&saved);
+                    let (h, t) = held_of(&carried).unwrap();
+                    assert_eq!(drain.held, Some(h));
+                    assert_eq!(drain.processing, t);
+                }
+            }
+        }
+    }
+
+    /// Create's hose pulley and a block acting as one, taken by a structure, saved with it and
+    /// put back, the world told of the landed block after or before.
+    #[test]
+    fn a_hose_pulley_rides_with_its_hose_and_fluid() {
+        use crate::glue::contraptions::actors;
+        use crate::glue::states;
+        use crate::glue::trains::test_server::{AIR, TestServer, isolated_assembly};
+        use create_engine::tank::Tank;
+        isolated_assembly(
+            "glue::fluids::carried::tests::a_hose_pulley_rides_with_its_hose_and_fluid",
+            || {
+                const NAMES: [&str; 2] = [
+                    "create:hose_pulley[facing=north]",
+                    "mymod:pulley[facing=north]",
+                ];
+                const KEY: [i32; 3] = [1, 70, 1];
+                let props: states::tests::Props =
+                    &[("facing", &["north", "south", "west", "east"])];
+                let extra: Vec<_> = ["create:hose_pulley", "mymod:pulley"]
+                    .into_iter()
+                    .flat_map(|name| states::tests::every_state(name, props, &[]))
+                    .collect();
+                let (mut s, world) = TestServer::with_extra_states(&[], &extra, |r| {
+                    states::add_alias(r, "mymod:pulley", Block::HosePulley).unwrap();
+                });
+                crate::glue::world::with_test_world(world, || {
+                    crate::glue::world::note_level(s.level().level, 0);
+                    let tank = Tank {
+                        fluid: Some(Fluid::Lava),
+                        amount: 1600,
+                    };
+                    let hose = |pos| {
+                        with_world(|w| {
+                            let h = w.dims[0].plumbing.hoses.get(&pos)?;
+                            Some((h.offset, h.tank))
+                        })
+                        .flatten()
+                    };
+                    for name in NAMES {
+                        for told_first in [false, true] {
+                            let (from, to) = ([4, 64, 4], [9, 64, 4]);
+                            let [air, pulley] = [AIR, name].map(|n| states::id_or_none(s.state(n)));
+                            s.place(from, name);
+                            with_world(|w| {
+                                w.apply_block_change(0, from, air, pulley, false);
+                                w.read_hose(0, from, 2.25, tank);
+                            });
+                            assert_eq!(hose(from), Some((2.25, tank)), "{name}");
+
+                            actors::carry_storage(&mut s.level(), KEY, from, &[([0; 3], 0)]);
+                            s.place(from, AIR);
+                            with_world(|w| w.apply_block_change(0, from, pulley, air, false));
+                            assert_eq!(hose(from), None, "{name}");
+                            let saved = actors::storage_to_nbt(&s.level(), KEY);
+                            actors::storage_from_nbt(&s.level(), KEY, saved.as_ref());
+
+                            s.place(to, name);
+                            let tell =
+                                || with_world(|w| w.apply_block_change(0, to, air, pulley, false));
+                            if told_first {
+                                tell();
+                            }
+                            let at = |o: [i32; 3]| [to[0] + o[0], to[1] + o[1], to[2] + o[2]];
+                            actors::release_storage(&mut s.level(), KEY, at, |_| true);
+                            if !told_first {
+                                tell();
+                            }
+                            assert_eq!(hose(to), Some((2.25, tank)), "{name} {told_first}");
+                            s.place(to, AIR);
+                            with_world(|w| w.apply_block_change(0, to, pulley, air, false));
+                        }
+
+                        // One that refuses to leave keeps working where it stands.
+                        let (at, air) = ([4, 64, 4], states::id_or_none(s.state(AIR)));
+                        let pulley = states::id_or_none(s.state(name));
+                        s.place(at, name);
+                        with_world(|w| {
+                            w.apply_block_change(0, at, air, pulley, false);
+                            w.read_hose(0, at, 2.25, tank);
+                        });
+                        let (parts, _) =
+                            actors::carry_storage(&mut s.level(), KEY, at, &[([0; 3], 0)]);
+                        assert_eq!(hose(at), None, "{name}");
+                        let refused = std::collections::HashSet::from([at]);
+                        actors::return_refused_cargo(
+                            &mut s.level(),
+                            KEY,
+                            at,
+                            &[],
+                            &parts,
+                            &refused,
+                        );
+                        assert_eq!(hose(at), Some((2.25, tank)), "{name} refused");
+                        s.place(at, AIR);
+                        with_world(|w| w.apply_block_change(0, at, pulley, air, false));
+                    }
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_carried_hose_is_read_within_its_bounds() {
+        use create_engine::hose::MOST;
+        for (offset, want) in [
+            (f32::NAN, 0.0),
+            (-2.0, 0.0),
+            (f32::INFINITY, 0.0),
+            (2.5, 2.5),
+        ] {
+            for (amount, held) in [(-1, 0), (700, 700), (1999, 1999), (i32::MAX, MOST)] {
+                let c = Compound::from([
+                    ("Offset".into(), Tag::Float(offset.to_bits())),
+                    ("Amount".into(), Tag::Int(amount)),
+                    ("FluidName".into(), Tag::String("minecraft:water".into())),
+                ]);
+                let (o, t) = hose_of(&c);
+                assert_eq!((o, t.fluid, t.amount), (want, Some(Fluid::Water), held));
+            }
+        }
+    }
+}

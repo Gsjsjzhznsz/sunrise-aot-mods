@@ -1,0 +1,64 @@
+{
+  "id": "ae2:inscriber",
+  "title": "block.ae2.inscriber",
+  "icon": "ae2:inscriber",
+  "catalysts": [
+    "ae2:inscriber"
+  ],
+  "recipe_type": "ae2:inscriber",
+  "size": [
+    97,
+    64
+  ],
+  "background": {
+    "sprite": "ae2:gui/inscriber",
+    "uv": [
+      44,
+      15,
+      97,
+      64
+    ]
+  },
+  "animations": [
+    {
+      "sprite": "ae2:gui/inscriber",
+      "uv": [
+        135,
+        177,
+        6,
+        18
+      ],
+      "x": 91,
+      "y": 24,
+      "ticks": 40,
+      "start": "bottom",
+      "inverted": false
+    }
+  ],
+  "slots": [
+    {
+      "x": 1,
+      "y": 1,
+      "role": "input",
+      "path": "ingredients.top"
+    },
+    {
+      "x": 19,
+      "y": 24,
+      "role": "input",
+      "path": "ingredients.middle"
+    },
+    {
+      "x": 1,
+      "y": 47,
+      "role": "input",
+      "path": "ingredients.bottom"
+    },
+    {
+      "x": 69,
+      "y": 25,
+      "role": "output",
+      "path": "result"
+    }
+  ]
+}

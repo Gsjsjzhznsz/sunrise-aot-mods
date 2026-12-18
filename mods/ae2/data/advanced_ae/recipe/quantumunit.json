@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "ae2:crafting_unit",
+    "ae2:singularity",
+    "advanced_ae:quantum_processor",
+    "advanced_ae:quantum_processor"
+  ],
+  "result": {
+    "id": "advanced_ae:quantum_unit"
+  }
+}

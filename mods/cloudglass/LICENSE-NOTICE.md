@@ -1,13 +1,13 @@
 # Licence provenance
 
-- Mod: `cloudglass`. Original: <https://github.com/Mrbysco/CloudGlass> (Cloud Glass 1.1.0, commit `cdfe025`).
-- Original author: Mrbysco. Copyright (c) 2024 Mrbysco. Licence: MIT (the repository's `LICENSE`, and
-  `license="MIT"` in the jar's `META-INF/neoforge.mods.toml`).
-- Ported to Minecraft 26.3 by AdLf0208, and to Sunrise by arismoko. This port is MIT too; the full
-  text and copyright lines are in [LICENSE](LICENSE).
-- The textures, models and translations are the original mod's own MIT files. The recipes, loot tables
-  and tags are the original's data rewritten into 26.3's formats by `tools/gen_content.py`. No Mojang
-  file is included.
+- Mod: `cloudglass` — original: <https://github.com/Mrbysco/CloudGlass> (Cloud Glass).
+- Original author(s): Mrbysco.
+- Original jar this port was written against: `CloudGlass-1.21.1-1.1.0.jar`, which declares **MIT (its `META-INF/neoforge.mods.toml` declares `license="MIT"`)**.
+- Copyright of the original: Copyright (c) 2024 Mrbysco.
+- This port is **MIT**, © 2026 the Horizon port authors.
 
-The notice also travels inside the package: `tools/stamp_license.py` copies `LICENSE` and this file to
-`data/cloudglass/license/`.
+The notice travels **inside the distributed archives**, not only in this source
+repository: the native bundle carries `mixins/cloudglass/LICENSE` and
+`mixins/cloudglass/LICENSE-NOTICE.md`, and the carried content mod carries
+`data/cloudglass/license/license.txt` and `data/cloudglass/license/notice.txt`
+(`tools/stamp_license.py` writes them from these two files before packaging).

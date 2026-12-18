@@ -17,20 +17,39 @@
 //! `StorageCells.addCellHandler` / `StorageCell`, `appeng.blockentity.crafting.CraftingBlockEntity` /
 //! `ICraftingUnitType` (getStorageBytes, getAcceleratorThreads), `appeng.me.cluster.implementations.CraftingCPUCalculator`
 //! (the cluster rule), `appeng.api.crafting.PatternDetailsHelper.registerDecoder` / `IPatternDetailsDecoder`
-//! (a pattern item AE2 decodes), `appeng.api.crafting.IPatternDetails.pushInputsToExternalInventory` (where inputs go).
+//! (a pattern item AE2 decodes), `appeng.api.crafting.IPatternDetails.pushInputsToExternalInventory` (where inputs go),
+//! `appeng.me.cluster.IAEMultiBlock` / `appeng.me.cluster.MBCalculator` / `appeng.api.networking.GridFlags.MULTIBLOCK`
+//! (a multiblock on one channel) and `appeng.api.networking.crafting.ICraftingProvider` (an assembler matrix's cores).
+//! Amendment aae3's mirrors are in docs/addon-api.md §12.
+//! API 1.6: `appeng.parts.reporting.CraftingTerminalPart`, `appeng.items.tools.powered.WirelessTerminalItem`.
 
 use super::{Actionable, AeKey, ApiError, Pos};
 use crate::core::{BasicCellInventory, CellState, CellType, KeyCounter};
-use mod_api::{BlockClick, Direction, Host, ItemStack, Registrar, ServerHost};
+use mod_api::{BlockClick, BlockKey, ClientHost, Compound, Direction, Host, ItemStack, LevelRef, Registrar, ServerHost};
 use std::sync::Mutex;
 
 static HOSTS: Mutex<Vec<HostSpec>> = Mutex::new(Vec::new());
 static PART_USES: Mutex<Vec<(&'static str, PartUseFn)>> = Mutex::new(Vec::new());
+static ADVANCED_BLOCKS: Mutex<Vec<(BlockKey, &'static str)>> = Mutex::new(Vec::new());
 static CPU_BLOCKS: Mutex<Vec<(&'static str, CpuRole)>> = Mutex::new(Vec::new());
 static CELL_HANDLERS: Mutex<Vec<&'static dyn CellHandler>> = Mutex::new(Vec::new());
+static MATRIX_BLOCKS: Mutex<Vec<(&'static str, MatrixRole, f64)>> = Mutex::new(Vec::new());
+static MATRIX_RULES: Mutex<Vec<&'static dyn MatrixRule>> = Mutex::new(Vec::new());
 static CLUSTER_RULES: Mutex<Vec<&'static dyn ClusterRule>> = Mutex::new(Vec::new());
 static PATTERN_EXTS: Mutex<Vec<&'static dyn PatternExtension>> = Mutex::new(Vec::new());
 static BUS_LOGICS: Mutex<Vec<(&'static str, &'static dyn BusLogic)>> = Mutex::new(Vec::new());
+static CRAFTING_MACHINES: Mutex<Vec<(&'static str, &'static dyn CraftingMachine)>> = Mutex::new(Vec::new());
+static CRANK_TARGETS: Mutex<Vec<(&'static str, f64)>> = Mutex::new(Vec::new());
+static TERMINAL_MODES: Mutex<Vec<(&'static str, &'static dyn TerminalModes)>> = Mutex::new(Vec::new());
+static ITEM_HOSTS: Mutex<Vec<ItemHostSpec>> = Mutex::new(Vec::new());
+
+/// The part settings a terminal with modes takes beyond AE2's.
+const TERMINAL_SETTINGS: [&str; 3] = ["craftingMode", "stonecuttingRecipe", "itemName"];
+
+/// AE2's IO port items a tick by acceleration cards installed, 0..=5.
+const AE2_IO_BUDGET: [i64; 6] = [256, 512, 1024, 2048, 2048, 2048];
+const AE2_IO_CARD_SLOTS: usize = 3;
+const AE2_DRIVE_SLOTS: usize = 10;
 
 const BUILTIN_CELLS: &[&str] = &[
     "ae2:item_storage_cell_1k",
@@ -59,7 +78,7 @@ const BUILTIN_CELLS: &[&str] = &[
     "ae2:color_applicator",
 ];
 
-const BUILTIN_PATTERNS: &[&str] = &[
+pub(crate) const BUILTIN_PATTERNS: &[&str] = &[
     "ae2:crafting_pattern",
     "ae2:processing_pattern",
     "ae2:smithing_table_pattern",
@@ -79,6 +98,10 @@ impl HostKind {
             Self::StorageBus => "ae2:storage_bus",
             Self::LevelEmitter => "ae2:level_emitter",
             Self::FormationPlane => "ae2:formation_plane",
+            Self::Drive { .. } => "ae2:drive",
+            Self::IoPort { .. } => "ae2:io_port",
+            Self::MolecularAssembler { .. } => "ae2:molecular_assembler",
+            Self::CraftingTerminal => "ae2:crafting_terminal",
         }
     }
 
@@ -91,6 +114,10 @@ impl HostKind {
             Self::TerminalPart | Self::PatternAccessTerminal => "ae2:pattern_access_terminal",
             Self::StorageBus | Self::FormationPlane => "ae2:storage_bus",
             Self::LevelEmitter => "ae2:level_emitter",
+            Self::Drive { .. } => "ae2:drive",
+            Self::IoPort { .. } => "ae2:io_port",
+            Self::MolecularAssembler { .. } => "ae2:molecular_assembler",
+            Self::CraftingTerminal => "ae2:crafting_terminal",
         }
     }
 
@@ -104,12 +131,13 @@ impl HostKind {
                 | Self::StorageBus
                 | Self::LevelEmitter
                 | Self::FormationPlane
+                | Self::CraftingTerminal
         )
     }
 
     /// Whether it stands as a block of its own: a block variant, or a terminal part's flat form.
     fn has_block(self) -> bool {
-        !self.is_part() || matches!(self, Self::TerminalPart | Self::PatternAccessTerminal)
+        !self.is_part() || matches!(self, Self::TerminalPart | Self::PatternAccessTerminal | Self::CraftingTerminal)
     }
 
     fn slots(self) -> Option<usize> {
@@ -117,14 +145,18 @@ impl HostKind {
             Self::PatternProvider { slots }
             | Self::PatternProviderPart { slots }
             | Self::Interface { slots }
-            | Self::InterfacePart { slots } => Some(slots),
+            | Self::InterfacePart { slots }
+            | Self::Drive { slots } => Some(slots),
             Self::ImportBus
             | Self::ExportBus
             | Self::TerminalPart
             | Self::PatternAccessTerminal
             | Self::StorageBus
             | Self::LevelEmitter
-            | Self::FormationPlane => None,
+            | Self::FormationPlane
+            | Self::IoPort { .. }
+            | Self::MolecularAssembler { .. }
+            | Self::CraftingTerminal => None,
         }
     }
 }
@@ -140,6 +172,12 @@ fn validate_host_spec(spec: &HostSpec) -> Result<(), ApiError> {
         && (!p.is_finite() || p < 0.0)
     {
         return Err(ApiError::Invalid(format!("host {} idle_power must be finite and non-negative", spec.id)));
+    }
+    if spec.advanced && !matches!(spec.kind, HostKind::PatternProvider { .. } | HostKind::PatternProviderPart { .. }) {
+        return Err(ApiError::Invalid(format!("host {} has the advanced logic but is no pattern provider", spec.id)));
+    }
+    if spec.stack_multiplier == 0 || (spec.stack_multiplier != 1 && !matches!(spec.kind, HostKind::Interface { .. })) {
+        return Err(ApiError::Invalid(format!("host {}: a stack multiplier is at least 1 and only for an interface block", spec.id)));
     }
     match spec.kind {
         HostKind::PatternProviderPart { slots } | HostKind::InterfacePart { slots } => {
@@ -158,7 +196,12 @@ fn validate_host_spec(spec: &HostSpec) -> Result<(), ApiError> {
                 return Err(ApiError::Invalid(format!("host {} with {slots} slots requires a custom menu", spec.id)));
             }
         }
-        HostKind::ImportBus | HostKind::ExportBus | HostKind::StorageBus | HostKind::LevelEmitter | HostKind::FormationPlane => {}
+        HostKind::ImportBus
+        | HostKind::ExportBus
+        | HostKind::StorageBus
+        | HostKind::LevelEmitter
+        | HostKind::FormationPlane
+        | HostKind::CraftingTerminal => {}
         HostKind::TerminalPart => {
             if spec.menu.is_some() {
                 return Err(ApiError::Invalid(format!("terminal part {} opens its own menu through register_part_use", spec.id)));
@@ -169,13 +212,40 @@ fn validate_host_spec(spec: &HostSpec) -> Result<(), ApiError> {
                 return Err(ApiError::Invalid(format!("pattern access terminal {} requires a custom menu", spec.id)));
             }
         }
+        HostKind::Drive { slots } => {
+            if slots % 10 != 0 || !(AE2_DRIVE_SLOTS..=20).contains(&slots) {
+                return Err(ApiError::Invalid(format!("drive host {} slots must be 10 or 20", spec.id)));
+            }
+            if slots != AE2_DRIVE_SLOTS && spec.menu.is_none() {
+                return Err(ApiError::Invalid(format!("host {} with {slots} slots requires a custom menu", spec.id)));
+            }
+        }
+        HostKind::IoPort { card_slots, budget } => {
+            if !(1..=5).contains(&card_slots) {
+                return Err(ApiError::Invalid(format!("io port host {} card_slots must be in 1..=5", spec.id)));
+            }
+            if budget[0] <= 0 || budget.windows(2).any(|w| w[1] < w[0]) {
+                return Err(ApiError::Invalid(format!("io port host {} budget must be positive and non-decreasing", spec.id)));
+            }
+            if (card_slots != AE2_IO_CARD_SLOTS || budget != AE2_IO_BUDGET) && spec.menu.is_none() {
+                return Err(ApiError::Invalid(format!("host {} with other than AE2's cards and budget requires a custom menu", spec.id)));
+            }
+        }
+        HostKind::MolecularAssembler { threads, speed } => {
+            if !(1..=8).contains(&threads) || speed == 0 {
+                return Err(ApiError::Invalid(format!("assembler host {} threads must be in 1..=8 and speed at least 1", spec.id)));
+            }
+            if (threads != 1 || speed != 1) && spec.menu.is_none() {
+                return Err(ApiError::Invalid(format!("host {} with other than AE2's threads and speed requires a custom menu", spec.id)));
+            }
+        }
     }
     Ok(())
 }
 
 pub(crate) fn record_host(spec: HostSpec) -> Result<bool, ApiError> {
     validate_host_spec(&spec)?;
-    if CPU_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(id, _)| *id == spec.id) {
+    if CPU_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(id, _)| *id == spec.id) || matrix_registered(spec.id) {
         return Err(ApiError::AlreadyRegistered(spec.id.to_owned()));
     }
     let mut hosts = HOSTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -189,7 +259,7 @@ pub(crate) fn record_host(spec: HostSpec) -> Result<bool, ApiError> {
     Ok(true)
 }
 
-fn record_cpu_block(block: &'static str, role: CpuRole) -> Result<bool, ApiError> {
+pub(crate) fn record_cpu_block(block: &'static str, role: CpuRole) -> Result<bool, ApiError> {
     if block.is_empty() {
         return Err(ApiError::Invalid("cpu block id must not be empty".to_owned()));
     }
@@ -202,7 +272,7 @@ fn record_cpu_block(block: &'static str, role: CpuRole) -> Result<bool, ApiError
         }
         _ => {}
     }
-    if HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|h| h.id == block) {
+    if HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|h| h.id == block) || matrix_registered(block) {
         return Err(ApiError::AlreadyRegistered(block.to_owned()));
     }
     let mut cpus = CPU_BLOCKS.lock().unwrap_or_else(|e| e.into_inner());
@@ -287,6 +357,14 @@ pub enum HostKind {
     LevelEmitter,
     /// A formation plane part (`ae2:formation_plane`); with a `BusLogic` it works from its own tick, not as storage.
     FormationPlane,
+    /// An ME drive block (`ae2:drive`) with `slots` cell slots (10 in AE2; a multiple of 10, at most 20).
+    Drive { slots: usize },
+    /// An ME IO port block (`ae2:io_port`): `card_slots` card slots (3 in AE2), `budget` items a tick by speed cards.
+    IoPort { card_slots: usize, budget: [i64; 6] },
+    /// A molecular assembler block (`ae2:molecular_assembler`): `threads` jobs at once, each at `speed` times AE2's pace.
+    MolecularAssembler { threads: usize, speed: u32 },
+    /// AE2's crafting terminal part (`ae2:crafting_terminal`), flat block and cable bus; takes `register_terminal_modes`.
+    CraftingTerminal,
 }
 
 /// An addon block or part item and what it is.
@@ -305,12 +383,21 @@ pub struct HostSpec {
     pub speed: u32,
     /// Cards it takes beyond AE2's host's, and how many of each (Upgrades.add).
     pub extra_cards: &'static [(&'static str, usize)],
+    /// AdvPatternProviderLogic (input faces, Filtered Import); pattern provider blocks and parts only.
+    pub advanced: bool,
+    /// What each storage slot of an interface block holds, times AE2's; 1 for AE2's. `Interface` only.
+    pub stack_multiplier: u32,
 }
 
 impl HostSpec {
     /// `id` as a `kind`, with AE2's menu (only valid with 9 slots), idle power and pace, and no extra cards.
     pub fn new(id: &'static str, kind: HostKind) -> Self {
-        Self { id, kind, menu: None, idle_power: None, speed: 1, extra_cards: &[] }
+        Self { id, kind, menu: None, idle_power: None, speed: 1, extra_cards: &[], advanced: false, stack_multiplier: 1 }
+    }
+
+    /// Interface block only: each storage slot holds `m` times AE2's (an item's max stack, four buckets of fluid).
+    pub fn with_stack_multiplier(self, m: u32) -> Self {
+        Self { stack_multiplier: m, ..self }
     }
 
     pub fn with_menu(self, menu: &'static str) -> Self {
@@ -328,13 +415,17 @@ impl HostSpec {
     pub fn with_extra_cards(self, cards: &'static [(&'static str, usize)]) -> Self {
         Self { extra_cards: cards, ..self }
     }
+
+    pub fn with_advanced_logic(self) -> Self {
+        Self { advanced: true, ..self }
+    }
 }
 
 /// Makes `spec.id` an AE2 host of its kind: for a block, AE2's block entity Part, storage (container, tanks, FE) and
 /// capabilities on a block entity type of the addon's (`r`); for a part item, AE2's cable bus placement; for a
 /// terminal part, both its flat block's Part and cable bus placement. Call it from the addon's `register` hook, after
 /// registering the block or item. Refused for a taken id, a part with more than 9 slots, a slot count other than 9
-/// without a menu, a terminal part with a menu, or a speed of 0.
+/// without a menu, a terminal part with a menu, a speed of 0, or the advanced logic on anything but a provider.
 pub fn register_host(r: &mut dyn Registrar, spec: HostSpec) -> Result<(), ApiError> {
     if !record_host(spec)? {
         return Ok(());
@@ -342,15 +433,23 @@ pub fn register_host(r: &mut dyn Registrar, spec: HostSpec) -> Result<(), ApiErr
     if spec.kind.has_block() {
         let kind = spec.id.split_once(':').map_or(spec.id, |(_, path)| path);
         crate::devices::register_device_blocks(r, kind, &[spec.id]);
+        if spec.advanced {
+            ADVANCED_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).push((r.block_key(spec.id), spec.id));
+        }
     }
     if spec.kind.is_part() {
         crate::devices::register_part_items(r, &[spec.id]);
     }
-    if !spec.kind.is_part() || spec.kind == HostKind::PatternAccessTerminal {
+    if !spec.kind.is_part() || matches!(spec.kind, HostKind::PatternAccessTerminal | HostKind::CraftingTerminal) {
         crate::declare_storage_for(r, spec.id);
     }
     if let Some(menu) = spec.menu {
         crate::devices::register_menu(r, menu);
+        if spec.kind == HostKind::CraftingTerminal {
+            if let Err(e) = r.register_menu_screen(menu, std::sync::Arc::new(crate::devices::menu_screen)) {
+                crate::util::debug(&format!("hosts: {menu} screen: {e}"));
+            }
+        }
     }
     Ok(())
 }
@@ -358,7 +457,7 @@ pub fn register_host(r: &mut dyn Registrar, spec: HostSpec) -> Result<(), ApiErr
 /// The pattern slots of a provider (AE2's or a variant's), the config slots of an interface; None for anything else.
 pub fn host_slots(block: &str) -> Option<usize> {
     if let Some(spec) = HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|h| h.id == block) {
-        return spec.kind.slots();
+        return spec.kind.slots().filter(|_| !matches!(spec.kind, HostKind::Drive { .. }));
     }
     match block {
         "ae2:pattern_provider" | "ae2:cable_pattern_provider" | "ae2:interface" | "ae2:cable_interface" => Some(9),
@@ -659,23 +758,42 @@ pub enum CpuRole {
     Monitor,
 }
 
-/// A cluster rule an addon's multiblock follows instead of AE2's (CraftingCPUCalculator: a full cuboid with at least
-/// one storage block). Asked for every cluster with a block it `owns`.
+/// What a formed cluster offers (ICraftingCPU.getAvailableStorage, getCoProcessors), when its rule works it out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CpuCapacity {
+    pub bytes: i64,
+    pub co_processors: i32,
+}
+
+impl CpuCapacity {
+    pub fn new(bytes: i64, co_processors: i32) -> Self {
+        Self { bytes, co_processors }
+    }
+}
+
+/// An addon multiblock's rule in place of AE2's CraftingCPUCalculator; its blocks cluster only with each other.
 pub trait ClusterRule: Send + Sync {
-    /// Whether `block` is one of this rule's blocks (a cluster with one of them is judged by this rule).
+    /// Whether `block` is one of this rule's blocks.
     fn owns(&self, block: &str) -> bool;
     /// Whether the connected blocks form a working CPU.
     fn valid(&self, blocks: &[(Pos, &str)]) -> bool;
+    /// A `valid` cluster's bytes and co-processors; None: AE2 sums its blocks' roles.
+    fn capacity(&self, blocks: &[(Pos, &str)]) -> Option<CpuCapacity> {
+        let _ = blocks;
+        None
+    }
 }
 
-/// Makes the addon block `block` a crafting CPU block with `role` (AE2's block entity Part on the addon's type, as
-/// `register_host`). Call it from the addon's `register` hook.
+/// Makes `block` a crafting CPU block with `role`, AE2's block entity Part and CPU screen; call it from `register`.
 pub fn register_cpu_block(r: &mut dyn Registrar, block: &'static str, role: CpuRole) -> Result<(), ApiError> {
     if !record_cpu_block(block, role)? {
         return Ok(());
     }
     let kind = block.split_once(':').map_or(block, |(_, path)| path);
     crate::devices::register_device_blocks(r, kind, &[block]);
+    // After the record: Mod::container_of gives the CPU menu to what is already a crafting block.
+    crate::declare_storage_for(r, block);
     Ok(())
 }
 
@@ -686,6 +804,127 @@ pub fn register_cluster_rule(rule: &'static dyn ClusterRule) -> Result<(), ApiEr
         return Ok(());
     }
     rules.push(rule);
+    Ok(())
+}
+
+// ---- Assembler matrix blocks (API 1.5; docs/addon-api.md §13)
+
+/// What a block is to an assembler matrix (ExtendedAE's TileAssemblerMatrix* roles).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MatrixRole {
+    /// Frame, wall or glass: shape only (which one goes where is the rule's business).
+    Casing,
+    /// A pattern core: `slots` pattern slots of crafting-type patterns (TileAssemblerMatrixPattern.INV_SIZE).
+    Pattern { slots: usize },
+    /// A craft core: `threads` crafting jobs at once (TileAssemblerMatrixCrafter.MAX_THREAD).
+    Crafter { threads: usize },
+    /// A speed core: counted by the rule's `pace`.
+    Speed,
+}
+
+/// The shape and pace of an assembler matrix (CalculatorAssemblerMatrix, ClusterAssemblerMatrix.addSpeedCore).
+pub trait MatrixRule: Send + Sync {
+    /// Whether `block` is one of this rule's blocks.
+    fn owns(&self, block: &str) -> bool;
+    /// Whether these face-connected blocks (all owned) form a working matrix.
+    fn valid(&self, blocks: &[(Pos, &str)]) -> bool;
+    /// The longest edge a matrix may have; the flood fill gives up past it (ExtendedAE: 7).
+    fn max_edge(&self) -> i32;
+    /// AE2 acceleration cards (0..=5) and pace multiplier for `speed_cores` speed cores (ExtendedAE: (min(n,5), 2)).
+    fn pace(&self, speed_cores: usize) -> (usize, u32);
+    /// The menu every formed block opens.
+    fn menu(&self) -> &'static str;
+}
+
+fn matrix_registered(block: &str) -> bool {
+    MATRIX_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(b, _, _)| *b == block)
+}
+
+fn record_matrix_block(block: &'static str, role: MatrixRole, idle_power: f64) -> Result<bool, ApiError> {
+    if block.is_empty() || block.starts_with("ae2:") {
+        return Err(ApiError::Invalid(format!("{block} is not an addon block")));
+    }
+    match role {
+        MatrixRole::Pattern { slots } if !(1..=36).contains(&slots) => {
+            return Err(ApiError::Invalid(format!("matrix pattern core {block} slots must be in 1..=36")));
+        }
+        MatrixRole::Crafter { threads } if !(1..=8).contains(&threads) => {
+            return Err(ApiError::Invalid(format!("matrix craft core {block} threads must be in 1..=8")));
+        }
+        _ => {}
+    }
+    if !idle_power.is_finite() || idle_power < 0.0 {
+        return Err(ApiError::Invalid(format!("matrix block {block} idle power must be finite and not negative")));
+    }
+    let rules = MATRIX_RULES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if rules.iter().filter(|r| r.owns(block)).count() > 1 {
+        return Err(ApiError::Invalid(format!("matrix block {block} is owned by two rules")));
+    }
+    if HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|h| h.id == block)
+        || CPU_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(b, _)| *b == block)
+    {
+        return Err(ApiError::AlreadyRegistered(block.to_owned()));
+    }
+    let mut blocks = MATRIX_BLOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, existing, power)) = blocks.iter().find(|(b, _, _)| *b == block) {
+        if *existing == role && *power == idle_power {
+            return Ok(false);
+        }
+        return Err(ApiError::AlreadyRegistered(block.to_owned()));
+    }
+    blocks.push((block, role, idle_power));
+    Ok(true)
+}
+
+/// Makes `block` a matrix block with `role`, drawing `idle_power` AE a tick (AE2's block entity Part on the addon's
+/// type; a pattern core also gets its slots). Refused: an empty or `ae2:` id, an id already a host or CPU block,
+/// `Pattern { slots }` outside 1..=36, `Crafter { threads }` outside 1..=8, an idle power not finite and >= 0, a
+/// second different role. The same call again is Ok.
+///
+/// Mirrors `appeng.me.cluster.IAEMultiBlock`, `appeng.me.cluster.MBCalculator`,
+/// `appeng.api.networking.GridFlags.MULTIBLOCK` and `appeng.api.networking.crafting.ICraftingProvider`.
+pub fn register_matrix_block(r: &mut dyn Registrar, block: &'static str, role: MatrixRole, idle_power: f64) -> Result<(), ApiError> {
+    if !record_matrix_block(block, role, idle_power)? {
+        return Ok(());
+    }
+    let kind = block.split_once(':').map_or(block, |(_, path)| path);
+    crate::devices::register_device_blocks(r, kind, &[block]);
+    crate::declare_storage_for(r, block);
+    Ok(())
+}
+
+fn record_matrix_rule(rule: &'static dyn MatrixRule) -> Result<bool, ApiError> {
+    if !(3..=17).contains(&rule.max_edge()) {
+        return Err(ApiError::Invalid("matrix rule max_edge must be in 3..=17".to_owned()));
+    }
+    if rule.menu().is_empty() {
+        return Err(ApiError::Invalid("matrix rule menu must not be empty".to_owned()));
+    }
+    for n in 0..=4096 {
+        let (cards, speed) = rule.pace(n);
+        if cards > 5 || !(1..=8).contains(&speed) {
+            return Err(ApiError::Invalid(format!("matrix rule pace({n}) must give at most 5 cards and a speed in 1..=8")));
+        }
+    }
+    let mut rules = MATRIX_RULES.lock().unwrap_or_else(|e| e.into_inner());
+    if rules.iter().any(|r| std::ptr::addr_eq(*r, rule)) {
+        return Ok(false);
+    }
+    let taken = MATRIX_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|(b, _, _)| rule.owns(b) && rules.iter().any(|r| r.owns(b)));
+    if taken {
+        return Err(ApiError::AlreadyRegistered("a matrix block another rule owns".to_owned()));
+    }
+    rules.push(rule);
+    Ok(true)
+}
+
+/// Adds a matrix rule and registers its menu. Refused: `max_edge` outside 3..=17; a `pace(n)` for n in 0..=4096
+/// with cards > 5 or speed outside 1..=8 (probed once here); a second rule owning a block another rule owns.
+pub fn register_matrix_rule(r: &mut dyn Registrar, rule: &'static dyn MatrixRule) -> Result<(), ApiError> {
+    if record_matrix_rule(rule)? {
+        crate::devices::register_menu(r, rule.menu());
+    }
     Ok(())
 }
 
@@ -701,6 +940,10 @@ pub trait PatternExtension: Send + Sync {
     /// The face of the machine input `input` (its index in the pattern; `key` what goes) goes into; `default` is the
     /// face AE2 would use. `definition` is the pattern's key: its components carry the extension's data.
     fn input_face(&self, definition: &AeKey, input: usize, key: &AeKey, default: Direction) -> Direction;
+    /// The terminal re-encodes over `previous` (this extension's item): the new item, or None for AE2's `encoded`.
+    fn reencode(&self, _host: &dyn Host, _previous: &ItemStack, _encoded: &ItemStack) -> Option<ItemStack> {
+        None
+    }
 }
 
 /// PatternDetailsHelper.registerDecoder: providers take and push this extension's pattern items.
@@ -720,8 +963,211 @@ pub fn register_pattern_extension(ext: &'static dyn PatternExtension) -> Result<
     Ok(())
 }
 
+/// A decodable pattern's inputs and outputs, merged by key in the order written; None for any other item.
+pub fn pattern_lists(stack: &ItemStack) -> Option<(Vec<(AeKey, i64)>, Vec<(AeKey, i64)>)> {
+    let (inputs, outputs, _) = crate::autocraft::pattern_lists(stack)?;
+    Some((crate::encoder::condense(inputs), crate::encoder::condense(outputs)))
+}
+
+/// `stack` as processing pattern item `to`, with AE2's encoded data only; None unless both are processing patterns.
+pub fn retag_pattern(host: &dyn Host, stack: &ItemStack, to: &str) -> Option<ItemStack> {
+    crate::autocraft::retag_pattern(host, stack, to)
+}
+
+/// AE2's tooltip lines (outputs, then inputs); AE2 shows them on its own patterns only, so an extension adds them.
+pub fn pattern_tooltip(host: &dyn ClientHost, stack: &ItemStack) -> Vec<String> {
+    crate::cells::ids(host);
+    crate::autocraft::pattern_tooltip(host, stack)
+}
+
+/// AE2's encoded pattern look for an extension's `item` (shift shows what it makes). Call it from `register`.
+pub fn register_pattern_look(r: &mut dyn Registrar, item: &'static str) {
+    crate::encoder::register_look(r, item);
+}
+
+// ---- Crafting machines and cranks (API 1.4; docs/addon-api.md §12)
+
+/// A processing pattern as a provider pushes it (`IPatternDetails` with the pushed `KeyCounter[]`).
+pub struct PushedPattern<'a> {
+    /// The encoded pattern item.
+    pub definition: &'a AeKey,
+    /// Per input slot, the alternatives as pushed: key and amount.
+    pub inputs: &'a [Vec<(AeKey, i64)>],
+    /// What the pattern makes, the primary output first.
+    pub outputs: &'a [(AeKey, i64)],
+}
+
+/// AE2's `ICraftingMachine`: a block a provider pushes a whole processing pattern into, not capability inserts.
+pub trait CraftingMachine: Send + Sync {
+    /// `acceptsPlans()` and free now: `push` would not refuse for being busy.
+    fn accepts(&self, host: &dyn Host, pos: Pos) -> bool;
+    /// `pushPattern`: takes the whole pattern or nothing; `from` is the side facing the provider.
+    fn push(&self, host: &mut dyn ServerHost, pos: Pos, pattern: &PushedPattern<'_>, from: Direction) -> bool;
+}
+
+/// Makes `block` a crafting machine; refused for an `ae2:` or empty id and a second, different machine.
+pub fn register_crafting_machine(block: &'static str, m: &'static dyn CraftingMachine) -> Result<(), ApiError> {
+    if block.is_empty() || block.starts_with("ae2:") {
+        return Err(ApiError::Invalid(format!("{block} is not an addon block")));
+    }
+    let mut machines = CRAFTING_MACHINES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, existing)) = machines.iter().find(|(b, _)| *b == block) {
+        if std::ptr::addr_eq(*existing, m) {
+            return Ok(());
+        }
+        return Err(ApiError::AlreadyRegistered(block.to_owned()));
+    }
+    machines.push((block, m));
+    Ok(())
+}
+
+/// `ICrankable`: a crank fills `block`'s `internalCurrentPower` up to `max`; refused for an `ae2:` id or a bad or second `max`.
+pub fn register_crank_target(block: &'static str, max: f64) -> Result<(), ApiError> {
+    if block.is_empty() || block.starts_with("ae2:") {
+        return Err(ApiError::Invalid(format!("{block} is not an addon block")));
+    }
+    if !max.is_finite() || max <= 0.0 {
+        return Err(ApiError::Invalid(format!("crank target {block} max must be finite and positive")));
+    }
+    let mut targets = CRANK_TARGETS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, existing)) = targets.iter().find(|(b, _)| *b == block) {
+        if *existing == max {
+            return Ok(());
+        }
+        return Err(ApiError::AlreadyRegistered(block.to_owned()));
+    }
+    targets.push((block, max));
+    Ok(())
+}
+
+// ---- Crafting terminal modes (API 1.6; docs/addon-api.md §14)
+
+/// Modes beyond AE2's crafting (mode 0, never asked) over the same grid; `grid` is its nine stacks.
+pub trait TerminalModes: Send + Sync {
+    /// Mode count including crafting.
+    fn modes(&self) -> u8;
+    /// The grid slots mode `mode` reads, numbered 1..=9: number `n` is `grid[n - 1]`.
+    fn inputs(&self, mode: u8) -> &'static [usize];
+    /// The output slot's result (server). `selected` is the part's `stonecuttingRecipe`, `name` its `itemName`.
+    #[allow(clippy::too_many_arguments)]
+    fn result(&self, host: &dyn Host, level: LevelRef, mode: u8, grid: &[Option<ItemStack>], selected: Option<&str>, name: Option<&str>) -> Option<ItemStack>;
+    /// The result is taken: use up the inputs in `grid` and pay the costs. False: refused, nothing changes.
+    #[allow(clippy::too_many_arguments)]
+    fn take(&self, host: &mut dyn ServerHost, pos: Pos, player: u128, mode: u8, grid: &mut [Option<ItemStack>], selected: Option<&str>, name: Option<&str>) -> bool;
+}
+
+/// Modes for a registered `CraftingTerminal` host; a second, different value is refused.
+pub fn register_terminal_modes(id: &'static str, modes: &'static dyn TerminalModes) -> Result<(), ApiError> {
+    if !HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|h| h.id == id && h.kind == HostKind::CraftingTerminal) {
+        return Err(ApiError::Invalid(format!("{id} is not registered as a crafting terminal")));
+    }
+    let mut all = TERMINAL_MODES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, existing)) = all.iter().find(|(i, _)| *i == id) {
+        if std::ptr::addr_eq(*existing, modes) {
+            return Ok(());
+        }
+        return Err(ApiError::AlreadyRegistered(id.to_owned()));
+    }
+    all.push((id, modes));
+    Ok(())
+}
+
+// ---- Wireless item hosts (API 1.6)
+
+/// An addon's wireless terminal item (`WirelessTerminalItem`): AE2's link, range, battery, cards and drain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemHostSpec {
+    /// The addon's item id.
+    pub id: &'static str,
+    /// The AE2 item it is a variant of: `ae2:wireless_terminal` or `ae2:wireless_crafting_terminal`.
+    pub base: &'static str,
+    /// The item menu it opens.
+    pub menu: &'static str,
+    /// The item's own menu slots before its cards (a crafting grid's nine).
+    pub own_slots: usize,
+    /// What it shows: a crafting terminal for the crafting base, else `ae2:terminal` or a `PatternAccessTerminal` host.
+    pub terminal: &'static str,
+}
+
+fn record_item_host(spec: ItemHostSpec) -> Result<bool, ApiError> {
+    if spec.id.is_empty() || spec.id.starts_with("ae2:") || spec.menu.is_empty() {
+        return Err(ApiError::Invalid(format!("item host {} needs an addon item id and a menu", spec.id)));
+    }
+    let registered = |kind: HostKind| HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|h| h.id == spec.terminal && h.kind == kind);
+    let paired = match spec.base {
+        "ae2:wireless_crafting_terminal" => spec.terminal == "ae2:crafting_terminal" || registered(HostKind::CraftingTerminal),
+        "ae2:wireless_terminal" => spec.terminal == "ae2:terminal" || registered(HostKind::PatternAccessTerminal),
+        _ => return Err(ApiError::Invalid(format!("item host {} base {} is not a wireless terminal", spec.id, spec.base))),
+    };
+    if !paired {
+        return Err(ApiError::Invalid(format!("item host {}: terminal {} does not go with {}", spec.id, spec.terminal, spec.base)));
+    }
+    let mut items = ITEM_HOSTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(existing) = items.iter().find(|i| i.id == spec.id) {
+        if *existing == spec {
+            return Ok(false);
+        }
+        return Err(ApiError::AlreadyRegistered(spec.id.to_owned()));
+    }
+    items.push(spec);
+    Ok(true)
+}
+
+/// Makes `spec.id` a wireless terminal; register its `terminal` host first (refusals: docs/addon-api.md §14).
+pub fn register_item_host(r: &mut dyn Registrar, spec: ItemHostSpec) -> Result<(), ApiError> {
+    if record_item_host(spec)? {
+        crate::wireless::register_item_host(r, spec);
+    }
+    Ok(())
+}
+
+// ---- Packing a cable bus part (API 1.6)
+
+/// A cable bus part lifted out with its data.
+#[derive(Clone, Debug)]
+pub struct PackedPart {
+    /// The part item id.
+    pub id: String,
+    pub nbt: Compound,
+    /// Its side's own slots, in order.
+    pub slots: Vec<Option<ItemStack>>,
+}
+
+/// Lifts the part on `side` (0..6, Direction order) of the bus at `pos` out without drops; None leaves the world alone.
+pub fn take_part(host: &mut dyn ServerHost, pos: Pos, side: usize) -> Option<PackedPart> {
+    if side >= 6 {
+        return None;
+    }
+    crate::bus::take_part(host, pos, side)
+}
+
+/// Places `part` on `side` with a fresh grid node; false (world untouched) when it cannot go there.
+pub fn put_part(host: &mut dyn ServerHost, pos: Pos, side: usize, part: &PackedPart) -> bool {
+    side < 6 && crate::bus::put_part(host, pos, side, part)
+}
+
 // ---- Hooks: AE2's own code calls these (s0-seam-hooks puts the calls in). With nothing registered each answers
 // exactly what AE2's code answers today.
+
+/// A registered crafting terminal's modes; None: AE2's crafting only.
+pub(crate) fn terminal_modes(block: &str) -> Option<&'static dyn TerminalModes> {
+    TERMINAL_MODES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(i, _)| *i == block).map(|(_, m)| *m)
+}
+
+/// A registered wireless terminal item; None for AE2's items and everything else.
+pub(crate) fn item_host(item: &str) -> Option<ItemHostSpec> {
+    ITEM_HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|i| i.id == item).copied()
+}
+
+/// An interface's storage slot capacity, times AE2's (1 for AE2's and every other host).
+pub(crate) fn stack_multiplier(block: &str) -> u32 {
+    HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|h| h.id == block).map_or(1, |h| h.stack_multiplier)
+}
+
+/// The AE2 menu `menu` stands in for; `menu` itself when no registered host opens it.
+pub(crate) fn base_menu(menu: &str) -> &str {
+    menu_base_of(menu).map_or(menu, |(base, _)| base)
+}
 
 /// The AE2 id an addon block or part item stands in for (`extendedae:ex_pattern_provider` → `ae2:pattern_provider`);
 /// `id` itself for anything not registered.
@@ -760,6 +1206,16 @@ pub(crate) fn block_for_menu(menu_id: &str) -> Option<&'static str> {
 /// A registered terminal part's use (bus and devices' uses and predictions); None: AE2's answer stands.
 pub(crate) fn part_use(id: &str) -> Option<PartUseFn> {
     PART_USES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(i, _)| *i == id).map(|(_, f)| *f)
+}
+
+/// Whether `id` (a block or part item) is a provider with the advanced logic.
+pub(crate) fn is_advanced(id: &str) -> bool {
+    HOSTS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|h| h.id == id && h.advanced)
+}
+
+/// The advanced provider block `block` is, for hooks that have no Host to name it (`can_place_item`).
+pub(crate) fn advanced_block(block: BlockKey) -> Option<&'static str> {
+    ADVANCED_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(k, _)| *k == block).map(|(_, id)| *id)
 }
 
 /// A provider's pattern slots (9 for AE2's).
@@ -805,6 +1261,58 @@ pub(crate) fn bus_per_run(block: &str, base: i64) -> i64 {
             _ => None,
         })
         .unwrap_or(base)
+}
+
+/// A drive's cell slots: a registered `Drive` variant's, else AE2's 10.
+pub(crate) fn drive_slots(block: &str) -> u32 {
+    HOSTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|h| h.id == block)
+        .and_then(|h| match h.kind {
+            HostKind::Drive { slots } => Some(slots),
+            _ => None,
+        })
+        .unwrap_or(AE2_DRIVE_SLOTS) as u32
+}
+
+/// An IO port's card slots and its items a tick by speed cards installed (AE2's own by default).
+pub(crate) fn io_port_spec(block: &str) -> (usize, [i64; 6]) {
+    HOSTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|h| h.id == block)
+        .and_then(|h| match h.kind {
+            HostKind::IoPort { card_slots, budget } => Some((card_slots, budget)),
+            _ => None,
+        })
+        .unwrap_or((AE2_IO_CARD_SLOTS, AE2_IO_BUDGET))
+}
+
+/// A molecular assembler's threads and speed (AE2's: 1 and 1).
+pub(crate) fn assembler_spec(block: &str) -> (usize, u32) {
+    HOSTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|h| h.id == block)
+        .and_then(|h| match h.kind {
+            HostKind::MolecularAssembler { threads, speed } => Some((threads, speed)),
+            _ => None,
+        })
+        .unwrap_or((1, 1))
+}
+
+/// A registered crafting machine's push (autocraft's processing pushes); None: capability inserts as AE2's.
+pub(crate) fn crafting_machine(block: &str) -> Option<&'static dyn CraftingMachine> {
+    CRAFTING_MACHINES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _)| *b == block).map(|(_, m)| *m)
+}
+
+/// The buffer a crank fills on a registered crank target; None: not one (AE2's own crankables keep `CRANK_MAX`).
+pub(crate) fn crank_max(block: &str) -> Option<f64> {
+    CRANK_TARGETS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _)| *b == block).map(|(_, m)| *m)
 }
 
 /// A registered host's limit for `card` beyond AE2's (parts::card_limit); None: AE2's answer stands.
@@ -860,11 +1368,39 @@ pub(crate) fn cpu_role(block: &str) -> Option<CpuRole> {
     CPU_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _)| *b == block).map(|(_, role)| *role)
 }
 
-/// A registered rule's verdict on a cluster (net::crafting_clusters); None: AE2's cuboid rule judges it.
-#[allow(dead_code)] // Called once s0-seam-hooks lands.
-pub(crate) fn cluster_valid(blocks: &[(Pos, &str)]) -> Option<bool> {
+/// What a registered matrix block is, and the AE a tick it draws (net's device kind, formation and roles); None
+/// for anything else.
+pub(crate) fn matrix_role(block: &str) -> Option<(MatrixRole, f64)> {
+    MATRIX_BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(b, _, _)| *b == block).map(|(_, role, power)| (*role, *power))
+}
+
+/// The rule that owns `block`; None for anything not a matrix block.
+pub(crate) fn matrix_rule(block: &str) -> Option<&'static dyn MatrixRule> {
+    matrix_role(block)?;
+    let rules = MATRIX_RULES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    rules.into_iter().find(|r| r.owns(block))
+}
+
+/// The first registered rule owning one of `blocks`.
+fn rule_of(blocks: &[(Pos, &str)]) -> Option<&'static dyn ClusterRule> {
     let rules = CLUSTER_RULES.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    rules.iter().find(|r| blocks.iter().any(|(_, b)| r.owns(b))).map(|r| r.valid(blocks))
+    rules.into_iter().find(|r| blocks.iter().any(|(_, b)| r.owns(b)))
+}
+
+/// A registered rule's verdict on a cluster (net::crafting_clusters); None: AE2's cuboid rule judges it.
+pub(crate) fn cluster_valid(blocks: &[(Pos, &str)]) -> Option<bool> {
+    rule_of(blocks).map(|r| r.valid(blocks))
+}
+
+/// The capacity of a cluster's rule (autocraft::refresh_cpus); None: AE2's sum.
+pub(crate) fn cluster_capacity(blocks: &[(Pos, &str)]) -> Option<CpuCapacity> {
+    rule_of(blocks).and_then(|r| r.capacity(blocks))
+}
+
+/// The block's cluster family: its rule's index, None for AE2's own (MBCalculator.isValidBlockEntity).
+pub(crate) fn cluster_family(block: &str) -> Option<usize> {
+    let rules = CLUSTER_RULES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    rules.iter().position(|r| r.owns(block))
 }
 
 /// A registered pattern item: whether it is processing (autocraft::is_pattern, autocraft::decode).
@@ -874,9 +1410,11 @@ pub(crate) fn pattern_item(item: &str) -> Option<bool> {
     exts.iter().find(|e| e.item() == item).map(|e| e.processing())
 }
 
-/// The face a processing pattern's input goes into (autocraft's push): `default` for AE2's patterns.
-#[allow(dead_code)] // Called once s0-seam-hooks lands.
-pub(crate) fn input_face(definition: &AeKey, input: usize, key: &AeKey, default: Direction) -> Direction {
+/// An input's face (autocraft's push): `default` for AE2's patterns and providers without the advanced logic.
+pub(crate) fn input_face(provider: &str, definition: &AeKey, input: usize, key: &AeKey, default: Direction) -> Direction {
+    if !is_advanced(provider) {
+        return default;
+    }
     let exts = PATTERN_EXTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     exts.iter()
         .find(|e| e.item() == definition.id())
@@ -884,20 +1422,24 @@ pub(crate) fn input_face(definition: &AeKey, input: usize, key: &AeKey, default:
 }
 
 /// A registered part's logic; None for AE2's own parts.
-#[allow(dead_code)] // Called once the core bus lanes land.
 pub(crate) fn bus_logic(block: &str) -> Option<&'static dyn BusLogic> {
     BUS_LOGICS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(i, _)| *i == block).map(|(_, l)| *l)
 }
 
-#[allow(dead_code)] // Called once the core bus lanes land.
 pub(crate) fn part_view<'a>(block: &'a str, fields: &'a crate::util::Fields) -> PartView<'a> {
     PartView { block, fields }
 }
 
-/// Whether `block`'s logic declares setting `key` (the server's check before it writes a setting).
-#[allow(dead_code)] // Called once the core bus lanes land.
+/// Whether `block`'s logic or terminal modes declare setting `key` (the server's check before it writes a setting).
 pub(crate) fn setting_declared(block: &str, key: &str) -> bool {
-    bus_logic(block).is_some_and(|l| l.settings().contains(&key))
+    bus_logic(block).is_some_and(|l| l.settings().contains(&key)) || (TERMINAL_SETTINGS.contains(&key) && terminal_modes(block).is_some())
+}
+
+/// The item the extension of `previous` makes of the encoding terminal's newly `encoded` processing pattern.
+pub(crate) fn reencode(host: &dyn Host, previous: &ItemStack, encoded: &ItemStack) -> Option<ItemStack> {
+    let exts = PATTERN_EXTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let item = crate::cells::sid(previous);
+    exts.iter().find(|e| e.item() == item).and_then(|e| e.reencode(host, previous, encoded))
 }
 
 #[cfg(test)]
@@ -923,11 +1465,15 @@ mod tests {
         assert_eq!(cpu_role("ae2:crafting_unit"), None);
         assert_eq!(cpu_role("unreg:cpu"), None);
         assert_eq!(cluster_valid(&[([0, 0, 0], "ae2:crafting_unit")]), None);
+        assert_eq!(cluster_capacity(&[([0, 0, 0], "ae2:crafting_unit")]), None);
+        assert_eq!(cluster_family("ae2:crafting_unit"), None);
         assert_eq!(pattern_item("ae2:processing_pattern"), None);
         assert_eq!(pattern_item("unreg:pattern"), None);
         let def = AeKey::item("ae2:processing_pattern", "", 0, 0);
         let ing = AeKey::item("minecraft:iron_ingot", "", 0, 0);
-        assert_eq!(input_face(&def, 0, &ing, Direction::Up), Direction::Up);
+        assert_eq!(input_face("ae2:pattern_provider", &def, 0, &ing, Direction::Up), Direction::Up);
+        assert!(!is_advanced("ae2:pattern_provider"));
+        assert!(!is_advanced("ae2:cable_pattern_provider"));
         assert_eq!(host_slots("ae2:pattern_provider"), Some(9));
         assert_eq!(host_slots("ae2:cable_pattern_provider"), Some(9));
         assert_eq!(host_slots("ae2:interface"), Some(9));
@@ -935,6 +1481,153 @@ mod tests {
         assert_eq!(host_slots("ae2:drive"), None);
         assert!(part_use("ae2:pattern_access_terminal").is_none());
         assert!(part_use("unreg:terminal").is_none());
+    }
+
+    #[test]
+    fn empty_registry_keeps_ae2_machine_answers() {
+        assert_eq!(drive_slots("ae2:drive"), 10);
+        assert_eq!(io_port_spec("ae2:io_port"), (3, [256, 512, 1024, 2048, 2048, 2048]));
+        assert_eq!(assembler_spec("ae2:molecular_assembler"), (1, 1));
+        assert!(crafting_machine("ae2:molecular_assembler").is_none());
+        assert_eq!(crank_max("ae2:charger"), None);
+        assert_eq!(crank_max("ae2:inscriber"), None);
+        assert!(!crate::misc_blocks::takes_crank("unreg:block", None, [0, 0, 1]));
+        assert!(crate::misc_blocks::takes_crank("ae2:charger", None, [0, 0, 1]));
+        assert!(!crate::misc_blocks::takes_crank("ae2:charger", Some([0, 0, 1]), [0, 0, 1]));
+    }
+
+    #[test]
+    fn machine_variants_validate_their_limits() {
+        let ex_budget = [2048, 4096, 16384, 65536, 262144, 1048576];
+        for slots in [0, 5, 15, 30] {
+            assert!(matches!(validate_host_spec(&HostSpec::new("t:d", HostKind::Drive { slots }).with_menu("t:m")), Err(ApiError::Invalid(_))), "{slots}");
+        }
+        assert!(matches!(validate_host_spec(&HostSpec::new("t:d", HostKind::Drive { slots: 20 })), Err(ApiError::Invalid(_))));
+        assert!(validate_host_spec(&HostSpec::new("t:d", HostKind::Drive { slots: 20 }).with_menu("t:m")).is_ok());
+        assert!(validate_host_spec(&HostSpec::new("t:d", HostKind::Drive { slots: 10 })).is_ok());
+
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:io", HostKind::IoPort { card_slots: 0, budget: ex_budget }).with_menu("t:m")),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:io", HostKind::IoPort { card_slots: 6, budget: ex_budget }).with_menu("t:m")),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:io", HostKind::IoPort { card_slots: 5, budget: [2048, 1024, 4096, 4096, 4096, 4096] }).with_menu("t:m")),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:io", HostKind::IoPort { card_slots: 5, budget: [0, 1, 2, 3, 4, 5] }).with_menu("t:m")),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:io", HostKind::IoPort { card_slots: 5, budget: ex_budget })),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(validate_host_spec(&HostSpec::new("t:io", HostKind::IoPort { card_slots: 5, budget: ex_budget }).with_menu("t:m")).is_ok());
+        assert!(validate_host_spec(&HostSpec::new("t:io", HostKind::IoPort { card_slots: 3, budget: AE2_IO_BUDGET })).is_ok());
+
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:asm", HostKind::MolecularAssembler { threads: 9, speed: 2 }).with_menu("t:m")),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:asm", HostKind::MolecularAssembler { threads: 0, speed: 2 }).with_menu("t:m")),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:asm", HostKind::MolecularAssembler { threads: 8, speed: 0 }).with_menu("t:m")),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(matches!(
+            validate_host_spec(&HostSpec::new("t:asm", HostKind::MolecularAssembler { threads: 8, speed: 2 })),
+            Err(ApiError::Invalid(_))
+        ));
+        assert!(validate_host_spec(&HostSpec::new("t:asm", HostKind::MolecularAssembler { threads: 8, speed: 2 }).with_menu("t:m")).is_ok());
+    }
+
+    #[test]
+    fn drive_io_port_and_assembler_variants_are_hosts_of_their_ae2_base() {
+        let ex_budget = [2048, 4096, 16384, 65536, 262144, 1048576];
+        assert_eq!(record_host(HostSpec::new("thost:ex_drive", HostKind::Drive { slots: 20 }).with_menu("thost:ex_drive_menu")), Ok(true));
+        assert_eq!(
+            record_host(HostSpec::new("thost:ex_io", HostKind::IoPort { card_slots: 5, budget: ex_budget }).with_menu("thost:ex_io_menu")),
+            Ok(true)
+        );
+        assert_eq!(
+            record_host(HostSpec::new("thost:ex_asm", HostKind::MolecularAssembler { threads: 8, speed: 2 }).with_menu("thost:ex_asm_menu")),
+            Ok(true)
+        );
+        assert_eq!(base_of("thost:ex_drive"), "ae2:drive");
+        assert_eq!(base_of("thost:ex_io"), "ae2:io_port");
+        assert_eq!(base_of("thost:ex_asm"), "ae2:molecular_assembler");
+        assert_eq!(menu_base_of("thost:ex_drive_menu"), Some(("ae2:drive", 20)));
+        assert_eq!(menu_base_of("thost:ex_io_menu"), Some(("ae2:io_port", 0)));
+        assert_eq!(menu_base_of("thost:ex_asm_menu"), Some(("ae2:molecular_assembler", 0)));
+        assert_eq!(drive_slots("thost:ex_drive"), 20);
+        assert_eq!(io_port_spec("thost:ex_io"), (5, ex_budget));
+        assert_eq!(assembler_spec("thost:ex_asm"), (8, 2));
+        assert_eq!(host_slots("thost:ex_drive"), None);
+        assert!(HostKind::Drive { slots: 20 }.has_block() && !HostKind::IoPort { card_slots: 5, budget: ex_budget }.is_part());
+        assert_eq!(drive_slots("thost:ex_io"), 10);
+        assert_eq!(io_port_spec("thost:ex_drive"), (3, AE2_IO_BUDGET));
+        assert_eq!(assembler_spec("thost:ex_drive"), (1, 1));
+        assert!(crate::storage::is_holder("thost:ex_drive"));
+        assert_eq!(crate::storage::holder_slots("thost:ex_drive"), 20);
+        assert_eq!(crate::storage::holder_slots("ae2:drive"), 10);
+        assert_eq!(crate::storage::holder_slots("ae2:chest"), 1);
+        assert_eq!(crate::comparator::slots_of("thost:ex_drive").map(|(s, n)| (s.len(), n)), Some((20, 20)));
+        assert_eq!(crate::comparator::slots_of("ae2:drive").map(|(s, n)| (s.len(), n)), Some((10, 10)));
+        assert_eq!(crate::wrench::card_slots("thost:ex_io"), Some((12, 5)));
+        assert_eq!(crate::wrench::card_slots("ae2:io_port"), Some((12, 3)));
+        assert_eq!(crate::wrench::card_max("thost:ex_io", "ae2:speed_card"), 5);
+        assert_eq!(crate::wrench::card_max("ae2:io_port", "ae2:speed_card"), 3);
+        assert_eq!(crate::wrench::card_max("thost:ex_asm", "ae2:speed_card"), 5);
+        assert!(crate::effects::client_ticks("thost:ex_asm"));
+        assert!(upgrade_allowed("ae2:drive", "thost:ex_drive", None));
+        assert!(!upgrade_allowed("ae2:drive", "thost:ex_drive", Some(1)));
+        assert!(!upgrade_allowed("ae2:io_port", "thost:ex_drive", None));
+        let conflict = HostSpec::new("thost:ex_drive", HostKind::Drive { slots: 10 });
+        assert!(matches!(record_host(conflict), Err(ApiError::AlreadyRegistered(_))));
+    }
+
+    struct TestMachine(#[allow(dead_code)] u8);
+    impl CraftingMachine for TestMachine {
+        fn accepts(&self, _: &dyn Host, _: Pos) -> bool {
+            true
+        }
+        fn push(&self, _: &mut dyn ServerHost, _: Pos, _: &PushedPattern<'_>, _: Direction) -> bool {
+            true
+        }
+    }
+    static MACHINE_A: TestMachine = TestMachine(1);
+    static MACHINE_B: TestMachine = TestMachine(2);
+
+    #[test]
+    fn crafting_machine_registration_refuses_ae2_ids_and_a_second_machine() {
+        assert!(matches!(register_crafting_machine("ae2:molecular_assembler", &MACHINE_A), Err(ApiError::Invalid(_))));
+        assert!(matches!(register_crafting_machine("", &MACHINE_A), Err(ApiError::Invalid(_))));
+        assert!(crafting_machine("thost:caner").is_none());
+        assert_eq!(register_crafting_machine("thost:caner", &MACHINE_A), Ok(()));
+        assert_eq!(register_crafting_machine("thost:caner", &MACHINE_A), Ok(()));
+        assert!(matches!(register_crafting_machine("thost:caner", &MACHINE_B), Err(ApiError::AlreadyRegistered(_))));
+        assert!(crafting_machine("thost:caner").is_some_and(|m| std::ptr::addr_eq(m, &MACHINE_A as &dyn CraftingMachine)));
+        assert_eq!(CRAFTING_MACHINES.lock().unwrap().iter().filter(|(b, _)| *b == "thost:caner").count(), 1);
+    }
+
+    #[test]
+    fn crank_target_registration_refuses_ae2_ids_and_a_second_max() {
+        assert!(matches!(register_crank_target("ae2:charger", 3200.0), Err(ApiError::Invalid(_))));
+        assert!(matches!(register_crank_target("thost:crank_bad", 0.0), Err(ApiError::Invalid(_))));
+        assert!(matches!(register_crank_target("thost:crank_bad", f64::NAN), Err(ApiError::Invalid(_))));
+        assert_eq!(crank_max("thost:ex_charger"), None);
+        assert_eq!(register_crank_target("thost:ex_charger", 3200.0), Ok(()));
+        assert_eq!(register_crank_target("thost:ex_charger", 3200.0), Ok(()));
+        assert!(matches!(register_crank_target("thost:ex_charger", 1600.0), Err(ApiError::AlreadyRegistered(_))));
+        assert_eq!(crank_max("thost:ex_charger"), Some(3200.0));
+        assert_eq!(crank_max("ae2:charger"), None);
     }
 
     #[test]
@@ -1155,6 +1848,138 @@ mod tests {
         assert_eq!(register_cluster_rule(&RULE), Ok(()));
         assert_eq!(cluster_valid(&[([0, 0, 0], "thost:qc_storage")]), Some(false));
         assert_eq!(cluster_valid(&[([0, 0, 0], "thost:qc_storage"), ([1, 0, 0], "ae2:crafting_unit")]), Some(true));
+        assert_eq!(cluster_capacity(&[([0, 0, 0], "thost:qc_storage")]), None);
+
+        struct SizedRule;
+        impl ClusterRule for SizedRule {
+            fn owns(&self, block: &str) -> bool {
+                block == "thost:sized_core"
+            }
+            fn valid(&self, _: &[(Pos, &str)]) -> bool {
+                true
+            }
+            fn capacity(&self, blocks: &[(Pos, &str)]) -> Option<CpuCapacity> {
+                Some(CpuCapacity::new(1000 * blocks.len() as i64, 3))
+            }
+        }
+        static SIZED: SizedRule = SizedRule;
+        assert_eq!(register_cluster_rule(&SIZED), Ok(()));
+        let sized = [([0, 0, 0], "thost:sized_core"), ([1, 0, 0], "thost:sized_core")];
+        assert_eq!(cluster_capacity(&sized), Some(CpuCapacity::new(2000, 3)));
+        assert!(cluster_family("thost:sized_core").is_some());
+        assert!(cluster_family("thost:qc_storage").is_some());
+        assert_ne!(cluster_family("thost:sized_core"), cluster_family("thost:qc_storage"));
+    }
+
+    #[test]
+    fn a_recorded_cpu_block_opens_the_cpu_screen() {
+        assert!(crate::Mod::container_of("thost:menu_cpu").is_none());
+        assert_eq!(record_cpu_block("thost:menu_cpu", CpuRole::Unit), Ok(true));
+        let container = crate::Mod::container_of("thost:menu_cpu").expect("a CPU block has a container");
+        assert_eq!(container.menu.as_deref(), Some("ae2:crafting_cpu"));
+    }
+
+    struct TestMatrixRule {
+        prefix: &'static str,
+        edge: i32,
+        cards: fn(usize) -> usize,
+        speed: u32,
+    }
+    impl MatrixRule for TestMatrixRule {
+        fn owns(&self, block: &str) -> bool {
+            block.starts_with(self.prefix)
+        }
+        fn valid(&self, blocks: &[(Pos, &str)]) -> bool {
+            !blocks.is_empty()
+        }
+        fn max_edge(&self) -> i32 {
+            self.edge
+        }
+        fn pace(&self, n: usize) -> (usize, u32) {
+            ((self.cards)(n), self.speed)
+        }
+        fn menu(&self) -> &'static str {
+            "tmtx:menu"
+        }
+    }
+
+    #[test]
+    fn matrix_hooks_answer_not_a_matrix_for_ae2_blocks() {
+        for block in ["ae2:crafting_unit", "ae2:pattern_provider", "ae2:molecular_assembler", "unreg:block"] {
+            assert_eq!(matrix_role(block), None, "{block}");
+            assert!(matrix_rule(block).is_none(), "{block}");
+        }
+    }
+
+    #[test]
+    fn matrix_block_registration_is_checked() {
+        let bad = |block, role, idle| matches!(record_matrix_block(block, role, idle), Err(ApiError::Invalid(_)));
+        assert!(bad("", MatrixRole::Casing, 0.5));
+        assert!(bad("ae2:crafting_unit", MatrixRole::Casing, 0.5));
+        assert!(bad("tmtx:p0", MatrixRole::Pattern { slots: 0 }, 1.0));
+        assert!(bad("tmtx:p37", MatrixRole::Pattern { slots: 37 }, 1.0));
+        assert!(bad("tmtx:c0", MatrixRole::Crafter { threads: 0 }, 1.0));
+        assert!(bad("tmtx:c9", MatrixRole::Crafter { threads: 9 }, 1.0));
+        assert!(bad("tmtx:nan", MatrixRole::Casing, f64::NAN));
+        assert!(bad("tmtx:neg", MatrixRole::Casing, -0.5));
+        assert!(bad("tmtx:inf", MatrixRole::Casing, f64::INFINITY));
+        for block in ["tmtx:p0", "tmtx:p37", "tmtx:c0", "tmtx:c9", "tmtx:nan", "tmtx:neg", "tmtx:inf"] {
+            assert_eq!(matrix_role(block), None, "{block} was refused");
+        }
+
+        let specs = [
+            ("tmtx:frame", MatrixRole::Casing, 0.5),
+            ("tmtx:wall", MatrixRole::Casing, 0.5),
+            ("tmtx:glass", MatrixRole::Casing, 0.5),
+            ("tmtx:pattern", MatrixRole::Pattern { slots: 36 }, 1.0),
+            ("tmtx:crafter", MatrixRole::Crafter { threads: 8 }, 1.0),
+            ("tmtx:speed", MatrixRole::Speed, 1.0),
+        ];
+        for (block, role, idle) in specs {
+            assert_eq!(record_matrix_block(block, role, idle), Ok(true), "{block}");
+            assert_eq!(record_matrix_block(block, role, idle), Ok(false), "{block} again");
+            assert_eq!(matrix_role(block), Some((role, idle)));
+        }
+        assert!(matches!(record_matrix_block("tmtx:speed", MatrixRole::Casing, 1.0), Err(ApiError::AlreadyRegistered(_))));
+        assert!(matches!(record_matrix_block("tmtx:speed", MatrixRole::Speed, 2.0), Err(ApiError::AlreadyRegistered(_))));
+        assert_eq!(base_of("tmtx:pattern"), "tmtx:pattern");
+    }
+
+    #[test]
+    fn matrix_block_never_also_a_cpu_or_host_block() {
+        assert_eq!(record_cpu_block("tmtx:was_cpu", CpuRole::Unit), Ok(true));
+        assert!(matches!(record_matrix_block("tmtx:was_cpu", MatrixRole::Casing, 0.5), Err(ApiError::AlreadyRegistered(_))));
+        let host = HostSpec::new("tmtx:was_host", HostKind::PatternProvider { slots: 9 });
+        assert_eq!(record_host(host), Ok(true));
+        assert!(matches!(record_matrix_block("tmtx:was_host", MatrixRole::Casing, 0.5), Err(ApiError::AlreadyRegistered(_))));
+
+        assert_eq!(record_matrix_block("tmtx:was_matrix", MatrixRole::Casing, 0.5), Ok(true));
+        assert!(matches!(record_cpu_block("tmtx:was_matrix", CpuRole::Unit), Err(ApiError::AlreadyRegistered(_))));
+        let host = HostSpec::new("tmtx:was_matrix", HostKind::PatternProvider { slots: 9 });
+        assert!(matches!(record_host(host), Err(ApiError::AlreadyRegistered(_))));
+    }
+
+    #[test]
+    fn matrix_rule_registration_is_checked() {
+        static SMALL: TestMatrixRule = TestMatrixRule { prefix: "tmtxr:", edge: 2, cards: |n| n.min(5), speed: 2 };
+        static BIG: TestMatrixRule = TestMatrixRule { prefix: "tmtxr:", edge: 18, cards: |n| n.min(5), speed: 2 };
+        static SIX_CARDS: TestMatrixRule = TestMatrixRule { prefix: "tmtxr:", edge: 7, cards: |n| n.min(6), speed: 2 };
+        static NO_SPEED: TestMatrixRule = TestMatrixRule { prefix: "tmtxr:", edge: 7, cards: |n| n.min(5), speed: 0 };
+        static FAST: TestMatrixRule = TestMatrixRule { prefix: "tmtxr:", edge: 7, cards: |n| n.min(5), speed: 9 };
+        static LATE_BAD: TestMatrixRule = TestMatrixRule { prefix: "tmtxr:", edge: 7, cards: |n| if n > 4000 { 6 } else { n.min(5) }, speed: 2 };
+        for rule in [&SMALL, &BIG, &SIX_CARDS, &NO_SPEED, &FAST, &LATE_BAD] {
+            assert!(matches!(record_matrix_rule(rule), Err(ApiError::Invalid(_))));
+        }
+
+        static GOOD: TestMatrixRule = TestMatrixRule { prefix: "tmtxr:", edge: 7, cards: |n| n.min(5), speed: 2 };
+        static OTHER: TestMatrixRule = TestMatrixRule { prefix: "tmtxr:", edge: 7, cards: |n| n.min(5), speed: 2 };
+        assert_eq!(record_matrix_rule(&GOOD), Ok(true));
+        assert_eq!(record_matrix_rule(&GOOD), Ok(false));
+        assert_eq!(record_matrix_block("tmtxr:core", MatrixRole::Speed, 1.0), Ok(true));
+        assert!(matrix_rule("tmtxr:core").is_some_and(|r| r.max_edge() == 7 && r.pace(9) == (5, 2)));
+        assert!(matrix_rule("tmtxr:unregistered").is_none());
+        assert!(matches!(record_matrix_rule(&OTHER), Err(ApiError::AlreadyRegistered(_))));
+        assert!(matrix_rule("ae2:crafting_unit").is_none());
     }
 
     #[test]
@@ -1207,8 +2032,26 @@ mod tests {
 
         let def = AeKey::item("thost:dir_pattern", "", 0, 0);
         let ing = AeKey::item("minecraft:iron_ingot", "", 0, 0);
-        assert_eq!(input_face(&def, 0, &ing, Direction::Up), Direction::North);
-        assert_eq!(input_face(&def, 1, &ing, Direction::Up), Direction::Up);
+        let advanced = HostSpec::new("thost:dir_provider", HostKind::PatternProvider { slots: 9 }).with_advanced_logic();
+        assert_eq!(record_host(advanced), Ok(true));
+        assert_eq!(input_face("thost:dir_provider", &def, 0, &ing, Direction::Up), Direction::North);
+        assert_eq!(input_face("thost:dir_provider", &def, 1, &ing, Direction::Up), Direction::Up);
+        assert_eq!(input_face("ae2:pattern_provider", &def, 0, &ing, Direction::Up), Direction::Up);
+    }
+
+    #[test]
+    fn advanced_logic_is_for_pattern_providers_only() {
+        for kind in [HostKind::Interface { slots: 9 }, HostKind::InterfacePart { slots: 9 }, HostKind::ImportBus, HostKind::ExportBus, HostKind::TerminalPart] {
+            let spec = HostSpec::new("thost:not_advanced", kind).with_advanced_logic();
+            assert!(matches!(validate_host_spec(&spec), Err(ApiError::Invalid(_))), "{kind:?}");
+        }
+        for kind in [HostKind::PatternProvider { slots: 9 }, HostKind::PatternProviderPart { slots: 9 }] {
+            assert!(validate_host_spec(&HostSpec::new("thost:adv", kind).with_advanced_logic()).is_ok());
+        }
+        let plain = HostSpec::new("thost:plain_provider", HostKind::PatternProvider { slots: 9 });
+        assert_eq!(record_host(plain), Ok(true));
+        assert!(!is_advanced("thost:plain_provider"));
+        assert!(matches!(record_host(plain.with_advanced_logic()), Err(ApiError::AlreadyRegistered(_))));
     }
 
     struct TestLogic(&'static [&'static str]);
@@ -1216,6 +2059,110 @@ mod tests {
         fn settings(&self) -> &'static [&'static str] {
             self.0
         }
+    }
+
+    struct TestModes(u8);
+    impl TerminalModes for TestModes {
+        fn modes(&self) -> u8 {
+            self.0
+        }
+        fn inputs(&self, _: u8) -> &'static [usize] {
+            &[1]
+        }
+        fn result(&self, _: &dyn Host, _: LevelRef, _: u8, _: &[Option<ItemStack>], _: Option<&str>, _: Option<&str>) -> Option<ItemStack> {
+            None
+        }
+        fn take(&self, _: &mut dyn ServerHost, _: Pos, _: u128, _: u8, _: &mut [Option<ItemStack>], _: Option<&str>, _: Option<&str>) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn eae3d_empty_registry_keeps_ae2_answers() {
+        assert!(terminal_modes("ae2:crafting_terminal").is_none());
+        assert_eq!(item_host("ae2:wireless_terminal"), None);
+        assert_eq!(item_host("ae2:wireless_crafting_terminal"), None);
+        assert_eq!(stack_multiplier("ae2:interface"), 1);
+        assert_eq!(stack_multiplier("ae2:cable_interface"), 1);
+        assert_eq!(stack_multiplier("unreg:block"), 1);
+        assert_eq!(base_menu("ae2:crafting_terminal"), "ae2:crafting_terminal");
+        assert!(!setting_declared("ae2:crafting_terminal", "craftingMode"));
+    }
+
+    #[test]
+    fn crafting_terminal_variant_stands_in_for_ae2s() {
+        let kind = HostKind::CraftingTerminal;
+        assert!(kind.is_part() && kind.has_block());
+        assert_eq!(kind.slots(), None);
+        assert!(validate_host_spec(&HostSpec::new("thost:ct_plain", kind)).is_ok());
+        assert_eq!(record_host(HostSpec::new("thost:ct", kind).with_menu("thost:ct_menu")), Ok(true));
+        assert_eq!(base_of("thost:ct"), "ae2:crafting_terminal");
+        assert_eq!(menu_of("thost:ct"), Some("thost:ct_menu"));
+        assert_eq!(menu_base_of("thost:ct_menu"), Some(("ae2:crafting_terminal", 0)));
+        assert_eq!(base_menu("thost:ct_menu"), "ae2:crafting_terminal");
+        assert!(crate::storage::is_terminal("thost:ct"));
+        assert_eq!(crate::storage::view_cell_range("thost:ct"), crate::storage::view_cell_range("ae2:crafting_terminal"));
+        assert_eq!(crate::bus::own_slots("thost:ct"), 16);
+        assert!(crate::devices::has_screen("thost:ct"));
+    }
+
+    #[test]
+    fn register_terminal_modes_refuses_what_it_cannot_serve() {
+        static MODES: TestModes = TestModes(2);
+        static OTHER: TestModes = TestModes(1);
+        assert!(matches!(register_terminal_modes("thost:modes_unregistered", &MODES), Err(ApiError::Invalid(_))));
+        assert!(matches!(register_terminal_modes("ae2:crafting_terminal", &MODES), Err(ApiError::Invalid(_))));
+        assert!(record_host(HostSpec::new("thost:modes_bus", HostKind::StorageBus)).is_ok());
+        assert!(matches!(register_terminal_modes("thost:modes_bus", &MODES), Err(ApiError::Invalid(_))));
+
+        assert!(record_host(HostSpec::new("thost:modes_ct", HostKind::CraftingTerminal)).is_ok());
+        assert_eq!(register_terminal_modes("thost:modes_ct", &MODES), Ok(()));
+        assert_eq!(register_terminal_modes("thost:modes_ct", &MODES), Ok(()));
+        assert!(matches!(register_terminal_modes("thost:modes_ct", &OTHER), Err(ApiError::AlreadyRegistered(_))));
+        assert!(terminal_modes("thost:modes_ct").is_some_and(|m| std::ptr::addr_eq(m, &MODES)));
+        for key in TERMINAL_SETTINGS {
+            assert!(setting_declared("thost:modes_ct", key), "{key}");
+        }
+        assert!(!setting_declared("thost:modes_ct", "oreExp"));
+    }
+
+    #[test]
+    fn register_item_host_checks_base_and_terminal() {
+        const WT: &str = "ae2:wireless_terminal";
+        const WCT: &str = "ae2:wireless_crafting_terminal";
+        let spec = |id, base, terminal| ItemHostSpec { id, base, menu: "thost:item_menu", own_slots: 0, terminal };
+        assert!(record_host(HostSpec::new("thost:item_ct", HostKind::CraftingTerminal)).is_ok());
+        assert!(record_host(HostSpec::new("thost:item_pat", HostKind::PatternAccessTerminal).with_menu("thost:item_pat_menu")).is_ok());
+        assert!(record_host(HostSpec::new("thost:item_display", HostKind::TerminalPart)).is_ok());
+
+        for base in ["ae2:portable_item_cell_1k", "ae2:network_tool", "thost:item_ct"] {
+            assert!(matches!(record_item_host(spec("thost:bad_base", base, "ae2:terminal")), Err(ApiError::Invalid(_))), "{base}");
+        }
+        for (base, terminal) in [(WCT, "ae2:terminal"), (WCT, "thost:item_pat"), (WT, "thost:item_ct"), (WT, "thost:item_display"), (WT, "ae2:pattern_access_terminal")] {
+            assert!(matches!(record_item_host(spec("thost:bad_pair", base, terminal)), Err(ApiError::Invalid(_))), "{base} {terminal}");
+        }
+        assert!(matches!(record_item_host(spec("ae2:wireless_terminal", WT, "ae2:terminal")), Err(ApiError::Invalid(_))));
+        assert_eq!(item_host("thost:bad_pair"), None);
+
+        let ex = spec("thost:wireless_ct", WCT, "thost:item_ct");
+        assert_eq!(record_item_host(ex), Ok(true));
+        assert_eq!(record_item_host(ex), Ok(false));
+        assert!(matches!(record_item_host(ItemHostSpec { own_slots: 9, ..ex }), Err(ApiError::AlreadyRegistered(_))));
+        assert_eq!(item_host("thost:wireless_ct"), Some(ex));
+        assert_eq!(record_item_host(spec("thost:wireless_pat", WT, "thost:item_pat")), Ok(true));
+        assert_eq!(record_item_host(spec("thost:wireless_plain", WT, "ae2:terminal")), Ok(true));
+    }
+
+    #[test]
+    fn stack_multiplier_is_for_interface_blocks() {
+        let spec = |id, kind| HostSpec::new(id, kind).with_menu("thost:over_menu");
+        for kind in [HostKind::InterfacePart { slots: 9 }, HostKind::PatternProvider { slots: 36 }, HostKind::StorageBus, HostKind::CraftingTerminal] {
+            assert!(matches!(validate_host_spec(&spec("thost:over_bad", kind).with_stack_multiplier(16)), Err(ApiError::Invalid(_))), "{kind:?}");
+        }
+        let iface = spec("thost:over_iface", HostKind::Interface { slots: 36 });
+        assert!(matches!(validate_host_spec(&iface.with_stack_multiplier(0)), Err(ApiError::Invalid(_))));
+        assert_eq!(record_host(iface.with_stack_multiplier(16)), Ok(true));
+        assert_eq!(stack_multiplier("thost:over_iface"), 16);
     }
 
     #[test]

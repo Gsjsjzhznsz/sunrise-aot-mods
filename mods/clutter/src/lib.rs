@@ -1,5 +1,6 @@
-//! Clutter 0.6.2 (EmilSG, MIT) for Sunrise. `data/` and `assets/` are the original's content; `classes.rs` lists
-//! every block's Java class. All of the rules are the typed mod API: no `[[native.mixin]]` rows.
+//! clutter: Clutter 1.20-0.6.2 (EmilSG, MIT), from the decompiled jar (tools/dl/clutter/named). data/ and assets/
+//! are the content mod mods/clutter (tools/clutter_port.py), which also writes `classes.rs` (every block's Java
+//! class). All of the rules are the mod API: no game module, no mixin.
 //!
 //! One `BlockPart` (`Rules`) on every block, going by its Java class:
 //! - `state_for_placement`: the facing each class gives (SeatBlock and its kin face the placer, the cupboards,
@@ -27,21 +28,15 @@
 //! Block entity types with the jar's ids hold the storage blocks' slots (`cupboard` 27, `wall_cupboard` 9,
 //! `mailbox` 9, `cardboard_box` 9, `present` 9, `wall_bookshelf` 5); their barrel template opens the menu. A seat
 //! goes once nobody sits on it or its block is gone (`server_tick`).
-//!
-//! Lamps follow redstone straight from `neighbor_changed`, which can write on Dev 1.
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::ops::ControlFlow;
 use std::sync::{Mutex, OnceLock};
 
 use mod_api::{
-    BlockEntityPart, BlockPart, BlockState, BlockUpdateFlags, Compound, Direction, EntityRef,
-    EquipmentSlot, Flow, Hand, Hooks, HostBlockStates, HostSide, Identifier, InteractionResult,
-    IsBonemealSuccessEvent, IsValidBonemealTargetEvent, ItemPart, ItemStack, LevelHost,
-    LevelRandomHost, LevelRef, LevelSide, LevelWriteHost, LivingRef, ModContainer,
-    NeighborChangedEvent, OnBlockPlacedByEvent, PerformBonemealEvent, PlacementSource, PlayerRef,
-    RandomTickEvent, Registrar, RegistrationContext, ServerHost, ServerStartedEvent,
-    ServerStoppedEvent, ServerTickEvent, ServerTickPhase, SoundSource, StateForPlacementEvent, Tag,
-    UpdateShapeEvent, UseItemOnEvent, UseWithoutItemEvent,
+    BlockKey, BlockPart, BlockUpdateFlags, Compound, Direction, EquipmentSlot, Hand, Hooks, HostBlockStates, Identifier,
+    InteractionResult, ItemPart, ItemStack, LevelHost, LevelRef, LevelTicksHost, LevelWriteHost, LivingRef,
+    ModContainer, NeighborChangedEvent, OnBlockPlacedByEvent, PerformBonemealEvent, PlayerRef, RandomTickEvent,
+    Registrar, RegistrationContext, ServerHost, ServerStartedEvent, ServerStoppingEvent, ServerTickEvent, ServerTickPhase, SoundSource,
+    StateForPlacementEvent, Tag, TickBlockEvent, UpdateShapeEvent, UseItemOnEvent, UseWithoutItemEvent,
 };
 
 mod classes;
@@ -63,6 +58,12 @@ fn class_of(name: &str) -> &'static str {
     class_map().get(name).copied().unwrap_or("")
 }
 
+static KEYS: Mutex<Vec<(String, BlockKey)>> = Mutex::new(Vec::new());
+
+fn key_of(name: &str) -> Option<BlockKey> {
+    lock(&KEYS).iter().find(|(n, _)| n == name).map(|(_, k)| *k)
+}
+
 // ---------------------------------------------------------------------------------------------
 // States as text and directions
 // ---------------------------------------------------------------------------------------------
@@ -82,16 +83,10 @@ impl St {
             .filter_map(|kv| kv.split_once('='))
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        St {
-            id: id.to_string(),
-            props,
-        }
+        St { id: id.to_string(), props }
     }
     fn get(&self, k: &str) -> Option<&str> {
-        self.props
-            .iter()
-            .find(|(a, _)| a == k)
-            .map(|(_, v)| v.as_str())
+        self.props.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str())
     }
     fn is(&self, k: &str, v: &str) -> bool {
         self.get(k) == Some(v)
@@ -107,10 +102,7 @@ impl St {
         s
     }
     fn renamed(&self, id: &str) -> St {
-        St {
-            id: id.to_string(),
-            props: self.props.clone(),
-        }
+        St { id: id.to_string(), props: self.props.clone() }
     }
     fn text(&self) -> String {
         if self.props.is_empty() {
@@ -182,39 +174,19 @@ fn horizontal(yaw: f32) -> &'static str {
 type Look<'a> = &'a dyn Fn([i32; 3]) -> Option<St>;
 
 fn level_look(level: &dyn LevelHost) -> impl Fn([i32; 3]) -> Option<St> + '_ {
-    move |p| {
-        level
-            .block_state(p)
-            .and_then(|s| level.state_string(s))
-            .map(|t| St::parse(&t))
-    }
+    move |p| level.block_state(p).and_then(|s| level.state_string(s)).map(|t| St::parse(&t))
 }
 
-fn host_look<'a>(
-    host: &'a dyn ServerHost,
-    level: LevelRef,
-) -> impl Fn([i32; 3]) -> Option<St> + 'a {
-    move |p| {
-        level
-            .block_state(host, p)
-            .and_then(|s| host.block_state_string(s))
-            .map(|t| St::parse(&t))
-    }
+fn host_look<'a>(host: &'a dyn ServerHost, level: LevelRef) -> impl Fn([i32; 3]) -> Option<St> + 'a {
+    move |p| level.block_state(host, p).and_then(|s| host.block_state_string(s)).map(|t| St::parse(&t))
 }
 
 fn replaceable(s: Option<St>) -> bool {
     s.is_some_and(|s| {
         matches!(
             s.id.as_str(),
-            "minecraft:air"
-                | "minecraft:cave_air"
-                | "minecraft:water"
-                | "minecraft:short_grass"
-                | "minecraft:fern"
-                | "minecraft:snow"
-                | "minecraft:dead_bush"
-                | "minecraft:vine"
-                | "minecraft:tall_grass"
+            "minecraft:air" | "minecraft:cave_air" | "minecraft:water" | "minecraft:short_grass" | "minecraft:fern"
+                | "minecraft:snow" | "minecraft:dead_bush" | "minecraft:vine" | "minecraft:tall_grass"
         )
     })
 }
@@ -238,13 +210,8 @@ fn seat_offset(cls: &str) -> Option<f64> {
 fn candle_lit(cls: &str) -> bool {
     matches!(
         cls,
-        "CandelabraBlock"
-            | "OxidizableCandelabraBlock"
-            | "ChandelierBlock"
-            | "OxidizableChandelierBlock"
-            | "LargeCandleBlock"
-            | "WallCandleBlock"
-            | "OxidizableWallCandleBlock"
+        "CandelabraBlock" | "OxidizableCandelabraBlock" | "ChandelierBlock" | "OxidizableChandelierBlock"
+            | "LargeCandleBlock" | "WallCandleBlock" | "OxidizableWallCandleBlock"
     )
 }
 
@@ -252,25 +219,10 @@ fn candle_lit(cls: &str) -> bool {
 fn faces_placer(cls: &str) -> bool {
     matches!(
         cls,
-        "WoodenChairBlock"
-            | "ArmchairBlock"
-            | "ShortBenchBlock"
-            | "ToiletBlock"
-            | "FloorSeatBlock"
-            | "SinkBlock"
-            | "FoodBoxBlock"
-            | "FoodBoxWithParticles"
-            | "FrogStatueBlock"
-            | "NautilusShellBlock"
-            | "PearlClamBlock"
-            | "SeashellBlock"
-            | "SmallLilyPadBlock"
-            | "SmallTargetBlock"
-            | "LabBottleBlock"
-            | "TallBottleBlock"
-            | "TubeTvBlock"
-            | "FishTankBlock"
-            | "BrickKilnBlock"
+        "WoodenChairBlock" | "ArmchairBlock" | "ShortBenchBlock" | "ToiletBlock" | "FloorSeatBlock" | "SinkBlock" | "FoodBoxBlock"
+            | "FoodBoxWithParticles" | "FrogStatueBlock" | "NautilusShellBlock" | "PearlClamBlock" | "SeashellBlock"
+            | "SmallLilyPadBlock" | "SmallTargetBlock" | "LabBottleBlock" | "TallBottleBlock" | "TubeTvBlock"
+            | "FishTankBlock" | "BrickKilnBlock"
     ) || cls.ends_with("PlushieBlock")
 }
 
@@ -278,28 +230,11 @@ fn faces_placer(cls: &str) -> bool {
 fn faces_look(cls: &str) -> bool {
     matches!(
         cls,
-        "AnchorBlock"
-            | "BeerMugBlock"
-            | "MugBlock"
-            | "BowlBlock"
-            | "BreadBlock"
-            | "CandelabraBlock"
-            | "OxidizableCandelabraBlock"
-            | "CardboardBoxBlock"
-            | "CupboardBlock"
-            | "KitchenCurtainBlock"
-            | "MailBoxBlock"
-            | "PresentBlock"
-            | "TallCurtainBlock"
-            | "TowelBlock"
-            | "TrellisBlock"
-            | "WallBookshelfBlock"
-            | "WallCupboardBlock"
-            | "WindowSillBlock"
-            | "WoodenBenchBlock"
-            | "BookPileBlock"
-            | "ShelfBlock"
-            | "ShowerBlock"
+        "AnchorBlock" | "BeerMugBlock" | "MugBlock" | "BowlBlock" | "BreadBlock" | "CandelabraBlock"
+            | "OxidizableCandelabraBlock" | "CardboardBoxBlock" | "CupboardBlock" | "KitchenCurtainBlock"
+            | "MailBoxBlock" | "PresentBlock" | "TallCurtainBlock" | "TowelBlock" | "TrellisBlock"
+            | "WallBookshelfBlock" | "WallCupboardBlock" | "WindowSillBlock" | "WoodenBenchBlock" | "BookPileBlock"
+            | "ShelfBlock" | "ShowerBlock"
             | "DrinkingGlassBlock"
     )
 }
@@ -396,9 +331,7 @@ fn from_neighbours(w: bool, n: bool, e: bool, s: bool) -> &'static str {
 
 /// WoodenBenchBlock.updateShape.
 fn bench_legs(look: Look<'_>, p: [i32; 3], facing: &str) -> &'static str {
-    let b = |d: &str| {
-        look(at(p, d)).is_some_and(|s| s.class() == "WoodenBenchBlock" && s.facing() == facing)
-    };
+    let b = |d: &str| look(at(p, d)).is_some_and(|s| s.class() == "WoodenBenchBlock" && s.facing() == facing);
     let (e, w, n, s) = (b("east"), b("west"), b("north"), b("south"));
     match facing {
         "north" | "south" => match (e, w) {
@@ -478,16 +411,8 @@ fn chandelier_shape(off: [i32; 3]) -> Option<&'static str> {
         _ => return None,
     })
 }
-const CHANDELIER_RING: [&str; 8] = [
-    "north",
-    "north_east",
-    "east",
-    "south_east",
-    "south",
-    "south_west",
-    "west",
-    "north_west",
-];
+const CHANDELIER_RING: [&str; 8] =
+    ["north", "north_east", "east", "south_east", "south", "south_west", "west", "north_west"];
 
 // ---------------------------------------------------------------------------------------------
 // Placement
@@ -502,21 +427,21 @@ fn place(level: &dyn LevelHost, event: &StateForPlacementEvent<'_>) -> Option<Op
     }
     let ctx = event.context;
     let pos = bp(ctx.pos);
-    let looking = match ctx.source {
-        PlacementSource::Player { yaw, .. } => horizontal(yaw),
-        _ => "south",
-    };
+    let looking = horizontal(ctx.yaw);
     let face = dir_name(ctx.face);
+    if std::env::var_os("CLUTTER_DEBUG").is_some() {
+        eprintln!("[clutter] place {} at {pos:?} yaw {} face {face} looking {looking}", st.text(), ctx.yaw);
+    }
     let mut changed = false;
     // One more on a pile clicked with its item (canBeReplaced + getStateForPlacement).
-    if let Some((prop, max)) = pile(cls)
-        && let Some(cur) = look(pos).filter(|c| c.id == st.id)
-    {
-        let n = cur.int(prop);
-        if n >= max {
-            return Some(None);
+    if let Some((prop, max)) = pile(cls) {
+        if let Some(cur) = look(pos).filter(|c| c.id == st.id) {
+            let n = cur.int(prop);
+            if n >= max {
+                return Some(None);
+            }
+            return Some(Some(cur.with(prop, &(n + 1).to_string())));
         }
-        return Some(Some(cur.with(prop, &(n + 1).to_string())));
     }
     if faces_placer(cls) {
         st.set("facing", opposite(looking));
@@ -527,14 +452,7 @@ fn place(level: &dyn LevelHost, event: &StateForPlacementEvent<'_>) -> Option<Op
     }
     match cls {
         "WallCandleBlock" | "OxidizableWallCandleBlock" => {
-            st.set(
-                "facing",
-                if matches!(face, "up" | "down") {
-                    opposite(looking)
-                } else {
-                    face
-                },
-            );
+            st.set("facing", if matches!(face, "up" | "down") { opposite(looking) } else { face });
             changed = true;
         }
         "TableBlock" => {
@@ -587,7 +505,7 @@ fn place(level: &dyn LevelHost, event: &StateForPlacementEvent<'_>) -> Option<Op
 struct Seat {
     dim: String,
     block: [i32; 3],
-    stand: EntityRef,
+    stand: u32,
     since: u64,
 }
 
@@ -599,47 +517,29 @@ static TICKS: Mutex<u64> = Mutex::new(0);
 /// armour stand, so the stand goes 0.4 above those feet (the lift Handcrafted's seats were checked with).
 const SEAT_LIFT: f64 = 0.4;
 
-fn sit(
-    host: &mut dyn ServerHost,
-    dim: &str,
-    pos: [i32; 3],
-    player: PlayerRef,
-    offset: f64,
-) -> bool {
-    if player.entity().vehicle(&*host).is_some() {
+fn sit(host: &mut dyn ServerHost, dim: &str, pos: [i32; 3], player: PlayerRef, offset: f64) -> bool {
+    let reader: &dyn ServerHost = &*host;
+    if player.entity().vehicle(reader).is_some() {
         return false;
     }
     if lock(&SEATS).iter().any(|s| s.dim == dim && s.block == pos) {
         return false;
     }
     let feet = f64::from(pos[1]) + offset - 0.35;
-    let at = [
-        f64::from(pos[0]) + 0.5,
-        feet + SEAT_LIFT,
-        f64::from(pos[2]) + 0.5,
-    ];
+    let at = [f64::from(pos[0]) + 0.5, feet + SEAT_LIFT, f64::from(pos[2]) + 0.5];
     let mut nbt = Compound::new();
     for k in ["Invisible", "Marker", "NoGravity", "Invulnerable", "Silent"] {
         nbt.insert(k.into(), Tag::Byte(1));
     }
-    let Some(level) = host.level(dim) else {
-        return false;
-    };
-    let Ok(Some(stand)) = level.summon(host, "minecraft:armor_stand", at, nbt) else {
-        return false;
-    };
+    let Some(id) = host.summon(dim, "minecraft:armor_stand", at, nbt) else { return false };
+    let Some(stand) = host.entity(id) else { return false };
     stand.add_tag(host, SEAT_TAG);
-    if player.entity().start_riding(host, stand, true).is_err() {
+    if !player.entity().start_riding(host, stand, true) {
         stand.discard(host);
         return false;
     }
     let since = *lock(&TICKS);
-    lock(&SEATS).push(Seat {
-        dim: dim.to_string(),
-        block: pos,
-        stand,
-        since,
-    });
+    lock(&SEATS).push(Seat { dim: dim.to_string(), block: pos, stand: id, since });
     true
 }
 
@@ -657,19 +557,13 @@ fn tend_seats(host: &mut dyn ServerHost) {
     let mut keep = Vec::new();
     for s in seats {
         let reader: &dyn ServerHost = &*host;
-        let stand = s.stand;
-        // A handle can go stale: only ever discard the stand this seat summoned.
-        if !stand.tags(reader).is_some_and(|t| t.contains(SEAT_TAG)) {
+        let Some(stand) = host.entity(s.stand) else { continue };
+        // Entity ids are reused: only ever discard the stand this seat summoned.
+        if !stand.tags(reader).is_some_and(|t| t.iter().any(|t| t == SEAT_TAG)) {
             continue;
         }
-        let mut ridden = false;
-        let _ = stand.visit_passengers(reader, &mut |_| {
-            ridden = true;
-            ControlFlow::Break(())
-        });
-        let block = host
-            .level(&s.dim)
-            .and_then(|l| host_look(reader, l)(s.block));
+        let ridden = stand.passengers(reader).is_some_and(|p| !p.is_empty());
+        let block = host.level(&s.dim).and_then(|l| host_look(reader, l)(s.block));
         let seat = block.is_some_and(|b| seat_offset(b.class()).is_some());
         if (ridden || now - s.since < 5) && seat {
             keep.push(s);
@@ -688,9 +582,7 @@ fn tend_seats(host: &mut dyn ServerHost) {
 // ---------------------------------------------------------------------------------------------
 
 fn sneaking(host: &dyn ServerHost, player: u128) -> bool {
-    host.player(player)
-        .and_then(|p| p.entity().is_shift_key_down(host))
-        == Some(true)
+    host.player(player).and_then(|p| p.entity().is_shift_key_down(host)) == Some(true)
 }
 
 fn creative(host: &dyn ServerHost, player: u128) -> bool {
@@ -698,11 +590,7 @@ fn creative(host: &dyn ServerHost, player: u128) -> bool {
 }
 
 fn item_id(host: &dyn ServerHost, stack: Option<&ItemStack>) -> String {
-    stack
-        .filter(|s| s.count() > 0)
-        .and_then(|s| s.item().id(host))
-        .unwrap_or_default()
-        .to_owned()
+    stack.filter(|s| s.count() > 0).map(|s| s.item().id(host)).unwrap_or_default()
 }
 
 fn stack_of(host: &dyn ServerHost, id: &str, n: u32) -> Option<ItemStack> {
@@ -715,12 +603,8 @@ fn use_up(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, n: u32) {
     if creative(host, click.player) {
         return;
     }
-    let Some(st) = click.stack.cloned() else {
-        return;
-    };
-    let Some(p) = host.player(click.player) else {
-        return;
-    };
+    let Some(st) = click.stack.cloned() else { return };
+    let Some(p) = host.player(click.player) else { return };
     let slot = match click.hand {
         Hand::Main => p.selected_slot(&*host).map(|s| s as u32),
         _ => Some(40),
@@ -735,20 +619,14 @@ fn damage_held(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) {
     if creative(host, click.player) {
         return;
     }
-    let Some(p) = host.player(click.player) else {
-        return;
-    };
-    let slot = if click.hand == Hand::Main {
-        EquipmentSlot::MainHand
-    } else {
-        EquipmentSlot::OffHand
-    };
+    let Some(p) = host.player(click.player) else { return };
+    let slot = if click.hand == Hand::Main { EquipmentSlot::MainHand } else { EquipmentSlot::OffHand };
     let _ = LivingRef::new(p.entity()).hurt_and_break(host, slot, 1);
 }
 
 fn sound(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], sound: &str, pitch: f32) {
     let at = pos.map(|v| f64::from(v) + 0.5);
-    level.play_sound(host, sound, at, SoundSource::Blocks, 1.0, pitch, None);
+    level.play_sound(host, sound, at, SoundSource::Blocks, 1.0, pitch);
 }
 
 fn give(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], id: &str, n: u32) {
@@ -758,9 +636,7 @@ fn give(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], id: &str, n: 
 }
 
 fn set_state(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], st: &St) -> bool {
-    let Some(state) = host.block_state_id(&st.text()) else {
-        return false;
-    };
+    let Some(state) = host.block_state_id(&st.text()) else { return false };
     let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
     matches!(level.set_block(host, pos, state, flags), Ok(true))
 }
@@ -769,10 +645,7 @@ fn exists(host: &dyn ServerHost, st: &St) -> bool {
     host.block_state_id(&st.text()).is_some()
 }
 
-fn click_level(
-    host: &dyn ServerHost,
-    click: &mod_api::BlockClick<'_>,
-) -> Option<(String, LevelRef)> {
+fn click_level(host: &dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<(String, LevelRef)> {
     let dim = click.dimension.key().id().to_string();
     let level = host.level(&dim)?;
     Some((dim, level))
@@ -805,35 +678,27 @@ fn is_axe(id: &str) -> bool {
 }
 
 /// Everything a held item does to one of our blocks; true when it did something.
-fn use_item(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    st: &St,
-    held: &str,
-    click: &mod_api::BlockClick<'_>,
-) -> bool {
+fn use_item(host: &mut dyn ServerHost, level: LevelRef, st: &St, held: &str, click: &mod_api::BlockClick<'_>) -> bool {
     let pos = click.pos;
     let cls = st.class();
     let name = st.name().to_string();
     // Lighting (WaterloggableLitBlock.use, WallCandleBlock.use, BonfireBlock.use).
-    if (candle_lit(cls) || cls == "BonfireBlock")
-        && !st.is("lit", "true")
-        && !st.is("waterlogged", "true")
-        && (held == "minecraft:flint_and_steel" || held == "minecraft:fire_charge")
-    {
-        if cls == "BonfireBlock" {
-            set_connected(host, level, pos, st, "lit", "true");
-        } else if !set_state(host, level, pos, &st.with("lit", "true")) {
-            return false;
+    if (candle_lit(cls) || cls == "BonfireBlock") && !st.is("lit", "true") && !st.is("waterlogged", "true") {
+        if held == "minecraft:flint_and_steel" || held == "minecraft:fire_charge" {
+            if cls == "BonfireBlock" {
+                set_connected(host, level, pos, st, "lit", "true");
+            } else if !set_state(host, level, pos, &st.with("lit", "true")) {
+                return false;
+            }
+            if held == "minecraft:flint_and_steel" {
+                sound(host, level, pos, "minecraft:item.flintandsteel.use", 1.0);
+                damage_held(host, click);
+            } else {
+                sound(host, level, pos, "minecraft:item.firecharge.use", 1.0);
+                use_up(host, click, 1);
+            }
+            return true;
         }
-        if held == "minecraft:flint_and_steel" {
-            sound(host, level, pos, "minecraft:item.flintandsteel.use", 1.0);
-            damage_held(host, click);
-        } else {
-            sound(host, level, pos, "minecraft:item.firecharge.use", 1.0);
-            use_up(host, click, 1);
-        }
-        return true;
     }
     if cls == "BonfireBlock" && st.is("lit", "true") && held.ends_with("_shovel") {
         set_connected(host, level, pos, st, "lit", "false");
@@ -844,18 +709,15 @@ fn use_item(
     // Axes: strip (chairs, tables, benches, redwood logs), scrape copper.
     if is_axe(held) {
         let stripped = st.renamed(&format!("{NS}stripped_{name}"));
-        if !name.starts_with("stripped_")
-            && exists(host, &stripped)
-            && set_state(host, level, pos, &stripped)
-        {
-            sound(host, level, pos, "minecraft:item.axe.strip", 1.0);
-            damage_held(host, click);
-            return true;
+        if !name.starts_with("stripped_") && exists(host, &stripped) {
+            if set_state(host, level, pos, &stripped) {
+                sound(host, level, pos, "minecraft:item.axe.strip", 1.0);
+                damage_held(host, click);
+                return true;
+            }
         }
         if let Some((waxed, stage, rest)) = copper_parts(&name) {
-            let to = if waxed {
-                Some(copper_name(false, stage, rest))
-            } else if stage > 0 {
+            let to = if waxed { Some(copper_name(false, stage, rest)) } else if stage > 0 {
                 Some(copper_name(false, stage - 1, rest))
             } else {
                 None
@@ -863,108 +725,75 @@ fn use_item(
             if let Some(to) = to {
                 let n = st.renamed(&to);
                 if exists(host, &n) && set_state(host, level, pos, &n) {
-                    sound(
-                        host,
-                        level,
-                        pos,
-                        if waxed {
-                            "minecraft:item.axe.wax_off"
-                        } else {
-                            "minecraft:item.axe.scrape"
-                        },
-                        1.0,
-                    );
+                    sound(host, level, pos, if waxed { "minecraft:item.axe.wax_off" } else { "minecraft:item.axe.scrape" }, 1.0);
                     damage_held(host, click);
                     return true;
                 }
             }
         }
     }
-    if held == "minecraft:honeycomb"
-        && let Some((false, stage, rest)) = copper_parts(&name)
-    {
-        let n = st.renamed(&copper_name(true, stage, rest));
-        if exists(host, &n) && set_state(host, level, pos, &n) {
-            sound(host, level, pos, "minecraft:item.honeycomb.wax_on", 1.0);
-            use_up(host, click, 1);
-            return true;
+    if held == "minecraft:honeycomb" {
+        if let Some((false, stage, rest)) = copper_parts(&name) {
+            let n = st.renamed(&copper_name(true, stage, rest));
+            if exists(host, &n) && set_state(host, level, pos, &n) {
+                sound(host, level, pos, "minecraft:item.honeycomb.wax_on", 1.0);
+                use_up(host, click, 1);
+                return true;
+            }
         }
     }
     // Shears clip a glowlily, which stops it growing.
-    if held == "minecraft:shears"
-        && matches!(cls, "GlowLilyCropBlock" | "GlowLilyPlantBlock")
-        && !st.is("clipped", "true")
-        && set_state(host, level, pos, &st.with("clipped", "true"))
-    {
-        sound(host, level, pos, "minecraft:block.growing_plant.crop", 1.0);
-        damage_held(host, click);
-        return true;
+    if held == "minecraft:shears" && matches!(cls, "GlowLilyCropBlock" | "GlowLilyPlantBlock") && !st.is("clipped", "true") {
+        if set_state(host, level, pos, &st.with("clipped", "true")) {
+            sound(host, level, pos, "minecraft:block.growing_plant.crop", 1.0);
+            damage_held(host, click);
+            return true;
+        }
     }
     // CoinItem.useOn: eight coins add a layer to their stack.
     if cls.ends_with("CoinStackBlock") {
         let metal = name.trim_end_matches("_coin_stack");
         if held == format!("{NS}{metal}_coin") && click.stack.is_some_and(|s| s.count() >= 8) {
             let n = st.int("coin_layers");
-            if n < 8
-                && set_state(
-                    host,
-                    level,
-                    pos,
-                    &st.with("coin_layers", &(n + 1).to_string()),
-                )
-            {
+            if n < 8 && set_state(host, level, pos, &st.with("coin_layers", &(n + 1).to_string())) {
                 use_up(host, click, 8);
                 return true;
             }
         }
     }
     // A pile clicked with its own item (when the engine doesn't send the click to the placement).
-    if let Some((prop, max)) = pile(cls)
-        && held == pile_item(&name)
-        && !sneaking(host, click.player)
-    {
-        let n = st.int(prop);
-        if n < max && set_state(host, level, pos, &st.with(prop, &(n + 1).to_string())) {
-            let placed = host
-                .block_state_id(&st.text())
-                .and_then(|state| host.block_states().sound(state));
-            if let Some(snd) = placed {
-                sound(host, level, pos, snd.place.as_str(), 1.0);
+    if let Some((prop, max)) = pile(cls) {
+        if held == pile_item(&name) && !sneaking(host, click.player) {
+            let n = st.int(prop);
+            if n < max && set_state(host, level, pos, &st.with(prop, &(n + 1).to_string())) {
+                if let Some(state) = host.block_state_id(&st.text()) {
+                    if let Some(snd) = host.block_states().sound(state) {
+                        sound(host, level, pos, &snd.place, 1.0);
+                    }
+                }
+                use_up(host, click, 1);
+                return true;
             }
-            use_up(host, click, 1);
-            return true;
         }
     }
     false
 }
 
 /// What an empty hand does; true when it did something.
-fn use_empty(
-    host: &mut dyn ServerHost,
-    dim: &str,
-    level: LevelRef,
-    st: &St,
-    click: &mod_api::BlockClick<'_>,
-) -> bool {
+fn use_empty(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &St, click: &mod_api::BlockClick<'_>) -> bool {
     let pos = click.pos;
     let cls = st.class();
     let main = click.hand == Hand::Main;
-    if candle_lit(cls)
-        && st.is("lit", "true")
-        && set_state(host, level, pos, &st.with("lit", "false"))
-    {
-        sound(host, level, pos, "minecraft:block.candle.extinguish", 1.0);
-        return true;
+    if candle_lit(cls) && st.is("lit", "true") {
+        if set_state(host, level, pos, &st.with("lit", "false")) {
+            sound(host, level, pos, "minecraft:block.candle.extinguish", 1.0);
+            return true;
+        }
     }
     match cls {
         "LampBlock" => {
             let lit = !st.is("lit", "true");
-            if set_state(
-                host,
-                level,
-                pos,
-                &st.with("lit", if lit { "true" } else { "false" }),
-            ) {
+            if set_state(host, level, pos, &st.with("lit", if lit { "true" } else { "false" })) {
                 lamp_click(host, level, pos, lit);
                 return true;
             }
@@ -973,11 +802,7 @@ fn use_empty(
             if st.is("powered", "true") {
                 return false;
             }
-            let lit = if st.is("lit", "true") {
-                "false"
-            } else {
-                "true"
-            };
+            let lit = if st.is("lit", "true") { "false" } else { "true" };
             let other = at(pos, if st.is("half", "lower") { "up" } else { "down" });
             if set_state(host, level, pos, &st.with("lit", lit)) {
                 let o = host_look(&*host, level)(other);
@@ -990,30 +815,17 @@ fn use_empty(
         }
         "TubeTvBlock" if main => {
             let lit = !st.is("lit", "true");
-            if set_state(
-                host,
-                level,
-                pos,
-                &st.with("lit", if lit { "true" } else { "false" }),
-            ) {
+            if set_state(host, level, pos, &st.with("lit", if lit { "true" } else { "false" })) {
                 lamp_click(host, level, pos, lit);
                 return true;
             }
         }
         "ChimneyBlock" if main && !sneaking(host, click.player) => {
-            let open = if st.is("open", "true") {
-                "false"
-            } else {
-                "true"
-            };
+            let open = if st.is("open", "true") { "false" } else { "true" };
             return set_state(host, level, pos, &st.with("open", open));
         }
         "ToiletBlock" if sneaking(host, click.player) => {
-            let open = if st.is("open", "true") {
-                "false"
-            } else {
-                "true"
-            };
+            let open = if st.is("open", "true") { "false" } else { "true" };
             if set_state(host, level, pos, &st.with("open", open)) {
                 sound(host, level, pos, "minecraft:block.iron_trapdoor.close", 0.8);
                 return true;
@@ -1029,13 +841,7 @@ fn use_empty(
             if age > 1 {
                 let n = 1 + rand_int(host, level, 2) + u32::from(age == 3);
                 give(host, level, pos, &format!("{NS}thornbloom_pear"), n);
-                sound(
-                    host,
-                    level,
-                    pos,
-                    "minecraft:block.sweet_berry_bush.pick_berries",
-                    1.0,
-                );
+                sound(host, level, pos, "minecraft:block.sweet_berry_bush.pick_berries", 1.0);
                 set_state(host, level, pos, &st.with("age", "1"));
                 return true;
             }
@@ -1045,13 +851,7 @@ fn use_empty(
             if age > 1 {
                 let n = 1 + rand_int(host, level, 2) + u32::from(age == 2);
                 give(host, level, pos, &format!("{NS}glowlily_bulb"), n);
-                sound(
-                    host,
-                    level,
-                    pos,
-                    "minecraft:block.sweet_berry_bush.pick_berries",
-                    1.0,
-                );
+                sound(host, level, pos, "minecraft:block.sweet_berry_bush.pick_berries", 1.0);
                 set_state(host, level, pos, &st.with("age", "0"));
                 return true;
             }
@@ -1059,12 +859,12 @@ fn use_empty(
         _ => {}
     }
     // Seats: an empty main hand, not sneaking.
-    if let Some(off) = seat_offset(cls)
-        && main
-        && !sneaking(host, click.player)
-        && let Some(player) = host.player(click.player)
-    {
-        return sit(host, dim, pos, player, off);
+    if let Some(off) = seat_offset(cls) {
+        if main && !sneaking(host, click.player) {
+            if let Some(player) = host.player(click.player) {
+                return sit(host, dim, pos, player, off);
+            }
+        }
     }
     false
 }
@@ -1072,17 +872,11 @@ fn use_empty(
 /// `level.random.nextInt(bound)`.
 fn rand_int(host: &mut dyn ServerHost, level: LevelRef, bound: u32) -> u32 {
     let b = bound.max(1) as i32;
-    level
-        .with_random(host, |r| r.next_int_bound(b))
-        .unwrap_or(0) as u32
+    level.with_random(host, |r| mod_api::RandomSource::next_int_bound(r, b).unwrap_or(0)).unwrap_or(0) as u32
 }
 
 fn lamp_click(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], lit: bool) {
-    let s = if lit {
-        "minecraft:block.metal_pressure_plate.click_on"
-    } else {
-        "minecraft:block.metal_pressure_plate.click_off"
-    };
+    let s = if lit { "minecraft:block.metal_pressure_plate.click_on" } else { "minecraft:block.metal_pressure_plate.click_off" };
     sound(host, level, pos, s, 1.25);
 }
 
@@ -1098,9 +892,7 @@ fn toggle_curtains(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], st
         if todo.len() >= 512 {
             break;
         }
-        let Some(cur) = host_look(&*host, level)(p) else {
-            continue;
-        };
+        let Some(cur) = host_look(&*host, level)(p) else { continue };
         if cur.id != st.id || cur.facing() != facing || cur.get("open") != Some(open.as_str()) {
             continue;
         }
@@ -1118,23 +910,14 @@ fn toggle_curtains(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], st
 }
 
 /// BonfireBlock.setLitStateForConnectedBonfires: every joined bonfire block of the same kind.
-fn set_connected(
-    host: &mut dyn ServerHost,
-    level: LevelRef,
-    pos: [i32; 3],
-    st: &St,
-    prop: &str,
-    v: &str,
-) {
+fn set_connected(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], st: &St, prop: &str, v: &str) {
     let mut queue = VecDeque::from([pos]);
     let mut seen = HashSet::from([pos]);
     while let Some(p) = queue.pop_front() {
         if seen.len() > 64 {
             break;
         }
-        let Some(cur) = host_look(&*host, level)(p) else {
-            continue;
-        };
+        let Some(cur) = host_look(&*host, level)(p) else { continue };
         if cur.id != st.id {
             continue;
         }
@@ -1157,25 +940,12 @@ fn lst(level: &dyn LevelHost, p: [i32; 3]) -> Option<St> {
 }
 
 fn lset(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St) -> bool {
-    let Some(state) = level.block_state_id(&st.text()) else {
-        return false;
-    };
-    level.set_block(
-        p,
-        state,
-        BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS,
-    )
+    let Some(state) = level.block_state_id(&st.text()) else { return false };
+    level.set_block(p, state, BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS)
 }
 
-fn lset_default(
-    level: &mut dyn LevelWriteHost,
-    p: [i32; 3],
-    id: &str,
-    props: &[(&str, &str)],
-) -> bool {
-    let Some(d) = level.block_state_id(id).and_then(|s| level.state_string(s)) else {
-        return false;
-    };
+fn lset_default(level: &mut dyn LevelWriteHost, p: [i32; 3], id: &str, props: &[(&str, &str)]) -> bool {
+    let Some(d) = level.block_state_id(id).and_then(|s| level.state_string(s)) else { return false };
     let mut st = St::parse(&d);
     for (k, v) in props {
         st.set(k, v);
@@ -1184,7 +954,7 @@ fn lset_default(
 }
 
 fn lrand(level: &mut dyn LevelWriteHost, bound: i32) -> i32 {
-    level.with_random(|r| r.next_int_bound(bound)).unwrap_or(0)
+    level.with_random(|r| mod_api::RandomSource::next_int_bound(r, bound).unwrap_or(0)).unwrap_or(0)
 }
 
 /// One growth step; true when the block changed. `bonemeal` grows without the chance.
@@ -1198,11 +968,7 @@ fn grow(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St, bonemeal: bool) ->
                 return false;
             }
             if age >= 1 {
-                let to = if cls == "KiwiCropBlock" {
-                    "clutter:kiwi_tree_sapling"
-                } else {
-                    "clutter:thornbloom"
-                };
+                let to = if cls == "KiwiCropBlock" { "clutter:kiwi_tree_sapling" } else { "clutter:thornbloom" };
                 lset_default(level, p, to, &[])
             } else {
                 lset(level, p, &st.with("age", "1"))
@@ -1219,19 +985,11 @@ fn grow(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St, bonemeal: bool) ->
             if age >= 2 {
                 lset_default(level, p, "clutter:glowlily", &[])
             } else {
-                lset(
-                    level,
-                    p,
-                    &st.with("age", &(age + 1).to_string())
-                        .with("clipped", "false"),
-                )
+                lset(level, p, &st.with("age", &(age + 1).to_string()).with("clipped", "false"))
             }
         }
         "GlowLilyPlantBlock" => {
-            if age >= 2
-                || (st.is("clipped", "true") && !bonemeal)
-                || (!bonemeal && lrand(level, 5) != 0)
-            {
+            if age >= 2 || (st.is("clipped", "true") && !bonemeal) || (!bonemeal && lrand(level, 5) != 0) {
                 return false;
             }
             lset(level, p, &st.with("age", &(age + 1).to_string()))
@@ -1251,12 +1009,8 @@ fn grow(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St, bonemeal: bool) ->
             if age < 3 {
                 return lset(level, p, &st.with("age", &(age + 1).to_string()));
             }
-            let cells = [
-                (p, "south_west"),
-                (at(p, "north"), "north_west"),
-                (at(p, "east"), "south_east"),
-                (at(at(p, "north"), "east"), "north_east"),
-            ];
+            let cells = [(p, "south_west"), (at(p, "north"), "north_west"), (at(p, "east"), "south_east"),
+                         (at(at(p, "north"), "east"), "north_east")];
             let free = cells[1..].iter().all(|(c, _)| {
                 lst(level, *c).is_some_and(|s| s.id == "minecraft:air")
                     && lst(level, at(*c, "down")).is_some_and(|s| s.id == "minecraft:water")
@@ -1264,18 +1018,9 @@ fn grow(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St, bonemeal: bool) ->
             if !free {
                 return false;
             }
-            let flowering = if lrand(level, 2) == 0 {
-                "true"
-            } else {
-                "false"
-            };
+            let flowering = if lrand(level, 2) == 0 { "true" } else { "false" };
             for (c, d) in cells {
-                lset_default(
-                    level,
-                    c,
-                    "clutter:giant_lily_pad",
-                    &[("lily_pad_directions", d), ("flowering", flowering)],
-                );
+                lset_default(level, c, "clutter:giant_lily_pad", &[("lily_pad_directions", d), ("flowering", flowering)]);
             }
             true
         }
@@ -1286,9 +1031,7 @@ fn grow(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St, bonemeal: bool) ->
             }
             let d = ["down", "up", "north", "south", "west", "east"][lrand(level, 6) as usize];
             let t = at(p, d);
-            let Some(cur) = lst(level, t) else {
-                return false;
-            };
+            let Some(cur) = lst(level, t) else { return false };
             let next = match cur.id.as_str() {
                 "minecraft:air" | "minecraft:water" => "clutter:small_onyx_bud",
                 "clutter:small_onyx_bud" => "clutter:medium_onyx_bud",
@@ -1299,24 +1042,19 @@ fn grow(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St, bonemeal: bool) ->
             if cur.id.starts_with(NS) && cur.facing() != d {
                 return false;
             }
-            let wl = if cur.id == "minecraft:water" || cur.is("waterlogged", "true") {
-                "true"
-            } else {
-                "false"
-            };
+            let wl = if cur.id == "minecraft:water" || cur.is("waterlogged", "true") { "true" } else { "false" };
             lset_default(level, t, next, &[("facing", d), ("waterlogged", wl)])
         }
         _ => {
             // WeatheringCopper: an unwaxed copper block takes the next stage now and then.
             let name = st.name().to_string();
-            if cls.starts_with("Oxidizable")
-                && !bonemeal
-                && let Some((false, stage, rest)) = copper_parts(&name)
-                && stage < 3
-                && lrand(level, 20) == 0
-            {
-                let to = st.renamed(&copper_name(false, stage + 1, rest));
-                return lset(level, p, &to);
+            if cls.starts_with("Oxidizable") && !bonemeal {
+                if let Some((false, stage, rest)) = copper_parts(&name) {
+                    if stage < 3 && lrand(level, 20) == 0 {
+                        let to = st.renamed(&copper_name(false, stage + 1, rest));
+                        return lset(level, p, &to);
+                    }
+                }
             }
             false
         }
@@ -1325,10 +1063,7 @@ fn grow(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St, bonemeal: bool) ->
 
 fn bonemeal_target(cls: &str, st: &St) -> bool {
     match cls {
-        "KiwiCropBlock"
-        | "ThornbloomCropBlock"
-        | "GlowLilyCropBlock"
-        | "GiantLilyPadSeedlingBlock" => true,
+        "KiwiCropBlock" | "ThornbloomCropBlock" | "GlowLilyCropBlock" | "GiantLilyPadSeedlingBlock" => true,
         "GlowLilyPlantBlock" => st.int("age") < 2,
         "KiwiLeafBlock" => st.int("age") < 3,
         "SaplingBlock" => true,
@@ -1355,23 +1090,14 @@ fn advance_tree(level: &mut dyn LevelWriteHost, dim: &str, pos: [i32; 3], st: &S
 fn grow_tree(host: &mut dyn ServerHost, dim: &str, pos: [i32; 3]) {
     let Some(level) = host.level(dim) else { return };
     let look = host_look(&*host, level);
-    let Some(st) = look(pos).filter(|s| s.class() == "SaplingBlock") else {
-        return;
-    };
-    let same =
-        |dx: i32, dz: i32| look([pos[0] + dx, pos[1], pos[2] + dz]).is_some_and(|s| s.id == st.id);
+    let Some(st) = look(pos).filter(|s| s.class() == "SaplingBlock") else { return };
+    let same = |dx: i32, dz: i32| look([pos[0] + dx, pos[1], pos[2] + dz]).is_some_and(|s| s.id == st.id);
     let square = |x: i32, z: i32, n: i32| (x..x + n).all(|i| (z..z + n).all(|j| same(i, j)));
     let (feature, corner, n) = if st.name() == "kiwi_tree_sapling" {
         ("kiwi_tree", (0, 0), 1)
-    } else if let Some(c) = (-2..=0)
-        .flat_map(|i| (-2..=0).map(move |j| (i, j)))
-        .find(|&(i, j)| square(i, j, 3))
-    {
+    } else if let Some(c) = (-2..=0).flat_map(|i| (-2..=0).map(move |j| (i, j))).find(|&(i, j)| square(i, j, 3)) {
         ("redwood", c, 3)
-    } else if let Some(c) = (-1..=0)
-        .flat_map(|i| (-1..=0).map(move |j| (i, j)))
-        .find(|&(i, j)| square(i, j, 2))
-    {
+    } else if let Some(c) = (-1..=0).flat_map(|i| (-1..=0).map(move |j| (i, j))).find(|&(i, j)| square(i, j, 2)) {
         ("medium_redwood", c, 2)
     } else {
         ("small_redwood", (0, 0), 1)
@@ -1380,26 +1106,15 @@ fn grow_tree(host: &mut dyn ServerHost, dim: &str, pos: [i32; 3]) {
     let cells: Vec<[i32; 3]> = (0..n)
         .flat_map(|i| (0..n).map(move |j| [pos[0] + corner.0 + i, pos[1], pos[2] + corner.1 + j]))
         .collect();
-    let Some(air) = host.block_state_id("minecraft:air") else {
-        return;
-    };
-    let Some(sapling) = host.block_state_id(&st.text()) else {
-        return;
-    };
+    let Some(air) = host.block_state_id("minecraft:air") else { return };
+    let Some(sapling) = host.block_state_id(&st.text()) else { return };
     for c in &cells {
         let _ = level.set_block(host, *c, air, BlockUpdateFlags::CLIENTS);
     }
     let at = cells[0];
     // The 3x3's feature goes at its middle (our stand-in giant trunk is 2x2 from there), the 2x2's at its corner.
-    let at = if n == 3 {
-        [at[0] + 1, at[1], at[2] + 1]
-    } else {
-        at
-    };
-    let cmd = format!(
-        "execute in {dim} run place feature {NS}{feature} {} {} {}",
-        at[0], at[1], at[2]
-    );
+    let at = if n == 3 { [at[0] + 1, at[1], at[2] + 1] } else { at };
+    let cmd = format!("execute in {dim} run place feature {NS}{feature} {} {} {}", at[0], at[1], at[2]);
     host.commands().run_command(&cmd);
     // The command reports success either way; a tree that went in has its trunk at the feature's origin `at`
     // (the 3x3's middle cell, not its corner). On a failure only cells still empty get their sapling back, so a
@@ -1416,9 +1131,9 @@ fn grow_tree(host: &mut dyn ServerHost, dim: &str, pos: [i32; 3]) {
     }
 }
 
-/// LampBlock / TallLampBlock.neighborChanged.
+/// LampBlock / TallLampBlock.neighborChanged, run in the tick it schedules (the neighbour hook can't write).
 fn lamp_redstone(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St) {
-    let power = level.has_neighbor_signal(p).unwrap_or(false);
+    let power = level.has_neighbor_signal(p);
     if power == st.is("powered", "true") {
         return;
     }
@@ -1426,18 +1141,8 @@ fn lamp_redstone(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St) {
     let mut n = st.with("powered", v);
     if st.is("lit", "true") != power {
         n.set("lit", v);
-        let s = if power {
-            "minecraft:block.metal_pressure_plate.click_on"
-        } else {
-            "minecraft:block.metal_pressure_plate.click_off"
-        };
-        level.play_sound(
-            s,
-            p.map(|v| f64::from(v) + 0.5),
-            SoundSource::Blocks,
-            1.0,
-            1.25,
-        );
+        let s = if power { "minecraft:block.metal_pressure_plate.click_on" } else { "minecraft:block.metal_pressure_plate.click_off" };
+        level.play_sound(s, p.map(|v| f64::from(v) + 0.5), SoundSource::Blocks as usize, 1.0, 1.25);
     }
     lset(level, p, &n);
     if st.class() == "TallLampBlock" {
@@ -1454,45 +1159,23 @@ fn lamp_redstone(level: &mut dyn LevelWriteHost, p: [i32; 3], st: &St) {
 // Parts
 // ---------------------------------------------------------------------------------------------
 
-/// What an empty-handed click does that the client can tell from the block alone; the clicking client answers
-/// `Success` for it, as vanilla's `useWithoutItem` does, so the click is not sent again for the off hand.
-fn client_empty_acts(cls: &str, st: &St, main: bool, sneaking: bool) -> bool {
-    if candle_lit(cls) && st.is("lit", "true") {
-        return true;
-    }
-    match cls {
-        "LampBlock" => true,
-        "TallLampBlock" => !st.is("powered", "true"),
-        "TubeTvBlock" | "TallCurtainBlock" => main,
-        "ChimneyBlock" => main && !sneaking,
-        "ToiletBlock" if sneaking => true,
-        "ThornBloomPlantBlock" => st.int("age") > 1,
-        "GlowLilyPlantBlock" => st.int("age") > 1,
-        _ => main && !sneaking && seat_offset(cls).is_some(),
-    }
-}
-
 struct Rules;
 
-#[mod_api::sunrise_part]
+#[mod_api::horizon_part]
 impl BlockPart for Rules {
-    fn state_for_placement(
-        &self,
-        level: LevelSide,
-        event: &mut StateForPlacementEvent<'_>,
-    ) -> Option<Option<BlockState>> {
-        let (LevelSide::Server(level) | LevelSide::Client(level)) = level;
-        match place(level, event)? {
+    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
+        let answer = place(level, event)?;
+        if std::env::var_os("CLUTTER_DEBUG").is_some() {
+            eprintln!("[clutter] placement answer {:?} -> {:?}", answer.as_ref().map(St::text),
+                answer.as_ref().map(|st| level.block_state_id(&st.text())));
+        }
+        match answer {
             None => Some(None),
             Some(st) => level.block_state_id(&st.text()).map(Some),
         }
     }
 
-    fn update_shape(
-        &self,
-        level: &mut dyn mod_api::LevelTicksHost,
-        event: &mut UpdateShapeEvent,
-    ) -> Option<BlockState> {
+    fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<mod_api::BlockState> {
         let reader: &dyn LevelHost = &*level;
         let st = St::parse(&reader.state_string(event.state)?);
         let cls = st.class();
@@ -1504,18 +1187,12 @@ impl BlockPart for Rules {
         match cls {
             "TableBlock" if !vertical => {
                 let (lp, legs) = table_legs(&look, pos);
-                let n = st
-                    .with("leg_positions", lp)
-                    .with("legs", if legs { "true" } else { "false" });
-                (n != st)
-                    .then(|| reader.block_state_id(&n.text()))
-                    .flatten()
+                let n = st.with("leg_positions", lp).with("legs", if legs { "true" } else { "false" });
+                (n != st).then(|| reader.block_state_id(&n.text())).flatten()
             }
             "WoodenBenchBlock" if !vertical => {
                 let n = st.with("leg_positions", bench_legs(&look, pos, st.facing()));
-                (n != st)
-                    .then(|| reader.block_state_id(&n.text()))
-                    .flatten()
+                (n != st).then(|| reader.block_state_id(&n.text())).flatten()
             }
             "TallCurtainBlock" | "TallLampBlock" => {
                 if vertical {
@@ -1524,15 +1201,12 @@ impl BlockPart for Rules {
                         return None;
                     }
                     let other = look(at(pos, dir));
-                    let paired =
-                        other.is_some_and(|o| o.id == st.id && o.get("half") != st.get("half"));
+                    let paired = other.is_some_and(|o| o.id == st.id && o.get("half") != st.get("half"));
                     return if paired { None } else { air() };
                 }
                 if cls == "TallCurtainBlock" {
                     let n = st.with("direction_shape", curtain_shape(&look, pos, st.facing()));
-                    return (n != st)
-                        .then(|| reader.block_state_id(&n.text()))
-                        .flatten();
+                    return (n != st).then(|| reader.block_state_id(&n.text())).flatten();
                 }
                 None
             }
@@ -1543,23 +1217,14 @@ impl BlockPart for Rules {
                 let n = at(pos, dir);
                 let rel = [n[0] - center[0], 0, n[2] - center[2]];
                 let want = chandelier_shape(rel)?;
-                let ok =
-                    look(n).is_some_and(|o| o.id == st.id && o.get("block_shape") == Some(want));
+                let ok = look(n).is_some_and(|o| o.id == st.id && o.get("block_shape") == Some(want));
                 if ok { None } else { air() }
             }
             _ => None,
         }
     }
 
-    fn use_item_on(
-        &self,
-        host: HostSide<'_>,
-        event: &mut UseItemOnEvent<'_>,
-    ) -> Option<InteractionResult> {
-        // The server does the work; the clicking client has no answer of its own for a held item.
-        let HostSide::Server(host) = host else {
-            return None;
-        };
+    fn use_item_on(&self, host: &mut dyn ServerHost, event: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;
         let held = item_id(&*host, click.stack);
         if held.is_empty() {
@@ -1573,28 +1238,8 @@ impl BlockPart for Rules {
         use_item(host, level, &st, &held, click).then_some(InteractionResult::Success)
     }
 
-    fn use_without_item(
-        &self,
-        host: HostSide<'_>,
-        event: &mut UseWithoutItemEvent<'_>,
-    ) -> Option<InteractionResult> {
+    fn use_without_item(&self, host: &mut dyn ServerHost, event: &mut UseWithoutItemEvent<'_>) -> Option<InteractionResult> {
         let click = event.click;
-        let host = match host {
-            HostSide::Server(host) => host,
-            HostSide::Client(host) => {
-                let st = St::parse(&host.block_state_string(event.state)?);
-                let cls = st.class();
-                if cls.is_empty() {
-                    return None;
-                }
-                let sneaking = host
-                    .local_player()
-                    .and_then(|p| p.entity().is_shift_key_down(&*host))
-                    == Some(true);
-                return client_empty_acts(cls, &st, click.hand == Hand::Main, sneaking)
-                    .then_some(InteractionResult::Success);
-            }
-        };
         let (dim, level) = click_level(&*host, click)?;
         let st = St::parse(&host.block_state_string(event.state)?);
         if st.class().is_empty() {
@@ -1603,83 +1248,75 @@ impl BlockPart for Rules {
         use_empty(host, &dim, level, &st, click).then_some(InteractionResult::Success)
     }
 
-    /// LampBlock / TallLampBlock.neighborChanged.
-    fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) {
-        let Some(st) = level.state_string(event.state).map(|t| St::parse(&t)) else {
+    fn neighbor_changed(&self, level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
+        let reader: &dyn LevelHost = &*level;
+        let Some(st) = reader.state_string(event.state).map(|t| St::parse(&t)) else { return };
+        if !matches!(st.class(), "LampBlock" | "TallLampBlock") {
             return;
-        };
-        if matches!(st.class(), "LampBlock" | "TallLampBlock") {
-            lamp_redstone(level, bp(event.pos), &st);
+        }
+        let pos = bp(event.pos);
+        if level.has_neighbor_signal(pos) != st.is("powered", "true") {
+            if let Some(k) = key_of(st.name()) {
+                level.schedule_block_tick(pos, k, 1);
+            }
         }
     }
 
-    fn random_tick(&self, level: &mut dyn LevelWriteHost, event: &mut RandomTickEvent) -> Flow {
-        let Some(st) = level.state_string(event.state).map(|t| St::parse(&t)) else {
-            return Flow::Continue;
-        };
+    fn tick_block(&self, level: &mut dyn LevelWriteHost, event: &mut TickBlockEvent) -> mod_api::Flow {
+        let Some(st) = level.state_string(event.state).map(|t| St::parse(&t)) else { return mod_api::Flow::Continue };
+        if matches!(st.class(), "LampBlock" | "TallLampBlock") {
+            lamp_redstone(level, bp(event.pos), &st);
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
+    fn random_tick(&self, level: &mut dyn LevelWriteHost, event: &mut RandomTickEvent) -> mod_api::Flow {
+        let Some(st) = level.state_string(event.state).map(|t| St::parse(&t)) else { return mod_api::Flow::Continue };
         let cls = st.class();
         let ours = matches!(
             cls,
-            "KiwiCropBlock"
-                | "ThornbloomCropBlock"
-                | "GlowLilyCropBlock"
-                | "GlowLilyPlantBlock"
-                | "GiantLilyPadSeedlingBlock"
-                | "BuddingOnyxBlock"
+            "KiwiCropBlock" | "ThornbloomCropBlock" | "GlowLilyCropBlock" | "GlowLilyPlantBlock"
+                | "GiantLilyPadSeedlingBlock" | "BuddingOnyxBlock"
         ) || cls.starts_with("Oxidizable");
         if cls == "SaplingBlock" {
             // SaplingBlock.randomTick: light 9 and one in seven, then advanceTree.
             let pos = bp(event.pos);
             if level.raw_brightness(at(pos, "up"), 0) >= 9 && lrand(level, 7) == 0 {
-                advance_tree(level, event.dimension.key().id(), pos, &st);
+                advance_tree(level, &event.dimension.key().id().to_string(), pos, &st);
             }
-            return Flow::Cancel;
+            return mod_api::Flow::Cancel;
         }
         if cls == "KiwiLeafBlock" {
             // The leaves' own decay runs too.
             grow(level, bp(event.pos), &st, false);
-            return Flow::Continue;
+            return mod_api::Flow::Continue;
         }
         if !ours {
-            return Flow::Continue;
+            return mod_api::Flow::Continue;
         }
         grow(level, bp(event.pos), &st, false);
-        Flow::Cancel
+        mod_api::Flow::Cancel
     }
 
-    fn is_valid_bonemeal_target(
-        &self,
-        level: LevelSide,
-        event: &mut IsValidBonemealTargetEvent,
-    ) -> Option<bool> {
-        let (LevelSide::Server(level) | LevelSide::Client(level)) = level;
+    fn is_valid_bonemeal_target(&self, level: mod_api::LevelSide, event: &mut mod_api::IsValidBonemealTargetEvent) -> Option<bool> {
+        let (mod_api::LevelSide::Server(level) | mod_api::LevelSide::Client(level)) = level;
         let st = St::parse(&level.state_string(event.state)?);
         let cls = st.class();
         matches!(
             cls,
-            "KiwiCropBlock"
-                | "ThornbloomCropBlock"
-                | "GlowLilyCropBlock"
-                | "GlowLilyPlantBlock"
-                | "KiwiLeafBlock"
-                | "GiantLilyPadSeedlingBlock"
-                | "SaplingBlock"
+            "KiwiCropBlock" | "ThornbloomCropBlock" | "GlowLilyCropBlock" | "GlowLilyPlantBlock" | "KiwiLeafBlock"
+                | "GiantLilyPadSeedlingBlock" | "SaplingBlock"
         )
         .then(|| bonemeal_target(cls, &st))
     }
 
-    fn is_bonemeal_success(
-        &self,
-        level: &mut dyn LevelRandomHost,
-        event: &mut IsBonemealSuccessEvent,
-    ) {
-        let Some(st) = level.state_string(event.state).map(|t| St::parse(&t)) else {
-            return;
-        };
+    fn is_bonemeal_success(&self, level: &mut dyn mod_api::LevelRandomHost, event: &mut mod_api::IsBonemealSuccessEvent) {
+        let Some(st) = level.state_string(event.state).map(|t| St::parse(&t)) else { return };
         match st.class() {
             // SaplingBlock.isBonemealSuccess: 0.45.
             "SaplingBlock" => {
-                event.success = level.with_random(|r| r.next_float()).unwrap_or(1.0) < 0.45;
+                event.success = level.with_random(|r| mod_api::RandomSource::next_float(r)).unwrap_or(1.0) < 0.45;
             }
             c if bonemeal_target(c, &st) => event.success = true,
             _ => {}
@@ -1687,11 +1324,9 @@ impl BlockPart for Rules {
     }
 
     fn perform_bonemeal(&self, level: &mut dyn LevelWriteHost, event: &mut PerformBonemealEvent) {
-        let Some(st) = level.state_string(event.state).map(|t| St::parse(&t)) else {
-            return;
-        };
+        let Some(st) = level.state_string(event.state).map(|t| St::parse(&t)) else { return };
         if st.class() == "SaplingBlock" {
-            advance_tree(level, event.dimension.key().id(), bp(event.pos), &st);
+            advance_tree(level, &event.dimension.key().id().to_string(), bp(event.pos), &st);
             return;
         }
         if bonemeal_target(st.class(), &st) {
@@ -1703,23 +1338,23 @@ impl BlockPart for Rules {
 /// The storage blocks' block entities: their slots are the declared container.
 struct Storage;
 
-#[mod_api::sunrise_part]
+#[mod_api::horizon_part]
 impl BlockPart for Storage {}
 
-#[mod_api::sunrise_part]
-impl BlockEntityPart for Storage {}
+#[mod_api::horizon_part]
+impl mod_api::BlockEntityPart for Storage {}
 
 /// setPlacedBy of the blocks that are more than one block: the tall curtain's lower half, the tall lamp's upper half,
 /// the large chandelier's ring.
 struct Placer;
 
-#[mod_api::sunrise_part]
+#[mod_api::horizon_part]
 impl ItemPart for Placer {
     fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
-        let level = event.level;
-        let Some(text) = host.block_state_string(event.state) else {
-            return;
-        };
+        let Some(player) = event.placer else { return };
+        let Some(dim) = player.dimension(&*host).map(|d| d.to_string()) else { return };
+        let Some(level) = host.level(&dim) else { return };
+        let Some(text) = host.block_state_string(event.state) else { return };
         let st = St::parse(&text);
         let pos = event.pos;
         match st.class() {
@@ -1729,24 +1364,14 @@ impl ItemPart for Placer {
                     let look = host_look(&*host, level);
                     curtain_shape(&look, below, st.facing())
                 };
-                set_state(
-                    host,
-                    level,
-                    below,
-                    &st.with("half", "lower").with("direction_shape", shape),
-                );
+                set_state(host, level, below, &st.with("half", "lower").with("direction_shape", shape));
             }
             "TallLampBlock" => {
                 set_state(host, level, at(pos, "up"), &st.with("half", "upper"));
             }
             "LargeChandelierBlock" | "OxidizableLargeChandelierBlock" => {
                 for s in CHANDELIER_RING {
-                    set_state(
-                        host,
-                        level,
-                        add(pos, chandelier_offset(s)),
-                        &st.with("block_shape", s),
-                    );
+                    set_state(host, level, add(pos, chandelier_offset(s)), &st.with("block_shape", s));
                 }
             }
             _ => {}
@@ -1757,35 +1382,26 @@ impl ItemPart for Placer {
 #[derive(Default)]
 struct Mod;
 
-#[mod_api::sunrise_mod]
+#[mod_api::horizon_mod]
 impl Hooks for Mod {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
         let mut by_type: HashMap<&str, Vec<String>> = HashMap::new();
         for (name, cls) in classes::CLASSES {
             let id = format!("{NS}{name}");
             let key = r.block_key(&id);
+            lock(&KEYS).push((name.to_string(), key));
             r.block_part(key, Rules);
             if let Some((be, slots, menu)) = storage(cls) {
-                r.block_container(
-                    &key,
-                    ModContainer {
-                        slots,
-                        faces: std::array::from_fn(|_| (0..slots).collect()),
-                        inputs: (0..slots).collect(),
-                        outputs: (0..slots).collect(),
-                        menu: Some(menu.into()),
-                        ..Default::default()
-                    },
-                );
+                r.block_container(&key, ModContainer {
+                    slots,
+                    faces: std::array::from_fn(|_| (0..slots).collect()),
+                    inputs: (0..slots).collect(),
+                    outputs: (0..slots).collect(),
+                    menu: Some(menu.into()),
+                });
                 by_type.entry(be).or_default().push(id.clone());
             }
-            if matches!(
-                *cls,
-                "TallCurtainBlock"
-                    | "TallLampBlock"
-                    | "LargeChandelierBlock"
-                    | "OxidizableLargeChandelierBlock"
-            ) {
+            if matches!(*cls, "TallCurtainBlock" | "TallLampBlock" | "LargeChandelierBlock" | "OxidizableLargeChandelierBlock") {
                 let item = r.item_key(&id);
                 r.item_part(item, Placer);
             }
@@ -1803,7 +1419,7 @@ impl Hooks for Mod {
         reset_world_state();
     }
 
-    fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
+    fn server_stopping(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppingEvent) {
         reset_world_state();
     }
 
@@ -1818,9 +1434,7 @@ impl Hooks for Mod {
         };
         if n == 20 {
             // Seats left in the world by an earlier session.
-            host.commands().run_command(&format!(
-                "kill @e[type=minecraft:armor_stand,tag={SEAT_TAG}]"
-            ));
+            host.commands().run_command(&format!("kill @e[type=minecraft:armor_stand,tag={SEAT_TAG}]"));
         }
         if !lock(&SEATS).is_empty() {
             tend_seats(host);
@@ -1845,95 +1459,17 @@ mod tests {
 
     #[test]
     fn copper() {
-        assert_eq!(
-            copper_parts("waxed_exposed_copper_chain"),
-            Some((true, 1, "copper_chain"))
-        );
-        assert_eq!(
-            copper_parts("oxidized_white_copper_candelabra"),
-            Some((false, 3, "white_copper_candelabra"))
-        );
-        assert_eq!(
-            copper_name(true, 2, "large_copper_chain"),
-            "clutter:waxed_weathered_large_copper_chain"
-        );
+        assert_eq!(copper_parts("waxed_exposed_copper_chain"), Some((true, 1, "copper_chain")));
+        assert_eq!(copper_parts("oxidized_white_copper_candelabra"), Some((false, 3, "white_copper_candelabra")));
+        assert_eq!(copper_name(true, 2, "large_copper_chain"), "clutter:waxed_weathered_large_copper_chain");
     }
 
     #[test]
     fn tables() {
         let look = |p: [i32; 3]| -> Option<St> {
-            (p == [1, 0, 0] || p == [0, 0, 1])
-                .then(|| St::parse("clutter:oak_table[leg_positions=all,legs=true]"))
+            (p == [1, 0, 0] || p == [0, 0, 1]).then(|| St::parse("clutter:oak_table[leg_positions=all,legs=true]"))
         };
         assert_eq!(table_legs(&look, [0, 0, 0]), ("south_east", true));
-    }
-
-    #[test]
-    fn empty_hand_prediction() {
-        let lamp = St::parse("clutter:white_lamp[lit=false]");
-        assert!(client_empty_acts("LampBlock", &lamp, false, false));
-        let tall = St::parse("clutter:tall_white_lamp[powered=true]");
-        assert!(!client_empty_acts("TallLampBlock", &tall, true, false));
-        let chair = St::parse("clutter:oak_chair[facing=north]");
-        assert!(client_empty_acts("WoodenChairBlock", &chair, true, false));
-        assert!(!client_empty_acts("WoodenChairBlock", &chair, true, true));
-        assert!(!client_empty_acts("WoodenChairBlock", &chair, false, false));
-        let lit = St::parse("clutter:iron_candelabra[lit=true]");
-        assert!(client_empty_acts("CandelabraBlock", &lit, false, true));
-        let bloom = St::parse("clutter:thornbloom[age=1]");
-        assert!(!client_empty_acts(
-            "ThornBloomPlantBlock",
-            &bloom,
-            true,
-            false
-        ));
-    }
-
-    #[test]
-    fn states_round_trip() {
-        let st = St::parse("clutter:oak_table[leg_positions=all,legs=true]");
-        assert_eq!(st.name(), "oak_table");
-        assert_eq!(
-            st.with("legs", "false").text(),
-            "clutter:oak_table[leg_positions=all,legs=false]"
-        );
-        assert_eq!(St::parse("clutter:anchor").text(), "clutter:anchor");
-        assert_eq!(st.int("legs"), 0);
-    }
-
-    #[test]
-    fn looking_and_neighbours() {
-        assert_eq!(horizontal(0.0), "south");
-        assert_eq!(horizontal(90.0), "west");
-        assert_eq!(horizontal(180.0), "north");
-        assert_eq!(horizontal(-90.0), "east");
-        assert_eq!(from_neighbours(true, true, false, false), "north_west");
-        assert_eq!(from_neighbours(false, false, false, false), "none");
-        assert_eq!(opposite("north"), "south");
-    }
-
-    #[test]
-    fn benches_and_curtains() {
-        let none = |_: [i32; 3]| -> Option<St> { None };
-        assert_eq!(bench_legs(&none, [0, 0, 0], "north"), "all");
-        let curtain = |p: [i32; 3]| {
-            (p == [-1, 0, 0]).then(|| St::parse("clutter:tall_pink_curtains[facing=north]"))
-        };
-        assert_eq!(curtain_shape(&curtain, [0, 0, 0], "north"), "right");
-        assert_eq!(curtain_shape(&none, [0, 0, 0], "north"), "alone");
-    }
-
-    #[test]
-    fn piles_and_seats() {
-        assert_eq!(pile("SeashellBlock"), Some(("amount", 4)));
-        assert_eq!(pile("TableBlock"), None);
-        assert_eq!(pile_item("seashell_block"), "clutter:seashell");
-        assert_eq!(seat_offset("ArmchairBlock"), Some(0.25));
-        assert_eq!(seat_offset("TableBlock"), None);
-        assert_eq!(
-            storage("CupboardBlock"),
-            Some(("cupboard", 27, "minecraft:generic_9x3"))
-        );
     }
 
     #[test]

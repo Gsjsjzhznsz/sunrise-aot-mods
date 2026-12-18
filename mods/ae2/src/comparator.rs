@@ -32,8 +32,11 @@ pub(crate) fn forget_all() {
 /// The slots of a block's container that its comparator reads, and the inventory's size (upstream `comparator_slots`;
 /// the ME chest's input slot, never holding anything, counts towards its size).
 pub(crate) fn slots_of(block: &str) -> Option<(Vec<usize>, usize)> {
-    Some(match block {
-        "ae2:drive" => ((0..10).collect(), 10),
+    Some(match crate::api::hosts::base_of(block) {
+        "ae2:drive" => {
+            let n = crate::api::hosts::drive_slots(block) as usize;
+            ((0..n).collect(), n)
+        }
         "ae2:chest" => (vec![0], 2),
         "ae2:charger" | "ae2:vibration_chamber" => (vec![0], 1),
         "ae2:spatial_io_port" => (vec![0, 1], 2),

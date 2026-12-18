@@ -1,0 +1,53 @@
+{
+  "render_type": "minecraft:translucent",
+  "textures": {
+    "north": "advanced_ae:block/hz/quantum_internal_lit_15",
+    "south": "advanced_ae:block/hz/quantum_internal_lit_15",
+    "east": "advanced_ae:block/hz/quantum_internal_lit_7",
+    "west": "advanced_ae:block/hz/quantum_internal_lit_11",
+    "up": "advanced_ae:block/hz/quantum_internal_lit_14",
+    "down": "advanced_ae:block/hz/quantum_internal_lit_13",
+    "particle": "advanced_ae:block/hz/quantum_internal_lit_15"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#north",
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#south",
+          "cullface": "south"
+        },
+        "east": {
+          "texture": "#east",
+          "cullface": "east"
+        },
+        "west": {
+          "texture": "#west",
+          "cullface": "west"
+        },
+        "up": {
+          "texture": "#up",
+          "cullface": "up"
+        },
+        "down": {
+          "texture": "#down",
+          "cullface": "down"
+        }
+      },
+      "light_emission": 15
+    }
+  ]
+}

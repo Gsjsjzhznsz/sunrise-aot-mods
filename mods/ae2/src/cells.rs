@@ -83,7 +83,7 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 
 /// The stack's component patch, damage included (so a fresh tool and one repaired to 0 stay two keys, as two
 /// ItemStacks are), as network NBT in hex; "" for a plain stack.
-fn components_hex(stack: &ItemStack) -> String {
+pub(crate) fn components_hex(stack: &ItemStack) -> String {
     let mut patch = stack.components().map(|c| c.as_nbt().clone()).unwrap_or_default();
     if let Some(d) = stack.damage_component() {
         patch.insert(java("minecraft:damage"), Tag::Int(d as i32));
@@ -102,10 +102,19 @@ pub(crate) fn key_of(host: &dyn Host, stack: &ItemStack) -> AeKey {
 
 /// `count` of a key's item (none for a fluid or an unknown item).
 pub(crate) fn stack_of(host: &dyn Host, key: &AeKey, count: u32) -> Option<ItemStack> {
+    stack_with(item_key(host, key.id())?, key, count)
+}
+
+/// `stack_of` for a hook with no host: the item ids are read once, by any earlier hook that had one.
+pub(crate) fn known_stack_of(key: &AeKey, count: u32) -> Option<ItemStack> {
+    stack_with(*IDS.get()?.by_id.get(key.id())?, key, count)
+}
+
+fn stack_with(item: ItemKey, key: &AeKey, count: u32) -> Option<ItemStack> {
     if key.key_type() != KeyType::Items {
         return None;
     }
-    let mut stack = new_stack(host, key.id(), count)?;
+    let mut stack = ItemStack::new(item, count)?;
     if !key.components().is_empty()
         && let Some((Tag::Compound(patch), _)) = unhex(key.components()).and_then(|b| Tag::from_network_bytes(&b, None).ok())
     {

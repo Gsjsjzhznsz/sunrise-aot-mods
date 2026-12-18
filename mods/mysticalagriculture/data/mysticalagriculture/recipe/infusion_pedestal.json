@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "GCG",
+    " S ",
+    " S "
+  ],
+  "key": {
+    "G": "#c:ingots/gold",
+    "C": "minecraft:red_wool",
+    "S": "minecraft:stone"
+  },
+  "result": {
+    "id": "mysticalagriculture:infusion_pedestal",
+    "count": 1
+  }
+}

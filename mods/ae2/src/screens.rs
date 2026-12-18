@@ -9,6 +9,7 @@
 //! the crafting grid's result on `ae2:extras`. The wheel, drags and the search box's keys come through the global
 //! `screen_*_pre` hooks. The client's state is per thread: in a world played alone the server's thread has its own.
 
+use crate::api::hosts::{TerminalModes, item_host, terminal_modes};
 use crate::cells::*;
 use crate::core::{AeKey, AmountFormat, KeyType};
 use crate::storage::*;
@@ -35,6 +36,20 @@ const SEARCH_BOX: [f32; 4] = [80.0, 4.0, 89.0, 12.0];
 /// crafting_terminal.json's clear buttons (from the bottom part's top) and result.
 const STASH_X: [f32; 2] = [92.0, 102.0];
 const STASH_Y: f32 = 14.0;
+/// An extended terminal's mode tabs (x, then 20 apart from the bottom part's top), stonecutting strip and name box.
+const MODE_TAB_X: f32 = 173.0;
+const CHOICE_AT: [f32; 2] = [94.0, 56.0];
+const CHOICES_SHOWN: usize = 4;
+const NAME_BOX: [f32; 4] = [112.0, 13.0, 58.0, 12.0];
+/// AnvilMenu.MAX_NAME_LENGTH.
+const NAME_MAX: usize = 50;
+/// By mode: crafting, stonecutting, smithing, anvil.
+const MODE_TABS: [(&str, &str, &str); 4] = [
+    ("minecraft:crafting_table", "gui.ae2.CraftingTerminal", "Crafting Terminal"),
+    ("minecraft:stonecutter", "container.stonecutter", "Stonecutter"),
+    ("minecraft:smithing_table", "container.upgrade", "Upgrade Gear"),
+    ("minecraft:anvil", "container.repair", "Repair & Name"),
+];
 /// A press the client keeps (a toolbar setting, outside the window): a button no server acts on, so the game
 /// neither throws the cursor's stack nor clicks anything.
 pub(crate) const CLIENT_ONLY: i32 = -1;
@@ -94,6 +109,40 @@ pub(crate) struct Client {
     tag_hits: std::collections::HashMap<String, TagHits>,
     /// When a terminal was last drawn (a terminal is open: no finished-job toast).
     drawn: Option<Instant>,
+    modes: ModeView,
+    choice_scroll: usize,
+    /// The anvil name as typed, while its box has the focus.
+    typing_name: Option<String>,
+}
+
+/// An extended terminal's mode block as streamed (`storage::mode_lines`).
+#[derive(Default, Debug, PartialEq)]
+struct ModeView {
+    mode: u8,
+    selected: String,
+    name: String,
+    choices: Vec<(String, AeKey, i64)>,
+}
+
+impl ModeView {
+    /// Takes `line` if it is part of the mode block; `#modes` starts a new one.
+    fn line(&mut self, line: &str) -> bool {
+        if let Some(mode) = line.strip_prefix("#modes ") {
+            *self = Self { mode: mode.parse().unwrap_or(0), ..Self::default() };
+        } else if let Some(recipe) = line.strip_prefix("#sel ") {
+            recipe.clone_into(&mut self.selected);
+        } else if let Some(name) = line.strip_prefix("#name ") {
+            name.clone_into(&mut self.name);
+        } else if let Some(rest) = line.strip_prefix("#choice ") {
+            let mut parts = rest.splitn(3, ' ');
+            if let (Some(n), Some(recipe), Some(key)) = (parts.next().and_then(|n| n.parse().ok()), parts.next(), parts.next().and_then(key_from_string)) {
+                self.choices.push((recipe.to_owned(), key, n));
+            }
+        } else {
+            return false;
+        }
+        true
+    }
 }
 
 /// The client's state: one for the process (the network thread fills it, the render thread draws it).
@@ -235,7 +284,7 @@ pub(crate) fn screen(block: &str) -> Option<MenuScreenLayout> {
             slots.extend(view_cells(195.0));
             Some(base(195.0, foot + 178.0, slots, foot + 96.0))
         }
-        "ae2:crafting_terminal" => {
+        b if crate::api::hosts::base_of(b) == "ae2:crafting_terminal" => {
             let rows = layout_rows(on_server_thread(), 170.0);
             let h = 17.0 + 18.0 * rows as f32 + 170.0;
             // crafting_terminal.json: the grid from 37 at 154 above the foot, the result (no slot) at 131, 136 above.
@@ -260,7 +309,101 @@ fn is_term_screen(block: &str) -> bool {
 
 /// Whether this terminal screen has the crafting grid (the crafting terminal, the wireless crafting terminal).
 fn has_crafting(block: &str) -> bool {
-    block == "ae2:crafting_terminal" || block == crate::wireless::WCT
+    // An item menu's id is its item's.
+    crate::api::hosts::base_of(block) == "ae2:crafting_terminal" || crate::wireless::Kind::from_screen(block).is_some_and(crate::wireless::Kind::crafting)
+}
+
+/// The modes of the terminal a screen shows (a wireless item's through its terminal); None for AE2's.
+fn modes_of(block: &str) -> Option<&'static dyn TerminalModes> {
+    terminal_modes(block).or_else(|| item_host(block).and_then(|i| terminal_modes(i.terminal)))
+}
+
+pub(crate) fn client_terminal_mode() -> u8 {
+    with_client(|c| c.modes.mode)
+}
+
+pub(crate) fn client_terminal_choices() -> Vec<(String, AeKey, i64)> {
+    with_client(|c| c.modes.choices.clone())
+}
+
+/// What a point of an extended terminal's own controls is.
+#[derive(Debug, PartialEq)]
+enum ModeHit {
+    Tab(u8),
+    /// A place in the strip, before scrolling.
+    Choice(usize),
+    Name,
+}
+
+fn mode_hit(at: [f32; 2], foot: f32, count: u8, mode: u8) -> Option<ModeHit> {
+    let inside = |r: [f32; 4]| at[0] >= r[0] && at[0] < r[0] + r[2] && at[1] >= r[1] && at[1] < r[1] + r[3];
+    if let Some(m) = (0..count.min(MODE_TABS.len() as u8)).find(|m| inside([MODE_TAB_X, foot + 20.0 * f32::from(*m), 18.0, 18.0])) {
+        return Some(ModeHit::Tab(m));
+    }
+    if mode == MODE_STONECUTTING {
+        return (0..CHOICES_SHOWN).find(|i| inside([CHOICE_AT[0] + 18.0 * *i as f32, foot + CHOICE_AT[1], 16.0, 16.0])).map(ModeHit::Choice);
+    }
+    (mode == MODE_ANVIL && inside([NAME_BOX[0], foot + NAME_BOX[1], NAME_BOX[2], NAME_BOX[3]])).then_some(ModeHit::Name)
+}
+
+/// The mode tabs, the grid cells the mode leaves unused, the stonecutting strip and the anvil's name box.
+fn draw_modes(host: &dyn ClientHost, modes: &dyn TerminalModes, d: &mut dyn DrawContext, o: [f32; 2], foot: f32) {
+    let (mode, selected, name, typing) = with_client(|c| (c.modes.mode, c.modes.selected.clone(), c.modes.name.clone(), c.typing_name.clone()));
+    for (i, (icon, _, _)) in MODE_TABS.iter().enumerate().take(usize::from(modes.modes())) {
+        let at = [o[0] + MODE_TAB_X, o[1] + foot + 20.0 * i as f32];
+        d.gui_nine_slice(if i == usize::from(mode) { "widget/button_highlighted" } else { "widget/button" }, [at[0], at[1], 18.0, 18.0], 0xFFFF_FFFF);
+        if let Some(stack) = new_stack(host, icon, 1) {
+            d.gui_draw_item_with(&stack, [at[0] + 1.0, at[1] + 1.0], None);
+        }
+    }
+    if mode == 0 {
+        return;
+    }
+    let used: Vec<usize> = modes.inputs(mode).iter().filter_map(|n| grid_index(*n)).collect();
+    for i in (0..9).filter(|i| !used.contains(i)) {
+        d.fill([o[0] + 37.0 + (i % 3) as f32 * 18.0, o[1] + foot + 16.0 + (i / 3) as f32 * 18.0, 16.0, 16.0], 0x9020_2020);
+    }
+    if mode == MODE_STONECUTTING {
+        let (choices, first) = with_client(|c| {
+            c.choice_scroll = c.choice_scroll.min(c.modes.choices.len().saturating_sub(CHOICES_SHOWN));
+            (c.modes.choices.clone(), c.choice_scroll)
+        });
+        for (i, (recipe, key, n)) in choices.iter().skip(first).take(CHOICES_SHOWN).enumerate() {
+            let at = [o[0] + CHOICE_AT[0] + 18.0 * i as f32, o[1] + foot + CHOICE_AT[1]];
+            d.fill([at[0] - 1.0, at[1] - 1.0, 18.0, 18.0], if *recipe == selected { 0xFFFF_FFFF } else { 0xFF8B_8B8B });
+            if let Some(stack) = stack_of(host, key, 1) {
+                d.gui_draw_item_with(&stack, at, None);
+            }
+            if *n > 1 {
+                crate::craft_screens::slot_amount(d, &n.to_string(), at);
+            }
+        }
+    }
+    if mode == MODE_ANVIL {
+        let [x, y, w, h] = NAME_BOX;
+        let v = if typing.is_some() { 24.0 } else { 0.0 };
+        d.sprite("ae2:gui/text_field", [0.0, v, 1.0, h], [o[0] + x, o[1] + foot + y, 1.0, h], None);
+        d.sprite("ae2:gui/text_field", [1.0, v, w - 2.0, h], [o[0] + x + 1.0, o[1] + foot + y, w - 2.0, h], None);
+        d.sprite("ae2:gui/text_field", [127.0, v, 1.0, h], [o[0] + x + w - 1.0, o[1] + foot + y, 1.0, h], None);
+        let mut shown = typing.map_or(name, |t| format!("{t}_"));
+        // The end of a long name, where the typing is.
+        while d.text_width(&shown) > w - 4.0 {
+            shown.remove(0);
+        }
+        d.text(&shown, [o[0] + x + 2.0, o[1] + foot + y + 2.0], 0xFFFF_FFFF, true);
+    }
+}
+
+/// A key or character into the anvil's name box: the part's `itemName` follows it.
+fn edit_name(edit: impl FnOnce(&mut String)) {
+    let name = with_client(|c| {
+        let name = c.typing_name.as_mut()?;
+        edit(name);
+        Some(name.clone())
+    });
+    if let Some(name) = name {
+        crate::api::menu::send_part_setting("itemName", &name);
+    }
 }
 
 /// Whether this terminal screen has the crafting status tab (a network's terminals; not the ME chest's own, nor a
@@ -465,7 +608,13 @@ fn draw_terminal(host: &dyn ClientHost, block: &str, d: &mut dyn DrawContext, o:
         crate::craft_screens::draw_encoder(host, d, o, foot);
     }
     if crafting {
-        d.text(&tr(host, "gui.ae2.CraftingTerminal", "Crafting Terminal"), [o[0] + 8.0, o[1] + height - 168.0], TEXT, false);
+        let modes = modes_of(block);
+        let mode = if modes.is_some() { usize::from(with_client(|c| c.modes.mode)) } else { 0 };
+        let (_, key, fallback) = MODE_TABS[mode.min(MODE_TABS.len() - 1)];
+        d.text(&tr(host, key, fallback), [o[0] + 8.0, o[1] + height - 168.0], TEXT, false);
+        if let Some(modes) = modes {
+            draw_modes(host, modes, d, o, foot);
+        }
         for (x, icon) in [(STASH_X[0], [0.0, 48.0]), (STASH_X[1], [16.0, 48.0])] {
             let at = [o[0] + x, o[1] + foot + STASH_Y];
             d.sprite("ae2:gui/states", [240.0, 240.0, 16.0, 16.0], [at[0], at[1], 8.0, 8.0], None);
@@ -823,6 +972,33 @@ pub(crate) fn screen_click(host: &dyn ClientHost, block: &str, at: [f32; 2], rig
     let shift = host.is_key_down("key.keyboard.left.shift") || host.is_key_down("key.keyboard.right.shift");
     let rows = with_client(|c| c.rows.max(3));
     let foot = 17.0 + 18.0 * rows as f32;
+    if let Some(modes) = modes_of(block) {
+        let (mode, first, name) = with_client(|c| (c.modes.mode, c.choice_scroll, c.modes.name.clone()));
+        let hit = mode_hit(at, foot, modes.modes(), mode);
+        with_client(|c| {
+            c.typing_name = (hit == Some(ModeHit::Name)).then(|| c.typing_name.take().unwrap_or(name));
+            if c.typing_name.is_some() {
+                c.search_focus = false;
+            }
+        });
+        match hit {
+            Some(ModeHit::Tab(m)) => return Some(CT_MODE | i32::from(m)),
+            Some(ModeHit::Choice(i)) => {
+                if let Some(recipe) = with_client(|c| c.modes.choices.get(first + i).map(|(r, _, _)| r.clone())) {
+                    crate::api::menu::send_terminal_choice(&recipe);
+                }
+                return Some(CLIENT_ONLY);
+            }
+            Some(ModeHit::Name) => {
+                // Right-click clears it, as the search box's.
+                if right {
+                    edit_name(String::clear);
+                }
+                return Some(CLIENT_ONLY);
+            }
+            None => {}
+        }
+    }
     if has_crafting(block) {
         for (i, x) in STASH_X.iter().enumerate() {
             if inside([*x, foot + STASH_Y, 8.0, 8.0]) {
@@ -996,6 +1172,23 @@ pub(crate) fn screen_tooltip(host: &dyn ClientHost, block: &str, at: [f32; 2], l
         return;
     }
     let inside = |r: [f32; 4]| at[0] >= r[0] && at[0] < r[0] + r[2] && at[1] >= r[1] && at[1] < r[1] + r[3];
+    if let Some(modes) = modes_of(block) {
+        let (mode, first) = with_client(|c| (c.modes.mode, c.choice_scroll));
+        match mode_hit(at, foot_now(), modes.modes(), mode) {
+            Some(ModeHit::Tab(m)) => {
+                let (_, key, fallback) = MODE_TABS[usize::from(m)];
+                lines.push(tr(host, key, fallback));
+                return;
+            }
+            Some(ModeHit::Choice(i)) => {
+                if let Some(key) = with_client(|c| c.modes.choices.get(first + i).map(|(_, k, _)| k.clone())) {
+                    lines.push(key_name(host, &key));
+                }
+                return;
+            }
+            Some(ModeHit::Name) | None => {}
+        }
+    }
     if has_status_tab(block) && inside(STATUS_TAB) {
         lines.push(tr(host, "gui.ae2.CraftingStatus", "Crafting Status"));
         return;
@@ -1028,7 +1221,7 @@ pub(crate) fn screen_tooltip(host: &dyn ClientHost, block: &str, at: [f32; 2], l
 // ---- Input through the global screen hooks
 
 pub(crate) fn our_menu(screen: &ScreenView<'_>) -> bool {
-    matches!(crate::bus::menu(screen.menu), Some("ae2:terminal" | "ae2:crafting_terminal" | "ae2:pattern_encoding_terminal"))
+    matches!(crate::bus::menu(screen.menu).map(crate::api::hosts::base_menu), Some("ae2:terminal" | "ae2:crafting_terminal" | "ae2:pattern_encoding_terminal"))
         || screen.menu.is_some_and(crate::wireless::is_item_term)
         || (screen.menu == Some("ae2:chest") && with_client(|c| c.chest_term))
 }
@@ -1039,6 +1232,14 @@ pub(crate) fn scrolled(host: &dyn ClientHost, screen: &ScreenView<'_>, scroll: f
         return false;
     }
     let at = [screen.mouse[0] - screen.rect[0], screen.mouse[1] - screen.rect[1]];
+    let strip = [CHOICE_AT[0], foot_now() + CHOICE_AT[1], 18.0 * CHOICES_SHOWN as f32, 16.0];
+    if client_terminal_mode() == MODE_STONECUTTING && at[0] >= strip[0] && at[0] < strip[0] + strip[2] && at[1] >= strip[1] && at[1] < strip[1] + strip[3] {
+        with_client(|c| {
+            let most = c.modes.choices.len().saturating_sub(CHOICES_SHOWN);
+            c.choice_scroll = if scroll > 0.0 { c.choice_scroll.saturating_sub(1) } else { (c.choice_scroll + 1).min(most) };
+        });
+        return true;
+    }
     let shift = host.is_key_down("key.keyboard.left.shift") || host.is_key_down("key.keyboard.right.shift");
     if shift && let Some(e) = entry_at(at) {
         let index = with_client(|c| c.items.iter().position(|x| x.as_ref().is_some_and(|x| x.key == e.key)));
@@ -1076,6 +1277,17 @@ pub(crate) fn released() -> bool {
 
 /// Keys while the search box has them: they type there (`e` doesn't close the screen).
 pub(crate) fn key(screen: &ScreenView<'_>, key: &str) -> bool {
+    if our_menu(screen) && with_client(|c| c.typing_name.is_some()) {
+        match key {
+            "key.keyboard.escape" => return false,
+            "key.keyboard.backspace" => edit_name(|n| {
+                n.pop();
+            }),
+            "key.keyboard.enter" | "key.keyboard.keypad.enter" => with_client(|c| c.typing_name = None),
+            _ => {}
+        }
+        return true;
+    }
     if !our_menu(screen) || !with_client(|c| c.search_focus) {
         return false;
     }
@@ -1093,6 +1305,14 @@ pub(crate) fn key(screen: &ScreenView<'_>, key: &str) -> bool {
 }
 
 pub(crate) fn typed(screen: &ScreenView<'_>, ch: char) -> bool {
+    if our_menu(screen) && !ch.is_control() && with_client(|c| c.typing_name.is_some()) {
+        edit_name(|n| {
+            if n.chars().count() < NAME_MAX {
+                n.push(ch);
+            }
+        });
+        return true;
+    }
     if !our_menu(screen) || !with_client(|c| c.search_focus) || ch.is_control() {
         return false;
     }
@@ -1110,6 +1330,9 @@ pub(crate) fn closing() {
         c.search_focus = false;
         c.craft_result = None;
         c.dragging = false;
+        c.modes = ModeView::default();
+        c.choice_scroll = 0;
+        c.typing_name = None;
     });
 }
 
@@ -1184,6 +1407,9 @@ pub(crate) fn from_server(host: &dyn ClientHost, channel: &str, data: &[u8]) {
         for l in text.lines() {
             if l == "#reset" {
                 c.items.clear();
+                c.modes = ModeView::default();
+                c.choice_scroll = 0;
+                c.typing_name = None;
                 // The crafting result is not reset here: the server sends it (`ae2:extras`) before the list's
                 // `#reset`, so a grid that already makes something shows it on opening. `closing` clears it.
                 // A terminal opened: AE2's terminal settings, the search box focused, the last search kept or not.
@@ -1214,6 +1440,9 @@ pub(crate) fn from_server(host: &dyn ClientHost, channel: &str, data: &[u8]) {
                 c.scroll = 0;
                 c.tag_hits.clear();
                 opened = true;
+                continue;
+            }
+            if c.modes.line(l) {
                 continue;
             }
             if let Some(on) = l.strip_prefix("#on ") {
@@ -1297,6 +1526,44 @@ mod tests {
         assert!(!hit("$ingot", "gold block", "minecraft:gold_block", None));
         assert!(hit("$ingot @minecraft", "iron ingot", "minecraft:iron_ingot", None));
         assert!(hit("$", "gold block", "minecraft:gold_block", None));
+    }
+
+    #[test]
+    fn mode_block_parses_and_a_new_one_replaces_it() {
+        let stone = AeKey::item("minecraft:stone_slab", "", 0, 0);
+        let mut view = ModeView::default();
+        for line in ["#modes 1", "#sel minecraft:slab", "#name My  Wand", &format!("#choice 2 minecraft:slab {}", key_to_string(&stone))] {
+            assert!(view.line(line), "{line}");
+        }
+        assert_eq!(view, ModeView { mode: 1, selected: "minecraft:slab".into(), name: "My  Wand".into(), choices: vec![("minecraft:slab".into(), stone, 2)] });
+        assert!(view.line("#choice x minecraft:bad"));
+        assert_eq!(view.choices.len(), 1);
+        for line in ["#reset", "#on 1", "0 5 key"] {
+            assert!(!view.line(line), "{line}");
+        }
+        assert!(view.line("#modes 3"));
+        assert_eq!(view, ModeView { mode: 3, ..ModeView::default() });
+    }
+
+    #[test]
+    fn mode_controls_by_mode() {
+        let foot = 71.0;
+        let strip = [CHOICE_AT[0] + 19.0, foot + CHOICE_AT[1] + 1.0];
+        let name = [NAME_BOX[0] + 1.0, foot + NAME_BOX[1] + 1.0];
+        assert_eq!(mode_hit([MODE_TAB_X + 1.0, foot + 61.0], foot, 4, 0), Some(ModeHit::Tab(3)));
+        assert_eq!(mode_hit([MODE_TAB_X + 1.0, foot + 61.0], foot, 2, 0), None);
+        assert_eq!(mode_hit(strip, foot, 4, MODE_STONECUTTING), Some(ModeHit::Choice(1)));
+        assert_eq!(mode_hit(strip, foot, 4, 0), None);
+        assert_eq!(mode_hit(name, foot, 4, MODE_ANVIL), Some(ModeHit::Name));
+        assert_eq!(mode_hit(name, foot, 4, MODE_STONECUTTING), None);
+    }
+
+    #[test]
+    fn ae2_terminals_have_no_modes() {
+        for block in ["ae2:crafting_terminal", crate::wireless::WCT, "ae2:terminal"] {
+            assert!(modes_of(block).is_none(), "{block}");
+        }
+        assert!(has_crafting("ae2:crafting_terminal") && has_crafting(crate::wireless::WCT) && !has_crafting("ae2:terminal"));
     }
 
     #[test]

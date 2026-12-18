@@ -1,0 +1,19 @@
+{
+  "template": "minecraft:glass",
+  "properties": {
+    "hardness": 2.2,
+    "explosion_resistance": 11.0
+  },
+  "state_properties": {
+    "formed": {
+      "type": "boolean"
+    },
+    "powered": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "formed": "false",
+    "powered": "false"
+  }
+}

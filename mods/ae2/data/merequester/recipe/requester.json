@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "e": "#c:iron_ingots",
+    "i": "#ae2:interface",
+    "a": "ae2:crafting_accelerator",
+    "p": "ae2:engineering_processor",
+    "c": "#c:copper_ingots",
+    "s": "minecraft:amethyst_shard"
+  },
+  "pattern": [
+    "eie",
+    "apa",
+    "csc"
+  ],
+  "result": {
+    "id": "merequester:requester"
+  },
+  "show_notification": true
+}

@@ -13,6 +13,10 @@ use mod_api::*;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, RwLock};
 
+#[cfg(test)]
+#[path = "../../../mp_tests/merequester_block.rs"]
+pub(crate) mod mp_tests;
+
 pub(crate) const REQUESTER_MENU: &str = "merequester:requester";
 
 const NBT_SLOTS: &str = "merequester_slots";

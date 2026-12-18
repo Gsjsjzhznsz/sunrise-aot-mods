@@ -1,0 +1,40 @@
+{
+  "template": "minecraft:beacon",
+  "properties": {
+    "hardness": 2.2,
+    "light": 0,
+    "sounds": "minecraft:iron_block",
+    "explosion_resistance": 11.0
+  },
+  "state_properties": {
+    "connected": {
+      "type": "boolean"
+    },
+    "color": {
+      "type": "enum",
+      "values": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16"
+      ]
+    }
+  },
+  "default_state": {
+    "connected": "false",
+    "color": "16"
+  }
+}

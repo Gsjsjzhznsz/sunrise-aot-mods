@@ -1,0 +1,43 @@
+{
+  "category": "mana",
+  "icon": "botania:spark_upgrade_dispersive",
+  "name": "botania.entry.sparkUpgrades",
+  "pages": [
+    {
+      "text": "botania.page.sparkUpgrades0",
+      "type": "text"
+    },
+    {
+      "recipes": [
+        "botania:spark_upgrade_dispersive"
+      ],
+      "text": "botania.page.sparkUpgrades1",
+      "title": "botania.lexicon.noHeading",
+      "type": "crafting_multi"
+    },
+    {
+      "recipes": [
+        "botania:spark_upgrade_dominant"
+      ],
+      "text": "botania.page.sparkUpgrades2",
+      "title": "botania.lexicon.noHeading",
+      "type": "crafting_multi"
+    },
+    {
+      "recipes": [
+        "botania:spark_upgrade_recessive"
+      ],
+      "text": "botania.page.sparkUpgrades3",
+      "title": "botania.lexicon.noHeading",
+      "type": "crafting_multi"
+    },
+    {
+      "recipes": [
+        "botania:spark_upgrade_isolated"
+      ],
+      "text": "botania.page.sparkUpgrades4",
+      "title": "botania.lexicon.noHeading",
+      "type": "crafting_multi"
+    }
+  ]
+}

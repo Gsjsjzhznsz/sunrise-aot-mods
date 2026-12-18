@@ -101,6 +101,10 @@ pub(crate) fn forget_all() {
     *TERM_SESSIONS.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+pub(crate) fn player_logout(player: u128) {
+    with_sessions(|s| s.remove(&player));
+}
+
 pub(crate) fn client_forget() {
     *CLIENT.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -162,6 +166,14 @@ fn send_view(host: &mut dyn ServerHost, player: u128) {
         let chunk = encode_chunk(seq, i, bodies.len(), body);
         let _ = target.send_payload(host, &id, PayloadBytes(chunk.into_bytes()));
     }
+}
+
+fn close_window(player: u128, window: i32) {
+    with_sessions(|s| {
+        if s.get(&player).is_some_and(|sess| removes_session(sess.window, sess.prev_window, window)) {
+            s.remove(&player);
+        }
+    });
 }
 
 /// The player's open terminal menu and its window.
@@ -333,11 +345,7 @@ impl MenuPart for TerminalMenu {
     }
 
     fn menu_removed(&self, _host: &mut dyn ServerHost, event: &mut MenuRemovedEvent<'_>) {
-        with_sessions(|s| {
-            if s.get(&event.uuid).is_some_and(|sess| removes_session(sess.window, sess.prev_window, event.window)) {
-                s.remove(&event.uuid);
-            }
-        });
+        close_window(event.uuid, event.window);
     }
 
     fn menu_still_valid(&self, _cx: &dyn LoopContext, event: &mut MenuStillValidEvent<'_>) {
@@ -1113,6 +1121,36 @@ mod tests {
         second.window = Some(4);
         assert!(!removes_session(second.window, second.prev_window, 3));
         assert!(removes_session(second.window, second.prev_window, 4));
+    }
+
+    #[test]
+    fn logout_ends_only_that_players_terminal_session() {
+        let _tables = crate::addons::merequester::ui::tests::SESSION_TABLES.lock().unwrap_or_else(|e| e.into_inner());
+        let (p1, p2) = (0x5607, 0x5608);
+        let open = |player| {
+            let mut session = TermSession::new("minecraft:overworld".into(), [0, 0, 0], [0, 0, 0], None);
+            session.window = Some(1);
+            with_sessions(|s| s.insert(player, session));
+        };
+        let holds = |player| with_sessions(|s| s.contains_key(&player));
+        let view = |player| with_sessions(|s| s.get(&player).map(|sess| (sess.sent.clone(), sess.seq, sess.dirty)));
+        open(p1);
+        open(p2);
+
+        with_sessions(|s| s.get_mut(&p1).and_then(|sess| sess.accept_view(&["a".to_owned()], vec![[1, 0, 0]])));
+        assert_eq!(view(p1), Some((vec![[1, 0, 0]], 1, false)));
+        assert_eq!(view(p2), Some((Vec::new(), 0, true)));
+
+        close_window(p1, 1);
+        assert!(!holds(p1));
+        assert!(holds(p2));
+
+        open(p1);
+        crate::addons::merequester::player_logout(p1);
+        assert!(!holds(p1));
+        assert!(holds(p2));
+        crate::addons::merequester::player_logout(p2);
+        assert!(!holds(p2));
     }
 
     #[test]

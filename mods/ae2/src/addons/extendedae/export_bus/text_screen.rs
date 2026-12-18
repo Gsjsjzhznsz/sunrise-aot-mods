@@ -84,6 +84,11 @@ fn input() -> MutexGuard<'static, Input> {
     INPUT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub(super) fn client_forget() {
+    *input() = Input::default();
+    OPEN.store(TAG, Ordering::Relaxed);
+}
+
 const REDSTONE_PLACE: [f32; 2] = [-18.0, 8.0];
 const REDSTONE_RECT: [f32; 4] = [REDSTONE_PLACE[0], REDSTONE_PLACE[1], 16.0, 16.0];
 const REDSTONE_MODES: [&str; 3] = ["Active with signal", "Active without signal", "Active once per pulse"];
@@ -260,6 +265,19 @@ mod tests {
         assert_eq!(input().focus(), None);
         assert_eq!(press::<TAG>([168.0, 30.0], false), None);
         assert_eq!(press::<TAG>([8.0, 25.0], false), None);
+    }
+
+    #[test]
+    fn client_forget_drops_the_text_the_focus_and_the_open_screen() {
+        let _serial = serial();
+        layout::<MOD>();
+        press::<MOD>([10.0, 30.0], false);
+        assert!(input().typed('a'));
+        client_forget();
+        assert_eq!(OPEN.load(Ordering::Relaxed), TAG);
+        let mut input = input();
+        assert_eq!((input.focus(), input.text(0)), (None, ""));
+        assert_eq!(input.tick(), None);
     }
 
     #[test]

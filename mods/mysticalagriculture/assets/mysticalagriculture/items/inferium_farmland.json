@@ -1,0 +1,12 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "mysticalagriculture:block/infused_farmland",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -9138688
+      }
+    ]
+  }
+}

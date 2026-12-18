@@ -1,6 +1,6 @@
 [package]
 name = "mod-ae2"
-version = "15.4.15"
+version = "15.4.19"
 edition = "2024"
 
 [dependencies]

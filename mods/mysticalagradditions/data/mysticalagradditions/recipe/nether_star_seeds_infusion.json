@@ -1,0 +1,17 @@
+{
+  "type": "mysticalagriculture:infusion",
+  "input": "mysticalagriculture:prosperity_seed_base",
+  "ingredients": [
+    "minecraft:nether_star",
+    "mysticalagradditions:nether_star_essence",
+    "minecraft:nether_star",
+    "mysticalagradditions:nether_star_essence",
+    "minecraft:nether_star",
+    "mysticalagradditions:nether_star_essence",
+    "minecraft:nether_star",
+    "mysticalagradditions:nether_star_essence"
+  ],
+  "result": {
+    "id": "mysticalagradditions:nether_star_seeds"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "ae2:formation_plane",
+    "ae2:export_bus",
+    "ae2:engineering_processor"
+  ],
+  "result": {
+    "id": "extendedae:active_formation_plane",
+    "count": 1
+  }
+}

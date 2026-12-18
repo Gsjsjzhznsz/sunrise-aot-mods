@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "E": "advanced_ae:shattered_singularity",
+    "C": "advanced_ae:quantum_storage_component",
+    "U": "advanced_ae:quantum_unit"
+  },
+  "pattern": [
+    "ECE",
+    "CUC",
+    "ECE"
+  ],
+  "result": {
+    "id": "advanced_ae:quantum_storage_128"
+  },
+  "show_notification": true
+}

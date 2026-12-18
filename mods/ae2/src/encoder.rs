@@ -20,7 +20,7 @@
 //! limited); amounts are clamped to AE2's 999 999 units; the amount dialog's value comes as a message and is
 //! applied in the encoder's own tick.
 
-use crate::autocraft::{ENC, ENC_CELLS, ENC_CLEAR, ENC_ENCODE, ENC_FLUID_SUBS, ENC_GHOST, ENC_MODE, ENC_SUBS, is_pattern, pattern_stack_subs};
+use crate::autocraft::{ENC, ENC_CELLS, ENC_CLEAR, ENC_ENCODE, ENC_FLUID_SUBS, ENC_GHOST, ENC_MODE, ENC_SUBS, is_pattern, is_processing_item, pattern_stack_subs};
 use crate::cells::*;
 use crate::core::{AeKey, AmountFormat, KeyType};
 use crate::util::*;
@@ -502,7 +502,7 @@ pub(crate) fn load(stack: &ItemStack, fields: &mut Fields) {
     let mut cells: Vec<Cell> = vec![None; ENC_CELLS];
     let flag = |key: &str| matches!(p.get(&java(key)), Some(Tag::Byte(1)));
     let mode = match sid(stack) {
-        "ae2:processing_pattern" => {
+        id if is_processing_item(id) => {
             let sparse_in = read_sparse(&p, "sparse_in");
             let sparse_out = read_sparse(&p, "sparse_out");
             if sparse_in.is_empty() {
@@ -570,7 +570,7 @@ fn edit_pattern(st: &mut ItemStack, f: impl FnOnce(&mut Compound)) {
 }
 
 /// The mode's pattern made of the cells (encodePattern), or None when they make none.
-fn make_pattern(host: &dyn Host, level: LevelRef, nbt: &Compound) -> Option<ItemStack> {
+pub(crate) fn make_pattern(host: &dyn Host, level: LevelRef, nbt: &Compound) -> Option<ItemStack> {
     let mode = mode_of(nbt);
     let cells = cells_of(nbt);
     let subs = subs_on(nbt);
@@ -675,7 +675,7 @@ fn encode(host: &mut dyn ServerHost, fields: &mut Fields) {
         return;
     }
     let output = fields.items[2].clone();
-    let Some(made) = make_pattern(&*host, level, &fields.nbt) else {
+    let Some(mut made) = make_pattern(&*host, level, &fields.nbt) else {
         // clearPattern.
         if let Some(o) = output.filter(|o| is_pattern(sid(o))) {
             fields.items[2] = new_stack(&*host, "ae2:blank_pattern", o.count());
@@ -689,6 +689,12 @@ fn encode(host: &mut dyn ServerHost, fields: &mut Fields) {
             let Some(b) = fields.items[1].clone().filter(|b| sid(b) == "ae2:blank_pattern") else { return };
             fields.items[1] = with_count(&b, b.count() - 1);
         }
+    }
+    if sid(&made) == "ae2:processing_pattern"
+        && let Some(previous) = &fields.items[2]
+        && let Some(again) = crate::api::hosts::reencode(&*host, previous, &made)
+    {
+        made = again;
     }
     // What was just written isn't loaded back (the cells already are it).
     set_nbt_i64(&mut fields.nbt, "loaded", hash_of(&key_to_string(&key_of(&*host, &made))) as i64);
@@ -1440,10 +1446,14 @@ impl ItemPart for PatternLook {
     }
 }
 
+pub(crate) fn register_look(r: &mut dyn Registrar, item: &str) {
+    let k = r.item_key(item);
+    r.item_part(k, PatternLook);
+}
+
 pub(crate) fn register_parts(r: &mut dyn Registrar) {
     for id in ["ae2:crafting_pattern", "ae2:processing_pattern", "ae2:smithing_table_pattern", "ae2:stonecutting_pattern"] {
-        let k = r.item_key(id);
-        r.item_part(k, PatternLook);
+        register_look(r, id);
     }
 }
 

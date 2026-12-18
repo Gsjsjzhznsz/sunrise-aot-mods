@@ -170,7 +170,7 @@ pub(crate) fn ingredient_ids(host: &dyn Host, v: &mod_api::serde_json::Value) ->
 }
 
 /// ChargerRecipes: what the charger makes of an item (data `ae2:charger` recipes, upstream's three as a fallback).
-fn charger_result(host: &dyn Host, item: &str) -> Option<String> {
+pub(crate) fn charger_result(host: &dyn Host, item: &str) -> Option<String> {
     for r in host.recipes_of_type("ae2:charger").iter() {
         let Some(ing) = r.json.get("ingredient") else { continue };
         let fits = ingredient_ids(host, ing).contains(item);
@@ -181,8 +181,14 @@ fn charger_result(host: &dyn Host, item: &str) -> Option<String> {
     None
 }
 
-/// AE2's powered items: (capacity in AE, charge rate a charger tick).
+/// A powered item's (capacity in AE, charge rate a charger tick): AE2's own, else an addon's.
 pub(crate) fn item_battery(item: &str) -> Option<(f64, f64)> {
+    battery_of(item, crate::api::hosts::item_host(item)).or_else(|| crate::api::storage::registered_battery(item))
+}
+
+/// An addon's wireless terminal has its base's battery.
+fn battery_of(item: &str, addon: Option<crate::api::hosts::ItemHostSpec>) -> Option<(f64, f64)> {
+    let item = addon.map_or(item, |a| a.base);
     let c = crate::config::config();
     if item.starts_with("ae2:portable_item_cell_") || item.starts_with("ae2:portable_fluid_cell_") {
         return Some((f64::from(c.portable_cell_battery), 80.0));
@@ -704,4 +710,19 @@ pub(crate) fn professions(event: &mut RegisterVillagerProfessionsEvent<'_>) {
         work_sound: Some(id("minecraft:entity.villager.work_librarian")),
         trades: (1..=5u8).map(|n| (n, TradeSetKey(id(&format!("ae2:fluix_researcher/level_{n}"))))).collect(),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_addon_terminal_has_its_bases_wireless_battery() {
+        let spec = crate::api::hosts::ItemHostSpec { id: "tworld:ct", base: "ae2:wireless_crafting_terminal", menu: "tworld:ct_menu", own_slots: 9, terminal: "ae2:crafting_terminal" };
+        let ae2 = item_battery("ae2:wireless_terminal");
+        assert_eq!(ae2, Some((f64::from(crate::config::config().wireless_terminal_battery), 800.0)));
+        assert_eq!(battery_of(spec.id, Some(spec)), ae2);
+        assert_eq!(battery_of(spec.id, None), None);
+        assert_eq!(item_battery("tworld:unregistered"), None);
+    }
 }

@@ -109,7 +109,7 @@ fn set_int(nbt: &mut Compound, key: &str, value: i64) {
 /// A device's tick (`devices::run_device`): the charger's item and whether it works, the assembler's craft and speed,
 /// the growth accelerator's lit look.
 pub(crate) fn device_looks(host: &mut dyn ServerHost, pos: Pos, block: &str, fields: &mut Fields) {
-    match block {
+    match crate::api::hosts::base_of(block) {
         CHARGER => {
             let held = fields.items.first().cloned().flatten();
             let id = held.as_ref().map(|s| sid(s).to_owned()).unwrap_or_default();
@@ -159,7 +159,7 @@ pub(crate) fn device_looks(host: &mut dyn ServerHost, pos: Pos, block: &str, fie
 
 /// What the clients are sent for the charger and the assembler (their renderers' data).
 pub(crate) fn update_tag(id: &str, nbt: &Compound) -> Option<Compound> {
-    let keys: &[&str] = match id {
+    let keys: &[&str] = match crate::api::hosts::base_of(id) {
         CHARGER => &["holds", "hz_working"],
         ASSEMBLER => &["crafting", "speed"],
         _ => return None,
@@ -238,7 +238,7 @@ pub(crate) fn entropy_used(host: &mut dyn ServerHost, pos: Pos, lit_fire: bool) 
 /// The block entities with a client tick here.
 pub(crate) fn client_ticks(block: &str) -> bool {
     matches!(
-        block,
+        crate::api::hosts::base_of(block),
         ASSEMBLER | CHARGER | ACCELERATOR | crate::generators::VIBRATION
     )
 }
@@ -298,6 +298,7 @@ pub(crate) fn client_tick(event: &mut BlockEntityClientTickEvent<'_>) {
     else {
         return;
     };
+    let id = crate::api::hosts::base_of(&id);
     let host = event.subject.host();
     if id == ASSEMBLER {
         // MolecularAssemblerRenderer: while it crafts, every four ticks, sparks that shrink into its middle.
@@ -348,7 +349,7 @@ pub(crate) fn client_tick(event: &mut BlockEntityClientTickEvent<'_>) {
     };
     let prop = |key: &str| level.block_property(&*host, pos, key).map(str::to_owned);
     let mid = centre(pos);
-    match id.as_str() {
+    match id {
         // VibrationChamberBlock.animateTick: smoke and a flame at its vent while it burns.
         crate::generators::VIBRATION if prop("powered").as_deref() == Some("true") => {
             let spin = prop("spin").and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -482,7 +483,7 @@ pub(crate) fn charger_submit(host: &dyn ClientHost, event: &mut BlockEntitySubmi
 
 /// The renderers here, by block (`devices`'s `block_entity_submit`). True when the block is one of them.
 pub(crate) fn submit(host: &dyn ClientHost, event: &mut BlockEntitySubmitEvent<'_>) -> bool {
-    match event.block {
+    match crate::api::hosts::base_of(event.block) {
         ASSEMBLER => assembler_submit(host, event),
         CHARGER => charger_submit(host, event),
         _ => return false,

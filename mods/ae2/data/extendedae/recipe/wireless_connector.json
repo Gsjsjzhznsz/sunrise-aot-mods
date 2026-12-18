@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "D": "ae2:sky_dust",
+    "W": "ae2:wireless_receiver",
+    "C": "#ae2:smart_cable",
+    "E": "ae2:engineering_processor"
+  },
+  "pattern": [
+    "DWD",
+    "CEC",
+    "DWD"
+  ],
+  "result": {
+    "id": "extendedae:wireless_connect",
+    "count": 2
+  }
+}

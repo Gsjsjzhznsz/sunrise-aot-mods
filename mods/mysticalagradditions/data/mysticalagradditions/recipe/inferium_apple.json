@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " E ",
+    "EAE",
+    " E "
+  ],
+  "key": {
+    "E": "mysticalagriculture:inferium_essence",
+    "A": "minecraft:golden_apple"
+  },
+  "result": {
+    "id": "mysticalagradditions:inferium_apple"
+  }
+}

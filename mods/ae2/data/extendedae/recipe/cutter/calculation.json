@@ -1,0 +1,15 @@
+{
+  "type": "extendedae:circuit_cutter",
+  "item_input": {
+    "ingredient": "#c:certus_quartz_blocks",
+    "amount": 1
+  },
+  "fluid_input": {
+    "fluid": "minecraft:water",
+    "amount": 100
+  },
+  "output": {
+    "item": "ae2:printed_calculation_processor",
+    "count": 4
+  }
+}

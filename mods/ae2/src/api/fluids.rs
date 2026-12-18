@@ -70,7 +70,7 @@ mod tests {
     }
 
     #[test]
-    fn api_version_is_1_3() {
-        assert_eq!(crate::api::api_version(), (1, 3));
+    fn api_version_has_fluids() {
+        assert!(crate::api::api_version() >= (1, 3));
     }
 }

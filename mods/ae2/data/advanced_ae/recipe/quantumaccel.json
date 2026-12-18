@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "E": "advanced_ae:shattered_singularity",
+    "Q": "advanced_ae:quantum_processor",
+    "U": "advanced_ae:quantum_unit"
+  },
+  "pattern": [
+    "EQE",
+    "QUQ",
+    "EQE"
+  ],
+  "result": {
+    "id": "advanced_ae:quantum_accelerator"
+  },
+  "show_notification": true
+}

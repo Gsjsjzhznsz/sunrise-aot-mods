@@ -1,0 +1,2165 @@
+//! Belts on the server: their items moving (`BeltInventory.tick`) with what lies past their
+//! end, the funnels and tunnels over them and the machines above (`BeltSide`); items put on
+//! from beside, above or another belt (`DirectBeltInputBehaviour.handleInsertion`); what is
+//! thrown off the end; the items clients draw (`create:belt`).
+
+use super::super::net;
+use super::super::server::{ServerLevel, is_water_source, update_all, with_waterlogged};
+use super::super::states;
+use super::super::world::with_world;
+use super::arms::{arms_touched, ejector_accepts};
+use super::depot::depot_is_empty;
+use super::funnel::funnel_at;
+use super::items::{self, face};
+use super::tunnel::tunnel_state;
+use crate::glue::names::Named as _;
+use crate::glue::owned::LevelLists as _;
+use crate::glue::owned::OwnedEquipment as _;
+use crate::platform::{
+    BlockFace, HostBlockStates, ItemStack, PlayerRef, StateConstraint, SupportType,
+};
+use create_engine::belt;
+use create_engine::kinetics::{Axis, Dir};
+
+/// The belt segment `state` is, from the engine's table.
+fn segment_of(state: crate::platform::BlockState) -> Option<belt::Segment> {
+    let id = states::id(state)?;
+    with_world(|w| w.table.belt_segment(id)).flatten()
+}
+
+/// The segment state of the belt block at `pos`.
+pub(super) fn segment_at(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<belt::Segment> {
+    lv.block_state(pos).and_then(segment_of)
+}
+
+/// Whether a belt block's `state` has its casing on.
+fn is_cased(lv: &ServerLevel<'_>, state: crate::platform::BlockState) -> bool {
+    state
+        .property(&lv.host.block_states(), "casing")
+        .ok()
+        .flatten()
+        == Some("true")
+}
+
+/// The controller of the belt segment at `pos` and its index along the chain.
+fn chain_slot(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<([i32; 3], i32)> {
+    let dim = lv.dim;
+    with_world(|w| {
+        let d = &w.dims[dim];
+        let c = *d.belt_of.get(&pos)?;
+        let index = d.belts.get(&c)?.chain.iter().position(|p| *p == pos)? as i32;
+        Some((c, index))
+    })
+    .flatten()
+}
+
+/// The belt segment at `pos`: its controller, its index along the chain, and its state.
+pub fn belt_segment(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<([i32; 3], i32, belt::Segment)> {
+    let seg = segment_at(lv, pos)?;
+    let (c, index) = chain_slot(lv, pos)?;
+    Some((c, index, seg))
+}
+
+/// `BeltBlock.useItemOn` for a player who may build and is not sneaking, clicked on `hit` (the
+/// face and the point): a wrench or a belt connector slices the belt (`slicer`), a dye or water
+/// (a bucket or a bottle, `held` naming a potion with its contents) colours or washes it, an
+/// empty main hand takes the segment's items (`use_belt`), a shaft makes a middle segment a
+/// pulley (used up outside creative), a casing cases the segment (`setCasingType`, nothing used
+/// up). True when the click was the belt's.
+pub fn use_belt_with(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    player: u128,
+    hand: crate::platform::Hand,
+    held: Option<&str>,
+    hit: (Dir, [f64; 3]),
+) -> bool {
+    let Some(p) = crate::glue::player_of(&*lv.host, player) else {
+        return false;
+    };
+    if crate::glue::items::sneaking(&*lv.host, p) || p.may_build(&*lv.host) != Some(true) {
+        return false;
+    }
+    // `BeltSlicer`: from the clicked point, measured from the block's centre.
+    let local = [0, 1, 2].map(|i| hit.1[i] - f64::from(pos[i]) - 0.5);
+    match held {
+        Some("create:wrench") => {
+            return super::slicer::use_wrench(lv, pos, p, hit.0, local).is_some();
+        }
+        Some("create:belt_connector") => {
+            return super::slicer::use_connector(lv, pos, p, local).is_some();
+        }
+        _ => {}
+    }
+    // A dye colours the whole belt, water washes it (`applyColor`); neither is used up.
+    if let Some(h) = held {
+        let dye = create_engine::dye::DyeColor::of_item(h);
+        if dye.is_some() || crate::glue::fluids::empties_water(h) {
+            return apply_color(lv, pos, dye.map(|d| d.name()));
+        }
+    }
+    match held {
+        None => hand == crate::platform::Hand::Main && use_belt(lv, pos, player),
+        Some("create:shaft") => {
+            let Some((_, _, seg)) = belt_segment(lv, pos) else {
+                return false;
+            };
+            if seg.part != belt::Part::Middle {
+                return false;
+            }
+            crate::glue::items::wrench::switch_property(lv, pos, "part", "pulley")
+                && crate::glue::items::use_one(&mut *lv.host, p, hand)
+        }
+        Some(c @ ("create:andesite_casing" | "create:brass_casing")) => {
+            let kind = if c == "create:brass_casing" {
+                "brass"
+            } else {
+                "andesite"
+            };
+            set_casing(lv, pos, Some(kind));
+            update_cover(lv, pos);
+            // The casing's place sound (wood), at 0.8 of its pitch, whether or not it changed.
+            let at = pos.map(|v| f64::from(v) + 0.5);
+            lv.level.play_sound(
+                &mut *lv.host,
+                "minecraft:block.wood.place",
+                at,
+                crate::platform::SoundSource::Blocks,
+                1.0,
+                0.8,
+                None,
+            );
+            true
+        }
+        _ => false,
+    }
+}
+
+/// `BeltBlock.useItemOn` with a package: it goes onto the belt's segment from above
+/// (`ItemHandlerBeltSegment.insertItem`), one of the stack used. False where the click passes:
+/// a belt that carries no items, or no room at that segment.
+pub fn use_belt_package(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    player: u128,
+    hand: crate::platform::Hand,
+    key: &str,
+) -> bool {
+    let Some(p) = crate::glue::player_of(&*lv.host, player) else {
+        return false;
+    };
+    if crate::glue::items::sneaking(&*lv.host, p) || p.may_build(&*lv.host) != Some(true) {
+        return false;
+    }
+    if put_on_from_above(lv, pos, key, 1, None, false) != Some(0) {
+        return false;
+    }
+    // `stack.shrink(1)`, creative included.
+    let _ = crate::glue::items::shrink_held(&mut *lv.host, p, hand, 1);
+    true
+}
+
+/// The dye of the belt segment at `pos` (`BeltBlockEntity.color`), None when undyed.
+pub fn belt_color(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<String> {
+    let e = lv.host.block_entity(lv.level, pos)?;
+    match e.data(&*lv.host)?.get(&super::BELT_COLOR.into()) {
+        Some(crate::platform::Tag::String(c)) => {
+            Some(c.to_string_lossy().to_string()).filter(|c| !c.is_empty())
+        }
+        _ => None,
+    }
+}
+
+/// Dyes the belt segment at `pos` `color` (None: undyed), for its clients to draw.
+fn set_segment_color(lv: &mut ServerLevel<'_>, pos: [i32; 3], color: Option<&str>) {
+    if let Some(e) = lv.host.block_entity(lv.level, pos) {
+        let tag = crate::platform::Tag::String(color.unwrap_or("").into());
+        let _ = e.merge_data(
+            &mut *lv.host,
+            crate::platform::Compound::from([(super::BELT_COLOR.into(), tag)]),
+        );
+    }
+}
+
+/// `BeltBlockEntity.applyColor`: every segment of the belt at `pos` takes dye `color` (None:
+/// washed clean). False when it already has it (the click passes on).
+fn apply_color(lv: &mut ServerLevel<'_>, pos: [i32; 3], color: Option<&str>) -> bool {
+    if belt_color(lv, pos).as_deref() == color {
+        return false;
+    }
+    let dim = lv.dim;
+    let Some(chain) = with_world(|w| {
+        let d = &w.dims[dim];
+        Some(d.belts.get(d.belt_of.get(&pos)?)?.chain.clone())
+    })
+    .flatten() else {
+        return false;
+    };
+    for p in chain {
+        set_segment_color(lv, p, color);
+    }
+    true
+}
+
+/// `BeltBlockEntity.setCasingType`: cases the segment at `pos` in `kind` (`andesite` or
+/// `brass`) or takes its casing off (None). The block entity keeps the kind for its clients, who
+/// draw the casing (`client`, as `BeltModel` would). A casing it had breaks with its particles
+/// and sound (`levelEvent(PARTICLES_DESTROY_BLOCK)` of the casing block). Nothing happens where
+/// no belt is or the segment already has that casing.
+pub fn set_casing(lv: &mut ServerLevel<'_>, pos: [i32; 3], kind: Option<&str>) {
+    if segment_at(lv, pos).is_none() {
+        return;
+    }
+    let flag = if kind.is_some() { "true" } else { "false" };
+    let entity = lv.host.block_entity(lv.level, pos);
+    let had = entity.and_then(|e| e.data(&*lv.host)).and_then(|d| {
+        match d.get(&super::BELT_CASING.into()) {
+            Some(crate::platform::Tag::String(k)) => {
+                Some(k.to_string_lossy()).filter(|k| !k.is_empty())
+            }
+            _ => None,
+        }
+    });
+    if had.as_deref() == kind {
+        return;
+    }
+    if let Some(had) = had
+        && let Some(state) = lv.host.block_state_id(if had == "brass" {
+            "create:brass_casing"
+        } else {
+            "create:andesite_casing"
+        })
+    {
+        lv.destroy_effect(pos, state);
+    }
+    if let Some(e) = entity {
+        let tag = crate::platform::Tag::String(kind.unwrap_or("").into());
+        let _ = e.merge_data(
+            &mut *lv.host,
+            crate::platform::Compound::from([(super::BELT_CASING.into(), tag)]),
+        );
+    }
+    let _ = crate::glue::items::wrench::switch_property(lv, pos, "casing", flag);
+}
+
+/// `BeltBlock.updateCoverProperty`: a cased horizontal segment at `pos` is covered while a block
+/// stands on it whose collision box (`isBlockCoveringBelt`) is at least half a block wide each
+/// way and starts at its bottom, but for funnels not facing up and tunnels.
+pub fn update_cover(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let Some(state) = lv.block_state(pos) else {
+        return;
+    };
+    let Some(seg) = segment_of(state) else {
+        return;
+    };
+    if !is_cased(lv, state) || seg.slope != belt::Slope::Horizontal {
+        return;
+    }
+    let above = [pos[0], pos[1] + 1, pos[2]];
+    let excluded = super::info_at(lv, above).is_some_and(|(b, i)| cover_excluded(b, i.facing));
+    let covered = !excluded && {
+        let cell = [
+            f64::from(above[0]),
+            f64::from(above[1]),
+            f64::from(above[2]),
+            f64::from(above[0]) + 1.0,
+            f64::from(above[1]) + 1.0,
+            f64::from(above[2]) + 1.0,
+        ];
+        let boxes = crate::glue::collision_boxes(lv.level, &*lv.host, cell).unwrap_or_default();
+        boxes_cover_belt(&boxes, cell[1])
+    };
+    let Some(e) = lv.host.block_entity(lv.level, pos) else {
+        return;
+    };
+    let was = e.data(&*lv.host).is_some_and(|d| {
+        matches!(
+            d.get(&super::BELT_COVERED.into()),
+            Some(crate::platform::Tag::Byte(1))
+        )
+    });
+    if was != covered {
+        let tag = crate::platform::Tag::Byte(i8::from(covered));
+        let _ = e.merge_data(
+            &mut *lv.host,
+            crate::platform::Compound::from([(super::BELT_COVERED.into(), tag)]),
+        );
+    }
+}
+
+/// Whether the block `above` a cased belt, facing `facing`, never covers it: tunnels, and
+/// funnels not facing up.
+fn cover_excluded(above: create_engine::Block, facing: Option<Dir>) -> bool {
+    matches!(
+        above,
+        create_engine::Block::AndesiteTunnel | create_engine::Block::BrassTunnel
+    ) || create_engine::funnel::is_funnel(above) && facing != Some(Dir::Up)
+}
+
+/// `isBlockCoveringBelt`: whether collision `boxes` above a belt, whose cell starts at height
+/// `floor`, are at least half a block wide each way and start at the bottom.
+fn boxes_cover_belt(boxes: &[[f64; 6]], floor: f64) -> bool {
+    if boxes.is_empty() {
+        return false;
+    }
+    let lo = |k: usize| boxes.iter().map(|b| b[k]).fold(f64::MAX, f64::min);
+    let hi = |k: usize| boxes.iter().map(|b| b[k + 3]).fold(f64::MIN, f64::max);
+    hi(0) - lo(0) >= 0.5 && hi(2) - lo(2) >= 0.5 && lo(1) <= floor + 1e-6
+}
+
+/// `BeltBlock.onWrenched` after `BeltSlicer.useWrench` passed it on: a casing comes off when a
+/// side or the bottom is clicked; a pulley clicked on a side becomes a middle segment again, its
+/// shaft back to the player outside creative. True when the wrench did something.
+pub fn wrench_belt(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    player: crate::platform::PlayerRef,
+    clicked: Dir,
+) -> bool {
+    let Some(state) = lv.block_state(pos) else {
+        return false;
+    };
+    let Some(seg) = segment_of(state) else {
+        return false;
+    };
+    if chain_slot(lv, pos).is_none() {
+        return false;
+    }
+    if is_cased(lv, state) && clicked != Dir::Up {
+        set_casing(lv, pos, None);
+        return true;
+    }
+    if seg.part == belt::Part::Pulley && clicked.axis() != Axis::Y {
+        if crate::glue::items::wrench::switch_property(lv, pos, "part", "middle")
+            && !crate::glue::items::creative(&*lv.host, player)
+            && let Some(shaft) = items::stack_of(&*lv.host, "create:shaft", 1)
+        {
+            crate::glue::items::give_back(&mut *lv.host, player, shaft);
+        }
+        return true;
+    }
+    false
+}
+
+/// `BeltBlock.useItemOn` with an empty main hand: every item within reach of the segment's
+/// centre goes to the player. True when the click was the belt's.
+pub fn use_belt(lv: &mut ServerLevel<'_>, pos: [i32; 3], player: u128) -> bool {
+    let Some((c, index, _)) = belt_segment(lv, pos) else {
+        return false;
+    };
+    let dim = lv.dim;
+    let taken = with_world(|w| {
+        let b = w.dims[dim].belts.get_mut(&c)?;
+        let taken = b.items.take_within(index as f32 + 0.5, 0.55);
+        if !taken.is_empty() {
+            w.belt_mutated(dim, c);
+        }
+        Some(taken)
+    })
+    .flatten()
+    .unwrap_or_default();
+    for i in taken {
+        if let Some(s) = belt_stack(lv, &i) {
+            items::give(&mut *lv.host, player, s);
+        }
+    }
+    true
+}
+
+/// How a belt names `stack` (`belt_stack` turns it back): a sequenced assembly's transitional
+/// item by its id with its progress apart, any other by `items::key_of`,
+/// its components kept (a package, a potion, a named or damaged item).
+pub fn belt_name(
+    host: &dyn crate::platform::Host,
+    stack: &ItemStack,
+) -> (String, Option<create_engine::sequenced::Progress>) {
+    let progress = (!stack.is_damaged())
+        .then(|| crate::glue::processing::sequenced_progress(stack))
+        .flatten();
+    match progress {
+        Some(p) => (items::id_of(host, stack), Some(p)),
+        None => (items::key_of(host, stack), None),
+    }
+}
+
+/// A belt item as a stack, its sequenced assembly progress with it.
+pub fn belt_stack(lv: &ServerLevel<'_>, item: &belt::Item) -> Option<ItemStack> {
+    let mut stack = items::stack_of(&*lv.host, &item.item, u32::from(item.count))?;
+    if let Some((_, p, fraction)) = item
+        .progress
+        .as_ref()
+        .and_then(crate::glue::processing::transitional_of)
+    {
+        crate::glue::processing::set_sequenced_progress(&mut stack, &p.id, p.step, fraction);
+    }
+    Some(stack)
+}
+
+/// As much of `item` as one of the game's slots holds, for a depot, chute or brass tunnel to
+/// take: Create's own hold a stack of any size.
+pub fn slot_part(host: &dyn crate::platform::Host, item: &belt::Item) -> belt::Item {
+    belt::Item {
+        count: item.count.min(items::stack_limit(host, &item.item)),
+        ..item.clone()
+    }
+}
+
+/// Puts `count` of item `id` (an angle drawn for it, a sequenced assembly's `progress` with it)
+/// onto belt segment `pos` from above (`ItemHandlerBeltSegment.insertItem`:
+/// `canInsertAt(segment)`). The count left; None when no belt that carries items is there.
+/// `simulate`: only how much it would take.
+pub fn put_on_from_above(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    id: &str,
+    count: u8,
+    progress: Option<create_engine::sequenced::Progress>,
+    simulate: bool,
+) -> Option<u8> {
+    if !belt_segment(lv, pos)?.2.transports() {
+        return None;
+    }
+    let Some(put) = from_above(lv, pos, id, count, progress) else {
+        return Some(count);
+    };
+    let dim = lv.dim;
+    let n = put.item.count;
+    let added = with_world(|w| {
+        if !w.belt_can_insert(dim, put.controller, put.index, Dir::Up, put.movement)? {
+            return None;
+        }
+        if simulate {
+            return Some(());
+        }
+        w.dims[dim]
+            .belts
+            .get_mut(&put.controller)?
+            .items
+            .add(put.item);
+        w.belt_mutated(dim, put.controller);
+        Some(())
+    })
+    .flatten();
+    Some(if added.is_some() { count - n } else { count })
+}
+
+/// What `insertItem` puts onto the belt at `pos` from above.
+pub struct FromAbove {
+    pub controller: [i32; 3],
+    pub index: i32,
+    pub movement: Dir,
+    pub item: belt::Item,
+}
+
+/// The `TransportedItemStack` `insertItem` makes of `count` of `id` for segment `pos`: limited
+/// to one stack, half a segment in, a sixteenth back against the belt's movement. None when no
+/// belt that carries items is there.
+pub fn from_above(
+    lv: &ServerLevel<'_>,
+    pos: [i32; 3],
+    id: &str,
+    count: u8,
+    progress: Option<create_engine::sequenced::Progress>,
+) -> Option<FromAbove> {
+    let (c, index, seg) = belt_segment(lv, pos)?;
+    if !seg.transports() {
+        return None;
+    }
+    let dim = lv.dim;
+    let n = count.min(items::stack_limit(&*lv.host, id));
+    let rpm = with_world(|w| w.speed(dim, c)).flatten().unwrap_or(0.0);
+    let angle = items::random_angle(lv, pos);
+    let up = items::upright(&*lv.host, id);
+    with_world(|w| {
+        let positive = w.belt_positive(dim, c)?;
+        let b = w.dims[dim].belts.get(&c)?;
+        let mut i = belt::Item::new(id, n, angle, up);
+        i.progress = progress;
+        i.inserted_at = index;
+        i.inserted_from = Some(Dir::Up);
+        i.position = index as f32 + 0.5 + if positive { -1.0 } else { 1.0 } / 16.0;
+        Some(FromAbove {
+            controller: c,
+            index,
+            movement: belt::movement_facing(rpm, b.segment.facing),
+            item: i,
+        })
+    })
+    .flatten()
+}
+
+/// `DirectBeltInputBehaviour.handleInsertion` at `next`, the item moving toward `side`: a
+/// depot or a belt there. What is left of it, None when nothing there takes items.
+pub fn insert_into(
+    lv: &mut ServerLevel<'_>,
+    next: [i32; 3],
+    side: Dir,
+    item: &belt::Item,
+) -> Option<u8> {
+    insert_into_from(lv, next, side, item, true)
+}
+
+/// `insert_into` for a stack that comes from a belt behind (`from_belt`: Create's smoother
+/// hand-over starts it a quarter block back) or from elsewhere (a funnel).
+pub fn insert_into_from(
+    lv: &mut ServerLevel<'_>,
+    next: [i32; 3],
+    side: Dir,
+    item: &belt::Item,
+    from_belt: bool,
+) -> Option<u8> {
+    handle_insertion(lv, next, side, item, from_belt, false)
+}
+
+/// `DirectBeltInputBehaviour.handleInsertion(stack, side, simulate)` at `next`: what is left of
+/// `item` (moving toward `side`) after what takes items there takes it, or (`simulate`) would;
+/// None when nothing there takes items.
+pub fn handle_insertion(
+    lv: &mut ServerLevel<'_>,
+    next: [i32; 3],
+    side: Dir,
+    item: &belt::Item,
+    from_belt: bool,
+    simulate: bool,
+) -> Option<u8> {
+    // An item drain takes it as a depot would (the fluids subsystem's).
+    if let Some(left) = super::super::fluids::insert_into_drain_sim(
+        lv, next, side, &item.item, item.count, simulate,
+    ) {
+        return Some(left);
+    }
+    // So do upward saws, basins, millstones and crushing wheels (processing's).
+    if let Some(left) = super::super::processing::belt_input_sim(lv, next, side, item, simulate) {
+        return Some(left);
+    }
+    if let Some(f) = funnel_at(lv, next) {
+        return Some(funnel_direct_input(lv, next, f, item, simulate));
+    }
+    if let Some((block, powered)) = super::chute::chute_at(lv, next) {
+        return Some(chute_direct_input(lv, next, block, powered, item, simulate));
+    }
+    let dim = lv.dim;
+    let is_depot = with_world(|w| w.dims[dim].depots.contains_key(&next)) == Some(true);
+    if is_depot {
+        // DepotBehaviour.tryInsertingFromSide: the stack comes in at the edge it crossed (at
+        // the centre from above or below), its angle, side offset and fan progress kept.
+        let held = create_engine::depot::Held {
+            position: if side.axis() == Axis::Y { 0.5 } else { 0.0 },
+            from: create_engine::depot::Side::from_dir(side),
+            angle: item.angle,
+            side_offset: item.side_offset,
+            locked: false,
+            fan: item.fan,
+        };
+        // An ejector merges onto what it holds, up to its stack size (`enableMerging`): onto a
+        // held stack it slides in on its own (`incoming`).
+        let mut item = item.clone();
+        let mut rest = 0;
+        let empty = depot_is_empty(lv, next);
+        if super::arms::is_ejector(dim, next) {
+            let left = super::arms::depot_insert(lv, next, &item.item, item.count, held, true);
+            if left == item.count || simulate {
+                return Some(left);
+            }
+            if !empty {
+                return Some(super::arms::depot_insert(
+                    lv, next, &item.item, item.count, held, false,
+                ));
+            }
+            item.count -= left;
+            rest = left;
+        }
+        let item = &item;
+        // DepotBehaviour.tryInsertingFromSide: only into an empty depot (an ejector's only
+        // while charged, `canAcceptItems`).
+        if !empty || !ejector_accepts(dim, next) {
+            return Some(item.count);
+        }
+        // `DepotBehaviour.insert` (`stackTooLarge`): one full stack, the rest given back.
+        let put = slot_part(&*lv.host, item);
+        if simulate {
+            return Some(item.count - put.count);
+        }
+        let stack = belt_stack(lv, &put)?;
+        if !items::set_slot(lv, next, 0, Some(stack)) {
+            return None;
+        }
+        with_world(|w| w.depot_put(dim, next, Some(held)));
+        return Some(rest + item.count - put.count);
+    }
+    // BeltBlockEntity.tryInsertingFromSide on the next belt.
+    let Some((c2, index, seg2)) = belt_segment(lv, next) else {
+        // A belt segment whose chain has not formed has no controller to insert into: the
+        // behaviour gives the stack back untouched.
+        if with_world(|w| w.block_at(lv.dim, next)) == Some(Some(create_engine::Block::Belt)) {
+            return Some(item.count);
+        }
+        return None;
+    };
+    if !seg2.transports() {
+        return Some(item.count);
+    }
+    // A brass tunnel over it that distributes takes the whole stack while it holds none and
+    // its flap filter on that side passes it.
+    let above = [next[0], next[1] + 1, next[2]];
+    if super::tunnel::has_distribution(lv, above) {
+        let from = side.opposite();
+        if !super::tunnel::holds_nothing(lv, above)
+            || !super::tunnel::flap_filter_passes(lv, above, from, &item.item)
+        {
+            return Some(item.count);
+        }
+        if simulate {
+            return Some(item.count - slot_part(&*lv.host, item).count);
+        }
+        super::flaps::tunnel(lv, next, from, true);
+        return Some(super::tunnel::take_stack(lv, above, item, from));
+    }
+    let rpm2 = with_world(|w| w.speed(dim, c2)).flatten().unwrap_or(0.0);
+    let speed2 = belt::direction_aware_speed(rpm2, seg2.facing);
+    with_world(|w| {
+        let movement2 = belt::movement_facing(rpm2, w.dims[dim].belts.get(&c2)?.segment.facing);
+        if rpm2 == 0.0
+            || movement2 == side.opposite()
+            || !w.belt_can_insert(dim, c2, index, side, movement2)?
+        {
+            return Some(item.count);
+        }
+        let b = w.dims[dim].belts.get_mut(&c2)?;
+        if simulate {
+            return Some(0);
+        }
+        let mut moved = item.clone();
+        moved.locked = false;
+        moved.position = index as f32 + 0.5 - speed2.signum() / 16.0;
+        // From above or below: in the segment's middle.
+        if side.axis() != Axis::Y {
+            if movement2 != side {
+                moved.side_offset = if side.positive() { 0.675 } else { -0.675 };
+                if side.axis() == Axis::X {
+                    moved.side_offset = -moved.side_offset;
+                }
+            } else {
+                // A smoother hand-over from the belt behind it.
+                let extra = if from_belt { belt::HANDOFF_EXTRA } else { 0.0 };
+                moved.position = if speed2 > 0.0 {
+                    index as f32 - extra
+                } else {
+                    index as f32 + 1.0 + extra
+                };
+            }
+        }
+        moved.inserted_at = index;
+        moved.inserted_from = Some(side);
+        b.items.add(moved);
+        w.belt_mutated(dim, c2);
+        Some(0)
+    })
+    .flatten()
+}
+
+/// Whether something at `pos` takes items straight from a belt's end
+/// (`DirectBeltInputBehaviour`, `resolveEnding`'s `INSERT`): a depot, a belt, an item drain, a
+/// funnel or a chute. Only a floor funnel and a chute that may take items accept them; at the
+/// others the items wait.
+pub fn direct_input_at(lv: &ServerLevel<'_>, pos: [i32; 3]) -> bool {
+    let dim = lv.dim;
+    let kept = with_world(|w| {
+        let d = &w.dims[dim];
+        // Every belt block entity is a `DirectBeltInputBehaviour`, whether or not its chain has
+        // formed yet (`BeltBlockEntity.addBehaviours`).
+        d.depots.contains_key(&pos)
+            || w.block_at(dim, pos) == Some(create_engine::Block::Belt)
+            || d.drains.contains_key(&pos)
+    });
+    kept == Some(true)
+        || funnel_at(lv, pos).is_some()
+        || super::chute::chute_at(lv, pos).is_some()
+        || super::super::processing::belt_input_side(lv, pos).is_some()
+}
+
+/// `DirectBeltInputBehaviour.canInsertFromSide` of what takes items at `pos`, for an item moving
+/// toward `side`: a belt turning, not against it; a floor funnel inserting; a chute that may take
+/// items (`canDirectlyInsert`); a depot or drain always.
+pub fn direct_input_accepts(lv: &ServerLevel<'_>, pos: [i32; 3], side: Dir) -> bool {
+    if let Some(f) = funnel_at(lv, pos) {
+        return f.belt.is_none() && !f.extracting && f.facing == Dir::Up;
+    }
+    if super::chute::chute_at(lv, pos).is_some() {
+        return super::chute::can_directly_insert(lv, pos);
+    }
+    if let Some((c, _, seg)) = belt_segment(lv, pos) {
+        let dim = lv.dim;
+        let rpm = with_world(|w| w.speed(dim, c)).flatten().unwrap_or(0.0);
+        // BeltBlockEntity.canInsertFrom: a running belt, not sideways or vertical, not moving
+        // toward the side.
+        return rpm != 0.0
+            && !matches!(seg.slope, belt::Slope::Sideways | belt::Slope::Vertical)
+            && belt::movement_facing(rpm, seg.facing) != side.opposite();
+    }
+    if with_world(|w| w.block_at(lv.dim, pos)) == Some(Some(create_engine::Block::Belt)) {
+        // A segment whose chain has not formed: `getControllerBE` finds nothing and
+        // `tryInsertingFromSide` refuses.
+        return false;
+    }
+    if let Some(only) = super::super::processing::belt_input_side(lv, pos) {
+        return only.is_none_or(|d| d == side);
+    }
+    true
+}
+
+/// `FunnelBlockEntity`'s `DirectBeltInputBehaviour`: only an inserting floor funnel
+/// (`supportsDirectBeltInput`) takes what its filter passes while unpowered
+/// (`handleDirectBeltInput`), into the inventory under it. The count left.
+fn funnel_direct_input(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    f: super::funnel::FunnelState,
+    item: &belt::Item,
+    simulate: bool,
+) -> u8 {
+    if f.belt.is_some() || f.extracting || f.facing != Dir::Up || f.powered {
+        return item.count;
+    }
+    if with_world(|w| w.funnel_inv_ready(lv.dim, pos)) != Some(true) {
+        return item.count;
+    }
+    let Some(stack) = belt_stack(lv, item) else {
+        return item.count;
+    };
+    if !super::funnel::funnel_passes(lv, pos, &stack) {
+        return item.count;
+    }
+    let behind = create_engine::funnel::behind(pos, f.facing);
+    if simulate {
+        let room = items::insert_room(lv, behind, face(f.facing), &stack).unwrap_or(0);
+        return item.count.saturating_sub(room.min(255) as u8);
+    }
+    let moved = stack.clone();
+    let left = items::insert_item(lv, behind, face(f.facing), stack);
+    let left = left.map_or(0, |l| l.count().min(255) as u8);
+    if left != item.count {
+        super::flaps::funnel(lv, pos, true);
+        crate::glue::redstone::detectors::funnel_transfer(lv, pos, &moved);
+    }
+    left
+}
+
+/// `ChuteBlockEntity`'s `DirectBeltInputBehaviour`: while it may take items
+/// (`canDirectlyInsert`) its handler takes the whole stack when empty (`ChuteItemHandler.insertItem`),
+/// of a larger one as much as its slot holds. The count left.
+fn chute_direct_input(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    block: create_engine::Block,
+    powered: bool,
+    item: &belt::Item,
+    simulate: bool,
+) -> u8 {
+    if !super::chute::can_directly_insert(lv, pos) {
+        return item.count;
+    }
+    let part = slot_part(&*lv.host, item);
+    let Some(stack) = belt_stack(lv, &part) else {
+        return item.count;
+    };
+    if !super::chute::chute_accepts(lv, pos, block, powered, &stack) {
+        return item.count;
+    }
+    if simulate {
+        return if super::chute::chute_stack(lv, pos).is_none() {
+            item.count - part.count
+        } else {
+            item.count
+        };
+    }
+    if super::chute::chute_take(lv, pos, &stack) {
+        item.count - part.count
+    } else {
+        item.count
+    }
+}
+
+/// `BeltInventory.eject`: an item thrown off the end, forward and a little up.
+pub(super) fn eject_item(
+    lv: &mut ServerLevel<'_>,
+    controller: [i32; 3],
+    seg: &belt::Segment,
+    length: i32,
+    rpm: f32,
+    item: &belt::Item,
+) {
+    let (at, motion) = belt::eject(controller, seg, length, rpm, item.position);
+    if let Some(stack) = belt_stack(lv, item) {
+        items::drop_stack(lv, at, motion, stack, 10);
+    }
+}
+
+/// `create:shaft`, which a belt's pulley drops.
+static SHAFT_ITEM: std::sync::OnceLock<crate::platform::ItemKey> = std::sync::OnceLock::new();
+
+pub(crate) fn register_drops(r: &mut dyn crate::platform::Registrar) {
+    let _ = SHAFT_ITEM.set(r.item_key("create:shaft"));
+}
+
+/// `BeltBlock.getDrops` (`BeltBlock.java:143-150`) beyond the loot table's connector: the shaft
+/// of a segment broken with its block entity, when it has a pulley (`hasPulley`).
+pub(crate) fn pulley_drop(
+    state: crate::platform::BlockState,
+    pos: [i32; 3],
+) -> Option<crate::platform::ItemDrop> {
+    if !segment_of(state)?.has_pulley() {
+        return None;
+    }
+    Some(crate::platform::ItemDrop::new(
+        ItemStack::of(*SHAFT_ITEM.get()?),
+        pos.map(|v| f64::from(v) + 0.5),
+        [0.0, 0.2, 0.0],
+        10,
+    ))
+}
+
+/// `Block.dropResources(state, level, pos, null)` of a belt segment the host would not write
+/// (`Contraption.addBlocksToWorld`, `Contraption.java:1130-1141`): `BeltBlock.getDrops` with no
+/// block entity, its loot table alone.
+pub(crate) fn skipped_segment_loot(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> Vec<ItemStack> {
+    let center = pos.map(|v| f64::from(v) + 0.5);
+    lv.level
+        .roll_loot(&mut *lv.host, "create:blocks/belt", center, None, None)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+/// `BeltBlock.onRemove`'s replacement of the segment at `b.pos`: the shaft of a segment with a
+/// pulley, else air, either one in water where the segment was waterlogged
+/// (`ProperWaterloggedBlock.withWater`), with the break particles and sound
+/// (`BeltBlock.java:503-507`).
+pub(super) fn replace_belt(lv: &mut ServerLevel<'_>, b: create_engine::world::BeltBreak) {
+    let Some(old) = lv.block_state(b.pos) else {
+        return;
+    };
+    let water = is_water_source(&*lv.host, old);
+    let state = match b.shaft {
+        Some(a) => {
+            let facts = lv.host.block_states();
+            crate::platform::BlockState::of(
+                &facts,
+                states::key(create_engine::Block::Shaft),
+                &[StateConstraint::new("axis", axis_name(a))],
+            )
+            .ok()
+            .map(|shaft| with_waterlogged(&*lv.host, shaft, water))
+        }
+        None if water => lv.host.block_state_id("minecraft:water"),
+        None => lv.host.block_state_id("minecraft:air"),
+    };
+    if let Some(state) = state {
+        // `world.setBlock` inside `onRemove`: the next segment's removal, and every block
+        // entity's later turn, see it.
+        let written = crate::glue::kinetics::write_now(lv, b.pos, |lv| {
+            lv.set_state(b.pos, state, update_all())
+        });
+        if written {
+            lv.destroy_effect(b.pos, old);
+        }
+    }
+}
+
+/// World writes for the engine's `BeltBlock.onRemove` cascade.
+struct BeltBreakWorld<'a, 'l>(&'a mut ServerLevel<'l>);
+
+impl belt::BreakWorld for BeltBreakWorld<'_, '_> {
+    fn take_breaks(&mut self) -> Vec<[i32; 3]> {
+        with_world(|w| std::mem::take(&mut w.dims[self.0.dim].belt_breaks)).unwrap_or_default()
+    }
+
+    fn segment(&self, pos: [i32; 3]) -> Option<belt::Segment> {
+        segment_at(self.0, pos)
+    }
+
+    fn replace(&mut self, b: create_engine::world::BeltBreak) {
+        replace_belt(self.0, b);
+    }
+}
+
+/// Publish only changed inventories after every subsystem has finished mutating them.
+/// The column codec writes the current `BeltInventory.write` snapshot.
+pub fn save_belts(lv: &mut ServerLevel<'_>) {
+    let changed = with_world(|w| w.take_belt_saved_changes(lv.dim)).unwrap_or_default();
+    for c in changed {
+        crate::glue::persist::mark_pos_unsaved(lv.dim, c);
+    }
+}
+
+/// Belts: segments broken next to a broken one become shafts or air (water where they were
+/// waterlogged), with the break particles and sound, and a broken belt's items drop.
+/// `BeltBlock.onRemove`'s break cascade: it runs at block-change time in Java, before any
+/// block entity ticks, so the whole chain (and the tunnels the removals notify) is gone within
+/// the same tick. The port commits the breaks where its hosts tell it of them, so this pass
+/// leads the logistics tick.
+pub fn break_pass(lv: &mut ServerLevel<'_>) {
+    belt::break_cascade(&mut BeltBreakWorld(lv));
+    flush_belt_drops(lv);
+}
+
+/// What broken belts held, thrown off them (`BeltInventory.ejectAll`).
+fn flush_belt_drops(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    let drops = with_world(|w| std::mem::take(&mut w.dims[dim].belt_drops)).unwrap_or_default();
+    for (c, seg, length, item, rpm) in drops {
+        eject_item(lv, c, &seg, length, rpm, &item);
+    }
+}
+
+/// The level's block entities in `Level.blockEntityTickers` order, each at its turn after its
+/// `KineticBlockEntity.tick` ([`create_engine::world::BlockEntityTicks`]): pipes, tanks, spouts,
+/// drains, depots, ejectors, tunnels, funnels, belts, the processing machines, the
+/// contraption anchors and the cart assemblers, each applied before the next entity's turn
+/// (`BeltBlockEntity.tick`, `DepotBehaviour.tick`), including empty inventories' direction
+/// updates.
+pub fn tick_transport(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    crate::glue::fluids::pipes::tick_pipes(lv);
+    let now = lv.game_time().max(0) as u64;
+    crate::glue::kinetics::refresh_sequencer_signals(lv);
+    let Some(mut phase) = with_world(|w| w.block_entity_ticks(dim, now)) else {
+        return;
+    };
+    while let Some(turn) = with_world(|w| phase.next(w)).flatten() {
+        let c = match turn {
+            create_engine::world::EntityTurn::Wheels => {
+                crate::glue::processing::fix_crushers(lv);
+                continue;
+            }
+            create_engine::world::EntityTurn::Breaks(events) => {
+                crate::glue::kinetics::apply_breaks(lv, events);
+                continue;
+            }
+            create_engine::world::EntityTurn::DestroyBelt(at) => {
+                crate::glue::kinetics::write_now(lv, at, |lv| lv.destroy_block(at, true));
+                belt::break_cascade(&mut BeltBreakWorld(lv));
+                flush_belt_drops(lv);
+                continue;
+            }
+            create_engine::world::EntityTurn::BeltEjected => {
+                flush_belt_drops(lv);
+                continue;
+            }
+            create_engine::world::EntityTurn::WheelFlow { pos, axis, large } => {
+                crate::glue::sources::waterwheels::determine_flow(lv, pos, axis, large);
+                continue;
+            }
+            create_engine::world::EntityTurn::Fluid(p) => {
+                crate::glue::fluids::pipes::tick_transport_pipe(lv, p);
+                crate::glue::fluids::plumbing::tick_entity(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Spout(p) => {
+                with_world(|w| w.tick_spout(dim, p));
+                continue;
+            }
+            create_engine::world::EntityTurn::Drain(p) => {
+                crate::glue::fluids::machines::tick_drain(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Pump(p)
+            | create_engine::world::EntityTurn::Pipe(p) => {
+                crate::glue::fluids::pipes::tick_transport_pipe(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Depot(p) => {
+                super::depot::tick_depot(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Brass(p) => {
+                super::tunnel::tick_brass(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Funnel(p) => {
+                super::funnel::tick_funnel(lv, p);
+                continue;
+            }
+            // A weighted ejector is the depot behaviour it extends, ticked with its block
+            // entity by this walk.
+            create_engine::world::EntityTurn::Ejector(p) => {
+                super::arms::tick_ejector(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Press(p) => {
+                crate::glue::processing::press_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Mixer(p) => {
+                crate::glue::processing::mixer_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Saw(p) => {
+                crate::glue::processing::saw_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Basin(p) => {
+                crate::glue::processing::basin_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Deployer(p) => {
+                crate::glue::processing::deployer_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Drill(p) => {
+                crate::glue::processing::drill_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Millstone(p) => {
+                crate::glue::processing::millstone_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Fan(p) => {
+                crate::glue::processing::fan_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Crusher(p) => {
+                crate::glue::processing::crusher_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Crafter(p) => {
+                crate::glue::processing::crafter_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Anchor(p) => {
+                crate::glue::contraptions::anchor_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::CartAssembler(p) => {
+                crate::glue::trains::assembler_turn(lv, p);
+                continue;
+            }
+            create_engine::world::EntityTurn::Belt(c) => c,
+        };
+        let Some((seg, length, mut belt_items)) = with_world(|w| {
+            let b = w.dims[dim].belts.get_mut(&c)?;
+            Some((
+                b.segment,
+                b.chain.len() as i32,
+                std::mem::take(&mut b.items),
+            ))
+        })
+        .flatten() else {
+            continue;
+        };
+        let rpm = with_world(|w| w.speed(dim, c)).flatten().unwrap_or(0.0);
+        let speed = belt::direction_aware_speed(rpm, seg.facing);
+        let mut side = BeltSide {
+            lv: &mut *lv,
+            controller: c,
+            segment: seg,
+            length,
+            rpm,
+            positive: speed > 0.0,
+        };
+        let horizontal = seg.slope == belt::Slope::Horizontal;
+        let ticked = belt_items.tick(length, speed, horizontal, &mut side);
+        let broken = with_world(|w| {
+            let broken = w.belt_turn_done(dim, c, belt_items, seg, length, rpm);
+            if ticked.saved_changed {
+                w.belt_inventory_changed(dim, c);
+            }
+            if ticked.changed {
+                w.dims[dim].belt_changes.push(c);
+            } else {
+                for &i in &ticked.passed {
+                    let at = belt::position_for_offset(c, &seg, length, i);
+                    w.dims[dim].arms.touched(at);
+                }
+            }
+            broken
+        }) == Some(true);
+        if broken {
+            flush_belt_drops(lv);
+        }
+        for item in &ticked.ejected {
+            eject_item(lv, c, &seg, length, rpm, item);
+        }
+        if !ticked.ejected.is_empty() {
+            let last = if speed > 0.0 { length - 1 } else { 0 };
+            let last = belt::position_for_offset(c, &seg, length, last);
+            super::flaps::tunnel(lv, last, belt::movement_facing(rpm, seg.facing), false);
+        }
+        tick_passengers(lv, c, rpm, horizontal);
+    }
+    let changed = with_world(|w| {
+        let mut v = std::mem::take(&mut w.dims[dim].belt_changes);
+        v.sort();
+        v.dedup();
+        v
+    })
+    .unwrap_or_default();
+    if !changed.is_empty() {
+        arms_touched(dim, &[], &changed);
+        let players = lv.players();
+        send_belts(lv, &players, &changed);
+        // A belt that starts carrying is drawn again (its drawing was kept while empty).
+        for c in changed {
+            let records = with_world(|w| w.belt_records(dim, c)).unwrap_or_default();
+            for (pos, saved) in records {
+                let fields = saved.map_or_else(crate::platform::Compound::new, |saved| {
+                    crate::platform::Compound::from([
+                        (
+                            "Controller".into(),
+                            crate::platform::Tag::IntArray(saved.controller.to_vec()),
+                        ),
+                        ("Index".into(), crate::platform::Tag::Int(saved.index)),
+                        ("Length".into(), crate::platform::Tag::Int(saved.length)),
+                    ])
+                });
+                lv.write_entity_field(pos, crate::glue::kinetics::BELT_STATE, fields);
+            }
+        }
+    }
+    crate::glue::fluids::pipes::finish_ticks(lv);
+}
+
+thread_local! {
+    /// Belt segments whose block above changed (`BeltBlock.updateShape` from above), by level:
+    /// their cover is looked at after the tick.
+    static COVER_CHECKS: std::cell::RefCell<Vec<(usize, [i32; 3])>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The block above the belt segment at `pos` changed: its cover is looked at again.
+pub fn cover_check(dim: usize, pos: [i32; 3]) {
+    COVER_CHECKS.with_borrow_mut(|c| c.push((dim, pos)));
+}
+
+/// Takes level `dim`'s positions out of `checks`, each once, in the order first noted.
+fn take_cover_checks(checks: &mut Vec<(usize, [i32; 3])>, dim: usize) -> Vec<[i32; 3]> {
+    let mut seen = std::collections::HashSet::new();
+    let mut mine = Vec::new();
+    checks.retain(|&(d, pos)| {
+        if d != dim {
+            return true;
+        }
+        if seen.insert(pos) {
+            mine.push(pos);
+        }
+        false
+    });
+    mine
+}
+
+/// The cover checks of this level (`cover_check`).
+pub fn tick_covers(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    let mine = COVER_CHECKS.with_borrow_mut(|c| take_cover_checks(c, dim));
+    for pos in mine {
+        update_cover(lv, pos);
+    }
+}
+
+fn axis_name(a: Axis) -> &'static str {
+    match a {
+        Axis::X => "x",
+        Axis::Y => "y",
+        Axis::Z => "z",
+    }
+}
+
+/// The belts `belts` (controllers) to `players`.
+pub fn send_belts(lv: &mut ServerLevel<'_>, players: &[PlayerRef], belts: &[[i32; 3]]) {
+    let dim = lv.dim;
+    let all: Vec<belt::Contents> = belts
+        .iter()
+        .map(|&c| {
+            let found = with_world(|w| {
+                Some((
+                    w.dims[dim].belts.get(&c).cloned()?,
+                    w.speed(dim, c).unwrap_or(0.0),
+                ))
+            })
+            .flatten();
+            let Some((b, rpm)) = found else {
+                return belt::Contents {
+                    controller: c,
+                    segment: belt::Segment {
+                        facing: Dir::North,
+                        slope: belt::Slope::Horizontal,
+                        part: belt::Part::Start,
+                    },
+                    length: 0,
+                    ending: belt::Ending::Eject,
+                    items: belt::Inventory::default(),
+                };
+            };
+            let speed = belt::direction_aware_speed(rpm, b.segment.facing);
+            let mut side = BeltSide {
+                lv: &mut *lv,
+                controller: c,
+                segment: b.segment,
+                length: b.chain.len() as i32,
+                rpm,
+                positive: speed > 0.0,
+            };
+            let ending = belt::Surroundings::ending(&mut side);
+            belt::Contents {
+                controller: c,
+                segment: b.segment,
+                length: b.chain.len() as u16,
+                ending,
+                items: b.items,
+            }
+        })
+        .collect();
+    for m in belt::encode(&all) {
+        net::send_to_players(&mut *lv.host, players, belt::CHANNEL, &m);
+    }
+    for contents in &all {
+        super::super::drawn::publish(
+            lv,
+            contents.controller,
+            super::super::drawn::snapshot(belt::encode(std::slice::from_ref(contents))),
+        );
+    }
+}
+
+/// A belt's surroundings on the server: what lies past its end, the funnels and tunnels over
+/// its segments, and the machines above them.
+pub struct BeltSide<'a, 'l> {
+    pub lv: &'a mut ServerLevel<'l>,
+    pub controller: [i32; 3],
+    pub segment: belt::Segment,
+    pub length: i32,
+    pub rpm: f32,
+    pub positive: bool,
+}
+
+impl BeltSide<'_, '_> {
+    fn past_end(&self) -> [i32; 3] {
+        belt::position_for_offset(
+            self.controller,
+            &self.segment,
+            self.length,
+            if self.positive { self.length } else { -1 },
+        )
+    }
+
+    fn movement(&self) -> Dir {
+        belt::movement_facing(self.rpm, self.segment.facing)
+    }
+
+    fn at(&self, segment: i32) -> [i32; 3] {
+        belt::position_for_offset(self.controller, &self.segment, self.length, segment)
+    }
+}
+
+/// The game's face `d`.
+fn block_face(d: Dir) -> BlockFace {
+    match d {
+        Dir::Down => BlockFace::Down,
+        Dir::Up => BlockFace::Up,
+        Dir::North => BlockFace::North,
+        Dir::South => BlockFace::South,
+        Dir::West => BlockFace::West,
+        Dir::East => BlockFace::East,
+    }
+}
+
+impl belt::Surroundings for BeltSide<'_, '_> {
+    fn ending(&mut self) -> belt::Ending {
+        let next = self.past_end();
+        if direct_input_at(self.lv, next) {
+            return belt::Ending::Insert;
+        }
+        // BlockHelper.hasBlockSolidSide toward the belt.
+        let face = block_face(self.movement().opposite());
+        let sturdy = self
+            .lv
+            .level
+            .block_face_sturdy(&*self.lv.host, next, face, SupportType::Full);
+        if sturdy == Some(true) {
+            return belt::Ending::Blocked;
+        }
+        belt::Ending::Eject
+    }
+
+    fn insert(&mut self, item: &belt::Item) -> Option<u8> {
+        let (next, side) = (self.past_end(), self.movement());
+        let left = insert_into(self.lv, next, side, item);
+        if left.is_some_and(|l| l != item.count) {
+            let last = self.at(if self.positive { self.length - 1 } else { 0 });
+            super::flaps::tunnel(self.lv, last, side, false);
+        }
+        left
+    }
+
+    fn funnel(&mut self, segment: i32) -> Option<(create_engine::funnel::OnBelt, Dir)> {
+        let at = self.at(segment);
+        let f = funnel_at(self.lv, [at[0], at[1] + 1, at[2]])?;
+        let on = create_engine::funnel::OnBelt {
+            facing: f.facing,
+            shape: f.belt?,
+            powered: f.powered,
+        };
+        Some((on, self.movement()))
+    }
+
+    fn funnel_insert(&mut self, segment: i32, item: &belt::Item) -> Option<u8> {
+        let at = self.at(segment);
+        let pos = [at[0], at[1] + 1, at[2]];
+        let f = funnel_at(self.lv, pos)?;
+        if with_world(|w| w.funnel_inv_ready(self.lv.dim, pos)) != Some(true) {
+            return Some(item.count);
+        }
+        let behind = create_engine::funnel::behind(pos, f.facing);
+        let stack = belt_stack(self.lv, item)?;
+        // `filtering.test`: a brass funnel lets only what its filter passes in.
+        if !super::funnel::funnel_passes(self.lv, pos, &stack) {
+            return Some(item.count);
+        }
+        // A brass funnel set to exactly N: only a stack of at least N, and only when all N
+        // fit; then N of it (`getAmountToExtract`, `getModeToExtract`).
+        let (amount, exact) = super::amount::funnel_extraction(self.lv, pos, &f);
+        let mut stack = stack;
+        let mut kept = 0;
+        if exact {
+            let n = amount.min(255) as u8;
+            if n > item.count {
+                return Some(item.count);
+            }
+            let Some(part) = items::with_count(&stack, u32::from(n)) else {
+                return Some(item.count);
+            };
+            let room = items::insert_room(self.lv, behind, face(f.facing), &part).unwrap_or(0);
+            if room < u32::from(n) {
+                return Some(item.count);
+            }
+            kept = item.count - n;
+            stack = part;
+        }
+        let left = items::insert_item(self.lv, behind, face(f.facing), stack);
+        let left = left.map_or(0, |l| l.count().min(255) as u8) + kept;
+        if left != item.count {
+            super::flaps::funnel(self.lv, pos, true);
+            // Only the item's identity is read, so a fresh stack stands for the one inserted.
+            if let Some(moved) = belt_stack(self.lv, item) {
+                crate::glue::redstone::detectors::funnel_transfer(self.lv, pos, &moved);
+            }
+        }
+        Some(left)
+    }
+
+    /// `flapTunnelsAndCheckIfStuck`: the tunnel over segment `segment` may take some of `item`;
+    /// unless it must wait, the tunnels it leaves and enters flap.
+    fn tunnel(&mut self, segment: i32, item: &mut belt::Item) -> belt::TunnelStep {
+        if self.segment.slope != belt::Slope::Horizontal {
+            return belt::TunnelStep::Pass;
+        }
+        let before = item.count;
+        let step = self.tunnel_takes(segment, item);
+        if step == belt::TunnelStep::Pass || (item.count == 0 && before > 0) {
+            let movement = self.movement();
+            let step_dir = if self.positive { 1 } else { -1 };
+            super::flaps::tunnel(self.lv, self.at(segment - step_dir), movement, false);
+            super::flaps::tunnel(self.lv, self.at(segment), movement.opposite(), true);
+        }
+        step
+    }
+
+    /// The machines over segment `segment` (presses, deployers, spouts) are the processing
+    /// subsystems': the first that answers acts. An arriving item is not offered to them when
+    /// the block over the segment is in the way (`BeltInventory`: `isBlocked`, then
+    /// `handleReceivedItem`).
+    fn process(
+        &mut self,
+        segment: i32,
+        item: &mut belt::Item,
+        locked: bool,
+        live: &belt::Live<'_>,
+    ) -> Option<belt::Process> {
+        let at = self.at(segment);
+        // `getBeltProcessingAtSegment`: none, and nothing acts.
+        let above = belt::ProcessorSide::Above
+            .position(at)
+            .and_then(|pos| self.lv.info(pos));
+        if above.is_some_and(|(block, _)| belt::processes_below(block)) {
+            if !locked && self.lv.processing_blocked(at) {
+                return None;
+            }
+            return super::super::SUBSYSTEMS
+                .iter()
+                .find_map(|subsystem| subsystem.belt_process(self.lv, at, item, locked));
+        }
+        let machine = crate::glue::processing::addon::processor(self.lv, at)?;
+        if !locked && self.lv.processing_blocked(at) {
+            return None;
+        }
+        // Another mod's machine may put a stack on this belt as it answers, through `ITEMS`: it
+        // checks against the belt as it stands, its items being out of the world for the turn.
+        let dim = self.lv.dim;
+        let turn = (self.controller, live.inventory(item));
+        with_world(|w| w.set_belt_turn(dim, Some(turn)));
+        let answer =
+            crate::glue::processing::addon::belt_process(self.lv, at, machine, item, locked);
+        with_world(|w| w.set_belt_turn(dim, None));
+        answer
+    }
+}
+
+impl BeltSide<'_, '_> {
+    /// The tunnel over segment `segment` of a horizontal belt takes some of `item` (`tunnel`).
+    fn tunnel_takes(&mut self, segment: i32, item: &mut belt::Item) -> belt::TunnelStep {
+        let at = self.at(segment);
+        let t = [at[0], at[1] + 1, at[2]];
+        let Some((axis, shape)) = tunnel_state(self.lv, t) else {
+            return belt::TunnelStep::Pass;
+        };
+        let movement = self.movement();
+        // `transferred`: the stack as it entered, told to the tunnel's display links once it
+        // goes on.
+        let transferred = i32::from(item.count);
+        let dim = self.lv.dim;
+        // A brass tunnel that distributes (`hasDistributionBehaviour`: an open side across its
+        // axis, or a brass tunnel beside it) takes the whole stack while it holds none, and
+        // holds back the next.
+        if with_world(|w| w.dims[dim].brass.contains_key(&t)) == Some(true) {
+            // `stuckAtTunnel` (`canInsert`): its own filter on the side the item comes in by
+            // must pass it, and if distributing its held slot must be empty.
+            let from = movement.opposite();
+            if !super::tunnel::can_insert(self.lv, t, from, &item.item) {
+                return belt::TunnelStep::Stuck;
+            }
+            if !super::tunnel::has_distribution(self.lv, t) {
+                return belt::TunnelStep::Pass;
+            }
+            if !super::tunnel::can_take(self.lv, t) {
+                return belt::TunnelStep::Hold;
+            }
+            item.count = super::tunnel::take_stack(self.lv, t, item, from);
+            return belt::TunnelStep::Hold;
+        }
+        if !create_engine::tunnel::splits(axis, shape, movement, item.count) {
+            super::super::display::items_through_tunnel(self.lv, t, transferred);
+            return belt::TunnelStep::Pass;
+        }
+        for d in create_engine::tunnel::sides(axis, shape) {
+            if d.axis() == axis {
+                continue;
+            }
+            // A flap: not where another tunnel continues it.
+            let o = d.offset();
+            if tunnel_state(self.lv, [t[0] + o[0], t[1], t[2] + o[2]]).is_some() {
+                continue;
+            }
+            let out = [at[0] + o[0], at[1], at[2] + o[2]];
+            // `canInsertFromSide`: a stopped belt, or one running into the tunnel, is passed by.
+            if !direct_input_accepts(self.lv, out, d) {
+                continue;
+            }
+            let one = belt::Item {
+                count: 1,
+                ..item.clone()
+            };
+            match insert_into(self.lv, out, d, &one) {
+                None => continue,
+                Some(0) => super::flaps::tunnel(self.lv, at, d, false),
+                Some(_) => return belt::TunnelStep::Hold,
+            }
+            item.count -= 1;
+            if item.count <= 1 {
+                break;
+            }
+        }
+        super::super::display::items_through_tunnel(self.lv, t, transferred);
+        belt::TunnelStep::Pass
+    }
+}
+
+/// An entity noted on a belt this tick: its level (None when noted by `step_on`, which names
+/// none: the entity's own level then), the block, its id, and whether it stepped on that block
+/// (`stepped_on`) rather than being inside a segment.
+type Passenger = (Option<usize>, [i32; 3], u32, bool);
+
+thread_local! {
+    /// Entities inside a belt segment this tick (`BeltBlock.entityInside`), by level: noted in
+    /// the entity's move, where they can't be moved, and joined to their controller's passengers
+    /// before the level's belts turn.
+    static PASSENGERS: std::cell::RefCell<Vec<Passenger>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `BeltBlock.entityInside` for an entity that is not an item (items land on the belt): noted
+/// to join the controller's passengers.
+pub fn passenger_inside(dim: usize, pos: [i32; 3], entity: u32) {
+    PASSENGERS.with_borrow_mut(|p| p.push((Some(dim), pos, entity, false)));
+}
+
+/// `BeltBlock.updateEntityAfterFallOn` (`step_on`, the block under an entity on the ground):
+/// noted to join the passengers of the segment at its feet or the one below them, found when
+/// they are joined. On a slope the segment holding it up reaches above its own block, where
+/// `entity_inside` can't see it.
+pub fn stepped_on(on: [i32; 3], entity: u32) {
+    PASSENGERS.with_borrow_mut(|p| p.push((None, on, entity, true)));
+}
+
+/// `BeltBlock.entityInside` for the entities noted in this level since its last belt turns, in
+/// the order they were noted: each joins its controller's passengers or touches them again
+/// (`Passengers::inside`).
+pub fn join_passengers(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    let mine: Vec<([i32; 3], u32, bool)> = PASSENGERS.with_borrow_mut(|p| {
+        if p.is_empty() {
+            return Vec::new();
+        }
+        let mut mine = Vec::new();
+        p.retain(|e| match super::noted_here(lv, e.0, e.2) {
+            Some(true) => {
+                mine.push((e.1, e.2, e.3));
+                false
+            }
+            Some(false) => true,
+            None => false,
+        });
+        mine
+    });
+    let mut told = Vec::new();
+    for (pos, id, stepped) in mine {
+        let Some(e) = lv.host.entity(id) else {
+            continue;
+        };
+        let Some(feet) = e.position(&*lv.host) else {
+            continue;
+        };
+        let at = feet.map(|v| v.floor() as i32);
+        let below = [at[0], at[1] - 1, at[2]];
+        let found = if stepped {
+            let on = |p| belt_segment(lv, p).map(|s| (p, s));
+            on(at).or_else(|| on(below))
+        } else {
+            None
+        };
+        // Over the edge of the segment holding it up, the one it was noted on.
+        let Some((pos, (c, _, seg))) = found.or_else(|| belt_segment(lv, pos).map(|s| (pos, s)))
+        else {
+            continue;
+        };
+        let kind = e
+            .kind(&*lv.host)
+            .map(|k| k.name(&*lv.host))
+            .unwrap_or_default();
+        // An entity that does not ride (diving boots, a flying player...) is neither joined nor
+        // carried (`BeltBlock.entityInside` returns before `controller.passengers`).
+        if !rides(lv, e, id, &kind) {
+            continue;
+        }
+        let joined = with_world(|w| {
+            let turning = w.speed(dim, c).unwrap_or(0.0) != 0.0;
+            w.dims[dim].belts.get_mut(&c).is_some_and(|b| {
+                b.passengers.open(turning);
+                b.passengers.inside(id, pos, seg, at)
+            })
+        })
+        .unwrap_or(false);
+        if !joined {
+            continue;
+        }
+        if !told.contains(&c) {
+            told.push(c);
+        }
+        // `BeltBlock.entityInside`'s `entityIn.setOnGround(true)`; a player's own client owns it.
+        if kind != "minecraft:player" {
+            let _ = e.set_on_ground(&mut *lv.host, true);
+        }
+    }
+    if !told.is_empty() {
+        let players = lv.players();
+        send_passengers(lv, &players, &told);
+    }
+}
+
+/// The passengers' part of `BeltBlockEntity.tick` (`BeltBlockEntity.java:130-151`) for the
+/// controller `c` turning at `rpm`, once its items have moved: each passenger that stays is
+/// transported.
+fn tick_passengers(lv: &mut ServerLevel<'_>, c: [i32; 3], rpm: f32, horizontal: bool) {
+    let dim = lv.dim;
+    let ids: Vec<u32> = with_world(|w| {
+        w.dims[dim]
+            .belts
+            .get(&c)
+            .map(|b| b.passengers.ids().collect())
+    })
+    .flatten()
+    .unwrap_or_default();
+    let gone: Vec<u32> = ids
+        .into_iter()
+        .filter(|&id| !can_be_transported(lv, id))
+        .collect();
+    let turn = with_world(|w| {
+        w.dims[dim].belts.get_mut(&c).map(|b| {
+            b.passengers
+                .tick(rpm != 0.0, horizontal, |id| !gone.contains(&id))
+        })
+    })
+    .flatten()
+    .unwrap_or_default();
+    if turn.left {
+        let players = lv.players();
+        send_passengers(lv, &players, &[c]);
+    }
+    for (id, info) in turn.carried {
+        if transport_passenger(lv, rpm, id, &info) {
+            with_world(|w| {
+                if let Some(b) = w.dims[dim].belts.get_mut(&c) {
+                    b.passengers.blocked(id);
+                }
+            });
+        }
+    }
+}
+
+/// `BeltMovementHandler.transportEntity` for the passenger `id`, from where it last touched the
+/// belt (`info`), the controller turning at `rpm`: it is moved as the belt runs
+/// (`passenger_motion`), toward the middle, up a slope by stepping up its stairs (`BeltShapes`)
+/// and down it at the belt's speed. The mod API moves an entity only by its motion
+/// (`EntityRef::set_delta_movement`), so a passenger is given the belt's motion each tick rather
+/// than moved by it. Mobs are slowed (slowness II for half a second) and take no fall damage while
+/// carried. A player is moved by its own client (`carry_local_player`) and its server copy the
+/// same way (`carry_server_player`). True when another entity blocks the passenger.
+fn transport_passenger(
+    lv: &mut ServerLevel<'_>,
+    rpm: f32,
+    id: u32,
+    info: &belt::TransportedEntityInfo,
+) -> bool {
+    let Some(e) = lv.host.entity(id) else {
+        return false;
+    };
+    let (Some(feet), Some(v)) = (e.position(&*lv.host), e.delta_movement(&*lv.host)) else {
+        return false;
+    };
+    let pos = info.last_collided_pos;
+    let at = feet.map(|v| v.floor() as i32);
+    // Don't fight other belts.
+    if segment_at(lv, pos).is_none() || at != pos && segment_at(lv, at).is_some() {
+        return false;
+    }
+    if !belt::passenger_locked(&info.last_collided_state, pos, feet, rpm) {
+        return false;
+    }
+    let player = e
+        .kind(&*lv.host)
+        .is_some_and(|k| k.name(&*lv.host) == "minecraft:player");
+    // Lock mobs in place: MOVEMENT_SLOWDOWN 10 ticks, amplifier 1, hidden. It comes before the
+    // off-centre return, so a mob too far off the middle to be moved is slowed all the same.
+    if !player
+        && let (Some(living), Some(key)) =
+            (lv.host.living(e), lv.host.effect_key("minecraft:slowness"))
+    {
+        living.add_effect(
+            &mut *lv.host,
+            &crate::platform::ActiveEffect::new(key, 10, 1, false, false, false),
+        );
+    }
+    let Some(m) = belt::passenger_motion(&info.last_collided_state, pos, feet, rpm, false) else {
+        return false;
+    };
+    if belt::movement_speed(rpm).abs() < 0.5
+        && blocked_by_entity(&*lv.host, lv.level, e, m) == Some(true)
+    {
+        if !player {
+            let _ = e.set_delta_movement(&mut *lv.host, [0.0; 3]);
+        }
+        return true;
+    }
+    if player {
+        carry_server_player(lv, e, &info.last_collided_state, pos, feet, rpm);
+        return false;
+    }
+    let _ = e.reset_fall_distance(&mut *lv.host);
+    // Up a slope it climbs the belt's stairs as it is pushed along (gravity keeps it on
+    // them); down one it sinks at the belt's speed against gravity (0.08 a tick).
+    let vy = if m[1] < 0.0 {
+        m[1] + 0.08
+    } else if m[1] > 0.0 {
+        v[1].min(0.0)
+    } else {
+        v[1]
+    };
+    let _ = e.set_delta_movement(&mut *lv.host, [m[0], vy, m[2]]);
+    false
+}
+
+/// `BeltMovementHandler.transportEntity` for a player's server copy, in Create's order. A
+/// server player's input is not read: it is pulled to the middle as Create's server does.
+fn carry_server_player(
+    lv: &mut ServerLevel<'_>,
+    e: crate::platform::EntityRef,
+    seg: &belt::Segment,
+    pos: [i32; 3],
+    feet: [f64; 3],
+    rpm: f32,
+) {
+    let Some(carry) = belt::Carry::new(seg, pos, feet, rpm, false) else {
+        return;
+    };
+    let _ = e.reset_fall_distance(&mut *lv.host);
+    for m in carry.moves() {
+        if e.move_by(&mut *lv.host, m, crate::platform::MoveCause::SelfMovement)
+            .is_err()
+        {
+            return;
+        }
+    }
+    let _ = e.set_on_ground(&mut *lv.host, true);
+    let Some(after) = e.position(&*lv.host) else {
+        return;
+    };
+    let at = after.map(|v| v.floor() as i32);
+    let belt_under =
+        segment_at(lv, at).is_some() || segment_at(lv, [at[0], at[1] - 1, at[2]]).is_some();
+    if let Some(past) = carry.past_slope(belt_under) {
+        if past.lift != 0.0 {
+            let _ = e.set_pos(&mut *lv.host, [after[0], after[1] + past.lift, after[2]]);
+        }
+        let _ = e.set_delta_movement(&mut *lv.host, past.velocity);
+        let _ = e.sync_velocity(&mut *lv.host);
+    }
+}
+
+/// The player `e` is, among this level's.
+fn player_of(lv: &ServerLevel<'_>, e: crate::platform::EntityRef) -> Option<PlayerRef> {
+    lv.players().into_iter().find(|p| p.entity() == e)
+}
+
+/// `BeltMovementHandler.canBeTransported`: alive, and not a player sneaking out of cardboard.
+fn can_be_transported(lv: &ServerLevel<'_>, id: u32) -> bool {
+    let Some(e) = lv.host.entity(id) else {
+        return false;
+    };
+    if !crate::glue::items::potato::alive(&*lv.host, e) {
+        return false;
+    }
+    player_of(lv, e).is_none_or(|p| {
+        !crate::glue::items::sneaking(&*lv.host, p)
+            || crate::glue::advancements::hiding_in_cardboard(&*lv.host, p)
+    })
+}
+
+/// `BeltBlock.entityInside` (`BeltBlock.java:178-184`): whether `e` can ride the belt it is in
+/// (a flying player, one in diving boots or one sneaking out of cardboard does not).
+fn rides(lv: &ServerLevel<'_>, e: crate::platform::EntityRef, id: u32, kind: &str) -> bool {
+    if !can_be_transported(lv, id) {
+        return false;
+    }
+    let diving = lv
+        .host
+        .living(e)
+        .and_then(|l| l.equipment(&*lv.host, crate::platform::EquipmentSlot::Feet))
+        .is_some_and(|s| crate::glue::equipment::wears_diving_boots(&*lv.host, &s));
+    if diving {
+        return false;
+    }
+    if kind != "minecraft:player" {
+        return true;
+    }
+    let Some(p) = player_of(lv, e) else {
+        return false;
+    };
+    !p.abilities(&*lv.host).is_some_and(|a| a.flying)
+}
+
+/// Tells `players` the passengers of each of `controllers` (`create:belt_passengers`).
+pub fn send_passengers(lv: &mut ServerLevel<'_>, players: &[PlayerRef], controllers: &[[i32; 3]]) {
+    let dim = lv.dim;
+    for &c in controllers {
+        let passengers = with_world(|w| w.dims[dim].belts.get(&c).map(|b| b.passengers.clone()))
+            .flatten()
+            .unwrap_or_default();
+        net::send_to_players(
+            &mut *lv.host,
+            players,
+            belt::PASSENGERS_CHANNEL,
+            &belt::encode_passengers(c, &passengers),
+        );
+    }
+}
+
+type BeltContact = ([i32; 3], belt::Segment);
+
+/// A sloped belt's contact: the feet cell and below it first, then the footprint edge.
+fn slope_belt_contact(
+    host: &dyn crate::platform::Host,
+    level: crate::platform::LevelRef,
+    entity: crate::platform::EntityRef,
+    at: [i32; 3],
+) -> Option<BeltContact> {
+    let segment = |p| client_segment(host, level, p);
+    let below = [at[0], at[1] - 1, at[2]];
+    // `entityInside` of the blocks its box is in (Create's `checkInsideBlocks` asks every block
+    // the box reaches, whatever its shape): off the end of a belt, the segment still under the
+    // box's edge carries it until it falls.
+    let under_box = || {
+        let [lo, hi] = entity.bounding_box(host)?;
+        let (x0, x1) = (
+            (lo[0] + 1.0e-7).floor() as i32,
+            (hi[0] - 1.0e-7).floor() as i32,
+        );
+        let (z0, z1) = (
+            (lo[2] + 1.0e-7).floor() as i32,
+            (hi[2] - 1.0e-7).floor() as i32,
+        );
+        (x0..=x1)
+            .flat_map(|x| (z0..=z1).map(move |z| [x, at[1], z]))
+            .find_map(|p| segment(p).map(|s| (p, s)))
+    };
+    segment(at)
+        .map(|s| (at, s))
+        .or_else(|| segment(below).map(|s| (below, s)))
+        .or_else(under_box)
+}
+
+/// One contact owns the whole tick: prefer confirmed flat support, unless a separate belt in
+/// the feet cell owns the handoff. Otherwise a flat belt carries only from the feet cell (a
+/// player standing on a slope's top end over a flat belt's start, `BeltMovementHandler.java:80`).
+fn player_belt_contact(
+    at: [i32; 3],
+    flat: Option<BeltContact>,
+    belt_in_feet_cell: bool,
+    slope: impl FnOnce() -> Option<BeltContact>,
+) -> Option<BeltContact> {
+    flat.filter(|(pos, _)| *pos == at || !belt_in_feet_cell)
+        .or_else(|| slope().filter(|(pos, seg)| seg.slope != belt::Slope::Horizontal || *pos == at))
+}
+
+fn client_segment(
+    host: &dyn crate::platform::Host,
+    level: crate::platform::LevelRef,
+    pos: [i32; 3],
+) -> Option<belt::Segment> {
+    super::super::client_state(host, level.block_state(host, pos)?)?
+        .1
+        .belt
+}
+
+/// A belt face at the player's exact foot-centre contact, the cell `updateEntityAfterFallOn`
+/// reads (`PlayerRef::supporting_block` would add none). The client gets no box sweep
+/// (`entity_inside` is server-only); do not register overhangs or proximity.
+fn belt_support(
+    host: &dyn crate::platform::Host,
+    level: crate::platform::LevelRef,
+    feet: [f64; 3],
+) -> Option<BeltContact> {
+    let [x, y, z] = feet;
+    let Ok(crate::platform::ClipOutcome::Hit(hit)) = level.clip(
+        host,
+        [x, y + 1.0, z],
+        [x, y - 1.0, z],
+        crate::platform::ClipBlock::Collider,
+        crate::platform::ClipFluid::None,
+        crate::platform::CollisionContext::Empty,
+    ) else {
+        return None;
+    };
+    if hit.inside || hit.world_border || hit.face != BlockFace::Up || hit.location[1] != y {
+        return None;
+    }
+    let segment = client_segment(host, level, hit.block)?;
+    (segment.slope == belt::Slope::Horizontal).then_some((hit.block, segment))
+}
+
+/// `BeltMovementHandler.shouldIgnoreBlocking`: a hanging entity, one pistons ignore, or one
+/// riding `me`. None when the client cannot read `other`.
+fn ignores_blocking(
+    host: &dyn crate::platform::Host,
+    me: crate::platform::EntityRef,
+    other: crate::platform::EntityRef,
+) -> Option<bool> {
+    if other.is_hanging(host).ok()? == Some(true) {
+        return Some(true);
+    }
+    if other.piston_push_reaction(host).ok()? == Some(crate::platform::PushReaction::IgnoreEntity) {
+        return Some(true);
+    }
+    Some(other.vehicle(host).is_some() && other.root_vehicle(host) == Some(me))
+}
+
+/// Half a block along `motion`; None while it is zero, which has no direction.
+fn half_block_ahead(motion: [f64; 3]) -> Option<[f64; 3]> {
+    let length = (motion[0] * motion[0] + motion[1] * motion[1] + motion[2] * motion[2]).sqrt();
+    (length > 0.0).then(|| motion.map(|v| v / length * 0.5))
+}
+
+/// The "Entity Collisions" of `BeltMovementHandler.transportEntity`: whether an entity that is
+/// not ignored (`ignores_blocking`) stands in the box `e` would reach half a block along
+/// `motion` (nothing, while it has no direction). None when the host cannot read a body.
+fn blocked_by_entity(
+    host: &dyn crate::platform::Host,
+    level: crate::platform::LevelRef,
+    e: crate::platform::EntityRef,
+    motion: [f64; 3],
+) -> Option<bool> {
+    let Some(ahead) = half_block_ahead(motion) else {
+        return Some(false);
+    };
+    let [lo, hi] = e.bounding_box(host)?;
+    let from = std::array::from_fn(|i| lo[i] + ahead[i] + ahead[i].abs());
+    let to = std::array::from_fn(|i| hi[i] + ahead[i] - ahead[i].abs());
+    level
+        .entities_in(host, from, to)?
+        .into_iter()
+        .try_fold(false, |any, other| {
+            if other == e {
+                return Some(any);
+            }
+            Some(any || !ignores_blocking(host, e, other)?)
+        })
+}
+
+/// `BeltMovementHandler.transportEntity` for the local player after travel, before its position
+/// report: one contact, then Create's moves, and past a slope its lift and motion.
+pub fn carry_local_player(host: &mut dyn crate::platform::ClientHost, player: PlayerRef) {
+    if host.local_player() != Some(player) {
+        return;
+    }
+    let e = player.entity();
+    let (Some(feet), Some(level)) = (e.position(&*host), player.level(&*host)) else {
+        return;
+    };
+    if player.abilities(&*host).is_some_and(|a| a.flying) {
+        return;
+    }
+    let at = feet.map(|v| v.floor() as i32);
+    let flat = (e.on_ground(&*host) == Some(true))
+        .then(|| belt_support(&*host, level, feet))
+        .flatten();
+    let belt_in_feet_cell =
+        flat.is_some_and(|(pos, _)| pos != at) && client_segment(&*host, level, at).is_some();
+    let Some((pos, seg)) = player_belt_contact(at, flat, belt_in_feet_cell, || {
+        slope_belt_contact(&*host, level, e, at)
+    }) else {
+        return;
+    };
+    let boots = host
+        .living(e)
+        .and_then(|living| living.equipment(&*host, crate::platform::EquipmentSlot::Feet));
+    if boots
+        .as_ref()
+        .is_some_and(|s| super::super::equipment::wears_diving_boots(&*host, s))
+    {
+        return;
+    }
+    if e.is_shift_key_down(&*host) == Some(true)
+        && (!boots.is_some_and(|s| s.item().name(&*host) == "create:cardboard_boots")
+            || !super::super::advancements::hiding_in_cardboard(&*host, player))
+    {
+        return;
+    }
+    let rpm = super::super::kinetics::shown_speeds(&*host, level, pos)[0];
+    let Some(carry) = belt::Carry::new(
+        &seg,
+        pos,
+        feet,
+        rpm,
+        super::super::equipment::player_steering(),
+    ) else {
+        return;
+    };
+    if belt::movement_speed(rpm).abs() < 0.5 {
+        match blocked_by_entity(&*host, level, e, carry.movement) {
+            // A body the client cannot read: neither move the player nor stop it.
+            None => return,
+            Some(true) => {
+                let _ = e.set_delta_movement(&mut *host, [0.0; 3]);
+                return;
+            }
+            Some(false) => {}
+        }
+    }
+    for m in carry.moves() {
+        if e.move_by(&mut *host, m, crate::platform::MoveCause::SelfMovement)
+            .is_err()
+        {
+            return;
+        }
+    }
+    let Some(after) = e.position(&*host) else {
+        return;
+    };
+    if seg.slope == belt::Slope::Horizontal {
+        if belt_support(&*host, level, after).is_some() {
+            let _ = e.set_on_ground(&mut *host, true);
+        }
+        return;
+    }
+    let _ = e.set_on_ground(&mut *host, true);
+    let at = after.map(|v| v.floor() as i32);
+    let belt_under = [at, [at[0], at[1] - 1, at[2]]]
+        .into_iter()
+        .any(|p| client_segment(&*host, level, p).is_some());
+    if let Some(past) = carry.past_slope(belt_under) {
+        if past.lift != 0.0 {
+            let _ = e.set_pos(&mut *host, [after[0], after[1] + past.lift, after[2]]);
+        }
+        let _ = e.set_delta_movement(&mut *host, past.velocity);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+    use crate::glue::world::with_test_world;
+
+    const DIAMOND: &str = "minecraft:diamond";
+
+    /// Create's Java has the whole stack in one item entity; the game takes none over 64.
+    #[test]
+    fn more_than_a_stack_leaves_a_belt_as_full_stacks() {
+        let (mut s, world) = TestServer::with_carts(&[], |_| {});
+        with_test_world(world, || {
+            let seg = belt::Segment {
+                facing: Dir::South,
+                slope: belt::Slope::Horizontal,
+                part: belt::Part::Start,
+            };
+            let item = belt::Item::new(DIAMOND, 200, 0, false);
+            eject_item(&mut s.level(), [0, 64, 0], &seg, 3, 64.0, &item);
+            let counts: Vec<u32> = s.dropped.iter().map(|(_, n)| *n).collect();
+            assert_eq!(counts, [64, 64, 64, 8]);
+            assert!(s.dropped_items.iter().all(|(_, id)| id == DIAMOND));
+
+            s.dropped.clear();
+            let stack = belt_stack(&s.level(), &item).unwrap();
+            s.level().spawn_stack([0.0; 3], stack, [0.0; 3]);
+            let counts: Vec<u32> = s.dropped.iter().map(|(_, n)| *n).collect();
+            assert_eq!(counts, [64, 64, 64, 8]);
+
+            s.join(1);
+            let stack = belt_stack(&s.level(), &item).unwrap();
+            items::give(&mut s, 1, stack);
+            let given: u32 = s.carried(1).iter().map(|(_, n)| n).sum();
+            assert_eq!(given, 200);
+        });
+    }
+
+    /// `DepotBehaviour.insert` (`stackTooLarge`): one full stack goes in, the rest stays on the
+    /// belt. A chute's and a brass tunnel's slot hold no more either.
+    #[test]
+    fn a_slot_past_a_belt_takes_one_stack_of_a_larger_one() {
+        isolated_assembly(
+            "glue::logistics::belt::tests::a_slot_past_a_belt_takes_one_stack_of_a_larger_one",
+            || {
+                const CHUTE: &str = "create:chute[facing=down,shape=normal,waterlogged=false]";
+                const TUNNEL: &str = "create:brass_tunnel[axis=x,shape=straight]";
+                let extra = [("create:depot", 0), (CHUTE, 0), (TUNNEL, 0)];
+                let (mut s, world) = TestServer::with_extra_states(&[], &extra, |_| {});
+                with_test_world(world, || {
+                    s.whole_transactions = true;
+                    let [depot, chute, tunnel] = [[0, 64, 0], [4, 64, 0], [8, 64, 0]];
+                    s.container(depot, "create:depot", create_engine::depot::SLOTS);
+                    s.container(chute, CHUTE, 1);
+                    s.container(tunnel, TUNNEL, 1);
+                    with_world(|w| w.dims[0].depots.insert(depot, None));
+                    let item = belt::Item::new(DIAMOND, 200, 0, false);
+                    let lv = &mut s.level();
+                    for at in [depot, chute] {
+                        for simulate in [true, false] {
+                            let left = handle_insertion(lv, at, Dir::East, &item, true, simulate);
+                            assert_eq!(left, Some(136), "{at:?}, simulate {simulate}");
+                        }
+                    }
+                    let left = super::super::tunnel::take_stack(lv, tunnel, &item, Dir::West);
+                    assert_eq!(left, 136);
+                    for at in [depot, chute, tunnel] {
+                        let held = items::slot(lv, at, 0).map(|s| s.count());
+                        assert_eq!(held, Some(64), "{at:?}");
+                    }
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn adjacent_flat_and_sloped_belts_cannot_both_carry_a_player() {
+        let at = [0, 1, 0];
+        let horizontal = belt::Segment {
+            facing: Dir::East,
+            slope: belt::Slope::Horizontal,
+            part: belt::Part::Middle,
+        };
+        let flat = ([0, 0, 0], horizontal);
+        let slope = belt::Segment {
+            slope: belt::Slope::Upward,
+            ..horizontal
+        };
+
+        // A slope crossing the footprint's edge must not add a push to confirmed flat carry.
+        assert_eq!(
+            player_belt_contact(at, Some(flat), false, || panic!(
+                "flat already owns the tick"
+            )),
+            Some(flat),
+        );
+        // When the slope enters the feet cell it takes over, with no SELF move from below it.
+        assert_eq!(
+            player_belt_contact(at, Some(flat), true, || Some((at, slope))),
+            Some((at, slope)),
+        );
+        // Keep the slope fallback, but never use its coarse footprint to carry on a flat.
+        assert_eq!(
+            player_belt_contact(at, None, false, || Some(([1, 1, 0], slope))),
+            Some(([1, 1, 0], slope)),
+        );
+        assert_eq!(player_belt_contact(at, None, false, || Some(flat)), None);
+        // Off a slope's top end onto a flat belt's start, the flat belt in the feet cell carries.
+        let start = (at, horizontal);
+        assert_eq!(
+            player_belt_contact(at, None, false, || Some(start)),
+            Some(start)
+        );
+    }
+
+    #[test]
+    fn only_tunnels_and_funnels_not_facing_up_are_excluded_from_covering() {
+        use create_engine::Block;
+        assert!(cover_excluded(Block::AndesiteTunnel, None));
+        assert!(cover_excluded(Block::BrassTunnel, Some(Dir::Up)));
+        assert!(cover_excluded(Block::BrassFunnel, Some(Dir::North)));
+        assert!(cover_excluded(Block::AndesiteBeltFunnel, None));
+        assert!(!cover_excluded(Block::AndesiteFunnel, Some(Dir::Up)));
+        assert!(!cover_excluded(Block::Shaft, Some(Dir::North)));
+    }
+
+    #[test]
+    fn a_cover_is_half_a_block_wide_each_way_and_starts_at_the_bottom() {
+        let floor = 1.0;
+        assert!(boxes_cover_belt(&[[0.0, 1.0, 0.0, 1.0, 2.0, 1.0]], floor));
+        assert!(boxes_cover_belt(&[[0.0, 1.0, 0.0, 1.0, 1.5, 1.0]], floor));
+        assert!(boxes_cover_belt(
+            &[
+                [0.0, 1.0, 0.0, 0.5, 2.0, 1.0],
+                [0.5, 1.0, 0.0, 1.0, 2.0, 1.0]
+            ],
+            floor,
+        ));
+        assert!(!boxes_cover_belt(&[], floor));
+        assert!(!boxes_cover_belt(&[[0.0, 1.5, 0.0, 1.0, 2.0, 1.0]], floor));
+        assert!(!boxes_cover_belt(&[[0.4, 1.0, 0.0, 0.6, 2.0, 1.0]], floor));
+        assert!(!boxes_cover_belt(&[[0.0, 1.0, 0.4, 1.0, 2.0, 0.6]], floor));
+    }
+
+    #[test]
+    fn each_cover_check_of_a_level_runs_once() {
+        let (a, b, c) = ([0, 1, 0], [1, 1, 0], [2, 1, 0]);
+        let mut checks = vec![(0, a), (1, b), (0, a), (0, c), (1, b), (0, a)];
+        assert_eq!(take_cover_checks(&mut checks, 0), vec![a, c]);
+        assert_eq!(checks, vec![(1, b), (1, b)]);
+        assert_eq!(take_cover_checks(&mut checks, 1), vec![b]);
+        assert!(checks.is_empty());
+    }
+
+    #[test]
+    fn a_player_standing_still_on_a_belt_has_no_direction_to_look_along() {
+        assert_eq!(half_block_ahead([0.0; 3]), None);
+        assert_eq!(half_block_ahead([2.0, 0.0, 0.0]), Some([0.5, 0.0, 0.0]));
+        assert_eq!(half_block_ahead([0.0, -4.0, 0.0]), Some([0.0, -0.5, 0.0]));
+    }
+}

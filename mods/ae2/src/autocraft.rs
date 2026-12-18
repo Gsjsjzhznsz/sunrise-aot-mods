@@ -9,6 +9,7 @@
 //! bring a machine's output back (AE2's return path). `craftingCpuPullsFromMachines` in `config/ae2/common.json`
 //! makes the CPU also take the outputs out of the machine itself (the upstream port's old way).
 
+use crate::api::hosts::{CpuCapacity, cluster_capacity};
 use crate::cells::*;
 use crate::core::{Actionable, AeKey, KeyCounter, KeyType};
 use crate::crafting::{self, CalculationStrategy, CraftingPlan, Pattern, PatternBook, PatternInput};
@@ -33,6 +34,7 @@ pub(crate) const NET_CRAFT: &str = "ae2:craft";
 pub(crate) const NET_PLAN: &str = "ae2:plan";
 /// Server to client: the open crafting CPU's status.
 pub(crate) const NET_CPU: &str = "ae2:cpu";
+const SAVED_CPU: &str = "ae2:cpu";
 /// Server to client: the open pattern encoding terminal's mode, cells and result.
 pub(crate) const NET_ENC: &str = "ae2:enc";
 
@@ -71,6 +73,8 @@ pub(crate) const ENC_GHOST: i32 = ENC | (1 << 12);
 pub(crate) const ENC_CELLS: usize = 108;
 /// enc: the provider's "show in pattern access terminal" (Settings.PATTERN_ACCESS_TERMINAL).
 pub(crate) const PP_PAT_SHOW: i32 = ENC | 34;
+/// An advanced provider's Filtered Import (35 and 36 are `access_term`'s).
+pub(crate) const PP_FILTERED_IMPORT: i32 = ENC | 37;
 
 const PATTERN_KEY: &str = "ae2:pattern";
 /// MolecularAssemblerBlockEntity: ten ticks a craft without acceleration cards, 10 AE a tick.
@@ -82,8 +86,21 @@ pub(crate) fn is_pattern(id: &str) -> bool {
         || crate::api::hosts::pattern_item(id).is_some()
 }
 
+/// A pattern item pushed to machines: AE2's processing pattern or an extension's processing one.
+pub(crate) fn is_processing_item(id: &str) -> bool {
+    id == "ae2:processing_pattern" || crate::api::hosts::pattern_item(id) == Some(true)
+}
+
 pub(crate) fn is_provider(block: &str) -> bool {
     matches!(crate::api::hosts::base_of(block), "ae2:pattern_provider" | "ae2:cable_pattern_provider")
+}
+
+/// An assembler matrix pattern core's slots; None for any other block.
+fn core_slots(block: &str) -> Option<usize> {
+    match crate::api::hosts::matrix_role(block) {
+        Some((crate::api::hosts::MatrixRole::Pattern { slots }, _)) => Some(slots),
+        _ => None,
+    }
 }
 
 /// AE2's pattern access terminal or a variant with its own menu (a `TerminalPart` shares the base id and has none).
@@ -94,12 +111,38 @@ pub(crate) fn is_access_terminal(block: &str) -> bool {
 
 /// Blocks whose screen this module serves.
 pub(crate) fn has_screen(block: &str) -> bool {
-    is_provider(block) || crate::net::is_crafting(block) || block == "ae2:molecular_assembler" || is_access_terminal(block)
+    is_provider(block) || crate::net::is_crafting(block) || crate::api::hosts::base_of(block) == "ae2:molecular_assembler" || is_access_terminal(block)
 }
 
-/// MolecularAssemblerBlockEntity: ticks a craft and AE a tick by acceleration cards (0 to 5).
-const ASM_TICKS: [u64; 6] = [10, 8, 6, 5, 4, 2];
-const ASM_AE: [f64; 6] = [10.0, 16.9, 28.9, 40.0, 62.5, 250.0];
+/// MolecularAssemblerBlockEntity: the speed bonus and AE tax by acceleration cards (0 to 5).
+const BONUS: [u64; 6] = [10, 13, 17, 20, 25, 50];
+const TAX: [f64; 6] = [1.0, 1.3, 1.7, 2.0, 2.5, 5.0];
+
+/// Ticks of one craft by `cards` and the block's `speed`.
+const fn asm_ticks(cards: usize, speed: u32) -> u64 {
+    let c = if cards > 5 { 5 } else { cards };
+    let speed = if speed == 0 { 1 } else { speed as u64 };
+    100u64.div_ceil(BONUS[c] * speed)
+}
+
+/// AE of one whole craft by `cards` and the block's `speed`.
+fn asm_ae(cards: usize, speed: u32) -> f64 {
+    let c = cards.min(5);
+    BONUS[c] as f64 * TAX[c] * f64::from(speed.max(1)) * asm_ticks(c, speed) as f64
+}
+
+/// AE2's own assembler (speed 1) by cards.
+const ASM_TICKS: [u64; 6] = {
+    let (mut t, mut i) = ([0; 6], 0);
+    while i < 6 {
+        t[i] = asm_ticks(i, 1);
+        i += 1;
+    }
+    t
+};
+
+/// One assembler thread of a level: the block's position and the thread's index.
+type AsmKey = (Loc, u8);
 
 fn speed_cards(host: &dyn Host, level: LevelRef, asm: Pos) -> usize {
     let Some(be) = host.block_entity(level, asm) else { return 0 };
@@ -180,6 +223,20 @@ pub(crate) fn pattern_lists(stack: &ItemStack) -> Option<(Vec<(AeKey, i64)>, Vec
     Some((read_entries(p.get(&java("in"))), read_entries(p.get(&java("out"))), left))
 }
 
+/// A processing pattern's encoded data on another processing pattern item `to`, and nothing else of its custom data.
+pub(crate) fn retag_pattern(host: &dyn Host, stack: &ItemStack, to: &str) -> Option<ItemStack> {
+    ids(host);
+    if !is_processing_item(sid(stack)) || !is_processing_item(to) {
+        return None;
+    }
+    let data = custom_data(stack)?.get(&java(PATTERN_KEY))?.clone();
+    let mut out = new_stack(host, to, 1)?;
+    edit_custom_data(&mut out, |d| {
+        d.insert(java(PATTERN_KEY), data);
+    });
+    Some(out)
+}
+
 /// Where each input of a pattern sits in the crafting grid (`grid`, written by the encoder; in order without it).
 fn grid_cells(host: &dyn Host, pattern: &Pattern) -> Vec<usize> {
     let Some(st) = stack_of(host, &pattern.definition, 1) else { return Vec::new() };
@@ -205,7 +262,7 @@ pub(crate) fn decode(host: &dyn Host, stack: &ItemStack) -> Option<Pattern> {
         return None;
     }
     let id = sid(stack);
-    let processing = id == "ae2:processing_pattern" || crate::api::hosts::pattern_item(id) == Some(true);
+    let processing = is_processing_item(id);
     let subs = string_list(stack, "subs");
     let fluids = string_list(stack, "fluids");
     let inputs = inputs
@@ -282,7 +339,7 @@ pub(crate) struct Cpu {
 pub(crate) struct Asm {
     /// What the assembler's screen shows meanwhile: the pattern and its grid (MolecularAssemblerBlockEntity's gridInv).
     pattern: AeKey,
-    grid: Vec<(usize, AeKey)>,
+    grid: Vec<(usize, AeKey, i64)>,
     start: u64,
     done: u64,
     /// fixD: the CPU's level and key (the assembler may be in another level of the grid); `start`/`done` are its
@@ -312,6 +369,9 @@ pub(crate) struct PlanReq {
 /// fixD: each pattern with its provider's level and position (a grid over several levels has providers in each).
 pub(crate) type PatternList = Arc<Vec<(Loc, Arc<Pattern>)>>;
 
+/// An input on its way into a machine: what, how much, and the face it goes into.
+pub(crate) type Pending = (AeKey, i64, Direction);
+
 /// fixD: a place in a level: a provider, an assembler, a machine, a CPU.
 pub(crate) type Loc = (&'static str, Pos);
 
@@ -322,7 +382,7 @@ type Noted = (&'static str, usize, AeKey, i64);
 pub(crate) struct State {
     ticks: HashMap<&'static str, u64>,
     pub(crate) cpus: HashMap<(&'static str, Pos), Cpu>,
-    assembling: HashMap<(&'static str, Pos), Asm>,
+    assembling: HashMap<AsmKey, Asm>,
     awaiting: Vec<Await>,
     plans: HashMap<u128, PlanReq>,
     /// Players' calculations in flight: where their terminal was when it began (as PlanReq keeps it).
@@ -336,7 +396,7 @@ pub(crate) struct State {
     /// Saved CPU states read from the clusters' block entities, waiting for their CPU to form.
     pending: HashMap<(&'static str, Pos), String>,
     /// Providers' send lists (PatternProviderLogic.sendList): the target and what it didn't take yet.
-    pub(crate) send: HashMap<(&'static str, Pos), (Pos, Vec<(AeKey, i64)>)>,
+    pub(crate) send: HashMap<(&'static str, Pos), (Pos, Vec<Pending>)>,
     send_seen: HashSet<(&'static str, Pos)>,
     /// Providers locked until a pulse (1) or until a result comes back (2).
     locks: HashMap<(&'static str, Pos), u8>,
@@ -544,19 +604,32 @@ pub(crate) fn craftables(dim: &'static str, pos: Pos) -> (Vec<AeKey>, u64) {
     (keys, with_state(|s| s.pattern_gen).wrapping_add(crate::craft_cards::emitables_gen()).wrapping_add(linked))
 }
 
-/// Each online grid's providers' patterns (a provider with a channel), by priority.
+/// Whether the scan reads `item` from a pattern slot: a matrix pattern core's holds crafting-type patterns only.
+fn scans(core: bool, item: &str) -> bool {
+    !core || crate::matrix::assembler_pattern(item)
+}
+
+/// Each online grid's patterns from its providers and formed matrices' pattern cores (with a channel), by priority.
 fn scan_patterns(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str) {
-    let providers: Vec<(Pos, usize, String)> = crate::net::with_net(dim, |n| {
-        n.devices.iter().filter(|(_, (b, _))| is_provider(b)).filter_map(|(p, (b, _))| Some((*p, *n.grid_of.get(p)?, b.clone()))).collect()
+    let providers: Vec<(Pos, usize, usize, bool)> = crate::net::with_net(dim, |n| {
+        n.devices
+            .iter()
+            .filter_map(|(p, (b, _))| {
+                let core = core_slots(b);
+                let slots = core.or_else(|| is_provider(b).then(|| crate::api::hosts::provider_slots(b)))?;
+                Some((*p, *n.grid_of.get(p)?, slots, core.is_some()))
+            })
+            .collect()
     });
     let mut by_grid: HashMap<usize, Vec<(Loc, Arc<Pattern>)>> = HashMap::new();
-    for (p, g, block) in providers {
+    for (p, g, slots, core) in providers {
         let (_, _, active) = crate::net::device_state(dim, p);
-        if !active {
+        if !active || (core && crate::net::matrix_of(dim, p).is_none()) {
             continue;
         }
-        for i in 0..crate::api::hosts::provider_slots(&block) {
+        for i in 0..slots {
             if let Some(stack) = crate::bus::item_slot(&*host, level, p, i)
+                && scans(core, sid(&stack))
                 && let Some(pattern) = decode(&*host, &stack)
             {
                 by_grid.entry(g).or_default().push(((dim, p), Arc::new(pattern))); // fixD
@@ -578,20 +651,30 @@ fn scan_patterns(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str) 
 
 // ---- Providers and machines
 
-/// What a provider pushes to: the part its front, the block every side (PatternProviderLogic's targets).
+/// What a provider pushes to (PatternProviderLogic's targets): the part its front, the block every side, a pattern core none.
 pub(crate) fn targets(host: &dyn Host, level: LevelRef, at: Pos, block: &str) -> Vec<(Pos, Direction)> {
+    if core_slots(block).is_some() {
+        return Vec::new();
+    }
     if crate::api::hosts::base_of(block) == "ae2:cable_pattern_provider" {
         return vec![crate::parts::front_of(host, level, at)];
     }
     SIDES.iter().map(|d| (add(at, *d), crate::parts::dir_of(crate::parts::neg(*d)))).collect()
 }
 
-/// Machines beside a provider: anything not of the network with an item or fluid handler on that face.
+/// Machines beside a provider: anything not of the network with an item or fluid handler on that face, or a registered
+/// crafting machine that accepts now.
 fn machines(host: &mut dyn ServerHost, level: LevelRef, at: Pos, block: &str) -> Vec<(Pos, Direction)> {
     let mut out = Vec::new();
     for (q, f) in targets(&*host, level, at, block) {
         let b = crate::net::block_id(&*host, level, q);
         if crate::net::is_network_block(&b) {
+            continue;
+        }
+        if let Some(cm) = crate::api::hosts::crafting_machine(&b) {
+            if cm.accepts(&*host, q) {
+                out.push((q, f));
+            }
             continue;
         }
         if level.capability(host, &ITEMS, q, Some(f)).is_some() || level.capability(host, &FLUIDS, q, Some(f)).is_some() {
@@ -603,6 +686,10 @@ fn machines(host: &mut dyn ServerHost, level: LevelRef, at: Pos, block: &str) ->
 
 /// Blocking mode (`containsPatternInput`): the machine holds an input of one of the provider's processing patterns.
 fn holds_input(host: &mut dyn ServerHost, level: LevelRef, q: Pos, f: Direction, inputs: &[AeKey]) -> bool {
+    // A registered crafting machine says itself whether it is free (`accepts`), so blocking has nothing to look at.
+    if crate::api::hosts::crafting_machine(&crate::net::block_id(&*host, level, q)).is_some() {
+        return false;
+    }
     if let Some(h) = level.capability(host, &ITEMS, q, Some(f)) {
         for i in 0..h.size(host) {
             if h.amount(host, i) > 0
@@ -627,15 +714,42 @@ fn holds_input(host: &mut dyn ServerHost, level: LevelRef, q: Pos, f: Direction,
     false
 }
 
-fn free_assembler(host: &dyn Host, level: LevelRef, at: Pos, block: &str, busy: &HashSet<Pos>) -> Option<Pos> {
-    targets(host, level, at, block)
-        .into_iter()
-        .map(|(q, _)| q)
-        .find(|q| !busy.contains(q) && crate::net::block_id(host, level, *q) == "ae2:molecular_assembler")
+/// The first thread of an assembler at `q` with `threads` that is not in `busy`.
+fn first_free_thread(q: Pos, threads: usize, busy: &HashSet<(Pos, u8)>) -> Option<u8> {
+    (0..threads.min(8) as u8).find(|t| !busy.contains(&(q, *t)))
+}
+
+/// The first free thread over a matrix's craft cores, lowest position first.
+fn free_matrix_thread(matrix: &crate::matrix::Matrix, busy: &HashSet<(Pos, u8)>) -> Option<(Pos, u8)> {
+    matrix.crafters.iter().find_map(|(q, threads)| first_free_thread(*q, *threads, busy).map(|t| (*q, t)))
+}
+
+/// A free assembler thread (block, thread) for a provider: beside it, or for a pattern core on its matrix's craft cores.
+fn free_assembler(host: &dyn Host, level: LevelRef, (dim, at): Loc, block: &str, busy: &HashSet<(Pos, u8)>) -> Option<(Pos, u8)> {
+    if core_slots(block).is_some() {
+        return free_matrix_thread(&*crate::net::matrix_of(dim, at)?, busy);
+    }
+    targets(host, level, at, block).into_iter().find_map(|(q, _)| {
+        let b = crate::net::block_id(host, level, q);
+        if crate::api::hosts::base_of(&b) != "ae2:molecular_assembler" {
+            return None;
+        }
+        first_free_thread(q, crate::api::hosts::assembler_spec(&b).0, busy).map(|t| (q, t))
+    })
+}
+
+/// A registered crafting machine's push of the whole pattern, from the side facing the provider.
+fn push_crafting_machine(cm: &dyn crate::api::hosts::CraftingMachine, host: &mut dyn ServerHost, q: Pos, from: Direction, pattern: &Pattern, inputs: &[KeyCounter]) -> bool {
+    if !cm.accepts(&*host, q) {
+        return false;
+    }
+    let slots: Vec<Vec<(AeKey, i64)>> = inputs.iter().map(|list| list.iter().map(|(k, n)| (k.clone(), n)).collect()).collect();
+    let outputs: Vec<(AeKey, i64)> = pattern.outputs.iter().map(|o| (o.what.clone(), o.amount)).collect();
+    cm.push(host, q, &crate::api::hosts::PushedPattern { definition: &pattern.definition, inputs: &slots, outputs: &outputs }, from)
 }
 
 fn is_processing(p: &Pattern) -> bool {
-    p.definition.id() == "ae2:processing_pattern"
+    is_processing_item(p.definition.id())
 }
 
 /// A provider as a CPU's push sees it this tick.
@@ -676,13 +790,13 @@ pub(crate) struct CpuNet<'a> {
     tick: u64,
     patterns: PatternList,
     provs: HashMap<Loc, Prov>,
-    busy_asm: HashSet<Loc>,
-    jobs: Vec<(Loc, Asm)>,
+    busy_asm: HashSet<AsmKey>,
+    jobs: Vec<(AsmKey, Asm)>,
     awaits: Vec<Await>,
 }
 
 impl<'a> CpuNet<'a> {
-    fn new(host: &'a mut dyn ServerHost, dim: &'static str, at: Pos, tick: u64, patterns: PatternList, busy_asm: HashSet<Loc>) -> Self {
+    fn new(host: &'a mut dyn ServerHost, dim: &'static str, at: Pos, tick: u64, patterns: PatternList, busy_asm: HashSet<AsmKey>) -> Self {
         let mut net = Self { host, dim, at, tick, patterns, provs: HashMap::new(), busy_asm, jobs: Vec::new(), awaits: Vec::new() };
         let at_list: BTreeSet<Loc> = net.patterns.iter().map(|(p, _)| *p).collect();
         for p in at_list {
@@ -716,8 +830,8 @@ impl<'a> CpuNet<'a> {
             3 | 4 => with_state(|s| s.locks.contains_key(&loc)),
             _ => false,
         } || with_state(|s| s.send.contains_key(&loc));
-        let busy: HashSet<Pos> = self.busy_asm.iter().filter(|(bd, _)| *bd == d).map(|(_, q)| *q).collect();
-        let craft_free = !locked && free_assembler(&*host, level, p, &block, &busy).is_some();
+        let busy: HashSet<(Pos, u8)> = self.busy_asm.iter().filter(|((bd, _), _)| *bd == d).map(|((_, q), t)| (*q, *t)).collect();
+        let craft_free = !locked && free_assembler(&*host, level, loc, &block, &busy).is_some();
         let proc_free = !locked && machines(host, level, p, &block).into_iter().any(|(q, f)| !(blocking && holds_input(host, level, q, f, &inputs)));
         self.provs.insert(loc, Prov { lock, block, priority: nbt_i64(&nbt, "priority"), blocking, inputs, craft_free, proc_free });
     }
@@ -767,21 +881,132 @@ fn insert_into(host: &mut dyn ServerHost, level: LevelRef, tx: &TransactionConte
     }
 }
 
+/// A machine's handlers as a push offers into them.
+trait Machine {
+    /// What each entry's face took, in one transaction; a simulation is undone and stops at the first refusal.
+    fn offer(&mut self, entries: &[Pending], mode: Actionable) -> Vec<i64>;
+    /// Whether `face` has an item or fluid handler.
+    fn has_handler(&mut self, face: Direction) -> bool;
+}
+
+/// The machine at `q`.
+struct WorldMachine<'a> {
+    host: &'a mut dyn ServerHost,
+    level: LevelRef,
+    q: Pos,
+}
+
+impl Machine for WorldMachine<'_> {
+    fn offer(&mut self, entries: &[Pending], mode: Actionable) -> Vec<i64> {
+        let (level, q) = (self.level, self.q);
+        if mode == Actionable::Simulate {
+            let trial = self.host.transaction(|host, tx| -> Result<(), Vec<i64>> {
+                let mut went = Vec::new();
+                for (k, n, f) in entries {
+                    went.push(insert_into(host, level, tx, q, *f, k, *n, mode));
+                    if went.last() == Some(&0) {
+                        break;
+                    }
+                }
+                Err(went)
+            });
+            return match trial {
+                Err(TransactionError::Aborted(went)) => went,
+                _ => vec![0; entries.len()],
+            };
+        }
+        self.host
+            .transaction(|host, tx| Ok::<_, ()>(entries.iter().map(|(k, n, f)| insert_into(host, level, tx, q, *f, k, *n, mode)).collect()))
+            .unwrap_or_else(|_| vec![0; entries.len()])
+    }
+
+    fn has_handler(&mut self, face: Direction) -> bool {
+        self.level.capability(self.host, &ITEMS, self.q, Some(face)).is_some() || self.level.capability(self.host, &FLUIDS, self.q, Some(face)).is_some()
+    }
+}
+
+/// What of `entries` is left after each took `went`.
+fn left_of(entries: &[Pending], went: &[i64]) -> Vec<Pending> {
+    entries.iter().zip(went).filter(|((_, n, _), took)| *n > **took).map(|((k, n, f), took)| (k.clone(), n - took, *f)).collect()
+}
+
+/// adapterAcceptsAll, then the push: None when an entry is refused outright (nothing moved), else what is left to send.
+fn push_all(machine: &mut dyn Machine, entries: &[Pending]) -> Option<Vec<Pending>> {
+    let trial = machine.offer(entries, Actionable::Simulate);
+    if trial.len() != entries.len() || trial.contains(&0) {
+        return None;
+    }
+    let went = machine.offer(entries, Actionable::Modulate);
+    Some(left_of(entries, &went))
+}
+
+/// pushInputsDirectionally for an advanced provider with an extension's pattern, else or refused: all into `f`.
+fn push_to_machine(machine: &mut dyn Machine, provider: &str, definition: &AeKey, inputs: &[KeyCounter], f: Direction) -> Option<Vec<Pending>> {
+    let aim = |face: &dyn Fn(usize, &AeKey) -> Direction| -> Vec<Pending> {
+        inputs.iter().enumerate().flat_map(|(j, list)| list.iter().map(move |(k, n)| (k.clone(), n, face(j, k)))).collect()
+    };
+    if crate::api::hosts::is_advanced(provider)
+        && crate::api::hosts::pattern_item(definition.id()).is_some()
+        && let Some(left) = push_all(machine, &aim(&|j, k| crate::api::hosts::input_face(provider, definition, j, k, f)))
+    {
+        return Some(left);
+    }
+    push_all(machine, &aim(&|_, _| f))
+}
+
+/// sendStacksOut: each leftover to its own face, or to `f` when an item or fluid's face has no handler.
+fn send_out(machine: &mut dyn Machine, list: &[Pending], f: Direction) -> Vec<Pending> {
+    let aimed: Vec<Pending> = list
+        .iter()
+        .map(|(k, n, face)| {
+            let keep = *face == f || k.key_type().index() >= 2 || machine.has_handler(*face);
+            (k.clone(), *n, if keep { *face } else { f })
+        })
+        .collect();
+    let went = machine.offer(&aimed, Actionable::Modulate);
+    left_of(list, &went)
+}
+
+/// The face of the machine at `q` that the provider at `at` touches.
+fn touching_face(at: Pos, q: Pos) -> Direction {
+    let p = real(at);
+    crate::parts::dir_of(crate::parts::neg([q[0] - p[0], q[1] - p[1], q[2] - p[2]]))
+}
+
+/// The saved send list: the target, then `<n> <key>` lines, each with its face's name unless it is the touching one.
+fn send_text(at: Pos, q: Pos, list: &[Pending]) -> String {
+    let mut t = format!("{} {} {}", q[0], q[1], q[2]);
+    for (k, n, face) in list {
+        t.push_str(&format!("\n{n} {}", key_to_string(k)));
+        if *face != touching_face(at, q) {
+            t.push_str(&format!(" {}", SIDE_NAMES[*face as usize]));
+        }
+    }
+    t
+}
+
+fn parse_send(at: Pos, text: &str) -> Option<(Pos, Vec<Pending>)> {
+    let mut lines = text.lines();
+    let q: Vec<i32> = lines.next()?.split(' ').filter_map(|x| x.parse().ok()).collect();
+    let [x, y, z] = q[..] else { return None };
+    let default = touching_face(at, [x, y, z]);
+    let list: Vec<Pending> = lines
+        .filter_map(|l| {
+            let (n, rest) = l.split_once(' ')?;
+            let named = rest.rsplit_once(' ').and_then(|(key, name)| Some((key, Direction::ALL[SIDE_NAMES.iter().position(|s| *s == name)?])));
+            let (key, face) = named.unwrap_or((rest, default));
+            Some((key_from_string(key)?, n.parse().ok()?, face))
+        })
+        .collect();
+    (!list.is_empty()).then_some(([x, y, z], list))
+}
+
 /// PatternProviderLogic.sendStacksOut: what a machine didn't take yet, offered again each tick.
 fn flush_sends(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str) {
-    let sends: Vec<(Pos, Pos, Vec<(AeKey, i64)>)> =
+    let sends: Vec<(Pos, Pos, Vec<Pending>)> =
         with_state(|s| s.send.iter().filter(|((d, _), _)| *d == dim).map(|((_, p), (q, l))| (*p, *q, l.clone())).collect());
     for (at, q, list) in sends {
-        let d = [q[0] - at[0], q[1] - at[1], q[2] - at[2]];
-        let f = crate::parts::dir_of(crate::parts::neg(d));
-        let left: Vec<(AeKey, i64)> = host
-            .transaction(|host, tx| {
-                Ok::<_, ()>(list.iter().filter_map(|(k, n)| {
-                    let rest = n - insert_into(host, level, tx, q, f, k, *n, Actionable::Modulate);
-                    (rest > 0).then(|| (k.clone(), rest))
-                }).collect())
-            })
-            .unwrap_or(list);
+        let left = send_out(&mut WorldMachine { host: &mut *host, level, q }, &list, touching_face(at, q));
         with_state(|s| {
             if left.is_empty() {
                 s.send.remove(&(dim, at));
@@ -830,7 +1055,7 @@ impl CpuNetwork for CpuNet<'_> {
         provider_busy_in(&self.patterns, &self.provs, pattern, provider)
     }
 
-    /// A crafting pattern goes to a molecular assembler beside the provider; a processing pattern's inputs into the
+    /// A crafting pattern goes to a free assembler thread (`free_assembler`); a processing pattern's inputs into the
     /// first machine beside it that takes them all (adapterAcceptsAll), through the face it touches. fixD: through the
     /// provider's own level (a provider in another level of the grid), only while it and its chunk are loaded.
     fn push_pattern(&mut self, pattern: &Pattern, provider: usize, inputs: &[KeyCounter]) -> bool {
@@ -839,8 +1064,8 @@ impl CpuNetwork for CpuNet<'_> {
         let (pd, at) = loc;
         let Some(level) = loaded_level(&*self.host, pd, at) else { return false };
         if !is_processing(pattern) {
-            let busy: HashSet<Pos> = self.busy_asm.iter().filter(|(bd, _)| *bd == pd).map(|(_, q)| *q).collect();
-            let Some(asm) = free_assembler(&*self.host, level, at, &prov.block, &busy) else { return false };
+            let busy: HashSet<(Pos, u8)> = self.busy_asm.iter().filter(|((bd, _), _)| *bd == pd).map(|((_, q), t)| (*q, *t)).collect();
+            let Some((asm, thread)) = free_assembler(&*self.host, level, loc, &prov.block, &busy) else { return false };
             let mut outputs: Vec<(AeKey, i64)> = pattern.outputs.iter().map(|o| (o.what.clone(), o.amount)).collect();
             for (input, list) in pattern.inputs.iter().zip(inputs) {
                 for (key, n) in list.iter() {
@@ -849,54 +1074,38 @@ impl CpuNetwork for CpuNet<'_> {
                     }
                 }
             }
-            let cards = speed_cards(&*self.host, level, asm);
-            let ticks = ASM_TICKS[cards.min(5)];
-            crate::net::extract_power(pd, at, ASM_AE[cards.min(5)] * ticks as f64);
-            self.busy_asm.insert((pd, asm));
-            debug(&format!("push {} to the assembler at {pd} {asm:?} from {at:?}, {cards} cards, {ticks} ticks", pattern.primary_output().what.id()));
+            let (cards, speed) = match crate::net::matrix_of(pd, at) {
+                Some(matrix) => matrix.pace(),
+                None => (speed_cards(&*self.host, level, asm), crate::api::hosts::assembler_spec(&crate::net::block_id(&*self.host, level, asm)).1),
+            };
+            let ticks = asm_ticks(cards, speed);
+            crate::net::extract_power(pd, at, asm_ae(cards, speed));
+            self.busy_asm.insert(((pd, asm), thread));
+            debug(&format!("push {} to the assembler at {pd} {asm:?} thread {thread} from {at:?}, {cards} cards, {ticks} ticks", pattern.primary_output().what.id()));
             let cells = grid_cells(&*self.host, pattern);
-            let grid = inputs.iter().enumerate().filter_map(|(j, list)| Some((cells.get(j).copied().unwrap_or(j), list.iter().next()?.0.clone()))).collect();
-            self.jobs.push(((pd, asm), Asm { pattern: pattern.definition.clone(), grid, start: self.tick, done: self.tick + ticks, cpu: (self.dim, self.at), outputs }));
+            let grid = inputs.iter().enumerate().filter_map(|(j, list)| list.iter().next().map(|(k, n)| (cells.get(j).copied().unwrap_or(j), k.clone(), n))).collect();
+            self.jobs.push((((pd, asm), thread), Asm { pattern: pattern.definition.clone(), grid, start: self.tick, done: self.tick + ticks, cpu: (self.dim, self.at), outputs }));
             self.after_push(loc, &prov);
             self.refresh(loc);
             return true;
         }
         let host = &mut *self.host;
         for (q, f) in machines(host, level, at, &prov.block) {
+            if let Some(cm) = crate::api::hosts::crafting_machine(&crate::net::block_id(&*host, level, q)) {
+                if push_crafting_machine(cm, host, q, f, pattern, inputs) {
+                    debug(&format!("push {} to the crafting machine at {pd} {q:?} from {at:?}", pattern.primary_output().what.id()));
+                    self.after_push(loc, &prov);
+                    self.refresh(loc);
+                    return true;
+                }
+                continue;
+            }
             if prov.blocking && holds_input(host, level, q, f, &prov.inputs) {
                 continue;
             }
-            // adapterAcceptsAll: every input is taken at least in part (tried, then undone).
-            let accepts = host.transaction(|host, tx| -> Result<(), bool> {
-                for (j, list) in inputs.iter().enumerate() {
-                    for (k, n) in list.iter() {
-                        let face = crate::api::hosts::input_face(&pattern.definition, j, k, f);
-                        if insert_into(host, level, tx, q, face, k, n, Actionable::Simulate) == 0 {
-                            return Err(false);
-                        }
-                    }
-                }
-                Err(true)
-            });
-            if !matches!(accepts, Err(TransactionError::Aborted(true))) {
-                continue;
-            }
             // What doesn't fit now goes on the send list, and the provider is busy until it is gone.
-            let left: Vec<(AeKey, i64)> = host
-                .transaction(|host, tx| {
-                    let mut left = Vec::new();
-                    for (j, list) in inputs.iter().enumerate() {
-                        for (k, n) in list.iter() {
-                            let face = crate::api::hosts::input_face(&pattern.definition, j, k, f);
-                            let went = insert_into(host, level, tx, q, face, k, n, Actionable::Modulate);
-                            if went < n {
-                                left.push((k.clone(), n - went));
-                            }
-                        }
-                    }
-                    Ok::<_, ()>(left)
-                })
-                .unwrap_or_default();
+            let mut machine = WorldMachine { host: &mut *host, level, q };
+            let Some(left) = push_to_machine(&mut machine, &prov.block, &pattern.definition, inputs, f) else { continue };
             debug(&format!("push {} to the machine at {pd} {q:?} from {at:?}, {} left to send", pattern.primary_output().what.id(), left.len()));
             if !left.is_empty() {
                 // fixD: on the provider's level's send list (that level's tick offers it again).
@@ -940,6 +1149,26 @@ fn storage_bytes(block: &str) -> i64 {
     }
 }
 
+/// A formed cluster's bytes and co-processors: its rule's answer, else the sum of its blocks.
+fn capacity_of(blocks: &[(Pos, &str)]) -> CpuCapacity {
+    cluster_capacity(blocks).unwrap_or_else(|| {
+        let bytes = blocks.iter().map(|(_, b)| storage_bytes(b)).sum();
+        let co = blocks
+            .iter()
+            .map(|(_, b)| {
+                if crate::net::ae2_name(b) == Some("crafting_accelerator") {
+                    1
+                } else if let Some(crate::api::hosts::CpuRole::Accelerator { threads }) = crate::api::hosts::cpu_role(b) {
+                    threads
+                } else {
+                    0
+                }
+            })
+            .sum();
+        CpuCapacity::new(bytes, co)
+    })
+}
+
 /// The formed clusters now (CraftingCPUCalculator): new ones get a CPU, a changed one keeps its job, a broken one
 /// cancels it and its items go back to the network (or drop where it stood).
 fn refresh_cpus(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str) {
@@ -952,19 +1181,8 @@ fn refresh_cpus(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str) {
     let mut seen = HashSet::new();
     for (n, cluster) in clusters.iter().enumerate() {
         let key = cluster[0];
-        let bytes: i64 = cluster.iter().map(|p| storage_bytes(&blocks[p])).sum();
-        let co: i32 = cluster
-            .iter()
-            .map(|p| {
-                if crate::net::ae2_name(&blocks[p]) == Some("crafting_accelerator") {
-                    1
-                } else if let Some(crate::api::hosts::CpuRole::Accelerator { threads }) = crate::api::hosts::cpu_role(&blocks[p]) {
-                    threads
-                } else {
-                    0
-                }
-            })
-            .sum();
+        let ids: Vec<(Pos, &str)> = cluster.iter().map(|p| (*p, blocks[p].as_str())).collect();
+        let CpuCapacity { bytes, co_processors: co } = capacity_of(&ids);
         seen.insert(key);
         let restore = with_state(|s| if s.cpus.contains_key(&(dim, key)) { None } else { s.pending.remove(&(dim, key)) });
         with_state(|s| {
@@ -983,6 +1201,8 @@ fn refresh_cpus(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str) {
         keys.into_iter().filter_map(|k| Some((k, s.cpus.remove(&(dim, k))?))).collect()
     });
     for (key, c) in gone {
+        // What it holds goes back below, so the copy saved on its block must not be restored when the cluster re-forms.
+        forget_saved_cpu(host, level, key);
         let mut held = KeyCounter::new();
         c.cpu.all_items(&mut held);
         let held: Vec<(AeKey, i64)> = held.iter().map(|(k, _)| (k.clone(), c.cpu.stored(k))).filter(|(_, n)| *n > 0).collect();
@@ -995,6 +1215,14 @@ fn refresh_cpus(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str) {
             };
             spill(host, (dim, key), &k, n - stored);
         }
+    }
+}
+
+/// Removes the CPU saved on a torn-down cluster's key block; a broken or unloaded block has nothing to remove.
+fn forget_saved_cpu(host: &mut dyn ServerHost, level: LevelRef, key: Pos) {
+    let mut nbt = be_nbt(&*host, level, key);
+    if nbt.remove(&java(SAVED_CPU)).is_some() {
+        crate::bus::set_nbt_at(host, level, key, nbt);
     }
 }
 
@@ -1048,9 +1276,9 @@ fn run_cpus(host: &mut dyn ServerHost, dim: &'static str, tick: u64) {
     let local: Vec<Noted> = CPU_WATCH.with_borrow_mut(|w| std::mem::take(&mut w.log));
     let mut log: Vec<(&'static str, Noted)> = with_state(|s| take_noted(s, dim, local));
     // fixD: an assembler's craft and a machine's results are this level's CPUs' wherever the assembler or machine is.
-    let (keys, mut done, mut awaits, busy): (Vec<Pos>, Vec<(Loc, Asm)>, Vec<Await>, HashSet<Loc>) = with_state(|s| {
+    let (keys, mut done, mut awaits, busy): (Vec<Pos>, Vec<(AsmKey, Asm)>, Vec<Await>, HashSet<AsmKey>) = with_state(|s| {
         let keys = s.cpus.keys().filter(|(d, _)| *d == dim).map(|(_, p)| *p).collect();
-        let finished: Vec<Loc> = s.assembling.iter().filter(|(_, a)| a.cpu.0 == dim && a.done <= tick).map(|(k, _)| *k).collect();
+        let finished: Vec<AsmKey> = s.assembling.iter().filter(|(_, a)| a.cpu.0 == dim && a.done <= tick).map(|(k, _)| *k).collect();
         let done = finished.into_iter().filter_map(|k| Some((k, s.assembling.remove(&k)?))).collect();
         let (here, rest): (Vec<Await>, Vec<Await>) = std::mem::take(&mut s.awaiting).into_iter().partition(|a| a.cpu.0 == dim);
         s.awaiting = rest;
@@ -1107,7 +1335,7 @@ fn run_cpus(host: &mut dyn ServerHost, dim: &'static str, tick: u64) {
         for (asm, job) in done.iter_mut().filter(|(_, j)| j.cpu == (dim, key)) {
             for (k, n) in std::mem::take(&mut job.outputs) {
                 let took = c.cpu.insert(&k, n, Actionable::Modulate, &mut net);
-                net.store_rest(&k, n - took, *asm);
+                net.store_rest(&k, n - took, asm.0);
             }
         }
         // craftingCpuPullsFromMachines: the outputs straight out of the machine (fixD: through its own level, while
@@ -1184,7 +1412,7 @@ fn run_cpus(host: &mut dyn ServerHost, dim: &'static str, tick: u64) {
         });
     }
     // Results with no CPU left: into the assembler's network (fixD: in its own level), or dropped.
-    for ((ad, asm), job) in done {
+    for (((ad, asm), _), job) in done {
         for (k, n) in job.outputs {
             let stored = quiet(|| storage::with_storage_in(host, ad, Scope::Grid(asm), None, |st| st.insert(&k, n, Actionable::Modulate)).unwrap_or(0));
             spill(host, (ad, asm), &k, n - stored);
@@ -1337,21 +1565,30 @@ pub(crate) fn clears_grid(player: u128) -> bool {
 /// CraftConfirmMenu.planJob: the snapshot is taken now on the terminal the player has open (or a sub-menu of it: its
 /// host) and the calculation begins; a running one of this player's is cancelled. `poll_plan` answers it.
 pub(crate) fn begin_plan(host: &mut dyn ServerHost, player: u128, key: &AeKey, amount: i64, strategy: CalculationStrategy) -> Result<(), String> {
-    let (pos, block, chest) = storage::viewer_for_button(&*host, player).ok_or("no terminal")?;
-    if chest || !storage::is_terminal(&block) {
+    let (dim, pos, terminal) = crafting_grid(&*host, player).ok_or("no terminal")?;
+    if !terminal {
         return Err("not a terminal".into());
     }
-    let dim = host.dimension();
     // fixD: the grid over every level it reaches.
     let parts = joint_grids(dim, pos);
     if parts.is_empty() {
         return Err("Network offline".into());
     }
     let book = pattern_book(&*host, &parts);
-    let stock = planning_stock(host, pos);
+    let stock = planning_stock(host, dim, pos);
     planner::begin(Request { owner: Owner::Player(player), dim, book, stock, output: key.clone(), amount, strategy });
     with_state(|s| s.planning.insert(player, (dim, pos)));
     Ok(())
+}
+
+/// The grid the player's crafting menus work on (level, node, whether a terminal's): an item's linked grid
+/// (`submenu::linked_grid`), else the viewed terminal's.
+fn crafting_grid(host: &dyn Host, player: u128) -> Option<(&'static str, Pos, bool)> {
+    if let Some((dim, pos)) = crate::submenu::linked_grid(player) {
+        return Some((dim, pos, true));
+    }
+    let (pos, block, chest) = storage::viewer_for_button(host, player)?;
+    Some((host.dimension(), pos, !chest && storage::is_terminal(&block)))
 }
 
 /// CraftConfirmMenu.broadcastChanges' `job.isDone()`: None while calculating (or nothing begun, or cancelled);
@@ -1401,9 +1638,10 @@ fn plan_reply(plan: &CraftingPlan) -> String {
 
 /// NetworkCraftingSimulationState's source: the grid's listed contents, each amount replaced by a simulated extraction
 /// when `craftingSimulatedExtraction` is on; only > 0 kept.
-fn planning_stock(host: &mut dyn ServerHost, pos: Pos) -> KeyCounter {
+fn planning_stock(host: &mut dyn ServerHost, dim: &'static str, pos: Pos) -> KeyCounter {
     let simulated = crate::config::config().crafting_simulated_extraction;
-    let listed = if simulated { storage::contents_extractable(host, Scope::Grid(pos), None) } else { storage::contents(host, Scope::Grid(pos), None) };
+    let scope = Scope::Grid(pos);
+    let listed = if simulated { storage::contents_extractable(host, dim, scope, None) } else { storage::contents_in(host, dim, scope, None) };
     // The storage already answered the simulated extraction in one open, so the amounts are taken as they are.
     stock_from(listed, simulated, |_, listed| listed)
 }
@@ -1429,11 +1667,11 @@ pub(crate) fn plan_state(player: u128) -> Option<(bool, i64)> {
 /// CraftAmountMenu.confirm's craftMissingAmount: how much of `key` the network of the player's terminal holds
 /// (`getCachedInventory().get`); None without one.
 pub(crate) fn stored_amount(host: &mut dyn ServerHost, player: u128, key: &AeKey) -> Option<i64> {
-    let (pos, block, chest) = storage::viewer_for_button(&*host, player)?;
-    if chest || !storage::is_terminal(&block) || joint_grids(host.dimension(), pos).is_empty() {
+    let (dim, pos, terminal) = crafting_grid(&*host, player)?;
+    if !terminal || joint_grids(dim, pos).is_empty() {
         return None;
     }
-    Some(storage::contents(host, Scope::Grid(pos), None).into_iter().find(|(k, _)| k == key).map_or(0, |(_, n)| n))
+    Some(storage::contents_in(host, dim, Scope::Grid(pos), None).into_iter().find(|(k, _)| k == key).map_or(0, |(_, n)| n))
 }
 
 /// A CPU of the terminal's grid as CraftConfirmMenu's cycler sees it (CraftingCPURecord): where it is, the number
@@ -1449,8 +1687,7 @@ pub(crate) struct CpuRow {
 /// CraftConfirmMenu.cpuMatches over the grid's CPUs (`ICraftingService.getCpus`, every level of the grid): with a
 /// plan, the free ones with storage for it; before it, all of them.
 pub(crate) fn confirm_cpus(host: &dyn Host, player: u128, bytes: Option<i64>) -> Vec<CpuRow> {
-    let Some((pos, _, _)) = storage::viewer_for_button(host, player) else { return Vec::new() };
-    let dim = host.dimension();
+    let Some((dim, pos, _)) = crafting_grid(host, player) else { return Vec::new() };
     let cpus = joint_cpus(dim, &joint_grids(dim, pos));
     with_state(|s| {
         cpus.iter()
@@ -1548,8 +1785,7 @@ impl From<crate::execution::SubmitError> for StartError {
 }
 
 fn submit(host: &mut dyn ServerHost, player: u128, req: &PlanReq, chosen: usize) -> Result<usize, StartError> {
-    let (pos, _, _) = storage::viewer_for_button(&*host, player).ok_or_else(|| StartError::Other("no terminal".into()))?;
-    let dim = host.dimension();
+    let (dim, pos, _) = crafting_grid(&*host, player).ok_or_else(|| StartError::Other("no terminal".into()))?;
     if pos != req.terminal || dim != req.dim {
         return Err(StartError::Other("another terminal".into()));
     }
@@ -1711,7 +1947,8 @@ pub(crate) fn request_for_machine(host: &mut dyn ServerHost, pos: Pos, key: &AeK
     if with_state(|s| pick_cpu(s, &cpus, 0, 0, false)).is_none() {
         return Err("No CPU is free".into());
     }
-    let stock = planning_stock(host, pos);
+    let here = host.dimension();
+    let stock = planning_stock(host, here, pos);
     planner::begin(Request { owner, dim, book, stock, output: key.clone(), amount: amount.min(i64::from(i32::MAX)), strategy: CalculationStrategy::CraftLess });
     Ok(MachinePlan::Calculating)
 }
@@ -1794,7 +2031,8 @@ pub(crate) fn debug_plan(host: &mut dyn ServerHost, _at: [f64; 3], words: &[&str
             }
             let strategy = if mode.first() == Some(&"less") { CalculationStrategy::CraftLess } else { CalculationStrategy::ReportMissingItems };
             let book = pattern_book(&*host, &parts);
-            let stock = planning_stock(host, pos);
+            let here = host.dimension();
+            let stock = planning_stock(host, here, pos);
             planner::begin(Request { owner, dim, book, stock, output: key, amount, strategy });
             "calculating".to_owned()
         }
@@ -1806,6 +2044,36 @@ pub(crate) fn debug_plan(host: &mut dyn ServerHost, _at: [f64; 3], words: &[&str
 /// `/ae2debug plans`: one line for each calculation in flight.
 pub(crate) fn debug_plans(_host: &mut dyn ServerHost, _at: [f64; 3], _words: &[&str]) -> Vec<String> {
     planner::progress().iter().map(|p| format!("{} dim={} phase={:?} steps={} ticks={}", owner_text(&p.owner), p.dim, p.phase, p.steps, p.ticks)).collect()
+}
+
+/// `/ae2debug cpus <x> <y> <z>`: a line per CPU on that grid in number order (`at` is its key block).
+pub(crate) fn debug_cpus(host: &mut dyn ServerHost, _at: [f64; 3], words: &[&str]) -> Vec<String> {
+    let [x, y, z] = words else { return vec!["usage: cpus <x> <y> <z>".to_owned()] };
+    let (Ok(x), Ok(y), Ok(z)) = (x.parse::<i32>(), y.parse::<i32>(), z.parse::<i32>()) else { return vec!["error bad position".to_owned()] };
+    cpu_lines(host.dimension(), [x, y, z])
+}
+
+fn cpu_lines(dim: &'static str, pos: Pos) -> Vec<String> {
+    if joint_grids(dim, pos).is_empty() {
+        return vec!["cpus: no grid".to_owned()];
+    }
+    let cpus = grid_cpus(dim, pos);
+    with_state(|s| {
+        cpus.iter()
+            .filter_map(|(loc, number)| {
+                let c = s.cpus.get(loc)?;
+                let [x, y, z] = loc.1;
+                Some(format!(
+                    "cpu {number} bytes={} co={} blocks={} busy={} mode={} at={x},{y},{z}",
+                    c.cpu.storage_bytes,
+                    c.cpu.co_processors,
+                    c.blocks.len(),
+                    u8::from(c.cpu.has_job()),
+                    c.mode
+                ))
+            })
+            .collect()
+    })
 }
 
 /// Whether a CPU on the grid already crafts `key` as its job's final output.
@@ -1864,6 +2132,36 @@ pub(crate) fn cancel_job(host: &mut dyn ServerHost, craft_id: u128) -> bool {
 
 // ---- Screens' updates
 
+/// A craft's progress in percent, in its CPU's level's ticks.
+fn asm_percent(s: &State, a: &Asm) -> i32 {
+    let now = s.ticks.get(a.cpu.0).copied().unwrap_or(0);
+    (((now.saturating_sub(a.start)) * 100) / (a.done - a.start).max(1)).min(100) as i32
+}
+
+/// The assembler stream (`craft_screens::parse_asm`): AE2's single thread as its pattern and grid lines, a variant's
+/// threads each after a `#<thread> <percent>` header.
+fn asm_view(s: &State, dim: &'static str, pos: Pos, threads: usize) -> String {
+    let body = |a: Option<&Asm>| match a {
+        None => "-\n".to_owned(),
+        Some(a) => {
+            let mut t = format!("{}\n", key_to_string(&a.pattern));
+            for (i, k, _) in &a.grid {
+                t.push_str(&format!("{i} {}\n", key_to_string(k)));
+            }
+            t
+        }
+    };
+    if threads <= 1 {
+        return body(s.assembling.get(&((dim, pos), 0)));
+    }
+    (0..threads.min(8) as u8)
+        .map(|t| match s.assembling.get(&((dim, pos), t)) {
+            Some(a) => format!("#{t} {}\n{}", asm_percent(s, a), body(Some(a))),
+            None => format!("#{t}\n{}", body(None)),
+        })
+        .collect()
+}
+
 fn hash_of(s: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1891,16 +2189,11 @@ fn send_screens(host: &mut dyn ServerHost, level: LevelRef, dim: &'static str) {
             (NET_ENC, crate::encoder::view(host, level, dim, pos))
         } else if is_access_terminal(&block) {
             (NET_PAT, crate::access_term::view(host, level, dim, player, pos))
-        } else if block == "ae2:molecular_assembler" {
-            (NET_ASM, with_state(|s| {
-                s.assembling.get(&(dim, pos)).map_or("-\n".to_owned(), |a| {
-                    let mut t = format!("{}\n", key_to_string(&a.pattern));
-                    for (i, k) in &a.grid {
-                        t.push_str(&format!("{i} {}\n", key_to_string(k)));
-                    }
-                    t
-                })
-            }))
+        } else if crate::api::hosts::base_of(&block) == "ae2:molecular_assembler" {
+            let threads = crate::api::hosts::assembler_spec(&block).0;
+            (NET_ASM, with_state(|s| asm_view(s, dim, pos, threads)))
+        } else if crate::api::hosts::matrix_role(&block).is_some() {
+            (crate::matrix::NET_MTX, crate::matrix::view(host, level, dim, player, pos))
         } else {
             continue;
         };
@@ -2128,7 +2421,12 @@ pub(crate) fn menu_button(host: &mut dyn ServerHost, player: u128, pos: Pos, blo
             let hide = nbt_i64(&fields.nbt, "pat_hide") == 0;
             set_nbt_i64(&mut fields.nbt, "pat_hide", i64::from(hide));
         }
+        PP_FILTERED_IMPORT if crate::api::hosts::is_advanced(block) => {
+            let on = nbt_i64(&fields.nbt, "filtered") == 0;
+            set_nbt_i64(&mut fields.nbt, "filtered", i64::from(on));
+        }
         _ if is_access_terminal(block) => crate::access_term::button(host, player, id, fields, carried),
+        _ if crate::api::hosts::matrix_role(block).is_some() => crate::matrix::button(host, player, pos, id, fields, carried),
         CPU_CANCEL if crate::net::is_crafting(block) => {
             let Some(key) = cpu_at(dim, pos) else { return true };
             cancel_cpu(host, (dim, key));
@@ -2153,8 +2451,13 @@ pub(crate) fn menu_button(host: &mut dyn ServerHost, player: u128, pos: Pos, blo
 /// A pattern provider's tick: what machines put in its return slots goes into the network (PatternProviderReturnInventory);
 /// its blocking mode for the screen.
 pub(crate) fn provider_tick(host: &mut dyn ServerHost, pos: Pos, block: &str, fields: &mut Fields) {
-    if fields.data.is_empty() {
-        fields.data.resize(4, 0);
+    let advanced = crate::api::hosts::is_advanced(block);
+    let size = if advanced { 5 } else { 4 };
+    if fields.data.len() < size {
+        fields.data.resize(size, 0);
+    }
+    if advanced {
+        fields.data[4] = nbt_i64(&fields.nbt, "filtered").clamp(0, 1) as i32;
     }
     fields.data[0] = nbt_i64(&fields.nbt, "blocking") as i32;
     fields.data[1] = nbt_i64(&fields.nbt, "lock") as i32;
@@ -2224,25 +2527,10 @@ pub(crate) fn provider_tick(host: &mut dyn ServerHost, pos: Pos, block: &str, fi
         _ => String::new(),
     };
     let first = with_state(|s| s.send_seen.insert((dim, pos)));
-    if first && !saved.is_empty() {
-        let mut lines = saved.lines();
-        let q: Vec<i32> = lines.next().unwrap_or("").split(' ').filter_map(|x| x.parse().ok()).collect();
-        let list: Vec<(AeKey, i64)> = lines.filter_map(|l| l.split_once(' ').and_then(|(n, k)| Some((key_from_string(k)?, n.parse().ok()?)))).collect();
-        if let [x, y, z] = q[..]
-            && !list.is_empty()
-        {
-            with_state(|s| s.send.insert((dim, pos), ([x, y, z], list)));
-        }
+    if first && let Some(send) = parse_send(pos, &saved) {
+        with_state(|s| s.send.insert((dim, pos), send));
     }
-    let now = with_state(|s| {
-        s.send.get(&(dim, pos)).map_or(String::new(), |(q, l)| {
-            let mut t = format!("{} {} {}", q[0], q[1], q[2]);
-            for (k, n) in l {
-                t.push_str(&format!("\n{n} {}", key_to_string(k)));
-            }
-            t
-        })
-    });
+    let now = with_state(|s| s.send.get(&(dim, pos)).map_or(String::new(), |(q, l)| send_text(pos, *q, l)));
     if now != saved {
         if now.is_empty() {
             fields.nbt.remove(&java("send"));
@@ -2252,14 +2540,59 @@ pub(crate) fn provider_tick(host: &mut dyn ServerHost, pos: Pos, block: &str, fi
     }
 }
 
+/// AdvPatternProviderReturnInventory's filter; None unless `slot` is a filtered advanced provider's return slot.
+pub(crate) fn return_admits(block: &str, nbt: &Compound, items: &[Option<ItemStack>], slot: usize, offered: &ItemStack) -> Option<bool> {
+    let outputs = || {
+        let patterns = items.iter().take(crate::api::hosts::provider_slots(block)).flatten();
+        patterns.filter_map(pattern_lists).flat_map(|(_, outputs, _)| outputs).map(|(k, _)| k).collect()
+    };
+    filtered_answer(block, nbt, slot, (sid(offered), &components_hex(offered)), outputs)
+}
+
+/// `return_admits` for an offered item id and components against the patterns' `outputs`.
+fn filtered_answer(block: &str, nbt: &Compound, slot: usize, offered: (&str, &str), outputs: impl FnOnce() -> Vec<AeKey>) -> Option<bool> {
+    let n = crate::api::hosts::provider_slots(block);
+    if !crate::api::hosts::is_advanced(block) || !(n..n + 9).contains(&slot) || nbt_i64(nbt, "filtered") == 0 {
+        return None;
+    }
+    Some(outputs().iter().any(|k| k.key_type() == KeyType::Items && (k.id(), k.components()) == offered))
+}
+
 // polish: a provider waiting to unlock (Jade): 1 for a redstone pulse, 2 for a result back.
 pub(crate) fn lock_pending(dim: &'static str, pos: Pos) -> Option<u8> {
     with_state(|s| s.locks.get(&(dim, pos)).copied())
 }
 
+fn matrix_jobs<'a>(s: &'a State, dim: &'static str, crafters: &'a [Pos]) -> impl Iterator<Item = AsmKey> + 'a {
+    s.assembling.keys().copied().filter(move |((d, q), _)| *d == dim && crafters.contains(q))
+}
+
+/// The jobs running on an assembler matrix's craft cores at `crafters` (the matrix menu's "Running Jobs").
+pub(crate) fn matrix_running(dim: &'static str, crafters: &[Pos]) -> usize {
+    with_state(|s| matrix_jobs(s, dim, crafters).count())
+}
+
+/// Removes the jobs on `crafters`: what their grids held.
+fn take_matrix_jobs(s: &mut State, dim: &'static str, crafters: &[Pos]) -> Vec<(AeKey, i64)> {
+    let keys: Vec<AsmKey> = matrix_jobs(s, dim, crafters).collect();
+    keys.iter().filter_map(|k| s.assembling.remove(k)).flat_map(|a| a.grid.into_iter().map(|(_, k, n)| (k, n))).collect()
+}
+
+/// Stops the jobs on an assembler matrix's craft cores: their ingredients go back into the grid storage at `at`.
+pub(crate) fn matrix_cancel(host: &mut dyn ServerHost, dim: &'static str, at: Pos, crafters: &[Pos]) {
+    for (what, amount) in with_state(|s| take_matrix_jobs(s, dim, crafters)) {
+        // Not `quiet`: a CPU waiting for this key takes it, as from CraftingMatrixThread's flush to ME storage.
+        let stored = storage::with_storage_in(host, dim, Scope::Grid(at), None, |st| st.insert(&what, amount, Actionable::Modulate)).unwrap_or(0);
+        spill(host, (dim, at), &what, amount - stored);
+    }
+}
+
 // polish: the item an assembler is making now (its renderer's AssemblerAnimationStatus), as a key string.
 pub(crate) fn assembling_output(dim: &'static str, pos: Pos) -> Option<String> {
-    with_state(|s| s.assembling.get(&(dim, pos)).and_then(|a| a.outputs.first()).map(|(k, _)| key_to_string(k)))
+    with_state(|s| {
+        let first = (0..8u8).find_map(|t| s.assembling.get(&((dim, pos), t)))?;
+        first.outputs.first().map(|(k, _)| key_to_string(k))
+    })
 }
 
 /// A molecular assembler's tick: its craft's progress for the screen (data 0, in percent).
@@ -2270,11 +2603,37 @@ pub(crate) fn assembler_tick(host: &mut dyn ServerHost, pos: Pos, fields: &mut F
     let dim = host.dimension();
     fields.data[0] = with_state(|s| {
         // fixD: its craft's times are in its CPU's level's ticks.
-        s.assembling.get(&(dim, pos)).map_or(0, |a| {
-            let now = s.ticks.get(a.cpu.0).copied().unwrap_or(0);
-            (((now.saturating_sub(a.start)) * 100) / (a.done - a.start).max(1)).min(100) as i32
-        })
+        s.assembling.get(&((dim, pos), 0)).map_or(0, |a| asm_percent(s, a))
     });
+}
+
+/// Sets the CPU's saved copy in its key block's data; false when it already says that.
+fn store_cpu_text(nbt: &mut Compound, text: &str) -> bool {
+    let old = match nbt.get(&java(SAVED_CPU)) {
+        Some(Tag::String(t)) => t.to_string_lossy(),
+        _ => String::new(),
+    };
+    if text == old {
+        return false;
+    }
+    if text.is_empty() {
+        nbt.remove(&java(SAVED_CPU));
+    } else {
+        nbt.insert(java(SAVED_CPU), Tag::String(java(text)));
+    }
+    true
+}
+
+/// A world save starts: each loaded CPU's block takes its state as it is now, not as of the last once-a-second copy.
+pub(crate) fn save_cpus(host: &mut dyn ServerHost) {
+    let saved: Vec<(Loc, String)> = with_state(|s| s.cpus.iter().map(|(&(d, p), c)| ((d, p), save_text(s, d, p, c))).collect());
+    for ((dim, pos), text) in saved {
+        let Some(level) = loaded_level(&*host, dim, pos) else { continue };
+        let mut nbt = be_nbt(&*host, level, pos);
+        if store_cpu_text(&mut nbt, &text) {
+            crate::bus::set_nbt_at(host, level, pos, nbt);
+        }
+    }
 }
 
 /// A crafting block's tick: the CPU saved on its lowest block (once a second), a saved one read back after a load,
@@ -2288,22 +2647,12 @@ pub(crate) fn crafting_tick(host: &mut dyn ServerHost, pos: Pos, block: &str, fi
     });
     match save {
         Some(Some(text)) => {
-            let old = match fields.nbt.get(&java("ae2:cpu")) {
-                Some(Tag::String(t)) => t.to_string_lossy(),
-                _ => String::new(),
-            };
-            if text != old {
-                if text.is_empty() {
-                    fields.nbt.remove(&java("ae2:cpu"));
-                } else {
-                    fields.nbt.insert(java("ae2:cpu"), Tag::String(java(&text)));
-                }
-            }
+            store_cpu_text(&mut fields.nbt, &text);
         }
         Some(None) => {}
         None => {
             let _ = tick;
-            if let Some(Tag::String(t)) = fields.nbt.get(&java("ae2:cpu"))
+            if let Some(Tag::String(t)) = fields.nbt.get(&java(SAVED_CPU))
             {
                 let t = t.to_string_lossy();
                 with_state(|s| s.pending.insert((dim, pos), t));
@@ -2446,6 +2795,167 @@ pub(crate) fn slot_rules(menu: &str, slot: usize, stack: &ItemStack, may_place: 
             *max_stack = 1;
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod advanced_push_tests {
+    use super::*;
+    use crate::api::hosts::{HostKind, HostSpec, PatternExtension, record_host, register_pattern_extension};
+
+    const ADVANCED: &str = "tpush:advanced_provider";
+    const PATTERN: &str = "tpush:pattern";
+    /// The provider's position, the machine's north of it, and the face it touches.
+    const AT: Pos = [0, 64, 0];
+    const Q: Pos = [0, 64, -1];
+    const F: Direction = Direction::South;
+
+    fn a() -> AeKey {
+        AeKey::item("tpush:a", "", 0, 0)
+    }
+
+    fn b() -> AeKey {
+        AeKey::item("tpush:b", "", 0, 0)
+    }
+
+    struct Faces;
+    impl PatternExtension for Faces {
+        fn item(&self) -> &'static str {
+            PATTERN
+        }
+        fn processing(&self) -> bool {
+            true
+        }
+        fn input_face(&self, _: &AeKey, _: usize, key: &AeKey, _: Direction) -> Direction {
+            if *key == a() { Direction::Up } else { Direction::North }
+        }
+    }
+
+    fn setup() -> AeKey {
+        static FACES: Faces = Faces;
+        register_pattern_extension(&FACES).expect("registers");
+        record_host(HostSpec::new(ADVANCED, HostKind::PatternProvider { slots: 9 }).with_advanced_logic()).expect("registers");
+        AeKey::item(PATTERN, "", 0, 0)
+    }
+
+    /// A machine with room for a number of each key on each face; a face with an entry has a handler.
+    #[derive(Default)]
+    struct FakeMachine {
+        room: HashMap<(Direction, AeKey), i64>,
+        got: Vec<(AeKey, i64, Direction)>,
+    }
+
+    impl FakeMachine {
+        fn taking(room: &[(Direction, AeKey, i64)]) -> Self {
+            Self { room: room.iter().map(|(f, k, n)| ((*f, k.clone()), *n)).collect(), got: Vec::new() }
+        }
+    }
+
+    impl Machine for FakeMachine {
+        fn offer(&mut self, entries: &[Pending], mode: Actionable) -> Vec<i64> {
+            let mut went = Vec::new();
+            for (k, n, f) in entries {
+                let took = self.room.get(&(*f, k.clone())).copied().unwrap_or(0).min(*n);
+                if mode == Actionable::Modulate && took > 0 {
+                    *self.room.get_mut(&(*f, k.clone())).expect("room") -= took;
+                    self.got.push((k.clone(), took, *f));
+                }
+                went.push(took);
+            }
+            went
+        }
+        fn has_handler(&mut self, face: Direction) -> bool {
+            self.room.keys().any(|(f, _)| *f == face)
+        }
+    }
+
+    fn inputs(n: i64) -> Vec<KeyCounter> {
+        [a(), b()]
+            .into_iter()
+            .map(|k| {
+                let mut list = KeyCounter::new();
+                list.add(&k, n);
+                list
+            })
+            .collect()
+    }
+
+    fn sided() -> FakeMachine {
+        FakeMachine::taking(&[(Direction::Up, a(), 64), (Direction::North, b(), 64)])
+    }
+
+    #[test]
+    fn an_advanced_provider_pushes_each_input_into_its_face() {
+        let def = setup();
+        let mut machine = sided();
+        assert_eq!(push_to_machine(&mut machine, ADVANCED, &def, &inputs(1), F), Some(Vec::new()));
+        assert_eq!(machine.got, vec![(a(), 1, Direction::Up), (b(), 1, Direction::North)]);
+    }
+
+    #[test]
+    fn an_ae2_provider_pushes_the_same_pattern_into_the_touching_face() {
+        let def = setup();
+        let mut machine = sided();
+        assert_eq!(push_to_machine(&mut machine, "ae2:pattern_provider", &def, &inputs(1), F), None);
+        assert!(machine.got.is_empty());
+        let mut machine = FakeMachine::taking(&[(F, a(), 64), (F, b(), 64), (Direction::Up, a(), 64)]);
+        assert_eq!(push_to_machine(&mut machine, "ae2:pattern_provider", &def, &inputs(1), F), Some(Vec::new()));
+        assert_eq!(machine.got, vec![(a(), 1, F), (b(), 1, F)]);
+    }
+
+    #[test]
+    fn a_refused_face_falls_back_to_the_touching_face() {
+        let def = setup();
+        let mut machine = FakeMachine::taking(&[(Direction::Up, a(), 64), (F, a(), 64), (F, b(), 64)]);
+        assert_eq!(push_to_machine(&mut machine, ADVANCED, &def, &inputs(1), F), Some(Vec::new()));
+        assert_eq!(machine.got, vec![(a(), 1, F), (b(), 1, F)]);
+    }
+
+    #[test]
+    fn leftovers_keep_their_face_and_use_the_touching_one_without_a_handler() {
+        let def = setup();
+        let mut machine = FakeMachine::taking(&[(Direction::Up, a(), 3), (Direction::North, b(), 2)]);
+        let left = push_to_machine(&mut machine, ADVANCED, &def, &inputs(5), F).expect("pushed");
+        assert_eq!(left, vec![(a(), 2, Direction::Up), (b(), 3, Direction::North)]);
+        let mut machine = FakeMachine::taking(&[(Direction::Up, a(), 1), (F, a(), 64), (F, b(), 1)]);
+        assert_eq!(send_out(&mut machine, &left, F), vec![(a(), 1, Direction::Up), (b(), 2, Direction::North)]);
+        assert_eq!(machine.got, vec![(a(), 1, Direction::Up), (b(), 1, F)]);
+    }
+
+    #[test]
+    fn the_saved_send_list_keeps_faces_and_reads_old_lines() {
+        let list = vec![(a(), 2, Direction::Up), (b(), 3, F), (AeKey::fluid("minecraft:water", ""), 500, Direction::Down)];
+        let text = send_text(AT, Q, &list);
+        assert_eq!(text, "0 64 -1\n2 tpush:a|0|0| up\n3 tpush:b|0|0|\n500 ~minecraft:water|0|0| down");
+        assert_eq!(parse_send(AT, &text), Some((Q, list)));
+        assert_eq!(parse_send(AT, "0 64 -1\n7 tpush:a|0|0|"), Some((Q, vec![(a(), 7, F)])));
+        assert_eq!(parse_send(AT, ""), None);
+        let part = hosted(AT, 2);
+        assert_eq!(touching_face(part, Q), F);
+        assert_eq!(parse_send(part, "0 64 -1\n1 tpush:a|0|0|"), Some((Q, vec![(a(), 1, F)])));
+    }
+
+    #[test]
+    fn an_extension_processing_pattern_goes_to_machines() {
+        let def = setup();
+        let pattern = Pattern { definition: def, inputs: Vec::new(), outputs: Vec::new() };
+        assert!(is_processing(&pattern));
+        assert!(!is_processing_item("ae2:crafting_pattern"));
+    }
+
+    #[test]
+    fn filtered_import_admits_only_pattern_outputs_into_return_slots() {
+        setup();
+        let mut on = Compound::new();
+        set_nbt_i64(&mut on, "filtered", 1);
+        let answer = |block: &str, nbt: &Compound, slot, id| filtered_answer(block, nbt, slot, (id, ""), || vec![a()]);
+        assert_eq!(answer(ADVANCED, &on, 9, "tpush:a"), Some(true));
+        assert_eq!(answer(ADVANCED, &on, 17, "tpush:b"), Some(false));
+        assert_eq!(answer(ADVANCED, &on, 0, "tpush:b"), None);
+        assert_eq!(answer(ADVANCED, &on, 18, "tpush:b"), None);
+        assert_eq!(answer(ADVANCED, &Compound::new(), 9, "tpush:b"), None);
+        assert_eq!(answer("ae2:pattern_provider", &on, 9, "tpush:b"), None);
+        assert_eq!(filtered_answer(ADVANCED, &on, 9, ("tpush:a", "0a00"), || vec![a()]), Some(false));
     }
 }
 
@@ -2906,5 +3416,309 @@ mod s6_tests {
         assert_eq!(custom_name_in(&named(Tag::String(java(r#"{"text":"Big Brain"}"#)))).as_deref(), Some("Big Brain"));
         assert_eq!(custom_name_in(&named(Tag::String(java("")))), None);
         assert_eq!(custom_name_in(&Compound::new()), None);
+    }
+}
+
+#[cfg(test)]
+mod assembler_tests {
+    use super::*;
+    use crate::api::hosts::{CraftingMachine, HostKind, HostSpec, PushedPattern, assembler_spec, record_host, register_crafting_machine};
+    use crate::core::GenericStack;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Stub;
+    impl Host for Stub {}
+    mod_api::impl_host_areas!(Stub);
+    impl ServerHost for Stub {}
+    mod_api::impl_server_host_areas!(Stub);
+
+    fn item(id: &str) -> AeKey {
+        AeKey::item(id, "", 0, 0)
+    }
+
+    fn pattern() -> Pattern {
+        Pattern {
+            definition: AeKey::item("ae2:processing_pattern", "eae3b_asm", 0, 0),
+            inputs: vec![PatternInput::of(item("minecraft:iron_ore"), 2), PatternInput::of(item("minecraft:coal"), 1)],
+            outputs: vec![GenericStack { what: item("minecraft:iron_ingot"), amount: 3 }, GenericStack { what: item("minecraft:flint"), amount: 1 }],
+        }
+    }
+
+    #[test]
+    fn speed_one_is_ae2s_table() {
+        const TICKS: [u64; 6] = [10, 8, 6, 5, 4, 2];
+        const AE: [f64; 6] = [10.0, 16.9, 28.9, 40.0, 62.5, 250.0];
+        assert_eq!(ASM_TICKS, TICKS);
+        for c in 0..6 {
+            assert_eq!(asm_ticks(c, 1), TICKS[c]);
+            assert!((asm_ae(c, 1) - AE[c] * TICKS[c] as f64).abs() < 1e-9, "{c} cards");
+        }
+        assert_eq!(asm_ticks(9, 1), 2);
+    }
+
+    #[test]
+    fn speed_two_with_five_cards_is_one_tick_for_500_ae() {
+        assert_eq!(asm_ticks(5, 2), 1);
+        assert!((asm_ae(5, 2) - 500.0).abs() < 1e-9);
+        assert_eq!(asm_ticks(0, 2), 5);
+        assert!((asm_ae(0, 2) - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn eight_threads_take_eight_jobs_and_a_ninth_waits() {
+        const EX: &str = "teae3b:ex_assembler";
+        assert_eq!(record_host(HostSpec::new(EX, HostKind::MolecularAssembler { threads: 8, speed: 2 }).with_menu("teae3b:ex_assembler_menu")), Ok(true));
+        let (q, other) = ([4, 65, 4], [5, 65, 4]);
+        let threads = assembler_spec(EX).0;
+        assert_eq!(threads, 8);
+        let mut busy: HashSet<(Pos, u8)> = HashSet::new();
+        for t in 0..8u8 {
+            assert_eq!(first_free_thread(q, threads, &busy), Some(t));
+            busy.insert((q, t));
+        }
+        assert_eq!(first_free_thread(q, threads, &busy), None);
+        assert_eq!(first_free_thread(other, threads, &busy), Some(0));
+        busy.remove(&(q, 5));
+        assert_eq!(first_free_thread(q, threads, &busy), Some(5));
+        // AE2's own assembler has the one thread.
+        let (one, _) = assembler_spec("ae2:molecular_assembler");
+        let mut busy = HashSet::new();
+        assert_eq!(first_free_thread(q, one, &busy), Some(0));
+        busy.insert((q, 0));
+        assert_eq!(first_free_thread(q, one, &busy), None);
+    }
+
+    fn crafting(cpu_dim: &'static str, start: u64, done: u64, grid: Vec<(usize, AeKey, i64)>) -> Asm {
+        Asm { pattern: item("ae2:crafting_pattern"), grid, start, done, cpu: (cpu_dim, [0, 64, 0]), outputs: vec![(item("minecraft:stick"), 4)] }
+    }
+
+    #[test]
+    fn the_stream_is_ae2s_for_one_thread_and_blocked_per_thread_for_a_variant() {
+        const DIM: &str = "eae3b:asm_stream";
+        let pos = [1, 65, 1];
+        let pat = key_to_string(&item("ae2:crafting_pattern"));
+        let plank = key_to_string(&item("minecraft:oak_planks"));
+        let mut s = State::default();
+        s.ticks.insert(DIM, 14);
+        assert_eq!(asm_view(&s, DIM, pos, 1), "-\n");
+        s.assembling.insert(((DIM, pos), 0), crafting(DIM, 10, 20, vec![(0, item("minecraft:oak_planks"), 1)]));
+        assert_eq!(asm_view(&s, DIM, pos, 1), format!("{pat}\n0 {plank}\n"));
+        s.assembling.insert(((DIM, pos), 2), crafting(DIM, 10, 18, vec![(4, item("minecraft:oak_planks"), 1)]));
+        assert_eq!(asm_view(&s, DIM, pos, 1), format!("{pat}\n0 {plank}\n"), "one thread shows thread 0 only");
+        assert_eq!(asm_view(&s, DIM, pos, 3), format!("#0 40\n{pat}\n0 {plank}\n#1\n-\n#2 50\n{pat}\n4 {plank}\n"));
+        assert_eq!(asm_percent(&s, &s.assembling[&((DIM, pos), 0)]), 40);
+    }
+
+    struct Counting {
+        free: bool,
+        pushes: AtomicUsize,
+        seen: Mutex<Vec<(Pos, usize, usize, Direction)>>,
+    }
+    impl CraftingMachine for Counting {
+        fn accepts(&self, _: &dyn Host, _: Pos) -> bool {
+            self.free
+        }
+        fn push(&self, _: &mut dyn ServerHost, pos: Pos, pattern: &PushedPattern<'_>, from: Direction) -> bool {
+            self.pushes.fetch_add(1, Ordering::SeqCst);
+            self.seen.lock().unwrap().push((pos, pattern.inputs.len(), pattern.outputs.len(), from));
+            assert_eq!(pattern.definition, &AeKey::item("ae2:processing_pattern", "eae3b_asm", 0, 0));
+            assert_eq!(pattern.inputs, [vec![(item("minecraft:iron_ore"), 2)], vec![(item("minecraft:coal"), 1)]]);
+            assert_eq!(pattern.outputs[0], (item("minecraft:iron_ingot"), 3));
+            true
+        }
+    }
+
+    #[test]
+    fn a_registered_crafting_machine_gets_the_pattern_once() {
+        static FREE: Counting = Counting { free: true, pushes: AtomicUsize::new(0), seen: Mutex::new(Vec::new()) };
+        static BUSY: Counting = Counting { free: false, pushes: AtomicUsize::new(0), seen: Mutex::new(Vec::new()) };
+        assert_eq!(register_crafting_machine("teae3b:caner", &FREE), Ok(()));
+        let mut inputs = vec![KeyCounter::new(), KeyCounter::new()];
+        inputs[0].add(&item("minecraft:iron_ore"), 2);
+        inputs[1].add(&item("minecraft:coal"), 1);
+        let mut host = Stub;
+        let cm = crate::api::hosts::crafting_machine("teae3b:caner").unwrap();
+        assert!(push_crafting_machine(cm, &mut host, [3, 65, 3], Direction::West, &pattern(), &inputs));
+        assert_eq!(FREE.pushes.load(Ordering::SeqCst), 1);
+        assert_eq!(*FREE.seen.lock().unwrap(), vec![([3, 65, 3], 2, 2, Direction::West)]);
+        // Busy: refused without a push.
+        assert!(!push_crafting_machine(&BUSY, &mut host, [3, 65, 3], Direction::West, &pattern(), &inputs));
+        assert_eq!(BUSY.pushes.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[cfg(test)]
+mod cpu_capacity_tests {
+    use super::*;
+    use crate::api::hosts::{self, ClusterRule, CpuRole};
+    use crate::net::{GridInfo, LevelNet, with_net};
+
+    struct Fixed;
+    impl ClusterRule for Fixed {
+        fn owns(&self, block: &str) -> bool {
+            block == "tcap:core"
+        }
+        fn valid(&self, _: &[(Pos, &str)]) -> bool {
+            true
+        }
+        fn capacity(&self, _: &[(Pos, &str)]) -> Option<CpuCapacity> {
+            Some(CpuCapacity::new(5, 7))
+        }
+    }
+    static FIXED: Fixed = Fixed;
+
+    #[test]
+    fn a_rules_capacity_replaces_the_sum_of_roles() {
+        hosts::record_cpu_block("tcap:core", CpuRole::Storage { bytes: 1000 }).unwrap();
+        assert_eq!(hosts::register_cluster_rule(&FIXED), Ok(()));
+        assert_eq!(capacity_of(&[([0, 0, 0], "tcap:core")]), CpuCapacity::new(5, 7));
+    }
+
+    #[test]
+    fn without_a_rule_the_blocks_add_up() {
+        hosts::record_cpu_block("tcap:storage", CpuRole::Storage { bytes: 100 }).unwrap();
+        hosts::record_cpu_block("tcap:threads", CpuRole::Accelerator { threads: 3 }).unwrap();
+        let blocks = [
+            ([0, 0, 0], "ae2:1k_crafting_storage"),
+            ([1, 0, 0], "ae2:crafting_accelerator"),
+            ([2, 0, 0], "ae2:crafting_unit"),
+            ([3, 0, 0], "tcap:storage"),
+            ([4, 0, 0], "tcap:threads"),
+        ];
+        assert_eq!(capacity_of(&blocks), CpuCapacity::new(1124, 4));
+    }
+
+    #[test]
+    fn debug_lines_list_each_cpu_of_the_grid() {
+        const DIM: &str = "tcap:debug";
+        let (a, b, off) = ([0, 64, 0], [2, 64, 0], [9, 64, 9]);
+        assert_eq!(cpu_lines(DIM, off), ["cpus: no grid"]);
+        with_net(DIM, |n| {
+            *n = LevelNet::default();
+            n.grid_of = [(a, 0), (b, 0)].into_iter().collect();
+            n.grids = vec![GridInfo { nodes: [a, b].into_iter().collect(), online: true, ..Default::default() }];
+        });
+        assert!(cpu_lines(DIM, a).is_empty());
+        with_state(|s| {
+            for (key, number, bytes, co, mode) in [(b, 2, 1024, 0, 1), (a, 1, 268_435_456, 8, 0)] {
+                s.cpus.insert((DIM, key), Cpu { cpu: CraftingCpu::new(bytes, co), blocks: vec![key], number, owed: Vec::new(), mode });
+            }
+        });
+        assert_eq!(
+            cpu_lines(DIM, a),
+            ["cpu 1 bytes=268435456 co=8 blocks=1 busy=0 mode=0 at=0,64,0", "cpu 2 bytes=1024 co=0 blocks=1 busy=0 mode=1 at=2,64,0"]
+        );
+        with_state(|s| s.cpus.retain(|(d, _), _| *d != DIM));
+        with_net(DIM, |n| *n = LevelNet::default());
+    }
+}
+
+
+#[cfg(test)]
+mod matrix_tests {
+    use super::*;
+    use crate::api::hosts::MatrixRule;
+    use crate::matrix::Matrix;
+
+    struct Stub;
+    impl Host for Stub {}
+    mod_api::impl_host_areas!(Stub);
+    impl ServerHost for Stub {}
+    mod_api::impl_server_host_areas!(Stub);
+
+    struct Rule;
+    impl MatrixRule for Rule {
+        fn owns(&self, _: &str) -> bool {
+            false
+        }
+        fn valid(&self, _: &[(Pos, &str)]) -> bool {
+            true
+        }
+        fn max_edge(&self) -> i32 {
+            7
+        }
+        fn pace(&self, speed_cores: usize) -> (usize, u32) {
+            (speed_cores.min(5), 2)
+        }
+        fn menu(&self) -> &'static str {
+            "tmtxa:menu"
+        }
+    }
+
+    fn matrix(crafters: Vec<(Pos, usize)>, speed_cores: usize) -> Matrix {
+        Matrix { min: [0; 3], max: [3; 3], members: Vec::new(), patterns: Vec::new(), crafters, speed_cores, rule: &Rule }
+    }
+
+    #[test]
+    fn speed_cores_set_the_pace_and_stop_at_five() {
+        const TICKS: [u64; 7] = [5, 4, 3, 3, 2, 1, 1];
+        const AE: [f64; 7] = [100.0, 135.2, 173.4, 240.0, 250.0, 500.0, 500.0];
+        for n in 0..7 {
+            let (cards, speed) = matrix(Vec::new(), n).pace();
+            assert_eq!(asm_ticks(cards, speed), TICKS[n], "{n} speed cores");
+            assert!((asm_ae(cards, speed) - AE[n]).abs() < 1e-9, "{n} speed cores");
+        }
+    }
+
+    #[test]
+    fn a_matrix_makes_its_threads_a_craft_core_at_its_pace() {
+        let (a, b) = ([1, 65, 1], [1, 65, 2]);
+        let (ticks, crafters) = eta::matrix_crafts(&matrix(vec![(a, 8), (b, 8)], 5));
+        assert_eq!(ticks, 1.0);
+        assert_eq!(crafters, vec![(a, 8.0), (b, 8.0)]);
+        let (ticks, crafters) = eta::matrix_crafts(&matrix(vec![(a, 8)], 0));
+        assert_eq!((ticks, crafters), (5.0, vec![(a, 1.6)]));
+        assert!(eta::matrix_crafts(&matrix(Vec::new(), 0)).1.is_empty());
+    }
+
+    #[test]
+    fn two_craft_cores_take_sixteen_jobs_and_a_seventeenth_waits() {
+        let (a, b) = ([1, 65, 1], [1, 65, 2]);
+        let m = matrix(vec![(a, 8), (b, 8)], 0);
+        let mut busy = HashSet::new();
+        for i in 0..16u8 {
+            let got = free_matrix_thread(&m, &busy).expect("a free thread");
+            assert_eq!(got, (if i < 8 { a } else { b }, i % 8));
+            busy.insert(got);
+        }
+        assert_eq!(free_matrix_thread(&m, &busy), None);
+        busy.remove(&(a, 3));
+        assert_eq!(free_matrix_thread(&m, &busy), Some((a, 3)));
+        assert_eq!(free_matrix_thread(&matrix(Vec::new(), 0), &HashSet::new()), None);
+    }
+
+    #[test]
+    fn a_pattern_core_is_scanned_for_crafting_types_only() {
+        for id in ["ae2:crafting_pattern", "ae2:smithing_table_pattern", "ae2:stonecutting_pattern"] {
+            assert!(scans(true, id) && scans(false, id), "{id}");
+        }
+        assert!(!scans(true, "ae2:processing_pattern"));
+        assert!(scans(false, "ae2:processing_pattern"), "a provider's slots are read as before");
+    }
+
+    #[test]
+    fn cancel_returns_the_grids_of_this_matrix_only() {
+        const DIM: &str = "eae3c:cancel";
+        let (mine, other) = ([1, 65, 1], [9, 65, 9]);
+        let planks = AeKey::item("minecraft:oak_planks", "", 0, 0);
+        let job = |grid| Asm { pattern: planks.clone(), grid, start: 0, done: 5, cpu: (DIM, [0, 64, 0]), outputs: Vec::new() };
+        with_state(|s| {
+            s.assembling.insert(((DIM, mine), 0), job((0..9).map(|i| (i, planks.clone(), 1)).collect()));
+            s.assembling.insert(((DIM, other), 0), job(vec![(0, planks.clone(), 1)]));
+        });
+        assert_eq!(matrix_running(DIM, &[mine]), 1);
+        let back = with_state(|s| take_matrix_jobs(s, DIM, &[mine]));
+        assert_eq!(back, vec![(planks.clone(), 1); 9]);
+        assert_eq!((matrix_running(DIM, &[mine]), matrix_running(DIM, &[other])), (0, 1));
+        with_state(|s| s.assembling.retain(|((d, _), _), _| *d != DIM));
+    }
+
+    #[test]
+    fn nothing_registered_leaves_ae2_blocks_alone() {
+        for block in ["ae2:pattern_provider", "ae2:cable_pattern_provider", "ae2:molecular_assembler", "ae2:crafting_unit"] {
+            assert_eq!(core_slots(block), None, "{block}");
+        }
+        assert_eq!(matrix_running("eae3c:none", &[[1, 64, 1], [2, 64, 1]]), 0);
+        matrix_cancel(&mut Stub, "eae3c:none", [0, 64, 0], &[[1, 64, 1]]);
     }
 }

@@ -6,18 +6,15 @@
 //! Earshot is an independent project, not affiliated with Simple Voice Chat.
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::Mutex;
 
 use earshot_core::activation::{Mode, PttKey};
 use earshot_core::engine::{GroupInfo, Settings, Status, VoiceClient};
-use earshot_core::menu::{Menu, MenuAction, MenuKey, MenuModel, Page};
-use earshot_core::options::{self, OptKind, Options, Orientation};
+use earshot_core::menu::{Menu, MenuAction, MenuKey, MenuModel};
 use earshot_core::plugin;
 use earshot_core::spatial::Listener;
 use earshot_core::ui::{self, Draw, MicState};
 use earshot_core::wire::Uuid;
-use mod_api::{ClientHost, DrawContext, Host, Identifier, ServerboundPlayPacket, SettingKey};
+use mod_api::{ClientHost, ConfigPath, Corner, Corners, DrawContext, Host, Identifier, ServerboundPlayPacket};
 
 pub const ID: &str = "earshot";
 
@@ -27,71 +24,15 @@ pub const KEY_PTT: (&str, &str, &str) = ("push_to_talk", "Push to talk", "key.mo
 /// Held: talk as a whisper, heard only nearby (capture 07). The other side button by default.
 pub const KEY_WHISPER: (&str, &str, &str) = ("whisper", "Whisper", "key.mouse.5");
 pub const KEY_MUTE: (&str, &str, &str) = ("mute", "Mute microphone", "key.keyboard.m");
-/// Earshot's own, not in the original: deafen. Unbound until the player picks a key.
-pub const KEY_DEAFEN: (&str, &str, &str) = ("deafen", "Deafen", UNBOUND);
-/// The original's other keys: turn voice chat off, hide the icons, open the settings, the
-/// groups and the volume list directly.
-pub const KEY_DISABLE: (&str, &str, &str) = ("disable", "Disable voice chat", "key.keyboard.n");
-pub const KEY_HIDE_ICONS: (&str, &str, &str) =
-    ("hide_icons", "Hide voice chat icons", "key.keyboard.h");
-pub const KEY_SETTINGS: (&str, &str, &str) = ("settings", "Voice chat settings", UNBOUND);
-pub const KEY_GROUP: (&str, &str, &str) = ("group", "Group management", "key.keyboard.g");
-pub const KEY_VOLUMES: (&str, &str, &str) = ("adjust_volumes", "Adjust volumes", UNBOUND);
-pub const KEYS: [(&str, &str, &str); 10] = [
-    KEY_MENU,
-    KEY_PTT,
-    KEY_WHISPER,
-    KEY_MUTE,
-    KEY_DEAFEN,
-    KEY_DISABLE,
-    KEY_HIDE_ICONS,
-    KEY_SETTINGS,
-    KEY_GROUP,
-    KEY_VOLUMES,
-];
-const UNBOUND: &str = "key.keyboard.unknown";
+pub const KEY_DEAFEN: (&str, &str, &str) = ("deafen", "Deafen", "key.keyboard.n");
+pub const KEYS: [(&str, &str, &str); 5] = [KEY_MENU, KEY_PTT, KEY_WHISPER, KEY_MUTE, KEY_DEAFEN];
 
 /// The settings page's two switches (the menu holds the rest).
 pub const SETTING_VOICE: &str = "voice_chat";
 pub const SETTING_DEBUG: &str = "debug";
 
-/// The keys `register_setting` gave the two switches, kept for reading their live values.
-/// `None` for a switch the host refused to register: it reads as its default.
-#[derive(Clone, Copy, Default)]
-pub struct SettingKeys {
-    pub voice: Option<SettingKey>,
-    pub debug: Option<SettingKey>,
-}
-
-static SETTING_KEYS: Mutex<SettingKeys> = Mutex::new(SettingKeys {
-    voice: None,
-    debug: None,
-});
-
-/// Keeps the keys issued by this registration pass (a reinstall issues new ones).
-pub fn set_setting_keys(keys: SettingKeys) {
-    *SETTING_KEYS.lock().unwrap_or_else(|e| e.into_inner()) = keys;
-}
-
-/// The settings page's two switches: whether voice is off, and whether debug info is on.
-fn switches(host: &dyn Host) -> (bool, bool) {
-    let keys = *SETTING_KEYS.lock().unwrap_or_else(|e| e.into_inner());
-    let read = |key: Option<SettingKey>, default: bool| {
-        key.and_then(|key| host.setting_bool(key).ok())
-            .unwrap_or(default)
-    };
-    (!read(keys.voice, true), read(keys.debug, false))
-}
-
-/// Earshot's data folder: `sunrise-mod-data/earshot` in the instance folder.
-fn data_dir(host: &dyn Host) -> PathBuf {
-    host.instance_dir().join("sunrise-mod-data").join(ID)
-}
-
 /// Players farther than this aren't listed in the menu (SVC's default voice distance).
 const MENU_PLAYER_RANGE: f64 = 48.0;
-/// The connecting line's distance from the screen's top left corner, in GUI pixels.
-const HUD_MARGIN: f32 = 2.0;
 /// The file the menu's settings and the players' volumes are kept in (the mod's data folder).
 const SETTINGS_FILE: &str = "client.txt";
 
@@ -120,10 +61,6 @@ struct State {
     file: HashMap<String, String>,
     /// The players the voice server told of, by entity id, for the name tag icons.
     entities: HashMap<u32, Uuid>,
-    /// The players' names, kept beside their volumes so offline players can be listed.
-    names: HashMap<Uuid, String>,
-    /// The world was being played last tick (to see joining it).
-    was_playing: bool,
     /// The menu key was pressed on the menu: it closes on the next tick (closing a screen
     /// needs the tick's host).
     close_menu: bool,
@@ -134,7 +71,7 @@ thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
-fn with_state<R>(host: &dyn Host, f: impl FnOnce(&mut State) -> R) -> R {
+fn with_state<R>(host: &dyn ClientHost, f: impl FnOnce(&mut State) -> R) -> R {
     STATE.with(|cell| {
         let mut slot = cell.borrow_mut();
         let state = slot.get_or_insert_with(|| load(host));
@@ -156,13 +93,18 @@ fn parse(text: &str) -> HashMap<String, String> {
 }
 
 fn read_file(host: &dyn Host) -> HashMap<String, String> {
-    std::fs::read_to_string(data_dir(host).join(SETTINGS_FILE))
+    let Ok(path) = ConfigPath::new(SETTINGS_FILE) else {
+        return HashMap::new();
+    };
+    host.data_files()
+        .read(&path)
         .ok()
+        .and_then(|b| String::from_utf8(b).ok())
         .map(|t| parse(&t))
         .unwrap_or_default()
 }
 
-fn load(host: &dyn Host) -> State {
+fn load(host: &dyn ClientHost) -> State {
     let file = read_file(host);
     let get = |k: &str| file.get(k).cloned();
     let num = |k: &str, d: f32| get(k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(d);
@@ -173,36 +115,21 @@ fn load(host: &dyn Host) -> State {
         output_device: get("output_device").filter(|s| !s.is_empty()),
         mic_volume: num("mic_volume", 1.0),
         output_volume: num("output_volume", 1.0),
-        mode: if get("mode").as_deref() == Some("voice") {
-            Mode::Voice {
-                threshold_dbfs: threshold,
-            }
-        } else {
-            Mode::PushToTalk
-        },
+        mode: if get("mode").as_deref() == Some("voice") { Mode::Voice { threshold_dbfs: threshold } } else { Mode::PushToTalk },
         noise_suppression: get("noise").as_deref() != Some("false"),
         group_volume: num("group_volume", 1.0),
         group_sounds: get("group_sounds").as_deref() != Some("false"),
         use_audio_devices: true,
-        options: Options::from_file(&file),
     };
     let volumes = file
         .iter()
-        .filter_map(|(k, v)| {
-            Some((
-                Uuid::parse(k.strip_prefix("volume.")?)?,
-                v.parse::<f32>().ok()?,
-            ))
-        })
-        .collect::<HashMap<_, _>>();
-    let names = file
-        .iter()
-        .filter_map(|(k, v)| Some((Uuid::parse(k.strip_prefix("name.")?)?, v.clone())))
+        .filter_map(|(k, v)| Some((Uuid::parse(k.strip_prefix("volume.")?)?, v.parse::<f32>().ok()?)))
         .collect::<HashMap<_, _>>();
     let client = VoiceClient::new(settings.clone());
     client.apply_settings(settings.clone());
     let (muted, deafened) = (flag("muted"), flag("deafened"));
-    let (disabled, debug) = switches(host);
+    let disabled = !host.setting_bool(SETTING_VOICE).unwrap_or(true);
+    let debug = host.setting_bool(SETTING_DEBUG).unwrap_or(false);
     client.set_muted(muted);
     client.set_deafened(deafened);
     client.set_disabled(disabled);
@@ -227,8 +154,6 @@ fn load(host: &dyn Host) -> State {
         debug,
         file,
         entities: HashMap::new(),
-        names,
-        was_playing: false,
         close_menu: false,
     }
 }
@@ -238,46 +163,27 @@ fn save(host: &dyn Host, s: &mut State) {
     let mut set = |k: &str, v: String| {
         s.file.insert(k.to_owned(), v);
     };
-    set(
-        "mode",
-        if matches!(s.settings.mode, Mode::Voice { .. }) {
-            "voice"
-        } else {
-            "ptt"
-        }
-        .into(),
-    );
+    set("mode", if matches!(s.settings.mode, Mode::Voice { .. }) { "voice" } else { "ptt" }.into());
     set("threshold", s.threshold.to_string());
     set("mic_volume", s.settings.mic_volume.to_string());
     set("output_volume", s.settings.output_volume.to_string());
-    set(
-        "input_device",
-        s.settings.input_device.clone().unwrap_or_default(),
-    );
-    set(
-        "output_device",
-        s.settings.output_device.clone().unwrap_or_default(),
-    );
+    set("input_device", s.settings.input_device.clone().unwrap_or_default());
+    set("output_device", s.settings.output_device.clone().unwrap_or_default());
     set("noise", s.settings.noise_suppression.to_string());
     set("ptt_toggle", s.ptt_key.toggle.to_string());
     set("group_volume", s.settings.group_volume.to_string());
     set("group_sounds", s.settings.group_sounds.to_string());
     set("muted", s.muted.to_string());
     set("deafened", s.deafened.to_string());
-    s.settings.options.write_to(&mut s.file);
     for (id, v) in &s.volumes {
         s.file.insert(format!("volume.{id}"), v.to_string());
-        if let Some(name) = s.names.get(id) {
-            s.file.insert(format!("name.{id}"), name.clone());
-        }
     }
     let mut lines: Vec<String> = s.file.iter().map(|(k, v)| format!("{k}={v}")).collect();
     lines.sort();
-    let dir = data_dir(host);
-    if let Err(e) = std::fs::create_dir_all(&dir)
-        .and_then(|()| std::fs::write(dir.join(SETTINGS_FILE), lines.join("\n") + "\n"))
+    if let Ok(path) = ConfigPath::new(SETTINGS_FILE)
+        && let Err(e) = host.data_files().write(&path, (lines.join("\n") + "\n").as_bytes())
     {
-        eprintln!("[earshot] couldn't keep the settings: {e}");
+        eprintln!("[earshot] couldn't keep the settings: {e:?}");
     }
 }
 
@@ -287,9 +193,7 @@ pub fn host_of(address: &str) -> String {
         return rest.split(']').next().unwrap_or(rest).to_string();
     }
     match address.rsplit_once(':') {
-        Some((host, port)) if !host.contains(':') && port.parse::<u16>().is_ok() => {
-            host.to_string()
-        }
+        Some((host, port)) if !host.contains(':') && port.parse::<u16>().is_ok() => host.to_string(),
         _ => address.to_string(),
     }
 }
@@ -303,9 +207,7 @@ pub fn key_label(key: &str) -> String {
     k.split('.')
         .map(|w| {
             let mut c = w.chars();
-            c.next()
-                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-                .unwrap_or_default()
+            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -332,12 +234,8 @@ pub fn payload_body(channel: &str, data: &[u8]) -> Vec<u8> {
 
 /// Sends what the voice client wants to say over the game connection.
 pub fn flush(host: &mut dyn ClientHost) {
-    let Some(out) = with_existing(|s| s.client.take_outgoing()) else {
-        return;
-    };
-    let Ok(id) = Identifier::parse("minecraft:custom_payload") else {
-        return;
-    };
+    let Some(out) = with_existing(|s| s.client.take_outgoing()) else { return };
+    let Ok(id) = Identifier::parse("minecraft:custom_payload") else { return };
     for (channel, data) in out {
         let packet = ServerboundPlayPacket::new(id.clone(), payload_body(channel, &data));
         if let Err(e) = host.send_packet(packet) {
@@ -350,11 +248,19 @@ pub fn flush(host: &mut dyn ClientHost) {
 
 /// A custom payload from the server.
 pub fn plugin_message(host: &mut dyn ClientHost, channel: &str, data: &[u8], server: &str) {
-    if channel != plugin::MINECRAFT_REGISTER && !channel.starts_with("voicechat:") {
+    if channel != plugin::MINECRAFT_REGISTER && !channel.starts_with("voicechat:") && !channel.starts_with("plasmo:voice/") {
         return;
     }
     let host_name = host_of(server);
-    with_state(&*host, |s| s.client.on_plugin(channel, data, &host_name));
+    let menu_open = host.mod_screen() == Some(ID);
+    with_state(&*host, |s| {
+        // A confirmed join or group removal moves the open menu's form; nothing is scanned.
+        if let Some(event) = s.client.on_plugin(channel, data, &host_name)
+            && menu_open
+        {
+            s.menu.on_group_event(event);
+        }
+    });
     flush(host);
 }
 
@@ -364,34 +270,53 @@ pub fn plugin_message(host: &mut dyn ClientHost, channel: &str, data: &[u8], ser
 pub fn chat_line(host: &dyn ClientHost, message: &mut mod_api::Text) {
     let component = crate::text_json::to_json(message);
     let translated = |key: &str| host.translate(key).is_some();
-    let Some(rewritten) = earshot_core::chat::rewrite(&component, &translated) else {
-        return;
-    };
+    let Some(rewritten) = earshot_core::chat::rewrite(&component, &translated) else { return };
     if with_state(host, |s| s.debug) {
         eprintln!("[earshot] voice chat line from the server: {component}");
     }
     *message = crate::text_json::from_json(&rewritten);
 }
 
+/// Players within this many blocks are looked up by name in the client's world.
+const NAME_LOOKUP_RANGE: f64 = 96.0;
+
+/// The players near the camera, by name, from the client's own world. A UUID lookup finds other
+/// players only where this game hosts the world, so on a remote server they're matched by the
+/// names the voice server gave.
+fn players_by_name(host: &dyn ClientHost) -> HashMap<String, mod_api::EntityRef> {
+    let reads: &dyn Host = host;
+    let (Some(camera), Some(level)) = (host.camera(), host.local_player().and_then(|p| p.entity().level(reads))) else {
+        return HashMap::new();
+    };
+    let [x, y, z] = camera.position;
+    let r = NAME_LOOKUP_RANGE;
+    level
+        .entities_in(reads, [x - r, y - r, z - r], [x + r, y + r, z + r])
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.kind(reads).is_some_and(|k| k.id(reads) == "minecraft:player"))
+        .filter_map(|e| Some((e.name(reads)?, e)))
+        .collect()
+}
+
 /// The players the voice client knows of: their entity, and where their voice comes from.
 fn players(host: &dyn ClientHost, status: &Status) -> Vec<(Uuid, u32, [f64; 3])> {
-    let mut ids: Vec<Uuid> = status
-        .has_voice
-        .iter()
-        .chain(&status.voice_off)
-        .chain(&status.talking)
-        .copied()
-        .collect();
+    let mut ids: Vec<Uuid> = status.has_voice.iter().chain(&status.voice_off).chain(&status.talking).copied().collect();
     if let Some(g) = &status.my_group {
         ids.extend(g.members.iter().map(|m| m.0));
     }
     ids.sort();
     ids.dedup();
     let reads: &dyn Host = host;
+    let names: HashMap<Uuid, &str> = status.names.iter().map(|(id, n)| (*id, n.as_str())).collect();
+    let mut by_name = None;
     ids.into_iter()
         .filter(|id| Some(*id) != status.me)
         .filter_map(|id| {
-            let entity = reads.player(u128::from_be_bytes(id.0))?.entity();
+            let entity = match reads.player(u128::from_be_bytes(id.0)) {
+                Some(p) => p.entity(),
+                None => *by_name.get_or_insert_with(|| players_by_name(host)).get(*names.get(&id)?)?,
+            };
             let pos = entity.position(reads)?;
             let height = entity.dimensions(reads).map_or(1.8, |d| d[1]);
             // Voices come from the head, not the feet.
@@ -400,55 +325,26 @@ fn players(host: &dyn ClientHost, status: &Status) -> Vec<(Uuid, u32, [f64; 3])>
         .collect()
 }
 
-/// Whether Earshot's key `id` is held (`KeyMapping.isDown`).
-fn key_down(host: &dyn ClientHost, id: &str) -> bool {
-    host.mod_key_mapping(ID, id)
-        .is_ok_and(|key| key.is_down(host).unwrap_or(false))
-}
-
-/// Takes one press of Earshot's key `id` (`KeyMapping.consumeClick`).
-fn key_clicked(host: &mut dyn ClientHost, id: &str) -> bool {
-    host.mod_key_mapping(ID, id)
-        .is_ok_and(|key| key.consume_click(host).unwrap_or(false))
-}
-
-/// The binding name of Earshot's key, or its default when it can't be read.
-fn key_binding(host: &dyn ClientHost, key: (&str, &str, &str)) -> String {
-    host.mod_key_mapping(ID, key.0)
-        .ok()
-        .and_then(|mapping| mapping.binding(host).ok().map(|(name, _)| name.to_owned()))
-        .unwrap_or_else(|| key.2.to_owned())
-}
-
 /// Once a tick: the keys, positions, push-to-talk, and anything to send.
 pub fn tick(host: &mut dyn ClientHost) {
     let reads: &dyn ClientHost = &*host;
     let playing = reads.playing();
     let menu_open = reads.mod_screen() == Some(ID);
-    let listener = reads.camera().map(|c| Listener {
-        pos: c.position,
-        yaw_degrees: c.yaw,
-    });
-    let ptt_down = key_down(reads, KEY_PTT.0);
-    let whisper_down = key_down(reads, KEY_WHISPER.0);
-    let status = with_state(reads, |s| s.client.status());
+    let listener = reads.camera().map(|c| Listener { pos: c.position, yaw_degrees: c.yaw });
+    let ptt_down = reads.is_down(ID, KEY_PTT.0);
+    let whisper_down = reads.is_down(ID, KEY_WHISPER.0);
+    let mut status = with_state(reads, |s| s.client.status());
+    if status.me.is_none() {
+        let local = reads.local_player();
+        let me = local.and_then(|p| p.profile(reads)).map(|g| Uuid::from_u128(g.uuid)).or_else(|| {
+            let name = local.and_then(|p| p.entity().name(reads))?;
+            status.names.iter().find(|(_, n)| *n == name).map(|(id, _)| *id)
+        });
+        with_state(reads, |s| s.client.set_me(me));
+        status.me = me;
+    }
     let players = players(reads, &status);
-    let mut joined_muted = false;
-    let me = status.me;
     with_state(reads, |s| {
-        // Remember the names of players whose volumes we keep.
-        for (id, name) in &status.player_names {
-            if s.volumes.contains_key(id) && s.names.get(id) != Some(name) && Some(*id) != me {
-                s.names.insert(*id, name.clone());
-            }
-        }
-        // Joining a world: start muted if asked to.
-        if playing && !s.was_playing && s.settings.options.mute_on_join && !s.muted {
-            s.muted = true;
-            s.client.set_muted(true);
-            joined_muted = true;
-        }
-        s.was_playing = playing;
         // The mic test lasts only while the menu is open.
         if s.mic_test && !menu_open {
             s.mic_test = false;
@@ -469,50 +365,25 @@ pub fn tick(host: &mut dyn ClientHost) {
         host.mod_screen_close(ID);
     }
     // The keys pressed while playing: the menu, mute and deafen.
-    if key_clicked(host, KEY_MENU.0) {
-        // Start on the main screen each time.
-        open_page(host, Page::Main);
-    }
-    if key_clicked(host, KEY_SETTINGS.0) {
-        open_page(host, Page::Settings);
-    }
-    if key_clicked(host, KEY_GROUP.0) {
-        open_page(host, Page::Groups);
-    }
-    if key_clicked(host, KEY_VOLUMES.0) {
-        open_page(host, Page::Players);
-    }
-    let mut changed = joined_muted;
-    while key_clicked(host, KEY_HIDE_ICONS.0) {
-        let hidden = with_state(&*host, |s| {
-            let o = &mut s.settings.options;
-            o.hide_icons = !o.hide_icons;
-            let hidden = o.hide_icons;
-            s.client.apply_settings(s.settings.clone());
-            hidden
-        });
-        let key = if hidden {
-            "earshot.message.icons_hidden"
-        } else {
-            "earshot.message.icons_visible"
-        };
-        let _ = host.set_overlay_message(mod_api::Text::translate(key, vec![]), false);
-        changed = true;
-    }
-    while key_clicked(host, KEY_DISABLE.0) {
+    if host.consume_click(ID, KEY_MENU.0) {
         with_state(&*host, |s| {
-            s.disabled = !s.disabled;
-            s.client.set_disabled(s.disabled);
+            s.ptt_key.release();
+            s.ptt = false;
+            s.whisper = false;
+            // Start on the main screen each time.
+            s.menu.open();
         });
+        host.mod_screen_open(ID);
     }
-    while key_clicked(host, KEY_MUTE.0) {
+    let mut changed = false;
+    while host.consume_click(ID, KEY_MUTE.0) {
         with_state(&*host, |s| {
             s.muted = !s.muted;
             s.client.set_muted(s.muted);
         });
         changed = true;
     }
-    while key_clicked(host, KEY_DEAFEN.0) {
+    while host.consume_click(ID, KEY_DEAFEN.0) {
         with_state(&*host, |s| {
             s.deafened = !s.deafened;
             s.client.set_deafened(s.deafened);
@@ -526,24 +397,15 @@ pub fn tick(host: &mut dyn ClientHost) {
     flush(host);
 }
 
-/// Opens the voice menu on `page` (the keys that go straight to a screen).
-fn open_page(host: &mut dyn ClientHost, page: Page) {
-    with_state(&*host, |s| {
-        s.ptt_key.release();
-        s.ptt = false;
-        s.whisper = false;
-        s.menu.open_at(page);
-    });
-    host.mod_screen_open(ID);
-}
-
 /// The settings page changed: voice on or off, debug info.
-pub fn page_changed(host: &dyn Host) {
-    let (disabled, debug) = switches(host);
-    with_state(host, |s| {
-        s.disabled = disabled;
-        s.client.set_disabled(disabled);
-        s.debug = debug;
+pub fn page_changed(host: &dyn ClientHost, key: &str) {
+    with_state(host, |s| match key {
+        SETTING_VOICE => {
+            s.disabled = !host.setting_bool(SETTING_VOICE).unwrap_or(true);
+            s.client.set_disabled(s.disabled);
+        }
+        SETTING_DEBUG => s.debug = host.setting_bool(SETTING_DEBUG).unwrap_or(false),
+        _ => {}
     });
 }
 
@@ -562,7 +424,7 @@ pub fn disconnecting() {
 // --- HUD and name tags --------------------------------------------------------------------------
 
 fn width(host: &dyn ClientHost, text: &str) -> f32 {
-    host.text_width(&mod_api::Text::literal(text)) as f32
+    host.text_width(&mod_api::Text::literal(text)).map_or(text.len() as f32 * 6.0, |w| w as f32)
 }
 
 fn paint(draw: &mut dyn DrawContext, draws: &[Draw]) {
@@ -571,25 +433,6 @@ fn paint(draw: &mut dyn DrawContext, draws: &[Draw]) {
             Draw::Fill { rect, argb } => draw.fill(*rect, *argb),
             Draw::Quad { points, argb } => draw.quad(*points, *argb),
             Draw::Label { text, at, rgb } => draw.text(text, *at, 0xFF00_0000 | rgb, true),
-            Draw::Scaled {
-                text,
-                at,
-                rgb,
-                scale,
-            } => draw.text_scaled(text, *at, *scale, 0xFF00_0000 | rgb, true),
-            // A refused face leaves the rest drawn.
-            Draw::Face { id, at, size } => {
-                let _ = draw.draw_gui(&mut |canvas| {
-                    canvas.player_face(
-                        u128::from_be_bytes(id.0),
-                        *at,
-                        *size,
-                        true,
-                        false,
-                        0xFFFF_FFFF,
-                    )
-                });
-            }
         }
     }
 }
@@ -608,129 +451,67 @@ fn mic_state(s: &Status) -> MicState {
     }
 }
 
-/// The HUD: the microphone icon, a line while connecting, and in a voice group the group
-/// panel (its members, who's talking lit up). Where they go, their size and whether they
-/// show come from the icon options.
-pub fn hud(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
-    let Some((status, o)) = with_existing(|s| (s.client.status(), s.settings.options.clone()))
-    else {
-        return;
-    };
-    if status.connection == "no voice server" || o.hide_icons {
+/// The HUD: the microphone icon bottom left, a line while connecting, and in a voice
+/// group the group panel top left (its members, who's talking lit up).
+pub fn hud(host: &dyn ClientHost, draw: &mut dyn DrawContext, corners: &mut Corners) {
+    let Some(status) = with_existing(|s| s.client.status()) else { return };
+    if status.connection == "no voice server" {
         return;
     }
     if !status.connected {
-        if o.show_hud_icons {
-            let text = format!("Voice: {}", status.connection);
-            let w = width(host, &text) + 8.0;
-            let (x, y) = (HUD_MARGIN, HUD_MARGIN);
-            draw.fill([x, y, w, 13.0], 0x7800_0000);
-            draw.text(&text, [x + 4.0, y + 3.0], 0xFFFF_AA55, true);
-        }
+        let text = format!("Voice: {}", status.connection);
+        let w = width(host, &text) + 8.0;
+        let (x, y) = corners.place(Corner::TopLeft, w, 13.0);
+        draw.fill([x, y, w, 13.0], 0x7800_0000);
+        draw.text(&text, [x + 4.0, y + 3.0], 0xFFFF_AA55, true);
         return;
     }
-    let gui = draw.size();
-    if o.show_hud_icons {
-        let (size, draws) = mic_cluster(host, &status);
-        let scale = o.hud_icon_scale;
-        let at = [
-            options::anchored(o.hud_icon_pos_x, size[0] * scale, gui[0]),
-            options::anchored(o.hud_icon_pos_y, size[1] * scale, gui[1]),
-        ];
-        paint(draw, &ui::translate(ui::scale(draws, scale), at));
-    }
-    if o.show_group_hud
-        && let Some((size, draws)) = group_panel(host, &status, &o)
-    {
-        let scale = o.group_hud_icon_scale / 2.0;
-        let at = [
-            options::anchored(o.group_player_icon_pos_x, size[0] * scale, gui[0]),
-            options::anchored(o.group_player_icon_pos_y, size[1] * scale, gui[1]),
-        ];
-        paint(draw, &ui::translate(ui::scale(draws, scale), at));
-    }
-}
-
-/// The microphone icon (and the deafened one, and the group's name): its size and draws with
-/// its top-left at (0, 0).
-fn mic_cluster(host: &dyn ClientHost, status: &Status) -> ([f32; 2], Vec<Draw>) {
+    let state = mic_state(&status);
     let icons = if status.deafened { 2.0 } else { 1.0 };
-    let group = status
-        .my_group
-        .as_ref()
-        .map(|g| format!("Group: {}", g.name));
+    let group = status.my_group.as_ref().map(|g| format!("Group: {}", g.name));
     let text_w = group.as_ref().map(|t| width(host, t) + 8.0).unwrap_or(0.0);
-    let mut draws = ui::mic_icon([2.0, 2.0], mic_state(status));
+    let (x, y) = corners.place(Corner::BottomLeft, 22.0 * icons + text_w, 20.0);
+    let mut draws = ui::mic_icon([x + 2.0, y + 2.0], state);
     if status.deafened {
-        draws.extend(ui::deafened_icon([24.0, 2.0]));
+        draws.extend(ui::deafened_icon([x + 24.0, y + 2.0]));
     }
+    paint(draw, &draws);
     if let Some(text) = group {
-        let tx = 22.0 * icons + 2.0;
-        draws.push(Draw::Fill {
-            rect: [tx - 2.0, 0.0, text_w, 20.0],
-            argb: 0x7800_0000,
-        });
-        draws.push(Draw::Label {
-            text,
-            at: [tx + 2.0, 6.0],
-            rgb: 0x7CE38B,
-        });
+        let tx = x + 22.0 * icons + 2.0;
+        draw.fill([tx - 2.0, y, text_w, 20.0], 0x7800_0000);
+        draw.text(&text, [tx + 2.0, y + 6.0], 0xFF7C_E38B, true);
     }
-    ([22.0 * icons + text_w, 20.0], draws)
+    group_panel(host, draw, corners, &status);
 }
 
-/// In a voice group: its members, those talking now lit up with a speaker. Its size and
-/// draws with its top-left at (0, 0).
-fn group_panel(
-    host: &dyn ClientHost,
-    status: &Status,
-    o: &Options,
-) -> Option<([f32; 2], Vec<Draw>)> {
-    let group = status.my_group.as_ref()?;
+/// In a voice group: its members top left, those talking now lit up with a speaker.
+fn group_panel(host: &dyn ClientHost, draw: &mut dyn DrawContext, corners: &mut Corners, status: &Status) {
+    let Some(group) = &status.my_group else { return };
     let members: Vec<ui::PanelMember> = group
         .members
         .iter()
-        .filter(|(id, _)| o.show_own_group_icon || status.me != Some(*id))
         .map(|(id, name)| {
             let me = status.me == Some(*id);
             // Our own voice isn't played back to us: we're talking while the microphone sends.
-            let talking = if me {
-                status.transmitting
-            } else {
-                status.talking.contains(id)
-            };
-            ui::PanelMember {
-                id: *id,
-                name: name.clone(),
-                talking,
-                me,
-            }
+            let talking = if me { status.transmitting } else { status.talking.contains(id) };
+            ui::PanelMember { name: name.clone(), talking, me }
         })
         .collect();
-    Some(ui::group_panel(
-        &format!("Group: {}", group.name),
-        &members,
-        o.group_player_icon_orientation == Orientation::Horizontal,
-        &|t| width(host, t),
-    ))
+    let (size, draws) = ui::group_panel(&group.name, &members, &|t| width(host, t));
+    let (x, y) = corners.place(Corner::TopLeft, size[0], size[1]);
+    paint(draw, &ui::translate(draws, [x, y]));
 }
-
-/// A name tag icon's lines (each from one point to another) and their colour.
-pub type TagIcon = (Vec<([f32; 2], [f32; 2])>, u32);
 
 /// The icon beside player `entity`'s name tag: a green speaker while they talk, a red one
 /// if they turned voice chat off, a grey crossed-out one if they aren't connected to voice
 /// (on a server that runs it) (`ui::tag_icon_for`). Its lines, in tag font pixels from the
 /// icon's centre, and their colour.
-pub fn tag_icon(entity: u32) -> Option<TagIcon> {
+pub fn tag_icon(entity: u32, name: &str) -> Option<(Vec<([f32; 2], [f32; 2])>, u32)> {
     with_existing(|s| {
-        let o = &s.settings.options;
-        if o.hide_icons || !o.show_nametag_icons {
-            return None;
-        }
         let status = s.client.status();
         let on_voice_server = status.connected;
-        let id = s.entities.get(&entity).copied();
+        // By entity, else by the name the voice server gave (a remote server's players).
+        let id = s.entities.get(&entity).copied().or_else(|| status.names.iter().find(|(_, n)| n == name).map(|(id, _)| *id));
         let icon = match id {
             Some(id) => ui::tag_icon_for(
                 status.talking.contains(&id),
@@ -738,10 +519,7 @@ pub fn tag_icon(entity: u32) -> Option<TagIcon> {
                 status.has_voice.contains(&id),
                 on_voice_server,
             ),
-            // A player the server's states don't list (an NPC): marked only if asked to.
-            None if on_voice_server && o.show_fake_players_disconnected => {
-                ui::tag_icon_for(false, false, false, true)
-            }
+            None if on_voice_server => ui::tag_icon_for(false, false, false, true),
             None => None,
         }?;
         let (lines, argb) = ui::tag_icon(icon);
@@ -758,17 +536,13 @@ pub fn ours(host: &dyn ClientHost) -> bool {
 
 /// Nearby players for the menu, nearest first: the players the voice server told of.
 fn nearby_players(host: &dyn ClientHost, status: &Status) -> Vec<(Uuid, String, f64)> {
-    let Some(camera) = host.camera() else {
-        return vec![];
-    };
+    let Some(camera) = host.camera() else { return vec![] };
     let eye = camera.position;
     let reads: &dyn Host = host;
     let mut out: Vec<(Uuid, String, f64)> = players(host, status)
         .into_iter()
         .filter_map(|(id, _, at)| {
-            let d =
-                ((at[0] - eye[0]).powi(2) + (at[1] - eye[1]).powi(2) + (at[2] - eye[2]).powi(2))
-                    .sqrt();
+            let d = ((at[0] - eye[0]).powi(2) + (at[1] - eye[1]).powi(2) + (at[2] - eye[2]).powi(2)).sqrt();
             let name = reads
                 .player(u128::from_be_bytes(id.0))
                 .and_then(|p| p.entity().name(reads))
@@ -782,17 +556,8 @@ fn nearby_players(host: &dyn ClientHost, status: &Status) -> Vec<(Uuid, String, 
 
 fn device_label(chosen: &Option<String>, in_use: &str) -> String {
     match chosen {
-        None => format!(
-            "system default{}",
-            if in_use.is_empty() {
-                String::new()
-            } else {
-                format!(" ({in_use})")
-            }
-        ),
-        Some(name) if in_use.contains("failed") || in_use.starts_with("none") => {
-            format!("{name} - {in_use}")
-        }
+        None => format!("system default{}", if in_use.is_empty() { String::new() } else { format!(" ({in_use})") }),
+        Some(name) if in_use.contains("failed") || in_use.starts_with("none") => format!("{name} - {in_use}"),
         Some(name) => name.clone(),
     }
 }
@@ -805,33 +570,6 @@ fn group_label(g: &GroupInfo) -> String {
     }
 }
 
-/// Players with a saved volume who aren't on the server now, when their volumes may be adjusted.
-fn offline_players(s: &State, status: &Status) -> Vec<(Uuid, String, f32)> {
-    if !s.settings.options.offline_player_volume_adjustment {
-        return vec![];
-    }
-    let mut out: Vec<(Uuid, String, f32)> = s
-        .volumes
-        .iter()
-        .filter(|(id, _)| {
-            !status.player_names.iter().any(|p| p.0 == **id) && status.me != Some(**id)
-        })
-        .map(|(id, v)| {
-            (
-                *id,
-                s.names.get(id).cloned().unwrap_or_else(|| id.to_string()),
-                *v,
-            )
-        })
-        .collect();
-    out.sort_by(|a, b| {
-        a.1.to_lowercase()
-            .cmp(&b.1.to_lowercase())
-            .then(a.0.cmp(&b.0))
-    });
-    out
-}
-
 fn model(host: &dyn ClientHost, s: &State) -> MenuModel {
     let status = s.client.status();
     let players = nearby_players(host, &status)
@@ -842,16 +580,13 @@ fn model(host: &dyn ClientHost, s: &State) -> MenuModel {
         })
         .collect();
     let connection = if status.connected && s.debug {
-        format!(
-            "Connected - sent {} / heard {} voice frames",
-            status.mic_frames_sent, status.voice_frames_received
-        )
+        format!("Connected - sent {} / heard {} voice frames", status.mic_frames_sent, status.voice_frames_received)
     } else if status.connected {
         "Connected".to_string()
     } else {
         format!("Voice: {}", status.connection)
     };
-    let ptt_key = key_binding(host, KEY_PTT);
+    let ptt_key = host.mod_key(ID, KEY_PTT.0).map_or_else(|| KEY_PTT.2.to_owned(), |k| k.0);
     MenuModel {
         status: connection,
         connected: status.connected,
@@ -872,32 +607,17 @@ fn model(host: &dyn ClientHost, s: &State) -> MenuModel {
         microphone: device_label(&s.settings.input_device, &status.input_device),
         speakers: device_label(&s.settings.output_device, &status.output_device),
         players,
-        offline: offline_players(s, &status),
-        options: s.settings.options.clone(),
         group: status.my_group.as_ref().map(|g| g.name.clone()),
         groups: status
             .groups
             .iter()
             // A group that isn't normal says its type: "Raid (open)".
-            .map(|g| {
-                (
-                    g.id,
-                    group_label(g),
-                    g.has_password,
-                    g.members.len(),
-                    status.my_group.as_ref().is_some_and(|m| m.id == g.id),
-                )
-            })
+            .map(|g| (g.id, group_label(g), g.has_password, g.members.len(), status.my_group.as_ref().is_some_and(|m| m.id == g.id)))
             .collect(),
         group_members: status
             .my_group
             .as_ref()
-            .map(|g| {
-                g.members
-                    .iter()
-                    .map(|(id, name)| (*id, name.clone(), status.talking.contains(id)))
-                    .collect()
-            })
+            .map(|g| g.members.iter().map(|(id, name)| (*id, name.clone(), status.talking.contains(id))).collect())
             .unwrap_or_default(),
         group_problem: status.group_problem.clone(),
     }
@@ -907,17 +627,13 @@ fn next_device(devices: Vec<String>, current: &Option<String>) -> Option<String>
     // System default, then each device in turn.
     let mut all: Vec<Option<String>> = vec![None];
     all.extend(devices.into_iter().map(Some));
-    let i = all
-        .iter()
-        .position(|d| d == current)
-        .map(|i| i + 1)
-        .unwrap_or(0);
+    let i = all.iter().position(|d| d == current).map(|i| i + 1).unwrap_or(0);
     all[i % all.len()].clone()
 }
 
 /// Applies a menu action. Returns whether it's a change worth saving now (sliders save when
 /// let go instead, so a drag doesn't write the settings dozens of times).
-fn apply(s: &mut State, action: MenuAction) -> bool {
+fn apply(host: &dyn Host, s: &mut State, action: MenuAction) -> bool {
     let mut settings_changed = true;
     let save_now = match action {
         MenuAction::ToggleMute => {
@@ -935,14 +651,13 @@ fn apply(s: &mut State, action: MenuAction) -> bool {
         MenuAction::ToggleVoiceChat => {
             s.disabled = !s.disabled;
             s.client.set_disabled(s.disabled);
+            host.set_setting(ID, SETTING_VOICE, if s.disabled { "false" } else { "true" });
             settings_changed = false;
-            true
+            false
         }
         MenuAction::ToggleMode => {
             s.settings.mode = match s.settings.mode {
-                Mode::PushToTalk => Mode::Voice {
-                    threshold_dbfs: s.threshold,
-                },
+                Mode::PushToTalk => Mode::Voice { threshold_dbfs: s.threshold },
                 Mode::Voice { .. } => Mode::PushToTalk,
             };
             true
@@ -987,17 +702,11 @@ fn apply(s: &mut State, action: MenuAction) -> bool {
             false
         }
         MenuAction::NextMicrophone => {
-            s.settings.input_device = next_device(
-                earshot_core::audio::input_devices(),
-                &s.settings.input_device,
-            );
+            s.settings.input_device = next_device(earshot_core::audio::input_devices(), &s.settings.input_device);
             true
         }
         MenuAction::NextSpeakers => {
-            s.settings.output_device = next_device(
-                earshot_core::audio::output_devices(),
-                &s.settings.output_device,
-            );
+            s.settings.output_device = next_device(earshot_core::audio::output_devices(), &s.settings.output_device);
             true
         }
         MenuAction::JoinGroup(id, password) => {
@@ -1005,11 +714,7 @@ fn apply(s: &mut State, action: MenuAction) -> bool {
             settings_changed = false;
             false
         }
-        MenuAction::CreateGroup {
-            name,
-            password,
-            kind,
-        } => {
+        MenuAction::CreateGroup { name, password, kind } => {
             s.client.create_group(&name, password.as_deref(), kind);
             settings_changed = false;
             false
@@ -1018,11 +723,6 @@ fn apply(s: &mut State, action: MenuAction) -> bool {
             s.client.leave_group();
             settings_changed = false;
             false
-        }
-        MenuAction::Set(opt, v) => {
-            s.settings.options.set(opt, v);
-            // Sliders save when let go; toggles and choices at once.
-            !matches!(opt.kind(), OptKind::Int { .. } | OptKind::Scale { .. })
         }
         MenuAction::SetPlayerVolume(id, v) => {
             s.volumes.insert(id, v);
@@ -1039,10 +739,7 @@ fn apply(s: &mut State, action: MenuAction) -> bool {
 
 /// The GUI's size in GUI pixels.
 fn gui(draw_size: Option<[f32; 2]>, screen_rect: [f32; 4]) -> [f32; 2] {
-    draw_size.unwrap_or([
-        screen_rect[0] + screen_rect[2],
-        screen_rect[1] + screen_rect[3],
-    ])
+    draw_size.unwrap_or([screen_rect[0] + screen_rect[2], screen_rect[1] + screen_rect[3]])
 }
 
 /// Draws the menu.
@@ -1062,7 +759,7 @@ pub fn screen_press(host: &dyn ClientHost, rect: [f32; 4], mouse: [f32; 2]) -> b
         let m = model(host, s);
         let inside = s.menu.contains(&m, size, mouse);
         if let Some(action) = s.menu.press(&m, size, mouse)
-            && apply(s, action)
+            && apply(host, s, action)
         {
             save(host, s);
         }
@@ -1077,7 +774,7 @@ pub fn screen_drag(host: &dyn ClientHost, rect: [f32; 4], mouse: [f32; 2]) -> bo
         let m = model(host, s);
         match s.menu.drag(&m, size, mouse) {
             Some(action) => {
-                apply(s, action);
+                apply(host, s, action);
                 true
             }
             None => false,
@@ -1104,7 +801,7 @@ pub fn screen_release(host: &dyn ClientHost) -> bool {
 pub fn screen_key(host: &dyn ClientHost, key: &str) -> bool {
     let typing = with_state(host, |s| s.menu.typing());
     if !typing {
-        let menu_key = key_binding(host, KEY_MENU);
+        let menu_key = host.mod_key(ID, KEY_MENU.0).map_or_else(|| KEY_MENU.2.to_owned(), |k| k.0);
         if key == menu_key {
             with_state(host, |s| s.close_menu = true);
             return true;
@@ -1124,7 +821,7 @@ pub fn screen_key(host: &dyn ClientHost, key: &str) -> bool {
         };
         if let Some(k) = menu_key
             && let Some(action) = s.menu.key(k)
-            && apply(s, action)
+            && apply(host, s, action)
         {
             save(host, s);
         }
@@ -1148,6 +845,85 @@ pub fn screen_char(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mod_api::prelude::{ConfigClientHost, ConfigHost};
+    use mod_api::{ConfigEntry, ConfigFileError, ConfigFiles, ConfigStat};
+    use std::cell::Cell;
+
+    struct EmptyData;
+
+    impl ConfigFiles for EmptyData {
+        fn read(&self, _: &ConfigPath) -> Result<Vec<u8>, ConfigFileError> {
+            Ok(Vec::new())
+        }
+
+        fn write(&self, _: &ConfigPath, _: &[u8]) -> Result<(), ConfigFileError> {
+            unreachable!()
+        }
+
+        fn list(&self, _: &ConfigPath, _: Option<&str>, _: u32) -> Result<Vec<ConfigEntry>, ConfigFileError> {
+            unreachable!()
+        }
+
+        fn stat(&self, _: &ConfigPath) -> Result<Option<ConfigStat>, ConfigFileError> {
+            unreachable!()
+        }
+    }
+
+    struct SettingsHost {
+        voice: Cell<bool>,
+        debug: Cell<bool>,
+    }
+
+    impl Host for SettingsHost {}
+    mod_api::impl_host_areas!(SettingsHost, except(config));
+    impl ClientHost for SettingsHost {}
+    mod_api::impl_client_host_areas!(SettingsHost, except(config));
+
+    impl ConfigHost for SettingsHost {
+        fn data_files(&self) -> &'static dyn ConfigFiles {
+            &EmptyData
+        }
+
+        fn set_setting(&self, mod_id: &str, key: &str, value: &str) {
+            assert_eq!((mod_id, key), (ID, SETTING_VOICE));
+            self.voice.set(value.parse().unwrap());
+        }
+    }
+
+    impl ConfigClientHost for SettingsHost {
+        fn setting_bool(&self, key: &str) -> Option<bool> {
+            match key {
+                SETTING_VOICE => Some(self.voice.get()),
+                SETTING_DEBUG => Some(self.debug.get()),
+                _ => None,
+            }
+        }
+    }
+
+    #[test]
+    fn the_menu_and_mod_config_share_the_saved_voice_switch() {
+        let host = SettingsHost { voice: Cell::new(true), debug: Cell::new(false) };
+        let mut state = load(&host);
+        assert!(!state.client.status().disabled);
+        apply(&host, &mut state, MenuAction::ToggleVoiceChat);
+        assert!(state.client.status().disabled);
+        assert!(!host.voice.get());
+
+        let restarted = load(&host);
+        assert!(restarted.client.status().disabled);
+        STATE.with(|slot| *slot.borrow_mut() = Some(restarted));
+        host.debug.set(true);
+        page_changed(&host, SETTING_DEBUG);
+        with_existing(|s| {
+            assert!(s.debug);
+            assert!(s.client.status().disabled);
+        }).unwrap();
+
+        host.voice.set(true);
+        page_changed(&host, SETTING_VOICE);
+        assert_eq!(with_existing(|s| s.client.status().disabled), Some(false));
+        STATE.with(|slot| slot.borrow_mut().take());
+    }
 
     #[test]
     fn addresses_keys_and_payloads() {
@@ -1180,23 +956,5 @@ mod tests {
         assert_eq!(next_device(devices(), &None), Some("A".to_owned()));
         assert_eq!(next_device(devices(), &Some("B".to_owned())), None);
         assert_eq!(next_device(devices(), &Some("gone".to_owned())), None);
-    }
-
-    #[test]
-    fn the_keys_are_the_originals_with_their_defaults() {
-        let default = |id: &str| KEYS.iter().find(|k| k.0 == id).map(|k| k.2);
-        assert_eq!(default("menu"), Some("key.keyboard.v"));
-        assert_eq!(default("group"), Some("key.keyboard.g"));
-        assert_eq!(default("hide_icons"), Some("key.keyboard.h"));
-        assert_eq!(default("mute"), Some("key.keyboard.m"));
-        assert_eq!(default("disable"), Some("key.keyboard.n"));
-        assert_eq!(default("settings"), Some(UNBOUND));
-        assert_eq!(default("adjust_volumes"), Some(UNBOUND));
-        // Earshot's own deafen key mustn't take the original's N.
-        assert_eq!(default("deafen"), Some(UNBOUND));
-        let mut ids: Vec<&str> = KEYS.iter().map(|k| k.0).collect();
-        ids.sort();
-        ids.dedup();
-        assert_eq!(ids.len(), KEYS.len());
     }
 }

@@ -1,0 +1,3268 @@
+//! The one fake server the trains' tests share. Its container, item and attachment journal is
+//! the SDK fake's; this adapter supplies the level's block reads and writes, and, for the cart
+//! assembly tests, the carts and the rider's lifecycle.
+
+use crate::glue::{server::ServerLevel, states, temp_dir::TempDir, world::with_world};
+use crate::platform::__private::game::Fields as _;
+use crate::platform::__private::game::{BackendMutRefOf, BackendRefOf};
+use crate::platform::prelude::*;
+use crate::platform::testing::{FakeHost, FakeJournal};
+use crate::platform::{
+    AttachmentStore, BackendMutRef, BackendRef, BlockCapabilitySite, BlockEntityRef, BlockKey,
+    BlockShapeKind, BlockSide, BlockState, BlockStateError, BlockStateRange, BlockUpdateFlags,
+    Compound, CreativeModeTabs, CreativeTabReadError, CriterionTest, DimensionKey, EntityRef,
+    EntitySpawn, EntityTypeKey, EntityUuid, FluidKey, FluidState, Hand, Hooks, Host, HostSide,
+    Identifier, ItemKey, ItemStack, ItemStackView, LevelHost, LevelReadError, LevelRef,
+    LevelWriteError, MinecartRef, ModEntry, MoveWriteError, NeighbourUpdate, PlayerRef,
+    PushReaction, Registrar, RegistrationContext, RegistryName, RemovalReason, ServerHost,
+    ServerTickPhase, SpawnBody, StackWriteError, StartRidingRefusal, StateConstraint, TagKey,
+    TagMembers, Tags, TransactionContext, TransactionScopeError, TriggerCriterionError,
+};
+use create_engine::glue::Glue;
+use create_engine::world::CreateWorld;
+use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
+
+pub(super) const MIN_Y: i32 = -64;
+pub(super) const HEIGHT: i32 = 384;
+/// The highest block of the fake level.
+pub(in crate::glue) const TOP_Y: i32 = MIN_Y + HEIGHT - 1;
+
+pub(in crate::glue) const AIR: &str = "minecraft:air";
+pub(in crate::glue) const BARREL: &str = "minecraft:barrel";
+pub(in crate::glue) const DISPENSER: &str = "minecraft:dispenser";
+pub(in crate::glue) const STONE: &str = "minecraft:stone";
+pub(in crate::glue) const SLIME: &str = "minecraft:slime_block";
+pub(in crate::glue) const WOOL: &str = "minecraft:red_wool";
+pub(in crate::glue) const SPAWNER: &str = "minecraft:spawner";
+pub(super) const ASSEMBLER: &str = "create:cart_assembler";
+/// Assemblers on a regular rail: along x, along z, and along x pointing the other way.
+pub(super) const ASSEMBLER_EAST_WEST: &str =
+    "create:cart_assembler[backwards=false,powered=false,rail_type=regular,shape=east_west]";
+pub(in crate::glue) const ASSEMBLER_NORTH_SOUTH: &str =
+    "create:cart_assembler[backwards=false,powered=false,rail_type=regular,shape=north_south]";
+pub(super) const ASSEMBLER_EAST_WEST_BACKWARDS: &str =
+    "create:cart_assembler[backwards=true,powered=false,rail_type=regular,shape=east_west]";
+/// A controller rail along z, the same along x (the wrench turns the shape before `backwards`),
+/// and the one a clockwise wrench makes of it.
+pub(super) const CONTROLLER_RAIL: &str =
+    "create:controller_rail[backwards=false,power=0,shape=north_south,waterlogged=false]";
+const CONTROLLER_RAIL_EAST_WEST: &str =
+    "create:controller_rail[backwards=false,power=0,shape=east_west,waterlogged=false]";
+pub(super) const CONTROLLER_RAIL_TURNED: &str =
+    "create:controller_rail[backwards=true,power=0,shape=east_west,waterlogged=false]";
+const ANCHOR: &str = "create:minecart_anchor[axis=x]";
+pub(in crate::glue) const BELT: &str = "create:belt[facing=south,part=start,slope=horizontal]";
+pub(in crate::glue) const BELT_END: &str = "create:belt[facing=south,part=end,slope=horizontal]";
+pub(in crate::glue) const BELT_EAST: &str = "create:belt[facing=east,part=start,slope=horizontal]";
+pub(in crate::glue) const BELT_MIDDLE_EAST: &str =
+    "create:belt[facing=east,part=middle,slope=horizontal]";
+pub(in crate::glue) const BELT_END_EAST: &str =
+    "create:belt[facing=east,part=end,slope=horizontal]";
+pub(in crate::glue) const BELT_MIDDLE: &str =
+    "create:belt[facing=south,part=middle,slope=horizontal]";
+pub(in crate::glue) const BELT_VERTICAL: &str =
+    "create:belt[facing=south,part=start,slope=vertical]";
+pub(in crate::glue) const BELT_VERTICAL_TURNED: &str =
+    "create:belt[facing=west,part=end,slope=vertical]";
+pub(in crate::glue) const SHAFT_X: &str = "create:shaft[axis=x,waterlogged=false]";
+pub(super) const MINECART: &str = "minecraft:minecart";
+pub(super) const VILLAGER: &str = "minecraft:villager";
+pub(super) const ITEM_DISPLAY: &str = "minecraft:item_display";
+const ITEM: &str = "minecraft:item";
+/// The first id of the seat tests' entities, past any cart's.
+const SEAT_KINDS_FROM: u32 = 900;
+/// The id of the item entity that declares the kind, and past it those spawned with
+/// [`TestServer::item_entities`] set.
+const ITEM_ENTITIES_FROM: u32 = 7000;
+/// The first id of the fake players' entities.
+/// A block's own answer to a click on the server.
+pub(in crate::glue) type BlockUse = fn(
+    &mut dyn crate::platform::ServerHost,
+    BlockState,
+    &crate::platform::BlockClick<'_>,
+) -> Option<crate::platform::InteractionResult>;
+const FAKE_PLAYERS_FROM: u32 = 5000;
+const DIAMOND: &str = "minecraft:diamond";
+pub(super) const COAL: &str = "minecraft:coal";
+const PACKAGE: &str = "create:cardboard_package_12x12";
+pub(in crate::glue) const CONTROLS: &str = "create:contraption_controls";
+pub(in crate::glue) const ROLLER: &str = "create:mechanical_roller[facing=north]";
+pub(in crate::glue) const FLUID_TANK: &str = "create:fluid_tank";
+pub(in crate::glue) const BASIN: &str = "create:basin";
+pub(in crate::glue) const PORTABLE_FLUID_INTERFACE: &str =
+    "create:portable_fluid_interface[facing=north,powered=false]";
+pub(in crate::glue) const PORTABLE_STORAGE_INTERFACE: &str =
+    "create:portable_storage_interface[facing=north,powered=false]";
+pub(in crate::glue) const DEPLOYER: &str = "create:deployer[axis_along_first=false,facing=down]";
+pub(in crate::glue) const MOTOR: &str = "create:creative_motor[facing=east]";
+/// A motor under a mechanical bearing, both facing up at the block above them.
+pub(in crate::glue) const MOTOR_UP: &str = "create:creative_motor[facing=up]";
+pub(in crate::glue) const BEARING_UP: &str = "create:mechanical_bearing[facing=up]";
+/// A small cogwheel on y: between the motor and the bearing, with room for a second one beside.
+pub(in crate::glue) const COG_Y: &str = "create:cogwheel[axis=y]";
+/// A gantry along +x: the shaft line's states by place in it, and a carriage on its middle one.
+pub(in crate::glue) const GANTRY_START: &str =
+    "create:gantry_shaft[facing=east,part=start,powered=false]";
+pub(in crate::glue) const GANTRY_MIDDLE: &str =
+    "create:gantry_shaft[facing=east,part=middle,powered=false]";
+pub(in crate::glue) const GANTRY_END: &str =
+    "create:gantry_shaft[facing=east,part=end,powered=false]";
+pub(in crate::glue) const GANTRY_CARRIAGE: &str =
+    "create:gantry_carriage[facing=up,axis_along_first=false]";
+/// A mechanical piston facing east turned by a motor below it (`axis_along_first`: about y),
+/// retracted, moving and extended; the pole behind it and the head it pushes out.
+pub(in crate::glue) const PISTON_EAST: &str =
+    "create:mechanical_piston[axis_along_first=true,facing=east,state=retracted]";
+pub(in crate::glue) const PISTON_EAST_MOVING: &str =
+    "create:mechanical_piston[axis_along_first=true,facing=east,state=moving]";
+pub(in crate::glue) const PISTON_EAST_EXTENDED: &str =
+    "create:mechanical_piston[axis_along_first=true,facing=east,state=extended]";
+pub(in crate::glue) const POLE_EAST: &str = "create:piston_extension_pole[facing=east]";
+pub(in crate::glue) const HEAD_EAST: &str =
+    "create:mechanical_piston_head[facing=east,type=normal]";
+/// A plant with no collision shape, which a moving structure passes through.
+pub(in crate::glue) const GRASS: &str = "minecraft:short_grass";
+/// A rope pulley turned about x, and what it lets down.
+pub(in crate::glue) const ROPE_PULLEY_X: &str = "create:rope_pulley[axis=x]";
+pub(in crate::glue) const ROPE: &str = "create:rope[waterlogged=false]";
+pub(in crate::glue) const MAGNET: &str = "create:pulley_magnet[waterlogged=false]";
+/// A linear chassis along x.
+pub(in crate::glue) const LINEAR_CHASSIS_X: &str =
+    "create:linear_chassis[axis=x,sticky_bottom=false,sticky_top=false]";
+/// Create's track in each shape a portal track uses, without and with its block entity (`turn`).
+pub(super) const TRACK_XO: &str = "create:track[shape=xo,turn=false,waterlogged=false]";
+pub(super) const TRACK_XO_TURN: &str = "create:track[shape=xo,turn=true,waterlogged=false]";
+pub(super) const TRACK_ZO: &str = "create:track[shape=zo,turn=false,waterlogged=false]";
+pub(super) const TRACK_ZO_TURN: &str = "create:track[shape=zo,turn=true,waterlogged=false]";
+pub(super) const TRACK_TE: &str = "create:track[shape=te,turn=false,waterlogged=false]";
+pub(super) const TRACK_TE_TURN: &str = "create:track[shape=te,turn=true,waterlogged=false]";
+pub(super) const TRACK_TN: &str = "create:track[shape=tn,turn=false,waterlogged=false]";
+pub(super) const TRACK_TN_TURN: &str = "create:track[shape=tn,turn=true,waterlogged=false]";
+pub(super) const TRACK_TS: &str = "create:track[shape=ts,turn=false,waterlogged=false]";
+pub(super) const TRACK_TS_TURN: &str = "create:track[shape=ts,turn=true,waterlogged=false]";
+pub(super) const TRACK_TW: &str = "create:track[shape=tw,turn=false,waterlogged=false]";
+pub(super) const TRACK_TW_TURN: &str = "create:track[shape=tw,turn=true,waterlogged=false]";
+/// A nether portal block in the plane of x, and in the plane of z.
+pub(super) const PORTAL_X: &str = "minecraft:nether_portal[axis=x]";
+pub(super) const PORTAL_Z: &str = "minecraft:nether_portal[axis=z]";
+const CART_STATES: [(&str, u16); 61] = [
+    (AIR, 0),
+    (BARREL, 0),
+    (STONE, 0),
+    (SLIME, 0),
+    (ASSEMBLER, 0),
+    (ASSEMBLER_EAST_WEST, 1),
+    (ASSEMBLER_NORTH_SOUTH, 2),
+    (ASSEMBLER_EAST_WEST_BACKWARDS, 3),
+    (CONTROLLER_RAIL, 0),
+    (CONTROLLER_RAIL_EAST_WEST, 1),
+    (CONTROLLER_RAIL_TURNED, 2),
+    (ANCHOR, 0),
+    (BELT, 0),
+    (BELT_END, 1),
+    (CONTROLS, 0),
+    (ROLLER, 0),
+    (FLUID_TANK, 0),
+    (BASIN, 0),
+    (PORTABLE_FLUID_INTERFACE, 0),
+    (PORTABLE_STORAGE_INTERFACE, 0),
+    (DEPLOYER, 0),
+    (MOTOR, 0),
+    (GANTRY_START, 0),
+    (GANTRY_MIDDLE, 1),
+    (GANTRY_END, 2),
+    (GANTRY_CARRIAGE, 0),
+    (BELT_EAST, 2),
+    (BELT_MIDDLE_EAST, 3),
+    (BELT_END_EAST, 4),
+    (BELT_MIDDLE, 5),
+    (BELT_VERTICAL, 6),
+    (BELT_VERTICAL_TURNED, 7),
+    (SHAFT_X, 0),
+    (MOTOR_UP, 1),
+    (BEARING_UP, 0),
+    (PISTON_EAST, 0),
+    (PISTON_EAST_MOVING, 1),
+    (PISTON_EAST_EXTENDED, 2),
+    (POLE_EAST, 0),
+    (HEAD_EAST, 0),
+    (GRASS, 0),
+    (ROPE_PULLEY_X, 0),
+    (ROPE, 0),
+    (MAGNET, 0),
+    (COG_Y, 0),
+    (LINEAR_CHASSIS_X, 0),
+    (TRACK_XO, 0),
+    (TRACK_XO_TURN, 1),
+    (TRACK_ZO, 2),
+    (TRACK_ZO_TURN, 3),
+    (TRACK_TE, 4),
+    (TRACK_TE_TURN, 5),
+    (TRACK_TN, 6),
+    (TRACK_TN_TURN, 7),
+    (TRACK_TS, 8),
+    (TRACK_TS_TURN, 9),
+    (TRACK_TW, 10),
+    (TRACK_TW_TURN, 11),
+    (PORTAL_X, 0),
+    (PORTAL_Z, 1),
+    (DISPENSER, 0),
+];
+
+/// The keys of the plain blocks the tests place.
+fn plain_blocks(r: &mut dyn Registrar) {
+    for name in [
+        AIR,
+        BARREL,
+        STONE,
+        SLIME,
+        WOOL,
+        SPAWNER,
+        GRASS,
+        DISPENSER,
+        "minecraft:lectern",
+        "minecraft:nether_portal",
+        "minecraft:iron_chain",
+    ] {
+        r.block_key(name);
+    }
+}
+
+/// Beside the whole mod, the plain blocks the tests place.
+struct PlainBlocks;
+
+#[crate::platform::__subscriptions]
+impl Hooks for PlainBlocks {
+    fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        plain_blocks(r);
+    }
+}
+
+/// The mod's registration for the cart tests: Create's block states, the cart module's own
+/// attachments (`attachments`) and the plain blocks the cart tests place.
+struct CartRegistration {
+    attachments: fn(&mut dyn Registrar),
+}
+
+#[crate::platform::__subscriptions]
+impl Hooks for CartRegistration {
+    fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+        states::register(r);
+        crate::glue::contraptions::actors::reset_controlled();
+        crate::api::arms::reset();
+        (self.attachments)(r);
+        plain_blocks(r);
+        let kind = r
+            .block_entity_type(crate::glue::kinetics::TYPE)
+            .blocks(&["create:belt"])
+            .build();
+        let _ = KINETIC.set(kind);
+        crate::glue::logistics::register_belt_drops(r);
+    }
+}
+
+/// The kinetic block entity type the cart tests register, which a Create block entity placed
+/// in the fake level is.
+static KINETIC: std::sync::OnceLock<crate::platform::BlockEntityTypeKey> =
+    std::sync::OnceLock::new();
+
+thread_local! {
+    /// The types of the game's own block entities a test's level holds.
+    static GAME_KINDS: std::cell::RefCell<Vec<(&'static str, crate::platform::BlockEntityTypeKey)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Names the types of the game's own block entities a test places
+/// ([`TestServer::game_entity`]), at registration.
+pub(in crate::glue) fn game_kinds(r: &mut dyn Registrar, ids: &[&'static str]) {
+    let keys: Vec<_> = ids
+        .iter()
+        .map(|&id| (id, r.block_entity_type_key(id)))
+        .collect();
+    GAME_KINDS.with_borrow_mut(|k| k.extend(keys));
+}
+
+/// A mob or seat stand-in of a seat test: its UUID, what it rides, its saved data
+/// (`EntityRef::nbt`), whether it was taken away, and whether it is saved with its chunk
+/// (`EntityRef::set_persistent`).
+pub(super) struct FakeMob {
+    pub(super) entity: EntityRef,
+    pub(super) uuid: u128,
+    pub(super) vehicle: Option<EntityRef>,
+    pub(super) nbt: Compound,
+    pub(super) gone: bool,
+    pub(super) persistent: bool,
+}
+
+/// A minecart the fake level holds: what the cart tests' own cart records are made from.
+#[derive(Clone)]
+pub(super) struct FakeCart {
+    pub(super) entity: EntityRef,
+    pub(super) uuid: u128,
+    pub(super) pos: [f64; 3],
+}
+
+/// A recorded level teleport: who, to which level, where, and with what rotation.
+type Teleport = (EntityRef, String, [f64; 3], Option<[f32; 2]>);
+
+pub(in crate::glue) struct TestServer {
+    /// The world's folder; `None`: no world is open.
+    pub(in crate::glue) world: Option<TempDir>,
+    pub(in crate::glue) fake: FakeHost,
+    states: Vec<(&'static str, BlockState)>,
+    /// What a position nothing was placed at reads as; `None`: no block there to read.
+    fill: Option<BlockState>,
+    pub(in crate::glue) blocks: HashMap<[i32; 3], BlockState>,
+    pub(in crate::glue) unloaded: HashSet<[i32; 2]>,
+    pub(in crate::glue) refuse: HashSet<[i32; 3]>,
+    /// Writes here answer `Unavailable`, as a level that is not ticking does.
+    pub(in crate::glue) unavailable: HashSet<[i32; 3]>,
+    /// A write that lands at the first position also replaces the block at the second with the
+    /// state, as a neighbour update would, while still reporting its own success.
+    pub(super) replaces: Vec<([i32; 3], [i32; 3], BlockState)>,
+    /// The item each block is, for the blocks a test needs one of (`Block.asItem`).
+    pub(in crate::glue) block_items: Vec<(BlockKey, ItemKey)>,
+    /// What a state becomes beside its neighbours; one not listed fits as it is.
+    pub(in crate::glue) fitted: Vec<(BlockState, BlockState)>,
+    pub(in crate::glue) writes: Vec<([i32; 3], BlockState, BlockUpdateFlags)>,
+    /// The blocks broken with `destroy_block`, in order: where, and whether it dropped.
+    pub(in crate::glue) destroyed: Vec<([i32; 3], bool)>,
+    /// The states with no collision shape; every other state is a full cube.
+    pub(in crate::glue) hollow: HashSet<BlockState>,
+    /// The destroy speed of the states a test gave one (`getDestroySpeed`); every other state
+    /// breaks as stone does.
+    pub(in crate::glue) destroy_speeds: HashMap<BlockState, f32>,
+    /// The cracks the clients see now (`destroyBlockProgress`), and their stage.
+    pub(in crate::glue) cracks: HashMap<[i32; 3], i32>,
+    /// The piston push reaction of the states a test gave one (`getPistonPushReaction`); every
+    /// other state's is vanilla's default.
+    pub(in crate::glue) push_reactions: HashMap<BlockState, PushReaction>,
+    /// The world's glue before each attempted write, or `None` if no world was open.
+    pub(super) glue_at_write: Vec<Option<Vec<Glue>>>,
+    /// Each item spawned in the level: where, and its count.
+    pub(in crate::glue) dropped: Vec<([f64; 3], u32)>,
+    /// Each item spawned in the level, and the loot of each block broken with its drops: where,
+    /// and the item's id.
+    pub(in crate::glue) dropped_items: Vec<([f64; 3], String)>,
+    /// When set, each item spawned in the level is also an entity of the fake level, handed
+    /// back to the spawner and listed here; otherwise the spawn hands back none.
+    pub(in crate::glue) item_entities: Option<Vec<EntityRef>>,
+    pub(super) carts: Vec<FakeCart>,
+    /// The mobs and stand-ins of seat tests ([`TestServer::mob`], [`LevelRef::summon`]).
+    pub(super) mobs: Vec<FakeMob>,
+    /// What was summoned: the kind, where, and the data it was given.
+    pub(super) summons: Vec<(String, [f64; 3], Compound)>,
+    /// Loaded chunks that do not tick entities (`isPositionEntityTicking`).
+    pub(super) not_ticking: HashSet<[i32; 2]>,
+    /// `EntityRef::set_persistent` answers `Ok(false)`, as for a handle that does not resolve.
+    pub(super) refuse_persistent: bool,
+    /// The level is parked while another is in place, as every level but the overworld is at a
+    /// world save: it is not in place, and its entities' passengers and data cannot be read.
+    pub(in crate::glue) parked: bool,
+    /// The Nether is there too, its blocks the one level's, and in place while that is parked.
+    pub(in crate::glue) nether: bool,
+    frozen: bool,
+    /// `EntityRef::nbt` answers nothing, as for an entity whose data cannot be read.
+    pub(super) unreadable: bool,
+    /// The level's game time.
+    pub(in crate::glue) game_time: i64,
+    pub(in crate::glue) spawned: Vec<String>,
+    pub(super) rider: Option<EntityRef>,
+    pub(in crate::glue) mounted: Option<(EntityRef, EntityRef)>,
+    pub(super) removed: Vec<(EntityRef, RemovalReason)>,
+    /// The motion each entity was given, in order.
+    pub(super) motions: Vec<(EntityRef, [f64; 3])>,
+    pub(in crate::glue) teleports: Vec<EntityRef>,
+    /// The entities sent to another level: which, the level's id, where and the look they were given.
+    pub(super) level_teleports: Vec<Teleport>,
+    /// The yaw and pitch of the entities a test gave one.
+    pub(super) rotations: Vec<(EntityRef, [f32; 2])>,
+    /// The mod criteria triggers fired, in order: the player and the trigger's id.
+    pub(in crate::glue) criteria: Vec<(u128, String)>,
+    /// The saved data of each Create block entity in the fake level.
+    pub(in crate::glue) entity_data: HashMap<[i32; 3], Compound>,
+    entity_kinds: HashMap<[i32; 3], crate::platform::BlockEntityTypeKey>,
+    /// The blocks that stand with a block entity of their own, as they are written too
+    /// ([`Self::with_entity`]).
+    entity_blocks: HashMap<BlockKey, crate::platform::BlockEntityTypeKey>,
+    /// The block entities whose own item slots read as their container's ([`Self::container`]).
+    containers: HashSet<[i32; 3]>,
+    /// A transaction is handed this server instead of the SDK fake, and puts back the fake's
+    /// players, level and attachments and [`Self::entity_data`] when it aborts.
+    pub(in crate::glue) whole_transactions: bool,
+    /// While held, the mod's `block_changed` notices wait here, as the game holds those of the
+    /// mod's own writes until after the block-entity walk ([`TestServer::release_notices`]).
+    pub(in crate::glue) held_notices: Option<Vec<Notice>>,
+    /// The writes whose neighbours are asked for their shape (`BlockPart::update_shape`) once the
+    /// held notices are out: the game asks then of the mod's own writes, not inside them.
+    held_shapes: Vec<([i32; 3], BlockState)>,
+    /// How many blocks the game's question gave another shape.
+    pub(in crate::glue) reshaped: usize,
+    /// The players a test placed, by UUID, and where they stand: living entities with hands.
+    pub(in crate::glue) standing: Vec<(u128, [f64; 3])>,
+    /// Placed players the level's entity searches find too, with a player's box.
+    pub(in crate::glue) in_reach: Vec<EntityRef>,
+    /// Where `entity_set_pos` took these from: the level goes on looking for them in that section.
+    pub(in crate::glue) left: Vec<(EntityRef, [f64; 3])>,
+    /// The velocity of the entities `in_reach`, and whether they were put on the ground.
+    pub(in crate::glue) velocity: [f64; 3],
+    pub(in crate::glue) grounded: bool,
+    /// Who was taken off the ground.
+    pub(in crate::glue) airborne: Vec<EntityRef>,
+    /// Who was hurt, by which damage type and by how much, in order.
+    pub(in crate::glue) hurts: Vec<(EntityRef, String, f32)>,
+    /// The players a test made spectators.
+    pub(in crate::glue) spectators: Vec<EntityRef>,
+    /// The blocks a test put in a block tag; every other tag is the SDK fake's, with no block.
+    block_tags: HashMap<TagKey<BlockKey>, HashSet<BlockKey>>,
+    /// The items a test put in an item tag, beside the SDK fake's.
+    item_tags: HashMap<TagKey<ItemKey>, HashSet<ItemKey>>,
+    /// The positions a test powers, as a redstone signal there.
+    pub(in crate::glue) signals: HashSet<[i32; 3]>,
+    /// The engine's index of the level the fake one stands for: where the mod is told of writes.
+    dim: usize,
+    /// The fake players made, by UUID, and the name each was first made with.
+    fakes: HashMap<u128, String>,
+    /// Every player sneaks (`isShiftKeyDown`).
+    pub(in crate::glue) sneaking: bool,
+    /// What a ray meets in the level (`BlockGetter.clip`); None: unreadable.
+    pub(in crate::glue) clip: Option<crate::platform::ClipOutcome>,
+    /// The fake players told to act and who each acted for, in order.
+    pub(in crate::glue) acted: Vec<(u128, u128)>,
+    /// The players the level has (`online_players`).
+    pub(in crate::glue) online: Vec<u128>,
+    /// What `create:net` sent: to whom, the channel and the bytes.
+    pub(in crate::glue) sent: Vec<(u128, String, Vec<u8>)>,
+    /// Every player's persistent data.
+    pub(in crate::glue) player_data: Compound,
+    /// The action bar messages shown, in order: to whom and the text.
+    pub(in crate::glue) action_bars: Vec<(u128, crate::platform::Text)>,
+    /// The sounds played in the level, in order.
+    pub(in crate::glue) sounds: Vec<String>,
+    /// Where each of `sounds` played.
+    pub(in crate::glue) sounds_at: Vec<[f64; 3]>,
+    /// The particles sent to the level: the position of each burst and its count.
+    pub(in crate::glue) particles: Vec<([f64; 3], i32)>,
+}
+
+/// A held `block_changed`: where, the old and new states, and the write's flags.
+type Notice = ([i32; 3], u32, u32, BlockUpdateFlags);
+
+/// Block/attachment registration in the mod is process-wide. Run one exact test per child so
+/// those keys, the engine range, and the thread-local assemblies cannot leak into other tests.
+pub(in crate::glue) fn isolated_assembly(test: &str, run: impl FnOnce()) {
+    const CHILD: &str = "CREATE_CART_ASSEMBLY_TEST_CHILD";
+    if std::env::var(CHILD).as_deref() == Ok(test) {
+        run();
+    } else {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test])
+            .env(CHILD, test)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("running 1 test"),
+            "isolated {test} failed ({}):\n{stdout}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr),
+        );
+    }
+}
+
+impl TestServer {
+    fn blank(fake: FakeHost, states: Vec<(&'static str, BlockState)>) -> Self {
+        Self {
+            world: Some(TempDir::new("create-world")),
+            fake,
+            states,
+            fill: None,
+            blocks: HashMap::new(),
+            unloaded: HashSet::new(),
+            refuse: HashSet::new(),
+            unavailable: HashSet::new(),
+            replaces: Vec::new(),
+            block_items: Vec::new(),
+            fitted: Vec::new(),
+            writes: Vec::new(),
+            destroyed: Vec::new(),
+            hollow: HashSet::new(),
+            destroy_speeds: HashMap::new(),
+            cracks: HashMap::new(),
+            push_reactions: HashMap::new(),
+            glue_at_write: Vec::new(),
+            dropped: Vec::new(),
+            dropped_items: Vec::new(),
+            item_entities: None,
+            carts: Vec::new(),
+            mobs: Vec::new(),
+            summons: Vec::new(),
+            not_ticking: HashSet::new(),
+            refuse_persistent: false,
+            parked: false,
+            nether: false,
+            frozen: false,
+            unreadable: false,
+            game_time: 0,
+            spawned: Vec::new(),
+            rider: None,
+            mounted: None,
+            removed: Vec::new(),
+            motions: Vec::new(),
+            teleports: Vec::new(),
+            level_teleports: Vec::new(),
+            rotations: Vec::new(),
+            criteria: Vec::new(),
+            entity_data: HashMap::new(),
+            entity_kinds: HashMap::new(),
+            entity_blocks: HashMap::new(),
+            containers: HashSet::new(),
+            whole_transactions: false,
+            held_notices: None,
+            held_shapes: Vec::new(),
+            reshaped: 0,
+            standing: Vec::new(),
+            in_reach: Vec::new(),
+            left: Vec::new(),
+            velocity: [0.0; 3],
+            grounded: false,
+            airborne: Vec::new(),
+            hurts: Vec::new(),
+            spectators: Vec::new(),
+            block_tags: HashMap::new(),
+            item_tags: HashMap::new(),
+            signals: HashSet::new(),
+            dim: 0,
+            fakes: HashMap::new(),
+            sneaking: false,
+            clip: None,
+            acted: Vec::new(),
+            online: Vec::new(),
+            sent: Vec::new(),
+            player_data: Compound::new(),
+            action_bars: Vec::new(),
+            sounds: Vec::new(),
+            sounds_at: Vec::new(),
+            particles: Vec::new(),
+        }
+    }
+
+    /// A server whose block states are `table`: a name and its ordinal each, all of one block.
+    pub(in crate::glue) fn with_states(table: &[(&'static str, u16)]) -> Self {
+        let fake = FakeHost::new();
+        let key = crate::platform::LevelHost::block_state(&fake, [0, 0, 0])
+            .unwrap()
+            .block();
+        let states = table
+            .iter()
+            .map(|&(n, ord)| {
+                (
+                    n,
+                    crate::platform::__private::block_state_from_ordinal(key, ord),
+                )
+            })
+            .collect();
+        Self::blank(fake, states)
+    }
+
+    /// A server with the mod registered (`attachments` registers the cart module's own), a
+    /// minecart at each of `cart_positions`, and air wherever nothing is placed.
+    pub(in crate::glue) fn with_carts(
+        cart_positions: &[[f64; 3]],
+        attachments: fn(&mut dyn Registrar),
+    ) -> (Self, CreateWorld) {
+        Self::with_extra_states(cart_positions, &[], attachments)
+    }
+
+    /// [`Self::with_carts`] whose game has the states `extra` too: each a name and its ordinal
+    /// in its block, a block's listed in ordinal order from 0.
+    pub(in crate::glue) fn with_extra_states(
+        cart_positions: &[[f64; 3]],
+        extra: &[(&'static str, u16)],
+        attachments: fn(&mut dyn Registrar),
+    ) -> (Self, CreateWorld) {
+        Self::with_mods(
+            cart_positions,
+            extra,
+            &[],
+            vec![ModEntry::new(
+                "create",
+                Box::new(CartRegistration { attachments }),
+            )],
+        )
+    }
+
+    /// [`Self::with_extra_states`], in a game with the items `items` too.
+    pub(in crate::glue) fn with_extra_states_and_items(
+        extra: &[(&'static str, u16)],
+        items: &[&str],
+        attachments: fn(&mut dyn Registrar),
+    ) -> (Self, CreateWorld) {
+        Self::with_mods(
+            &[],
+            extra,
+            items,
+            vec![ModEntry::new(
+                "create",
+                Box::new(CartRegistration { attachments }),
+            )],
+        )
+    }
+
+    /// The whole mod registered, its hooks and parts answering [`Self::click`], in a game with
+    /// the states `extra` ([`Self::with_extra_states`]) and the items `items` too.
+    pub(in crate::glue) fn with_create(
+        extra: &[(&'static str, u16)],
+        items: &[&str],
+    ) -> (Self, CreateWorld) {
+        Self::with_mods(
+            &[],
+            extra,
+            items,
+            vec![
+                ModEntry::new("create", Box::new(crate::Create)),
+                ModEntry::new("blocks", Box::new(PlainBlocks)),
+            ],
+        )
+    }
+
+    fn with_mods(
+        cart_positions: &[[f64; 3]],
+        extra: &[(&'static str, u16)],
+        more_items: &[&str],
+        mods: Vec<ModEntry>,
+    ) -> (Self, CreateWorld) {
+        let mods: crate::platform::Mods = mods.into();
+        crate::platform::__private::install(mods.clone());
+        crate::platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
+        let overrides: std::collections::HashSet<_> = extra
+            .iter()
+            .map(|(text, ordinal)| (states::split(text).0, *ordinal))
+            .collect();
+        let states = CART_STATES
+            .into_iter()
+            .filter(|(text, ordinal)| !overrides.contains(&(states::split(text).0, *ordinal)))
+            .chain(extra.iter().copied())
+            .map(|(text, ordinal)| {
+                let key = crate::platform::__private::part_tests::block_key(states::split(text).0);
+                (
+                    text,
+                    crate::platform::__private::block_state_from_ordinal(key, ordinal),
+                )
+            })
+            .collect();
+        let mut server = Self::blank(FakeHost::default(), states);
+        server.fill = Some(server.state(AIR));
+        // Create's data: a barrel rides as simple mounted storage.
+        server.tag_block(create_engine::mounted_menu::SIMPLE_TAG, BARREL);
+        let items = [
+            DIAMOND,
+            COAL,
+            AIR,
+            "create:shaft",
+            "create:cogwheel",
+            "create:large_cogwheel",
+            "create:belt_connector",
+            "create:vertical_gearbox",
+            "create:filter",
+            "create:package_filter",
+            "create:clipboard",
+            "create:goggles",
+            "minecraft:water_bucket",
+            "minecraft:lava_bucket",
+            "create:minecart_coupling",
+            "create:minecart_contraption",
+            "minecraft:slime_ball",
+            "minecraft:lectern",
+            STONE,
+            PACKAGE,
+        ]
+        .into_iter()
+        .chain(more_items.iter().copied())
+        .map(|id| Identifier::parse(id).unwrap());
+        let mut items: Vec<_> = items.collect();
+        // The whole mod asks for more items than a test names; the error lists them.
+        if let Err(missing) = server.fake.registries.resolve_items(items.iter().cloned()) {
+            items.extend(
+                missing
+                    .into_iter()
+                    .map(|e| Identifier::parse(&e.id).unwrap()),
+            );
+            server.fake.registries.resolve_items(items).unwrap();
+        }
+        for (i, &pos) in cart_positions.iter().enumerate() {
+            let id = (i + 1) as u32;
+            server.fake.level.entity(id, MINECART);
+            server.carts.push(FakeCart {
+                entity: server.fake.entity(id).unwrap(),
+                uuid: u128::from(id),
+                pos,
+            });
+        }
+        // The kinds seat tests put in the level, declared before the table is frozen.
+        server.fake.level.entity(SEAT_KINDS_FROM, VILLAGER);
+        server.fake.level.entity(SEAT_KINDS_FROM + 1, ITEM_DISPLAY);
+        // And the kind of the item entities spawned with `item_entities` set.
+        server.fake.level.entity(ITEM_ENTITIES_FROM, ITEM);
+        server.fake.level.entity(
+            SEAT_KINDS_FROM + 2,
+            crate::glue::contraptions::seats::ENTITY_TYPE,
+        );
+        server.fake.resolve_entity_types().unwrap();
+        let world = CreateWorld::new(states::open(&server).unwrap());
+        (server, world)
+    }
+
+    /// A mob of kind `kind` with UUID `uuid` and data `nbt` in the level, riding nothing.
+    pub(super) fn mob(&mut self, kind: &str, uuid: u128, nbt: Compound) -> EntityRef {
+        let id = SEAT_KINDS_FROM + 3 + self.mobs.len() as u32;
+        self.fake.level.entity(id, kind).uuid = uuid;
+        let entity = self.fake.entity(id).unwrap();
+        self.mobs.push(FakeMob {
+            entity,
+            uuid,
+            vehicle: None,
+            nbt,
+            gone: false,
+            persistent: true,
+        });
+        entity
+    }
+
+    /// A villager on `vehicle`.
+    pub(in crate::glue) fn rider(&mut self, vehicle: EntityRef) -> EntityRef {
+        let rider = self.mob(VILLAGER, 900, Compound::new());
+        self.mobs.last_mut().unwrap().vehicle = Some(vehicle);
+        rider
+    }
+
+    fn live_mob(&self, entity: EntityRef) -> Option<&FakeMob> {
+        self.mobs.iter().find(|m| m.entity == entity && !m.gone)
+    }
+
+    pub(in crate::glue) fn state(&self, name: &str) -> BlockState {
+        self.block_state_id(name).unwrap()
+    }
+
+    /// Puts the block of state `name` in the block tag `tag`.
+    pub(in crate::glue) fn tag_block(&mut self, tag: &str, name: &str) {
+        let key = TagsHost::tags(&self.fake)
+            .key(&Identifier::parse(tag).unwrap())
+            .unwrap()
+            .typed();
+        let block = self.state(name).block();
+        self.block_tags.entry(key).or_default().insert(block);
+    }
+
+    /// Puts the item `id` in the item tag `tag`.
+    pub(in crate::glue) fn tag_item(&mut self, tag: &str, id: &str) {
+        let key = TagsHost::tags(&self.fake)
+            .key(&Identifier::parse(tag).unwrap())
+            .unwrap()
+            .typed();
+        let item = self.item_key(&Identifier::parse(id).unwrap()).unwrap();
+        self.item_tags.entry(key).or_default().insert(item);
+    }
+
+    pub(in crate::glue) fn place(&mut self, pos: [i32; 3], name: &str) {
+        self.blocks.insert(pos, self.state(name));
+        self.fake.level.set_block(pos, states::split(name).0);
+    }
+
+    /// A stack of `count` of one of the items [`Self::with_extra_states`] resolved.
+    pub(in crate::glue) fn stack_of(&self, id: &str, count: u32) -> ItemStack {
+        let key = self.item_key(&Identifier::parse(id).unwrap()).unwrap();
+        ItemStack::new(key, count).unwrap()
+    }
+
+    /// The level a hook is handed: this test's states and tables as the game's level view.
+    pub(in crate::glue) fn level_view(&self) -> LevelView<'_> {
+        LevelView(self)
+    }
+
+    /// Powers `pos` with a redstone signal of 15 (`hasNeighborSignal`) until told otherwise.
+    pub(in crate::glue) fn power(&mut self, pos: [i32; 3], on: bool) {
+        if on {
+            self.signals.insert(pos);
+        } else {
+            self.signals.remove(&pos);
+        }
+    }
+
+    /// A block entity at `pos`, of no kind.
+    pub(in crate::glue) fn stand_entity(&mut self, pos: [i32; 3]) {
+        self.fake.level.block_entity(pos);
+    }
+
+    pub(in crate::glue) fn set_entity_kind(
+        &mut self,
+        pos: [i32; 3],
+        kind: crate::platform::BlockEntityTypeKey,
+    ) {
+        self.fake.level.block_entity(pos);
+        self.entity_kinds.insert(pos, kind);
+    }
+
+    /// The block of state `name` at `pos` with a block entity of kind `kind` holding `data`; one
+    /// written into the level later stands with an empty one.
+    pub(in crate::glue) fn with_entity(
+        &mut self,
+        pos: [i32; 3],
+        name: &str,
+        kind: crate::platform::BlockEntityTypeKey,
+        data: Compound,
+    ) {
+        self.place(pos, name);
+        self.set_entity_kind(pos, kind);
+        self.entity_data.insert(pos, data);
+        self.entity_blocks.insert(self.state(name).block(), kind);
+    }
+
+    /// The block of state `name` at `pos` with one of the game's block entities, of type `kind`,
+    /// saving `data`. The type is one [`game_kinds`] named.
+    pub(in crate::glue) fn game_entity(
+        &mut self,
+        pos: [i32; 3],
+        name: &str,
+        kind: &str,
+        data: Compound,
+    ) {
+        self.place(pos, name);
+        let key = GAME_KINDS.with_borrow(|k| k.iter().find(|(id, _)| *id == kind).unwrap().1);
+        self.set_entity_kind(pos, key);
+        self.entity_data.insert(pos, data);
+    }
+
+    /// A barrel block with a block entity that exposes no item handler.
+    pub(in crate::glue) fn handlerless_barrel(&mut self, pos: [i32; 3]) {
+        self.place(pos, BARREL);
+        self.fake.level.block_entity(pos);
+    }
+
+    /// A package box with no address.
+    pub(in crate::glue) fn package(&self) -> ItemStack {
+        ItemStack::of(self.item_key(&Identifier::parse(PACKAGE).unwrap()).unwrap())
+    }
+
+    pub(in crate::glue) fn barrel(&mut self, pos: [i32; 3], count: u32) -> ItemStack {
+        self.place(pos, BARREL);
+        let item = self.item_key(&Identifier::parse(DIAMOND).unwrap()).unwrap();
+        let stack = ItemStack::new(item, count).unwrap();
+        self.fake
+            .level
+            .block_entity(pos)
+            .with_items(1)
+            .items
+            .as_mut()
+            .unwrap()
+            .slots[0] = Some(stack.clone());
+        stack
+    }
+
+    /// A dispenser holding `count` diamonds in its first of 9 slots.
+    pub(in crate::glue) fn dispenser(&mut self, pos: [i32; 3], count: u32) -> ItemStack {
+        self.place(pos, DISPENSER);
+        let item = self.item_key(&Identifier::parse(DIAMOND).unwrap()).unwrap();
+        let stack = ItemStack::new(item, count).unwrap();
+        self.fake
+            .level
+            .block_entity(pos)
+            .with_items(9)
+            .items
+            .as_mut()
+            .unwrap()
+            .slots[0] = Some(stack.clone());
+        stack
+    }
+
+    /// A barrel whose handler has more slots than a saved container is read with
+    /// (`STORAGE_SLOTS_MAX`), holding a stack in its last slot.
+    pub(in crate::glue) fn wide_barrel(&mut self, pos: [i32; 3], count: u32) -> ItemStack {
+        self.place(pos, BARREL);
+        let item = self.item_key(&Identifier::parse(DIAMOND).unwrap()).unwrap();
+        let stack = ItemStack::new(item, count).unwrap();
+        self.fake
+            .level
+            .block_entity(pos)
+            .with_items(300)
+            .items
+            .as_mut()
+            .unwrap()
+            .slots[299] = Some(stack.clone());
+        stack
+    }
+
+    /// The block of state `name` at `pos`, its block entity's own `slots` item slots empty
+    /// (read, not written, through the block entity: the fake's transactions don't write them).
+    pub(in crate::glue) fn container(&mut self, pos: [i32; 3], name: &str, slots: usize) {
+        self.place(pos, name);
+        self.fake.level.block_entity(pos).with_items(slots);
+        self.containers.insert(pos);
+    }
+
+    /// Puts `stack` in slot `slot` of the block entity at `pos`.
+    pub(in crate::glue) fn put_slot(
+        &mut self,
+        pos: [i32; 3],
+        slot: usize,
+        stack: Option<ItemStack>,
+    ) {
+        self.fake
+            .level
+            .block_entity(pos)
+            .items
+            .as_mut()
+            .unwrap()
+            .slots[slot] = stack;
+    }
+
+    /// Refuses a stack over its item's stack size, as the game does.
+    fn in_stack_size(&self, stack: &ItemStack) -> Result<(), StackWriteError> {
+        let maximum = self.fake.max_stack_size(stack.item()).unwrap_or(64);
+        if stack.count() > maximum {
+            return Err(StackWriteError::CountExceeded { maximum });
+        }
+        Ok(())
+    }
+
+    /// `count` of the item `id`, one of the items the fake game knows.
+    pub(in crate::glue) fn stack(&self, id: &str, count: u32) -> ItemStack {
+        let item = self.item_key(&Identifier::parse(id).unwrap()).unwrap();
+        ItemStack::new(item, count).unwrap()
+    }
+
+    pub(in crate::glue) fn barrel_slot(&self, pos: [i32; 3]) -> Option<&ItemStack> {
+        self.fake.level.block_entity_at(pos)?.items.as_ref()?.slots[0].as_ref()
+    }
+
+    /// Player `uuid` online in the level.
+    pub(in crate::glue) fn join(&mut self, uuid: u128) {
+        self.fake.join(uuid, 100);
+    }
+
+    pub(in crate::glue) fn set_game_mode(&mut self, uuid: u128, mode: crate::platform::GameMode) {
+        self.fake.players.get_mut(uuid).unwrap().set_game_mode(mode);
+    }
+
+    /// Player `uuid`'s action with `stack` in hand is under way (`Players::acting_player`).
+    pub(in crate::glue) fn act(&mut self, uuid: u128, stack: Option<&ItemStack>) {
+        self.fake.players.acting = Some(uuid);
+        if self.standing.iter().all(|(u, _)| *u != uuid) {
+            self.standing.push((uuid, [0.0; 3]));
+        }
+        let player = self
+            .player(uuid)
+            .or_else(|| self.fake.player(uuid))
+            .unwrap();
+        assert!(crate::glue::items::set_held(
+            self,
+            player,
+            Hand::Main,
+            stack.cloned()
+        ));
+    }
+
+    /// A click of player `uuid`, holding `stack`, at `point` on `face` of the block at `pos`, as
+    /// `ServerPlayerGameMode.useItemOn` runs it: the mod's hooks, then each of `uses`, the
+    /// block's own (`useItemOn`, `useWithoutItem`). `Pass` when the item's use would follow.
+    pub(in crate::glue) fn click(
+        &mut self,
+        uuid: u128,
+        stack: Option<&ItemStack>,
+        (pos, face, point): ([i32; 3], create_engine::kinetics::Dir, [f64; 3]),
+        uses: &[BlockUse],
+    ) -> crate::platform::InteractionResult {
+        use crate::platform::{HostSide, InteractionResult, TriState};
+        self.act(uuid, stack);
+        let state = self.blocks[&pos];
+        let click = crate::platform::__private::parts_installation::block_click(
+            crate::platform::LogicalSide::Server,
+            crate::platform::LevelDimension::Overworld,
+            pos,
+            crate::platform::BlockHit::new(point, face.offset(), false),
+            Hand::Main,
+            stack,
+            (uuid, 0),
+        );
+        let (mut use_block, mut use_item) = (TriState::Default, TriState::Default);
+        let (mut result, mut cancelled) = (InteractionResult::Pass, false);
+        crate::platform::dispatch_right_click_block(
+            HostSide::Server(self),
+            &click,
+            &mut use_block,
+            &mut use_item,
+            &mut result,
+            &mut cancelled,
+        );
+        if cancelled {
+            return result;
+        }
+        if use_block == TriState::False
+            || create_engine::block_use::skipped(self.sneaking, stack.is_none())
+        {
+            return InteractionResult::Pass;
+        }
+        uses.iter()
+            .filter_map(|f| f(self, state, &click))
+            .find(|r| *r != InteractionResult::TryWithEmptyHand)
+            .unwrap_or(InteractionResult::Pass)
+    }
+
+    /// Player `uuid` drops all they carry.
+    pub(in crate::glue) fn empty(&mut self, uuid: u128) {
+        self.fake.players.get_mut(uuid).unwrap().slots.clear();
+    }
+
+    /// What player `uuid` has: each stack's item and count, the one in hand first.
+    pub(in crate::glue) fn carried(&self, uuid: u128) -> Vec<(String, u32)> {
+        use crate::glue::names::Named as _;
+        let Some(player) = self.fake.players.get(uuid) else {
+            return Vec::new();
+        };
+        let held = player.selected_slot as i32;
+        let mut slots: Vec<_> = player.slots.iter().collect();
+        slots.sort_by_key(|(slot, _)| (**slot != held, **slot));
+        slots
+            .into_iter()
+            .map(|(_, s)| (s.item().name(self), s.count()))
+            .collect()
+    }
+
+    /// The chain drives beside `pos`, where `state` was written, are asked for their shape
+    /// (`BlockPart::update_shape`).
+    fn reshape_chains(
+        &mut self,
+        level: LevelRef,
+        pos: [i32; 3],
+        state: BlockState,
+    ) -> Result<(), LevelWriteError> {
+        for d in create_engine::chain::UPDATE_SHAPE_ORDER {
+            let o = d.offset();
+            let at = [pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]];
+            let next = self.blocks.get(&at).and_then(|&now| {
+                crate::glue::chain_drives::updated(&self.level_view(), at, now, d.opposite(), state)
+            });
+            if let Some(next) = next {
+                self.reshaped += 1;
+                self.level_set_block(level, at, next, crate::glue::server::update_all())?;
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Self::reshape_chains`], now or once the held notices are out.
+    fn ask_neighbours(
+        &mut self,
+        level: LevelRef,
+        pos: [i32; 3],
+        state: BlockState,
+    ) -> Result<(), LevelWriteError> {
+        if self.held_notices.is_some() {
+            self.held_shapes.push((pos, state));
+            return Ok(());
+        }
+        self.reshape_chains(level, pos, state)
+    }
+
+    /// A player's write: the game tells the mod and asks the neighbours within it.
+    pub(in crate::glue) fn player_sets(&mut self, pos: [i32; 3], state: BlockState) {
+        assert!(self.held_notices.is_none());
+        let level = self.fake.level.level();
+        let written = self.level_set_block(level, pos, state, crate::glue::server::update_all());
+        assert!(matches!(written, Ok(true)));
+    }
+
+    /// The mod's `block_changed` of a committed write, now or once the held notices go out.
+    fn notify(&mut self, pos: [i32; 3], old: u32, new: u32, flags: BlockUpdateFlags) {
+        match &mut self.held_notices {
+            // One for a cell, from what stood there before the first write to what does now.
+            Some(held) => match held.iter_mut().find(|n| n.0 == pos) {
+                Some(n) => (n.2, n.3) = (new, flags),
+                None => held.push((pos, old, new, flags)),
+            },
+            None => {
+                use crate::glue::subsystem::Subsystem as _;
+                crate::glue::kinetics::Kinetics.block_changed(self.dim, pos, old, new, flags);
+            }
+        }
+    }
+
+    /// The held `block_changed` notices go out, in the order of their writes, and the neighbours
+    /// are asked for their shape after them.
+    pub(in crate::glue) fn release_notices(&mut self) {
+        let held = self.held_notices.take().unwrap_or_default();
+        for (pos, old, new, flags) in held.into_iter().filter(|n| n.1 != n.2) {
+            crate::glue::block_changed(self.dim, pos, old, new, flags);
+        }
+        let level = self.fake.level.level();
+        for (pos, written) in std::mem::take(&mut self.held_shapes) {
+            let state = self.blocks.get(&pos).copied().unwrap_or(written);
+            let _ = self.reshape_chains(level, pos, state);
+        }
+    }
+
+    /// The block entity at `pos` loads `data` (`BlockEntity.loadWithComponents`): the engine
+    /// reads it as the mod's `block_entity_on_load` does.
+    fn load_entity(&mut self, pos: [i32; 3], data: &Compound) {
+        let Some(state) = self.blocks.get(&pos).copied().and_then(states::id) else {
+            return;
+        };
+        with_world(|w| crate::glue::kinetics::read_entity(w, 0, pos, state, data));
+    }
+
+    /// A server tick through the mod's hooks, in which the game ticks `levels` (with the Nether
+    /// there, [`Self::nether`]).
+    pub(in crate::glue) fn server_tick(&mut self, world_running: bool, levels: &[&str]) {
+        let context = crate::platform::__private::built::LifecycleContext {
+            authority: crate::platform::Authority::DedicatedServer,
+            epoch: self.fake.level.level().epoch(),
+            tick: crate::platform::TickId::new(0),
+        };
+        let context = context.into();
+        let start = ServerTickPhase::ServerTickStart { world_running };
+        (self.whole_transactions, self.parked) = (true, true);
+        self.frozen = !world_running;
+        self.game_time += 1;
+        crate::platform::dispatch_server_tick(self, &context, start);
+        for dimension in levels {
+            let level = EntitiesHost::level(self, dimension).unwrap();
+            self.parked = level.dimension() == DimensionKey::NETHER;
+            crate::platform::dispatch_level_tick_pre(HostSide::Server(self), level);
+            crate::platform::dispatch_level_tick_post(HostSide::Server(self), level);
+        }
+        let end = ServerTickPhase::ServerTickEnd { world_running };
+        crate::platform::dispatch_server_tick(self, &context, end);
+    }
+
+    pub(in crate::glue) fn level(&mut self) -> ServerLevel<'_> {
+        self.level_as(0, "minecraft:overworld")
+    }
+
+    /// The fake level as level `dim` of the engine, named `dimension`: the writes the mod is
+    /// told of are that level's, for tests of a link between two levels the one fake stands in
+    /// for (their positions must not meet).
+    pub(super) fn level_as<'a>(&'a mut self, dim: usize, dimension: &'a str) -> ServerLevel<'a> {
+        self.dim = dim;
+        let level = self.fake.level.level();
+        ServerLevel {
+            host: self,
+            level,
+            dim,
+            dimension,
+        }
+    }
+}
+
+crate::platform::__mod_api_impl_host_areas!(
+    TestServer,
+    except(
+        entities,
+        block_entities,
+        block_states,
+        config,
+        item_entities,
+        items,
+        keys,
+        living,
+        mobs,
+        mod_state,
+        players,
+        tags
+    )
+);
+crate::platform::__mod_api_impl_server_host_areas!(
+    TestServer,
+    except(config, minecarts, players, projectiles, services)
+);
+crate::platform::__mod_api_impl_backend_areas!(
+    TestServer,
+    except(
+        block_entities,
+        block_states,
+        entity_identity,
+        entity_lifetime,
+        entity_physics,
+        entity_position,
+        entity_riding,
+        entity_sight,
+        entity_stance,
+        items,
+        keys,
+        level_blocks,
+        level_chunks,
+        level_collision,
+        level_dimension,
+        level_entities,
+        level_signals,
+        level_ticking,
+        level_time,
+        living,
+        minecarts,
+        player_fakes,
+        player_inventory,
+        player_modes,
+        player_session,
+        player_world
+    )
+);
+crate::platform::__mod_api_impl_backend_mut_areas!(
+    TestServer,
+    except(
+        level_dimension,
+        player_session,
+        block_entities,
+        level_chunks,
+        level_datapacks,
+        entity_damage,
+        entity_data,
+        entity_identity,
+        entity_lifetime,
+        entity_physics,
+        entity_position,
+        entity_riding,
+        level_block_updates,
+        level_blocks,
+        level_effects,
+        level_entities,
+        level_spawning,
+        living,
+        payloads,
+        player_fakes,
+        player_inventory,
+        player_messages,
+        player_progress
+    )
+);
+
+impl Host for TestServer {
+    fn backend(&self) -> Option<BackendRef<'_>> {
+        Some(BackendRef::of(self))
+    }
+}
+
+/// The fake level's tags are the SDK fake's, with the blocks a test tagged.
+impl ConfigHost for TestServer {
+    fn dist(&self) -> crate::platform::Dist {
+        crate::platform::Dist::Client
+    }
+}
+
+impl TagsHost for TestServer {
+    fn tags(&self) -> &dyn Tags {
+        self
+    }
+}
+
+impl Tags for TestServer {
+    fn key(&self, id: &Identifier) -> Option<TagKey> {
+        TagsHost::tags(&self.fake).key(id)
+    }
+    fn is_in_tag(&self, item: ItemKey, tag: TagKey<ItemKey>) -> Option<bool> {
+        if self.item_tags.get(&tag).is_some_and(|i| i.contains(&item)) {
+            return Some(true);
+        }
+        TagsHost::tags(&self.fake).is_in_tag(item, tag)
+    }
+    fn item_tags(&self, item: ItemKey) -> Option<Vec<Identifier>> {
+        TagsHost::tags(&self.fake).item_tags(item)
+    }
+    fn item_tag_names(&self) -> Option<Vec<Identifier>> {
+        TagsHost::tags(&self.fake).item_tag_names()
+    }
+    fn block_in_tag(&self, block: BlockKey, tag: TagKey<BlockKey>) -> Option<bool> {
+        if self
+            .block_tags
+            .get(&tag)
+            .is_some_and(|b| b.contains(&block))
+        {
+            return Some(true);
+        }
+        TagsHost::tags(&self.fake).block_in_tag(block, tag)
+    }
+    fn fluid_in_tag(&self, fluid: FluidKey, tag: TagKey<FluidKey>) -> Option<bool> {
+        TagsHost::tags(&self.fake).fluid_in_tag(fluid, tag)
+    }
+    fn items(&self, tag: TagKey<ItemKey>) -> TagMembers<ItemKey> {
+        TagsHost::tags(&self.fake).items(tag)
+    }
+    fn fluids(&self, tag: TagKey<FluidKey>) -> TagMembers<FluidKey> {
+        TagsHost::tags(&self.fake).fluids(tag)
+    }
+    fn blocks(&self, tag: TagKey<BlockKey>) -> TagMembers<BlockKey> {
+        TagsHost::tags(&self.fake).blocks(tag)
+    }
+}
+
+impl ServerHost for TestServer {
+    fn backend_mut(&mut self) -> Option<BackendMutRef<'_>> {
+        Some(BackendMutRef::of(self))
+    }
+
+    fn with_transaction_scope(
+        &mut self,
+        callback: &mut dyn for<'loan> FnMut(
+            &'loan mut dyn ServerHost,
+            &'loan TransactionContext,
+        ) -> bool,
+    ) -> Result<bool, TransactionScopeError> {
+        if self.whole_transactions {
+            let data = self.entity_data.clone();
+            let done = FakeJournal::with_scope(
+                self,
+                |s| &mut s.fake.journal,
+                |s| {
+                    let fake = &s.fake;
+                    (
+                        fake.players.clone(),
+                        fake.level.clone(),
+                        fake.attachments.clone(),
+                    )
+                },
+                |s, (players, level, attachments)| {
+                    s.fake.players = players;
+                    s.fake.level = level;
+                    s.fake.attachments = attachments;
+                },
+                callback,
+            )?;
+            if !done {
+                self.entity_data = data;
+            }
+            return Ok(done);
+        }
+        // Assembly's transactions only move container slots or save rider attachments, both
+        // owned by the SDK fake. Give the callback that host and its matching journal.
+        self.fake.with_transaction_scope(callback)
+    }
+
+    fn transaction_matches(&self, tx: Option<&TransactionContext>) -> bool {
+        self.fake.transaction_matches(tx)
+    }
+}
+
+impl crate::platform::Backend for TestServer {}
+impl crate::platform::BackendMut for TestServer {}
+
+/// The fake level has no entity but the players': an entity by id is the SDK fake's.
+impl EntitiesHost for TestServer {
+    /// The one fake level is the overworld.
+    fn level(&self, dimension: &str) -> Option<LevelRef> {
+        let level = self.fake.level.level();
+        match dimension {
+            "minecraft:overworld" => Some(level),
+            "minecraft:the_nether" if self.nether => {
+                Some(LevelRef::new(level.epoch(), DimensionKey::NETHER))
+            }
+            _ => None,
+        }
+    }
+
+    /// A mob or stand-in taken away no longer resolves, as a removed entity's ID does not.
+    fn entity(&self, id: u32) -> Option<EntityRef> {
+        self.fake
+            .entity(id)
+            .filter(|&e| !self.mobs.iter().any(|m| m.entity == e && m.gone))
+    }
+}
+
+/// The fake level holds no item entities: what it drops is only recorded.
+impl ItemEntitiesHost for TestServer {
+    fn item_entity(&self, _: EntityRef) -> Option<crate::platform::ItemEntityRef> {
+        None
+    }
+}
+
+/// The fake level holds no projectiles.
+impl ProjectilesServerHost for TestServer {
+    fn projectile(&self, _: EntityRef) -> Option<crate::platform::ProjectileRef> {
+        None
+    }
+}
+
+/// The seat tests' mobs have no vanilla `Mob` side here (no sitting pose to set).
+impl MobsHost for TestServer {
+    fn mob(&self, _: EntityRef) -> Option<crate::platform::MobRef> {
+        None
+    }
+}
+
+/// The placed players are the fake level's only living entities.
+impl LivingHost for TestServer {
+    fn living(&self, entity: EntityRef) -> Option<crate::platform::LivingRef> {
+        self.standing(entity)
+            .map(|_| crate::platform::LivingRef::new(entity))
+    }
+}
+
+impl PlayersHost for TestServer {
+    fn player(&self, uuid: u128) -> Option<PlayerRef> {
+        self.fake
+            .player(uuid)
+            .filter(|_| !self.fakes.contains_key(&uuid))
+    }
+}
+
+/// Refuses what the game refuses: an online player's UUID, and a second name for a UUID.
+impl PlayersServerHost for TestServer {
+    fn fake_player(&mut self, _: LevelRef, uuid: u128, name: &str) -> Option<PlayerRef> {
+        if let Some(first) = self.fakes.get(&uuid) {
+            return self.fake.player(uuid).filter(|_| first == name);
+        }
+        if self.fake.player(uuid).is_some() {
+            return None;
+        }
+        let entity = FAKE_PLAYERS_FROM + self.fakes.len() as u32;
+        self.fakes.insert(uuid, name.to_owned());
+        self.standing.push((uuid, [0.0; 3]));
+        self.fake.join(uuid, entity);
+        self.fake.player(uuid)
+    }
+}
+
+impl ConfigServerHost for TestServer {
+    fn tick_rate_is_frozen(&self) -> Option<bool> {
+        Some(self.frozen)
+    }
+
+    fn world_dir(&self) -> Option<std::path::PathBuf> {
+        self.world.as_ref().map(|dir| dir.path().to_owned())
+    }
+}
+
+impl ServicesServerHost for TestServer {
+    fn commands(&mut self) -> &mut dyn crate::platform::Commands {
+        self.fake.commands()
+    }
+
+    fn players(&self) -> &dyn crate::platform::Players {
+        &self.fake.players
+    }
+}
+
+impl EntityStanceBackend for TestServer {
+    fn entity_spectator(&self, entity: EntityRef) -> Option<bool> {
+        Some(self.spectators.contains(&entity))
+    }
+
+    fn entity_is_shift_key_down(&self, _: EntityRef) -> Option<bool> {
+        Some(self.sneaking)
+    }
+}
+
+impl PlayerSessionBackend for TestServer {
+    fn player_persistent_data(&self, _: PlayerRef) -> Option<&Compound> {
+        Some(&self.player_data)
+    }
+}
+
+impl PlayerSessionBackendMut for TestServer {
+    fn player_set_persistent_data_key(
+        &mut self,
+        _: PlayerRef,
+        key: &crate::platform::JavaString,
+        value: Option<&crate::platform::Tag>,
+    ) -> Result<(), crate::platform::PlayerPersistentDataError> {
+        match value {
+            Some(value) => self.player_data.insert(key.clone(), value.clone()),
+            None => self.player_data.remove(key),
+        };
+        Ok(())
+    }
+}
+
+impl PlayerFakesBackend for TestServer {
+    fn player_is_fake(&self, player: PlayerRef) -> Option<bool> {
+        Some(self.fakes.contains_key(&player.uuid()))
+    }
+}
+
+impl PlayerWorldBackend for TestServer {
+    fn player_level(&self, player: PlayerRef) -> Option<LevelRef> {
+        PlayerWorldBackend::player_level(&self.fake, player)
+    }
+
+    fn player_dimension(&self, player: PlayerRef) -> Option<Identifier> {
+        PlayerWorldBackend::player_dimension(&self.fake, player)
+    }
+}
+
+/// The fake level runs no action: every one is refused, so a deployer acts on nothing.
+impl PlayerFakesBackendMut for TestServer {
+    fn player_perform_action_scoped(
+        &mut self,
+        player: PlayerRef,
+        _: crate::platform::PlayerAction,
+        _: crate::platform::PlayerActionSetup,
+    ) -> Result<crate::platform::ScopedActionResult, crate::platform::ActionRefused> {
+        let uuid = player.uuid();
+        self.acted
+            .push((uuid, crate::glue::processing::acting_for(uuid)));
+        Err(crate::platform::ActionRefused::OutOfReach)
+    }
+}
+
+impl PayloadsBackendMut for TestServer {
+    fn player_send_payload(
+        &mut self,
+        player: PlayerRef,
+        _: &crate::platform::PayloadId,
+        bytes: crate::platform::PayloadBytes,
+    ) -> Result<crate::platform::PayloadAccepted, crate::platform::PayloadSendError> {
+        let (channel, data) = crate::glue::net::decode(&bytes.0).unwrap();
+        self.sent.push((player.uuid(), channel, data));
+        Ok(crate::platform::PayloadAccepted::Queued)
+    }
+
+    fn player_send_bundled_payloads(
+        &mut self,
+        _: PlayerRef,
+        _: &crate::platform::PayloadBundle,
+    ) -> Result<crate::platform::PayloadAccepted, crate::platform::PayloadSendError> {
+        Err(crate::platform::PayloadSendError::Disconnected)
+    }
+}
+
+impl PlayerMessagesBackendMut for TestServer {
+    fn player_action_bar(
+        &mut self,
+        player: PlayerRef,
+        text: crate::platform::Text,
+    ) -> Result<bool, crate::platform::TextFormError> {
+        self.action_bars.push((player.uuid(), text));
+        Ok(true)
+    }
+}
+
+/// Records the trigger fired, as a game that has the mod's advancements would test and award it.
+impl PlayerProgressBackendMut for TestServer {
+    fn player_trigger_criterion(
+        &mut self,
+        player: PlayerRef,
+        trigger: &Identifier,
+        _: &mut dyn CriterionTest,
+    ) -> Result<(), TriggerCriterionError> {
+        self.criteria.push((player.uuid(), trigger.to_string()));
+        Ok(())
+    }
+}
+
+/// A fake level has no clients to show a break to; its sounds are recorded by id.
+impl LevelEffectsBackendMut for TestServer {
+    fn level_play_sound(
+        &mut self,
+        _: LevelRef,
+        sound: &str,
+        at: [f64; 3],
+        _: crate::platform::SoundSource,
+        _: f32,
+        _: f32,
+        _: Option<PlayerRef>,
+    ) -> bool {
+        self.sounds.push(sound.to_owned());
+        self.sounds_at.push(at);
+        true
+    }
+
+    fn level_block_break_effect(&mut self, _: LevelRef, _: [i32; 3], _: BlockState) -> bool {
+        true
+    }
+
+    /// A fake level has no clients; its particles are recorded by position.
+    fn level_send_particles(
+        &mut self,
+        _: LevelRef,
+        _: &crate::platform::ParticleOptions,
+        _: Option<BlockState>,
+        at: [f64; 3],
+        _: [f64; 3],
+        _: f64,
+        count: i32,
+    ) -> bool {
+        self.particles.push((at, count));
+        true
+    }
+
+    fn level_send_particles_batch(
+        &mut self,
+        _: LevelRef,
+        _: &crate::platform::ParticleOptions,
+        _: Option<BlockState>,
+        positions: &[[f64; 3]],
+        _: [f64; 3],
+        _: f64,
+        _: i32,
+    ) -> bool {
+        self.particles.extend(positions.iter().map(|at| (*at, 0)));
+        true
+    }
+}
+
+/// Any block with a collision shape conducts redstone; only the positions a test powers give a
+/// signal, of 15.
+impl LevelSignalsBackend for TestServer {
+    fn level_is_redstone_conductor(&self, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
+        let state = self.level_block_state(level, pos)?;
+        Some(Some(state) != self.block_state_id(AIR) && !self.hollow.contains(&state))
+    }
+
+    fn level_signal(
+        &self,
+        _: LevelRef,
+        pos: [i32; 3],
+        _: crate::platform::Direction,
+    ) -> Option<i32> {
+        Some(if self.signals.contains(&pos) { 15 } else { 0 })
+    }
+
+    fn level_direct_signal(
+        &self,
+        _: LevelRef,
+        pos: [i32; 3],
+        _: crate::platform::Direction,
+    ) -> Option<i32> {
+        Some(if self.signals.contains(&pos) { 15 } else { 0 })
+    }
+
+    fn level_direct_signal_to(&self, _: LevelRef, pos: [i32; 3]) -> Option<i32> {
+        Some(if self.signals.contains(&pos) { 15 } else { 0 })
+    }
+
+    fn level_best_neighbor_signal(&self, _: LevelRef, pos: [i32; 3]) -> Option<i32> {
+        Some(if self.signals.contains(&pos) { 15 } else { 0 })
+    }
+
+    fn level_has_neighbor_signal(&self, _: LevelRef, pos: [i32; 3]) -> bool {
+        self.signals.contains(&pos)
+    }
+}
+
+/// A fake level has no neighbours to tell.
+impl LevelBlockUpdatesBackendMut for TestServer {
+    fn level_set_break_progress(
+        &mut self,
+        _: LevelRef,
+        _: i32,
+        pos: [i32; 3],
+        progress: i32,
+    ) -> bool {
+        if (0..10).contains(&progress) {
+            self.cracks.insert(pos, progress);
+        } else {
+            self.cracks.remove(&pos);
+        }
+        true
+    }
+
+    fn level_neighbor_changed(
+        &mut self,
+        _: LevelRef,
+        _: [i32; 3],
+        _: BlockState,
+    ) -> Result<bool, LevelWriteError> {
+        Ok(true)
+    }
+
+    fn level_update_neighbors(
+        &mut self,
+        _: LevelRef,
+        _: [i32; 3],
+        _: BlockState,
+        _: NeighbourUpdate,
+    ) -> Result<bool, LevelWriteError> {
+        Ok(true)
+    }
+}
+
+impl ModStateHost for TestServer {
+    fn attachments(&mut self) -> &mut dyn AttachmentStore {
+        self.fake.attachments()
+    }
+
+    /// The fake keeps no index of what holds an attachment.
+    fn attachment_query(
+        &self,
+        _: &crate::platform::AttachmentCaptureKey<'_>,
+    ) -> Result<crate::platform::AttachmentBatch, crate::platform::AttachmentError> {
+        Err(crate::platform::AttachmentError::TypeMismatch)
+    }
+}
+
+impl BlockStatesHost for TestServer {
+    fn fluid_key(&self, id: &str) -> Option<FluidKey> {
+        self.fake.fluid_key(id)
+    }
+
+    fn item_crafting_remainder(&self, _: &ItemStack) -> Option<ItemStack> {
+        None
+    }
+
+    fn block_state_id(&self, name: &str) -> Option<BlockState> {
+        self.states
+            .iter()
+            .find_map(|&(text, state)| (text == name).then_some(state))
+            .or_else(|| {
+                let mut all = self.states.iter();
+                all.find_map(|&(text, state)| (states::split(text).0 == name).then_some(state))
+            })
+    }
+
+    fn block_state_string(&self, state: BlockState) -> Option<String> {
+        self.states
+            .iter()
+            .find_map(|&(text, s)| (s == state).then(|| text.to_owned()))
+    }
+
+    fn block_state_default(&self, block: BlockKey) -> Option<BlockState> {
+        self.states
+            .iter()
+            .find_map(|&(_, state)| (state.block() == block).then_some(state))
+    }
+
+    /// The item a test gave the block (`block_items`), else air, as the game answers for a block
+    /// with none (`Block.asItem`).
+    fn block_item(&self, block: BlockKey) -> Option<ItemKey> {
+        self.block_items
+            .iter()
+            .find_map(|&(b, item)| (b == block).then_some(item))
+            .or_else(|| self.item_key(&Identifier::parse(AIR).ok()?))
+    }
+
+    /// The block a test gave an item (`block_items`); an item with none places no block.
+    fn item_block(&self, item: ItemKey) -> Option<BlockKey> {
+        self.block_items
+            .iter()
+            .find_map(|&(block, i)| (i == item).then_some(block))
+    }
+}
+
+impl BlockStatesBackend for TestServer {
+    fn block_state_sound(&self, _: BlockState) -> Option<crate::platform::BlockSoundType> {
+        None
+    }
+
+    fn block_state_friction(&self, _: BlockState) -> Option<f32> {
+        Some(0.6)
+    }
+
+    /// Only air can be built over in the fake level.
+    fn block_state_replaceable(&self, state: BlockState) -> Option<bool> {
+        Some(self.block_state_string(state)? == AIR)
+    }
+
+    /// A state a test gave a destroy speed breaks at it; every other as stone does.
+    fn block_state_destroy_speed(&self, state: BlockState) -> Option<f32> {
+        self.block_state_string(state)
+            .map(|_| self.destroy_speeds.get(&state).copied().unwrap_or(1.5))
+    }
+
+    /// A state a test gave a piston push reaction answers it; every other vanilla's default.
+    fn block_state_piston_push_reaction(
+        &self,
+        state: BlockState,
+    ) -> Result<Option<PushReaction>, LevelReadError> {
+        Ok(Some(
+            self.push_reactions
+                .get(&state)
+                .copied()
+                .unwrap_or(PushReaction::PushPull),
+        ))
+    }
+
+    /// The fake level holds no fluid.
+    fn block_state_fluid_state(&self, _: BlockState) -> Result<Option<FluidState>, LevelReadError> {
+        Err(LevelReadError::Unavailable)
+    }
+
+    /// No block of the fake level is of a class asked about.
+    fn block_state_class(
+        &self,
+        _: BlockState,
+        _: crate::platform::BlockClass,
+    ) -> Result<Option<bool>, LevelReadError> {
+        Ok(Some(false))
+    }
+
+    /// Every block of the fake level but air is a full cube.
+    fn block_state_outline(
+        &self,
+        state: BlockState,
+    ) -> Result<Option<&[[f64; 6]]>, LevelReadError> {
+        const CUBE: &[[f64; 6]] = &[[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+        let text = self.block_state_string(state);
+        Ok(text.map(|text| if text == AIR { &[] } else { CUBE }))
+    }
+
+    /// A state's property, as its text names it.
+    fn block_metadata_property(
+        &self,
+        state: BlockState,
+        name: &str,
+    ) -> Result<Option<&str>, BlockStateError> {
+        let Some(text) = self
+            .states
+            .iter()
+            .find_map(|&(text, s)| (s == state).then_some(text))
+        else {
+            return Err(BlockStateError::UnknownState);
+        };
+        let (_, props) = states::split(text);
+        Ok(props.into_iter().find(|(k, _)| *k == name).map(|(_, v)| v))
+    }
+
+    fn block_metadata_name(&self, block: BlockKey) -> Result<&str, BlockStateError> {
+        self.states
+            .iter()
+            .find(|(_, s)| s.block() == block)
+            .map(|(text, _)| states::split(text).0)
+            .ok_or(BlockStateError::UnknownBlock)
+    }
+
+    fn block_states_of(&self, block: BlockKey) -> Option<BlockStateRange> {
+        let first = self.block_state_default(block)?;
+        let len = self
+            .states
+            .iter()
+            .filter(|(_, state)| state.block() == block)
+            .count()
+            .try_into()
+            .ok()?;
+        BlockStateRange::new(first, len).ok()
+    }
+
+    /// The first state of `block` whose properties take every one of `properties`.
+    fn block_metadata_of(
+        &self,
+        block: BlockKey,
+        properties: &[StateConstraint],
+    ) -> Result<BlockState, BlockStateError> {
+        self.states
+            .iter()
+            .find(|&&(text, state)| {
+                let (_, props) = states::split(text);
+                state.block() == block
+                    && properties
+                        .iter()
+                        .all(|c| props.iter().any(|(k, v)| *k == c.name && *v == c.value))
+            })
+            .map(|&(_, state)| state)
+            .ok_or(BlockStateError::UnknownState)
+    }
+
+    fn block_metadata_with(
+        &self,
+        state: BlockState,
+        name: &str,
+        value: &str,
+    ) -> Result<BlockState, BlockStateError> {
+        if self.block_state_id(ANCHOR) == Some(state) && (name, value) == ("axis", "x") {
+            return Ok(state);
+        }
+        let text = self
+            .block_state_string(state)
+            .ok_or(BlockStateError::UnknownState)?;
+        let (block, props) = states::split(&text);
+        let want: Vec<(&str, &str)> = props
+            .iter()
+            .map(|&(k, v)| if k == name { (k, value) } else { (k, v) })
+            .collect();
+        if !props.iter().any(|(k, _)| *k == name) {
+            return Err(BlockStateError::UnknownState);
+        }
+        self.states
+            .iter()
+            .find(|&&(t, _)| {
+                let (b, p) = states::split(t);
+                b == block && p == want
+            })
+            .map(|&(_, s)| s)
+            .ok_or(BlockStateError::UnknownState)
+    }
+}
+
+impl BlockEntitiesHost for TestServer {
+    fn block_entity(&self, level: LevelRef, pos: [i32; 3]) -> Option<BlockEntityRef> {
+        BlockEntitiesHost::block_entity(&self.fake, level, pos)
+    }
+}
+
+/// The level a hook is handed in these tests: the states a test placed, and its tables, as the
+/// game's level view answers them. A wrapper, since [`TestServer`] answers the block-state facts
+/// itself ([`BlockStatesHost`]).
+pub(in crate::glue) struct LevelView<'a>(pub(in crate::glue) &'a TestServer);
+
+impl LevelHost for LevelView<'_> {
+    fn block_entity_data(&self, _: BlockEntityRef) -> Option<Compound> {
+        None
+    }
+
+    fn block_entity(&self, pos: [i32; 3]) -> Option<BlockEntityRef> {
+        BlockEntitiesHost::block_entity(self.0, self.0.fake.level.level(), pos)
+    }
+
+    fn block_state(&self, pos: [i32; 3]) -> Option<BlockState> {
+        self.0.blocks.get(&pos).copied().or(self.0.fill)
+    }
+
+    fn state_block(&self, state: BlockState) -> Option<&str> {
+        let text = self
+            .0
+            .states
+            .iter()
+            .find_map(|&(text, s)| (s == state).then_some(text))?;
+        Some(states::split(text).0)
+    }
+
+    fn state_string(&self, state: BlockState) -> Option<String> {
+        BlockStatesHost::block_state_string(self.0, state)
+    }
+
+    fn state_with_property(&self, state: BlockState, key: &str, value: &str) -> Option<BlockState> {
+        state.with(&self.block_states(), key, value).ok()
+    }
+
+    fn block_states(&self) -> crate::platform::BlockStates<'_> {
+        crate::platform::HostBlockStates::block_states(self.0)
+    }
+
+    fn has_neighbor_signal(&self, pos: [i32; 3]) -> Option<bool> {
+        Some(self.0.signals.contains(&pos))
+    }
+}
+
+impl ItemsHost for TestServer {
+    fn creative_tabs(
+        &mut self,
+        _: crate::platform::CreativeTabPermissions,
+    ) -> Result<std::sync::Arc<CreativeModeTabs>, CreativeTabReadError> {
+        Err(CreativeTabReadError::Unavailable)
+    }
+
+    fn item_key(&self, id: &Identifier) -> Option<ItemKey> {
+        self.fake.item_key(id)
+    }
+
+    fn max_damage(&self, _: ItemKey) -> Option<u32> {
+        None
+    }
+
+    fn item_default_component(&self, _: ItemKey, _: &str) -> Option<crate::platform::Tag> {
+        None
+    }
+
+    fn item_burn_time(&self, item: ItemKey) -> Option<i32> {
+        (self.item_key_id(item) == Some(COAL)).then_some(1600)
+    }
+
+    fn max_stack_size(&self, item: ItemKey) -> Option<u32> {
+        self.fake.max_stack_size(item)
+    }
+
+    fn built_creative_tabs(
+        &self,
+    ) -> Result<
+        Option<std::sync::Arc<crate::platform::CreativeModeTabs>>,
+        crate::platform::CreativeTabReadError,
+    > {
+        Ok(None)
+    }
+}
+
+/// The blocks of the states the test server has, by name.
+impl KeysHost for TestServer {
+    fn entity_type_keys(&self) -> Vec<EntityTypeKey> {
+        Vec::new()
+    }
+
+    fn menu_keys(&self) -> Vec<crate::platform::MenuKey> {
+        Vec::new()
+    }
+
+    fn block_key(&self, id: &str) -> Option<BlockKey> {
+        self.states
+            .iter()
+            .find_map(|&(text, state)| (states::split(text).0 == id).then(|| state.block()))
+    }
+}
+
+impl KeysBackend for TestServer {
+    fn block_key_id(&self, block: BlockKey) -> Option<&str> {
+        self.states
+            .iter()
+            .find_map(|&(text, state)| (state.block() == block).then(|| states::split(text).0))
+    }
+
+    fn item_key_id(&self, key: ItemKey) -> Option<&str> {
+        self.fake.item_key_id(key)
+    }
+
+    fn entity_type_key_id(&self, key: EntityTypeKey) -> Option<RegistryName> {
+        self.fake.entity_type_key_id(key)
+    }
+
+    fn block_entity_type_key_id(&self, key: crate::platform::BlockEntityTypeKey) -> Option<&str> {
+        (KINETIC.get() == Some(&key))
+            .then_some(crate::glue::kinetics::TYPE)
+            .or_else(|| {
+                GAME_KINDS
+                    .with_borrow(|kinds| kinds.iter().find(|(_, k)| *k == key).map(|(id, _)| *id))
+            })
+    }
+}
+
+impl BlockEntitiesBackend for TestServer {
+    fn block_entity_kind(
+        &self,
+        entity: BlockEntityRef,
+    ) -> Option<crate::platform::BlockEntityTypeKey> {
+        self.entity_kinds
+            .get(&entity.fields().position)
+            .copied()
+            .or_else(|| self.fake.block_entity_kind(entity))
+    }
+
+    fn block_entity_position(&self, entity: BlockEntityRef) -> Option<[i32; 3]> {
+        Some(entity.fields().position)
+    }
+
+    /// Nobody has a menu open.
+    fn block_entity_viewers(&self, _: BlockEntityRef) -> Option<Vec<PlayerRef>> {
+        Some(Vec::new())
+    }
+
+    fn block_entity_data(&self, entity: BlockEntityRef) -> Option<Compound> {
+        self.entity_data.get(&entity.fields().position).cloned()
+    }
+
+    /// A Create block entity of the fake level declares no item slots, but those a test made
+    /// with [`TestServer::container`], whose slots are its container's.
+    fn block_entity_item_slot(
+        &self,
+        entity: BlockEntityRef,
+        slot: u32,
+    ) -> Result<Option<ItemStack>, crate::platform::BlockEntityItemError> {
+        use crate::platform::BlockEntityItemError;
+        let pos = entity.fields().position;
+        if !self.containers.contains(&pos) {
+            return Err(BlockEntityItemError::Unavailable);
+        }
+        let slots = &self
+            .fake
+            .level
+            .block_entity_at(pos)
+            .and_then(|e| e.items.as_ref())
+            .ok_or(BlockEntityItemError::Stale)?
+            .slots;
+        slots
+            .get(slot as usize)
+            .cloned()
+            .ok_or(BlockEntityItemError::SlotOutOfBounds {
+                slot,
+                slots: slots.len() as u32,
+            })
+    }
+}
+
+impl LevelDatapacksBackendMut for TestServer {
+    /// A block's loot table drops that block's item, the belt's its connector.
+    fn level_roll_loot(
+        &mut self,
+        _: LevelRef,
+        table: &str,
+        _: [f64; 3],
+        _: Option<&ItemStack>,
+        _: Option<EntityRef>,
+    ) -> Result<Option<Vec<ItemStack>>, StackWriteError> {
+        let item = match table {
+            "create:blocks/belt" => "create:belt_connector",
+            _ => return Ok(None),
+        };
+        let stack = self
+            .item_key(&Identifier::parse(item).unwrap())
+            .and_then(|key| ItemStack::new(key, 1));
+        Ok(Some(stack.into_iter().collect()))
+    }
+}
+
+impl BlockEntitiesBackendMut for TestServer {
+    fn block_entity_set_item_slot(
+        &mut self,
+        entity: BlockEntityRef,
+        _: &TransactionContext,
+        slot: u32,
+        stack: Option<ItemStack>,
+    ) -> Result<bool, crate::platform::BlockEntityItemError> {
+        if let Some(stack) = &stack {
+            self.in_stack_size(stack)
+                .map_err(crate::platform::BlockEntityItemError::StackRejected)?;
+        }
+        let changed = self.block_entity_item_slot(entity, slot)? != stack;
+        self.put_slot(entity.fields().position, slot as usize, stack);
+        Ok(changed)
+    }
+
+    /// Merges `data` into the Create block entity's and loads it as the game does
+    /// (`loadWithComponents`, the mod's `block_entity_on_load`).
+    fn block_entity_merge_data(
+        &mut self,
+        entity: BlockEntityRef,
+        data: Compound,
+    ) -> Result<bool, crate::platform::BlockEntityError> {
+        let pos = entity.fields().position;
+        let Some(saved) = self.entity_data.get_mut(&pos) else {
+            return Err(crate::platform::BlockEntityError::Stale);
+        };
+        saved.extend(data);
+        let saved = saved.clone();
+        self.load_entity(pos, &saved);
+        Ok(true)
+    }
+
+    /// No client follows the fake level, so it is the merge alone.
+    fn block_entity_merge_data_quiet(
+        &mut self,
+        entity: BlockEntityRef,
+        data: Compound,
+    ) -> Result<bool, crate::platform::BlockEntityError> {
+        self.block_entity_merge_data(entity, data)
+    }
+
+    /// No block entity of the fake level waits for a loot table.
+    fn block_entity_unpack_loot_table(
+        &mut self,
+        _: BlockEntityRef,
+    ) -> Result<bool, crate::platform::BlockEntityError> {
+        Ok(false)
+    }
+
+    fn block_entity_set_changed(
+        &mut self,
+        _: BlockEntityRef,
+    ) -> Result<bool, crate::platform::BlockEntityError> {
+        Ok(true)
+    }
+
+    fn block_entity_replace_data(
+        &mut self,
+        entity: BlockEntityRef,
+        data: Compound,
+    ) -> Result<bool, crate::platform::BlockEntityError> {
+        let pos = entity.fields().position;
+        let Some(saved) = self.entity_data.get_mut(&pos) else {
+            return Err(crate::platform::BlockEntityError::Stale);
+        };
+        *saved = data.clone();
+        self.load_entity(pos, &data);
+        Ok(true)
+    }
+}
+
+impl ItemsBackend for TestServer {
+    fn container_size(&self, at: BlockSide) -> Option<usize> {
+        ItemsBackend::container_size(&self.fake, at)
+    }
+
+    fn lend_container_stack(
+        &self,
+        at: BlockSide,
+        slot: usize,
+        read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
+    ) {
+        ItemsBackend::lend_container_stack(&self.fake, at, slot, read);
+    }
+
+    fn container_slot_backing(
+        &self,
+        at: BlockSide,
+        slot: usize,
+    ) -> Option<crate::platform::StorageSlot> {
+        ItemsBackend::container_slot_backing(&self.fake, at, slot)
+    }
+
+    fn creative_stack_key(&self, stack: &ItemStack) -> Option<ItemStack> {
+        Some(stack.clone())
+    }
+
+    /// The fake level's entities are plain minecarts: no inventory of their own.
+    fn entity_container_size(&self, entity: u32) -> Option<usize> {
+        ItemsBackend::entity_container_size(&self.fake, entity)
+    }
+
+    fn entity_equipment_size(&self, entity: u32) -> Option<usize> {
+        ItemsBackend::entity_equipment_size(&self.fake, entity)
+    }
+}
+
+/// The fake level is the one in place, unless a test parked it.
+impl LevelTickingBackend for TestServer {
+    fn level_in_place(&self, level: LevelRef) -> bool {
+        if level.dimension() == DimensionKey::NETHER {
+            return self.nether && self.parked;
+        }
+        !self.parked && LevelTickingBackend::level_in_place(&self.fake, level)
+    }
+
+    fn level_entity_ticking(&self, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
+        self.level_in_place(level).then(|| {
+            self.level_is_loaded(level, pos)
+                && !self.not_ticking.contains(&[pos[0] >> 4, pos[2] >> 4])
+        })
+    }
+}
+
+impl LevelDimensionBackend for TestServer {
+    fn level_height(&self, _: LevelRef) -> Option<(i32, i32)> {
+        Some((MIN_Y, HEIGHT))
+    }
+
+    fn dimension_key_id(&self, key: DimensionKey) -> Option<&str> {
+        match key {
+            DimensionKey::OVERWORLD => Some("minecraft:overworld"),
+            DimensionKey::NETHER if self.nether => Some("minecraft:the_nether"),
+            _ => None,
+        }
+    }
+}
+
+impl LevelChunksBackend for TestServer {
+    fn level_is_loaded(&self, _: LevelRef, pos: [i32; 3]) -> bool {
+        (MIN_Y..MIN_Y + HEIGHT).contains(&pos[1])
+            && !self.unloaded.contains(&[pos[0] >> 4, pos[2] >> 4])
+    }
+}
+
+/// The fake level's portal lookup answers a fixed exit: the Overworld's exit portal of the
+/// portal track tests.
+impl LevelDimensionBackendMut for TestServer {
+    fn level_find_or_create_portal_exit(
+        &mut self,
+        level: LevelRef,
+        _: [i32; 3],
+        _: [f64; 2],
+    ) -> Result<crate::platform::PortalExit, crate::platform::PortalError> {
+        let exit = crate::platform::PortalExit::new(
+            level,
+            [100.5, 64.0, 100.5],
+            crate::platform::PortalRotation::new(
+                crate::platform::PortalAngle::Set(0.0),
+                crate::platform::PortalAngle::Set(0.0),
+            ),
+            None,
+        );
+        Ok(exit)
+    }
+}
+
+impl LevelChunksBackendMut for TestServer {
+    fn level_load_chunk(
+        &mut self,
+        _: LevelRef,
+        chunk: [i32; 2],
+    ) -> Result<(), crate::platform::ChunkLoadError> {
+        self.unloaded.remove(&chunk);
+        Ok(())
+    }
+}
+
+impl LevelBlocksBackend for TestServer {
+    fn level_block(&self, level: LevelRef, pos: [i32; 3]) -> Option<BlockKey> {
+        self.level_block_state(level, pos).map(|s| s.block())
+    }
+
+    fn level_block_state(&self, _: LevelRef, pos: [i32; 3]) -> Option<BlockState> {
+        self.blocks.get(&pos).copied().or(self.fill)
+    }
+
+    fn level_block_property(&self, level: LevelRef, pos: [i32; 3], key: &str) -> Option<&str> {
+        let state = self.level_block_state(level, pos)?;
+        let text = self.states.iter().find(|(_, s)| *s == state)?.0;
+        states::split(text)
+            .1
+            .into_iter()
+            .find_map(|(k, v)| (k == key).then_some(v))
+    }
+
+    fn level_with_capability_site(
+        &self,
+        at: BlockSide,
+        visit: &mut dyn FnMut(&dyn LevelHost, BlockCapabilitySite),
+    ) -> Result<(), LevelReadError> {
+        // A block entity a test gave a kind answers with that kind's providers.
+        let Some(&kind) = self.entity_kinds.get(&at.pos) else {
+            return self.fake.level_with_capability_site(at, visit);
+        };
+        let state = self
+            .level_block_state(at.level, at.pos)
+            .ok_or(LevelReadError::Unavailable)?;
+        let resident = self
+            .block_entity(at.level, at.pos)
+            .map(|entity| (entity, Some(kind)));
+        visit(
+            &self.level_view(),
+            BlockCapabilitySite::new(at, state, resident, false),
+        );
+        Ok(())
+    }
+}
+
+impl LevelBlocksBackendMut for TestServer {
+    /// The test level has no block shapes: a state fits unless a test says otherwise (`fitted`).
+    fn level_update_from_neighbour_shapes(
+        &mut self,
+        _: LevelRef,
+        _: [i32; 3],
+        state: BlockState,
+    ) -> Result<BlockState, LevelWriteError> {
+        let becomes = self.fitted.iter().find(|(from, _)| *from == state);
+        Ok(becomes.map_or(state, |&(_, to)| to))
+    }
+
+    /// Breaks what is at `pos` into air, as `Level.destroyBlock` does; nothing breaks where
+    /// there is air or the write is refused.
+    fn level_destroy_block(
+        &mut self,
+        level: LevelRef,
+        pos: [i32; 3],
+        drop: bool,
+        _: Option<&ItemStack>,
+        _: Option<EntityRef>,
+        _: bool,
+    ) -> Result<Option<Vec<ItemStack>>, StackWriteError> {
+        let (Some(old), Some(air)) = (self.level_block_state(level, pos), self.block_state_id(AIR))
+        else {
+            return Ok(None);
+        };
+        if old == air || self.refuse.contains(&pos) {
+            return Ok(None);
+        }
+        self.destroyed.push((pos, drop));
+        if drop
+            && let Some(name) = self.block_state_string(old)
+            && let Some(block) = states::split(&name).0.strip_prefix("create:")
+            && let Ok(Some(loot)) = self.level_roll_loot(
+                level,
+                &format!("create:blocks/{block}"),
+                [0.0; 3],
+                None,
+                None,
+            )
+        {
+            let at = pos.map(|v| f64::from(v) + 0.5);
+            for stack in loot {
+                let id = self
+                    .fake
+                    .item_key_id(stack.item())
+                    .unwrap_or("?")
+                    .to_owned();
+                self.dropped_items.push((at, id));
+            }
+        }
+        self.blocks.insert(pos, air);
+        self.fake.level.set_block(pos, states::split(AIR).0);
+        self.fake.level.remove_block_entity(pos);
+        self.entity_data.remove(&pos);
+        self.notify(
+            pos,
+            states::id_or_none(old),
+            states::id_or_none(air),
+            crate::glue::server::update_all(),
+        );
+        let _ = self.ask_neighbours(level, pos, air);
+        Ok(Some(Vec::new()))
+    }
+
+    /// `Block.dropResources`: the block stays, its resources drop as `destroy_block`'s would.
+    /// The fake drops the block's own id where it stands, with no break effect.
+    fn level_drop_resources(
+        &mut self,
+        level: LevelRef,
+        pos: [i32; 3],
+        _: Option<&ItemStack>,
+        _: Option<EntityRef>,
+        _: bool,
+    ) -> Result<Option<Vec<ItemStack>>, StackWriteError> {
+        let Some(state) = self.level_block_state(level, pos) else {
+            return Ok(None);
+        };
+        if self.block_state_id(AIR) == Some(state) || self.refuse.contains(&pos) {
+            return Ok(None);
+        }
+        if let Some(name) = self.block_state_string(state) {
+            let at = pos.map(|v| f64::from(v) + 0.5);
+            self.dropped_items.push((at, name));
+        }
+        Ok(Some(Vec::new()))
+    }
+
+    /// A tank's group joins its blocks' textures, which the fake does not draw.
+    fn level_set_connection_group(
+        &mut self,
+        _: LevelRef,
+        _: [i32; 3],
+        _: Option<u64>,
+    ) -> Result<bool, crate::platform::LevelWriteError> {
+        Ok(true)
+    }
+
+    fn level_set_block(
+        &mut self,
+        level: LevelRef,
+        pos: [i32; 3],
+        state: BlockState,
+        flags: BlockUpdateFlags,
+    ) -> Result<bool, LevelWriteError> {
+        if self.unavailable.contains(&pos) || !self.level_in_place(level) {
+            return Err(LevelWriteError::Unavailable);
+        }
+        self.writes.push((pos, state, flags));
+        self.glue_at_write
+            .push(with_world(|w| w.dims[0].glue.clone()));
+        if self.refuse.contains(&pos) || self.level_block_state(level, pos) == Some(state) {
+            return Ok(false);
+        }
+        let mut landed = vec![(pos, state)];
+        landed.extend(
+            self.replaces
+                .iter()
+                .filter(|(at, ..)| *at == pos)
+                .map(|&(_, victim, state)| (victim, state)),
+        );
+        for (pos, state) in landed {
+            let old = self.level_block_state(level, pos);
+            self.blocks.insert(pos, state);
+            if let Some(name) = self.block_state_string(state) {
+                self.fake.level.set_block(pos, states::split(&name).0);
+            }
+            self.fake.level.remove_block_entity(pos);
+            self.entity_data.remove(&pos);
+            if let Some(&kind) = self.entity_blocks.get(&state.block()) {
+                self.set_entity_kind(pos, kind);
+                self.entity_data.insert(pos, Compound::new());
+            }
+            if let Some(id) = states::id(state)
+                && with_world(|w| w.table.belt_segment(id).is_some()) == Some(true)
+            {
+                self.fake
+                    .level
+                    .block_entity(pos)
+                    .of_type(crate::glue::kinetics::TYPE);
+                self.entity_data.insert(pos, Compound::new());
+            }
+            self.notify(
+                pos,
+                old.map_or(0, states::id_or_none),
+                states::id_or_none(state),
+                flags,
+            );
+            if !flags.contains(BlockUpdateFlags::KNOWN_SHAPE) {
+                self.ask_neighbours(level, pos, state)?;
+            }
+        }
+        Ok(true)
+    }
+}
+
+/// The fake level's shapes: a full cube, none for a `hollow` state's collision.
+impl LevelCollisionBackend for TestServer {
+    fn level_clip(
+        &self,
+        _: LevelRef,
+        _: [f64; 3],
+        _: [f64; 3],
+        _: crate::platform::ClipBlock,
+        _: crate::platform::ClipFluid,
+        _: crate::platform::CollisionContext,
+    ) -> Result<crate::platform::ClipOutcome, crate::platform::ClipError> {
+        self.clip.ok_or_else(crate::platform::NoBackend::no_backend)
+    }
+
+    /// The fake level answers no sight line: nothing is known to block it.
+    fn level_line_of_sight(&self, _: LevelRef, _: [f64; 3], _: [f64; 3]) -> Option<bool> {
+        None
+    }
+
+    /// Every face of a full cube is sturdy.
+    fn level_block_face_sturdy(
+        &self,
+        level: LevelRef,
+        pos: [i32; 3],
+        _: crate::platform::BlockFace,
+        _: crate::platform::SupportType,
+    ) -> Option<bool> {
+        let state = self.level_block_state(level, pos)?;
+        Some(Some(state) != self.block_state_id(AIR) && !self.hollow.contains(&state))
+    }
+
+    /// Bodies move through open air.
+    fn level_visit_block_collisions(
+        &self,
+        _: LevelRef,
+        _: [f64; 6],
+        _: &mut dyn FnMut(&crate::platform::VoxelShape) -> ControlFlow<()>,
+    ) -> Option<ControlFlow<()>> {
+        Some(ControlFlow::Continue(()))
+    }
+
+    fn level_visit_block_shape(
+        &self,
+        _: LevelRef,
+        state: BlockState,
+        _: [i32; 3],
+        kind: BlockShapeKind,
+        visit: &mut dyn FnMut([f64; 6]) -> ControlFlow<()>,
+    ) -> Option<ControlFlow<()>> {
+        if kind == BlockShapeKind::Collision && self.hollow.contains(&state) {
+            return Some(ControlFlow::Continue(()));
+        }
+        Some(visit([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]))
+    }
+}
+
+impl LevelEntitiesBackend for TestServer {
+    fn level_visit_online_players(
+        &self,
+        _: LevelRef,
+        visit: &mut dyn FnMut(PlayerRef) -> ControlFlow<()>,
+    ) -> Result<ControlFlow<()>, LevelReadError> {
+        Ok(self
+            .online
+            .iter()
+            .filter_map(|uuid| PlayersHost::player(self, *uuid))
+            .try_for_each(visit))
+    }
+
+    fn level_entity_by_uuid(&self, _: LevelRef, uuid: EntityUuid) -> Option<EntityRef> {
+        self.carts
+            .iter()
+            .find(|cart| cart.uuid == uuid.0)
+            .map(|cart| cart.entity)
+            .or_else(|| {
+                self.mobs
+                    .iter()
+                    .find(|m| m.uuid == uuid.0 && !m.gone)
+                    .map(|m| m.entity)
+            })
+    }
+
+    fn level_visit_entities_in(
+        &self,
+        _: LevelRef,
+        min: [f64; 3],
+        max: [f64; 3],
+        visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
+    ) -> Result<ControlFlow<()>, LevelReadError> {
+        for cart in &self.carts {
+            if (0..3).all(|i| (min[i]..max[i]).contains(&cart.pos[i]))
+                && visit(cart.entity).is_break()
+            {
+                return Ok(ControlFlow::Break(()));
+            }
+        }
+        for &e in &self.in_reach {
+            let at = self.standing_at(e).unwrap();
+            let filed = self.left.iter().find(|(l, _)| *l == e).map_or(at, |l| l.1);
+            let section = |v: f64| (v / 16.0).floor();
+            let searched = |i: usize| section(min[i])..=section(max[i]);
+            if (0..3).any(|i| !searched(i).contains(&section(filed[i]))) {
+                continue;
+            }
+            if (0..3).all(|i| (min[i]..max[i]).contains(&at[i])) && visit(e).is_break() {
+                return Ok(ControlFlow::Break(()));
+            }
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+}
+
+impl EntityDamageBackendMut for TestServer {
+    fn entity_hurt(
+        &mut self,
+        entity: EntityRef,
+        damage_type: &str,
+        amount: f32,
+        _: Option<EntityRef>,
+        _: Option<EntityRef>,
+    ) -> Option<bool> {
+        self.hurts.push((entity, damage_type.to_owned(), amount));
+        Some(true)
+    }
+}
+
+impl LevelEntitiesBackendMut for TestServer {
+    fn level_spawn_item(
+        &mut self,
+        level: LevelRef,
+        x: f64,
+        y: f64,
+        z: f64,
+        stack: ItemStack,
+        pickup_delay: i32,
+    ) -> Result<Option<EntityRef>, StackWriteError> {
+        self.level_spawn_item_with_motion(level, x, y, z, stack, [0.0; 3], pickup_delay)
+    }
+
+    fn level_spawn_item_with_motion(
+        &mut self,
+        _: LevelRef,
+        x: f64,
+        y: f64,
+        z: f64,
+        stack: ItemStack,
+        _: [f64; 3],
+        _: i32,
+    ) -> Result<Option<EntityRef>, StackWriteError> {
+        self.in_stack_size(&stack)?;
+        self.dropped.push(([x, y, z], stack.count()));
+        let id = self
+            .fake
+            .item_key_id(stack.item())
+            .unwrap_or("?")
+            .to_owned();
+        self.dropped_items.push(([x, y, z], id));
+        let Some(spawned) = self.item_entities.as_mut() else {
+            return Ok(None);
+        };
+        let id = ITEM_ENTITIES_FROM + 1 + spawned.len() as u32;
+        self.fake.level.entity(id, ITEM);
+        let entity = self.fake.entity(id);
+        spawned.extend(entity);
+        Ok(entity)
+    }
+}
+
+impl LevelSpawningBackendMut for TestServer {
+    /// A summoned mob joins the seat tests' mobs; one whose UUID is in the level already is
+    /// refused, as the game refuses it.
+    fn level_summon(
+        &mut self,
+        _: LevelRef,
+        kind: &str,
+        pos: [f64; 3],
+        nbt: Compound,
+    ) -> Result<Option<EntityRef>, LevelWriteError> {
+        self.summons.push((kind.to_owned(), pos, nbt.clone()));
+        let uuid = match nbt.get(&"UUID".into()) {
+            Some(crate::platform::Tag::IntArray(v)) if v.len() == 4 => v
+                .iter()
+                .fold(0u128, |u, &i| (u << 32) | u128::from(i as u32)),
+            _ => 0xF000 + self.summons.len() as u128,
+        };
+        if self.mobs.iter().any(|m| m.uuid == uuid && !m.gone) {
+            return Ok(None);
+        }
+        Ok(Some(self.mob(kind, uuid, nbt)))
+    }
+
+    fn level_spawn_entity(
+        &mut self,
+        level: LevelRef,
+        kind: &str,
+        _: [f64; 3],
+        spawn: &EntitySpawn,
+    ) -> Option<EntityRef> {
+        assert_eq!(spawn.body, SpawnBody::General);
+        self.spawned.push(kind.to_owned());
+        let rider = EntityRef::new(level.epoch(), 10);
+        assert_eq!(self.rider.replace(rider), None);
+        Some(rider)
+    }
+}
+
+impl MinecartsServerHost for TestServer {
+    fn minecart(&self, entity: EntityRef) -> Option<MinecartRef> {
+        self.carts
+            .iter()
+            .any(|cart| cart.entity == entity)
+            .then(|| MinecartRef::new(entity))
+    }
+}
+
+/// The fake level's carts are all plain minecarts: they have no furnace push or fuel to read
+/// (`None`, as the API answers for another kind of cart).
+impl MinecartsBackend for TestServer {
+    fn minecart_push(&self, _: MinecartRef) -> Option<[f64; 3]> {
+        None
+    }
+
+    fn minecart_fuel(&self, _: MinecartRef) -> Option<i32> {
+        None
+    }
+}
+
+/// The fake level stays at the game time a test gave it, 0 unless set: the contraption blocks'
+/// carried state is stamped at tick 0.
+impl LevelTimeBackend for TestServer {
+    fn level_game_time(&self, _: LevelRef) -> Option<i64> {
+        Some(self.game_time)
+    }
+
+    fn level_day_time(&self, _: LevelRef) -> Option<i64> {
+        Some(0)
+    }
+}
+
+/// The fake level's carts stand still.
+impl EntityPhysicsBackend for TestServer {
+    fn entity_delta_movement(&self, _: EntityRef) -> Option<[f64; 3]> {
+        Some(self.velocity)
+    }
+
+    fn entity_bounding_box(&self, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
+        let [x, y, z] = self.standing_at(entity)?;
+        Some([[x - 0.3, y, z - 0.3], [x + 0.3, y + 1.8, z + 0.3]])
+    }
+
+    fn entity_no_physics(&self, _: EntityRef) -> Option<bool> {
+        Some(false)
+    }
+
+    fn entity_is_hanging(&self, _: EntityRef) -> Result<Option<bool>, LevelReadError> {
+        Ok(Some(false))
+    }
+
+    fn entity_piston_push_reaction(
+        &self,
+        _: EntityRef,
+    ) -> Result<Option<crate::platform::PushReaction>, LevelReadError> {
+        Ok(Some(crate::platform::PushReaction::PushPull))
+    }
+}
+
+impl EntityIdentityBackend for TestServer {
+    fn entity_custom_name(
+        &self,
+        _: EntityRef,
+    ) -> Result<Option<crate::platform::Text>, crate::platform::TextFormError> {
+        Ok(None)
+    }
+
+    /// No monster is in the fake level.
+    fn entity_classification(&self, _: EntityRef) -> Option<crate::platform::MobCategory> {
+        None
+    }
+
+    fn entity_kind(&self, entity: EntityRef) -> Option<EntityTypeKey> {
+        EntityIdentityBackend::entity_kind(&self.fake, entity)
+    }
+
+    fn entity_level(&self, entity: EntityRef) -> Option<LevelRef> {
+        EntityIdentityBackend::entity_level(&self.fake, entity)
+    }
+}
+
+impl EntityIdentityBackendMut for TestServer {
+    fn entity_uuid(&mut self, entity: EntityRef) -> Option<u128> {
+        self.carts
+            .iter()
+            .find(|cart| cart.entity == entity)
+            .map(|cart| cart.uuid)
+            .or_else(|| self.live_mob(entity).map(|m| m.uuid))
+            .or_else(|| self.standing(entity).map(|(uuid, _)| uuid))
+    }
+}
+
+/// A seat test's mob saves its data with its UUID, as `saveWithoutId` does.
+impl EntityDataBackendMut for TestServer {
+    fn entity_nbt(&mut self, entity: EntityRef) -> Option<Compound> {
+        if self.parked || self.unreadable {
+            return None;
+        }
+        let m = self.live_mob(entity)?;
+        let mut nbt = m.nbt.clone();
+        let u = m.uuid;
+        nbt.insert(
+            "UUID".into(),
+            crate::platform::Tag::IntArray(vec![
+                (u >> 96) as i32,
+                (u >> 64) as i32,
+                (u >> 32) as i32,
+                u as i32,
+            ]),
+        );
+        Some(nbt)
+    }
+}
+
+impl EntityPositionBackend for TestServer {
+    fn entity_block_position(&self, entity: EntityRef) -> Option<[i32; 3]> {
+        self.entity_position(entity)
+            .map(|p| p.map(|v| v.floor() as i32))
+    }
+
+    fn entity_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
+        self.carts
+            .iter()
+            .find(|cart| cart.entity == entity)
+            .map(|cart| cart.pos)
+            .or_else(|| self.standing_at(entity))
+    }
+
+    fn entity_on_ground(&self, entity: EntityRef) -> Option<bool> {
+        self.standing_at(entity)
+            .map(|_| !self.airborne.contains(&entity))
+    }
+
+    fn entity_rotation(&self, entity: EntityRef) -> Option<[f32; 2]> {
+        self.rotations
+            .iter()
+            .find(|(e, _)| *e == entity)
+            .map(|(_, r)| *r)
+    }
+}
+
+impl TestServer {
+    /// The placed player who is `entity`, and where they stand.
+    fn standing(&self, entity: EntityRef) -> Option<(u128, [f64; 3])> {
+        self.standing
+            .iter()
+            .find(|(uuid, _)| {
+                self.fake
+                    .player(*uuid)
+                    .is_some_and(|p| p.entity() == entity)
+            })
+            .copied()
+    }
+
+    fn standing_at(&self, entity: EntityRef) -> Option<[f64; 3]> {
+        self.standing(entity).map(|(_, at)| at)
+    }
+
+    fn stand_at(&mut self, entity: EntityRef, pos: [f64; 3]) {
+        if let Some((uuid, _)) = self.standing(entity)
+            && let Some(s) = self.standing.iter_mut().find(|s| s.0 == uuid)
+        {
+            s.1 = pos;
+        }
+    }
+
+    /// The inventory slot of a placed player's `hand`.
+    fn hand_slot(&self, uuid: u128, hand: Hand) -> Option<i32> {
+        let player = self.fake.players.get(uuid)?;
+        Some(match hand {
+            Hand::Main => player.selected_slot as i32,
+            Hand::Off => -106,
+        })
+    }
+}
+
+/// A placed player's hands are their fake inventory's slots; their attributes are the
+/// defaults.
+impl LivingBackend for TestServer {
+    fn living_alive(&self, _: crate::platform::LivingRef) -> Option<bool> {
+        Some(true)
+    }
+
+    fn living_attribute_value(&self, _: crate::platform::LivingRef, _: &str) -> Option<f64> {
+        None
+    }
+
+    fn living_hand_item(
+        &self,
+        living: crate::platform::LivingRef,
+        hand: Hand,
+        read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
+    ) -> Option<()> {
+        let (uuid, _) = self.standing(living.entity())?;
+        let slot = self.hand_slot(uuid, hand)?;
+        if let Some(stack) = self.fake.players.get(uuid)?.slots.get(&slot) {
+            read(ItemStackView::from_stack(stack));
+        }
+        Some(())
+    }
+}
+
+impl LivingClientBackend for TestServer {}
+
+impl LivingBackendMut for TestServer {
+    /// Swinging shows nothing in the fake level.
+    fn living_swing(&mut self, _: crate::platform::LivingRef, _: Hand, _: bool) -> bool {
+        true
+    }
+
+    fn living_set_hand_item(
+        &mut self,
+        living: crate::platform::LivingRef,
+        hand: Hand,
+        stack: Option<ItemStack>,
+    ) -> Result<bool, StackWriteError> {
+        let Some((uuid, _)) = self.standing(living.entity()) else {
+            return Ok(false);
+        };
+        let Some(slot) = self.hand_slot(uuid, hand) else {
+            return Ok(false);
+        };
+        let slots = &mut self.fake.players.get_mut(uuid).unwrap().slots;
+        match stack.filter(|s| s.count() > 0) {
+            Some(stack) => slots.insert(slot, stack),
+            None => slots.remove(&slot),
+        };
+        Ok(true)
+    }
+}
+
+/// A player's eyes are 1.62 above their feet (`Player.STANDING_DIMENSIONS`).
+impl EntitySightBackend for TestServer {
+    fn entity_eye_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
+        self.standing_at(entity).map(|[x, y, z]| [x, y + 1.62, z])
+    }
+}
+
+impl PlayerModesBackend for TestServer {
+    fn player_is_spectator(&self, player: PlayerRef) -> Option<bool> {
+        Some(self.spectators.contains(&player.entity()))
+    }
+
+    fn player_is_creative(&self, player: PlayerRef) -> Option<bool> {
+        PlayerModesBackend::player_is_creative(&self.fake, player)
+    }
+
+    fn player_may_build(&self, _: PlayerRef) -> Option<bool> {
+        Some(true)
+    }
+
+    fn player_is_secondary_use_active(&self, _: PlayerRef) -> Option<bool> {
+        Some(self.sneaking)
+    }
+}
+
+impl PlayerInventoryBackend for TestServer {
+    fn player_selected_slot(&self, player: PlayerRef) -> Option<usize> {
+        self.fake.player_selected_slot(player)
+    }
+
+    fn player_inventory_slots(
+        &self,
+        player: PlayerRef,
+        read: &mut dyn for<'a> FnMut(crate::platform::InventoryView<'a>),
+    ) -> Option<()> {
+        self.fake.player_inventory_slots(player, read)
+    }
+}
+
+/// The main slots only, where a given stack joins one like it or takes an empty one.
+impl PlayerInventoryBackendMut for TestServer {
+    fn player_drop_stack(
+        &mut self,
+        _: PlayerRef,
+        stack: ItemStack,
+        _: bool,
+    ) -> Result<Option<ItemStack>, crate::platform::StackWriteError> {
+        self.dropped.push(([0.0; 3], stack.count()));
+        Ok(None)
+    }
+
+    fn player_set_inventory_slot(
+        &mut self,
+        player: PlayerRef,
+        slot: u32,
+        stack: Option<ItemStack>,
+    ) -> Result<(), crate::platform::PlayerDataRefusal> {
+        if slot > 42 {
+            return Err(crate::platform::PlayerDataRefusal::SlotOutOfRange { slot, last: 42 });
+        }
+        let slots = &mut self.fake.players.get_mut(player.uuid()).unwrap().slots;
+        match stack {
+            Some(stack) => slots.insert(slot as i32, stack),
+            None => slots.remove(&(slot as i32)),
+        };
+        Ok(())
+    }
+
+    fn player_give_stack(
+        &mut self,
+        player: PlayerRef,
+        stack: ItemStack,
+    ) -> Result<Option<ItemStack>, crate::platform::PlayerDataRefusal> {
+        self.in_stack_size(&stack)?;
+        let player = self.fake.players.get_mut(player.uuid()).unwrap();
+        let selected = player.selected_slot as i32;
+        let slots = &mut player.slots;
+        let like = slots
+            .iter()
+            .find(|(_, s)| s.is_stackable_with(&stack) && s.count() + stack.count() <= 64)
+            .map(|(slot, s)| (*slot, s.count()));
+        if let Some((slot, count)) = like {
+            let _ = slots
+                .get_mut(&slot)
+                .unwrap()
+                .set_count(count + stack.count());
+            return Ok(None);
+        }
+        let free = [selected]
+            .into_iter()
+            .chain(0..36)
+            .find(|slot| !slots.contains_key(slot));
+        match free {
+            Some(slot) => {
+                slots.insert(slot, stack);
+                Ok(None)
+            }
+            None => Ok(Some(stack)),
+        }
+    }
+}
+
+impl EntityPositionBackendMut for TestServer {
+    fn entity_teleport_to(
+        &mut self,
+        entity: EntityRef,
+        pos: [f64; 3],
+        _: Option<[f32; 2]>,
+    ) -> bool {
+        self.teleports.push(entity);
+        // A seat test's stand-in has no place of its own to move.
+        if let Some(cart) = self.carts.iter_mut().find(|cart| cart.entity == entity) {
+            cart.pos = pos;
+        }
+        let section = |at: [f64; 3]| at.map(|v| (v / 16.0).floor());
+        if self
+            .standing_at(entity)
+            .is_some_and(|at| section(at) != section(pos))
+        {
+            self.left.retain(|(e, _)| *e != entity);
+        }
+        self.stand_at(entity, pos);
+        true
+    }
+
+    fn entity_set_pos(&mut self, entity: EntityRef, pos: [f64; 3]) -> Result<(), MoveWriteError> {
+        if let Some(at) = self.standing_at(entity)
+            && self.left.iter().all(|(e, _)| *e != entity)
+        {
+            self.left.push((entity, at));
+        }
+        self.stand_at(entity, pos);
+        Ok(())
+    }
+
+    fn entity_set_on_ground(&mut self, e: EntityRef, on: bool) -> Result<(), MoveWriteError> {
+        self.grounded = on;
+        self.airborne.retain(|a| *a != e);
+        if !on {
+            self.airborne.push(e);
+        }
+        Ok(())
+    }
+
+    fn entity_teleport_to_level(
+        &mut self,
+        entity: EntityRef,
+        dimension: &str,
+        pos: [f64; 3],
+        rotation: Option<[f32; 2]>,
+    ) -> bool {
+        self.level_teleports
+            .push((entity, dimension.to_owned(), pos, rotation));
+        true
+    }
+}
+
+impl EntityPhysicsBackendMut for TestServer {
+    fn entity_set_collider(
+        &mut self,
+        _: EntityRef,
+        _: Option<crate::platform::Collider>,
+    ) -> Result<(), crate::platform::ColliderError> {
+        Ok(())
+    }
+
+    fn entity_set_collider_pose(
+        &mut self,
+        _: EntityRef,
+        _: crate::platform::ColliderPose,
+    ) -> Result<(), crate::platform::ColliderError> {
+        Ok(())
+    }
+
+    fn entity_set_delta_movement(
+        &mut self,
+        entity: EntityRef,
+        velocity: [f64; 3],
+    ) -> Result<(), MoveWriteError> {
+        if self.in_reach.contains(&entity) {
+            self.velocity = velocity;
+        }
+        self.motions.push((entity, velocity));
+        Ok(())
+    }
+
+    fn entity_sync_velocity(&mut self, _: EntityRef) -> Result<(), MoveWriteError> {
+        Ok(())
+    }
+
+    fn entity_reset_fall_distance(&mut self, _: EntityRef) -> Result<(), MoveWriteError> {
+        Ok(())
+    }
+}
+
+impl EntityRidingBackend for TestServer {
+    fn entity_is_vehicle(&self, entity: EntityRef) -> Option<bool> {
+        Some(self.mounted.is_some_and(|(_, cart)| cart == entity))
+    }
+
+    fn entity_is_passenger(&self, entity: EntityRef) -> Option<bool> {
+        Some(self.entity_vehicle(entity).is_some())
+    }
+
+    fn entity_vehicle(&self, entity: EntityRef) -> Option<EntityRef> {
+        self.mounted
+            .and_then(|(rider, cart)| (rider == entity).then_some(cart))
+            .or_else(|| self.live_mob(entity)?.vehicle)
+    }
+
+    fn entity_visit_passengers(
+        &self,
+        entity: EntityRef,
+        visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
+    ) -> Result<ControlFlow<()>, crate::platform::EntityReadError> {
+        if self.parked {
+            return Err(crate::platform::EntityReadError::Unavailable);
+        }
+        for m in &self.mobs {
+            if !m.gone && m.vehicle == Some(entity) && visit(m.entity).is_break() {
+                return Ok(ControlFlow::Break(()));
+            }
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+}
+
+impl EntityRidingBackendMut for TestServer {
+    /// Every seat test mob riding `entity` gets off. False when none rode it.
+    fn entity_eject_passengers(&mut self, entity: EntityRef) -> bool {
+        let mut any = false;
+        for m in self
+            .mobs
+            .iter_mut()
+            .filter(|m| m.vehicle == Some(entity) && !m.gone)
+        {
+            m.vehicle = None;
+            any = true;
+        }
+        any
+    }
+
+    fn entity_start_riding(
+        &mut self,
+        entity: EntityRef,
+        vehicle: EntityRef,
+        force: bool,
+    ) -> Result<(), StartRidingRefusal> {
+        if let Some(m) = self.mobs.iter_mut().find(|m| m.entity == entity && !m.gone) {
+            m.vehicle = Some(vehicle);
+            return Ok(());
+        }
+        assert_eq!(self.rider, Some(entity));
+        assert!(!force);
+        assert_eq!(self.mounted.replace((entity, vehicle)), None);
+        Ok(())
+    }
+
+    fn entity_stop_riding(&mut self, entity: EntityRef) -> bool {
+        if let Some(m) = self.mobs.iter_mut().find(|m| m.entity == entity && !m.gone) {
+            return m.vehicle.take().is_some();
+        }
+        if self.mounted.is_some_and(|(rider, _)| rider == entity) {
+            self.mounted = None;
+            return true;
+        }
+        false
+    }
+}
+
+impl EntityLifetimeBackend for TestServer {
+    fn entity_is_alive(&self, entity: EntityRef) -> Option<bool> {
+        Some(
+            self.carts.iter().any(|c| c.entity == entity)
+                || self.mobs.iter().any(|m| m.entity == entity && !m.gone)
+                || self.standing_at(entity).is_some(),
+        )
+    }
+}
+
+impl EntityLifetimeBackendMut for TestServer {
+    fn entity_discard(&mut self, entity: EntityRef) -> bool {
+        if let Some(m) = self.mobs.iter_mut().find(|m| m.entity == entity && !m.gone) {
+            m.gone = true;
+            for r in self.mobs.iter_mut().filter(|r| r.vehicle == Some(entity)) {
+                r.vehicle = None;
+            }
+            return true;
+        }
+        self.entity_remove(entity, RemovalReason::Discarded)
+    }
+
+    fn entity_set_persistent(
+        &mut self,
+        entity: EntityRef,
+        persistent: bool,
+    ) -> Result<bool, LevelWriteError> {
+        match self.mobs.iter_mut().find(|m| m.entity == entity && !m.gone) {
+            Some(_) if self.refuse_persistent => Ok(false),
+            Some(m) => {
+                m.persistent = persistent;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    fn entity_remove(&mut self, entity: EntityRef, reason: RemovalReason) -> bool {
+        if let Some(i) = self.carts.iter().position(|c| c.entity == entity) {
+            self.carts.remove(i);
+            self.removed.push((entity, reason));
+            return true;
+        }
+        assert_eq!(self.rider, Some(entity));
+        if self.mounted.is_some_and(|(rider, _)| rider == entity) {
+            self.mounted = None;
+        }
+        self.removed.push((entity, reason));
+        true
+    }
+}
+
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_writes_preserve_blocks_and_block_entities() {
+        let mut server = TestServer::with_states(&[(AIR, 0), (BARREL, 1), (STONE, 2)]);
+        server
+            .fake
+            .registries
+            .resolve_items([Identifier::parse(DIAMOND).unwrap()])
+            .unwrap();
+        let (air, barrel, stone) = (server.state(AIR), server.state(BARREL), server.state(STONE));
+        server.fill = Some(air);
+        let (occupied, untouched) = ([0, 64, 0], [1, 64, 0]);
+        let stack = server.barrel(occupied, 3);
+        let level = server.fake.level.level();
+        let flags = BlockUpdateFlags::CLIENTS;
+
+        assert!(matches!(
+            server.level_set_block(level, occupied, barrel, flags),
+            Ok(false)
+        ));
+        assert_eq!(server.writes, [(occupied, barrel, flags)]);
+        assert_eq!(server.level_block_state(level, occupied), Some(barrel));
+        assert_eq!(server.barrel_slot(occupied), Some(&stack));
+
+        assert!(matches!(
+            server.level_set_block(level, untouched, air, flags),
+            Ok(false)
+        ));
+        assert_eq!(
+            server.writes,
+            [(occupied, barrel, flags), (untouched, air, flags)]
+        );
+        assert!(!server.blocks.contains_key(&untouched));
+
+        assert!(matches!(
+            server.level_set_block(level, occupied, stone, flags),
+            Ok(true)
+        ));
+        assert_eq!(server.level_block_state(level, occupied), Some(stone));
+        assert!(server.fake.level.block_entity_at(occupied).is_none());
+    }
+}

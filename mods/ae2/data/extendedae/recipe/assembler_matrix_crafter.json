@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "ae2:purple_lumen_paint_ball",
+    "I": "extendedae:ex_molecular_assembler",
+    "G": "extendedae:assembler_matrix_wall"
+  },
+  "pattern": [
+    "BIB",
+    "BGB",
+    "BIB"
+  ],
+  "result": {
+    "id": "extendedae:assembler_matrix_crafter",
+    "count": 2
+  }
+}

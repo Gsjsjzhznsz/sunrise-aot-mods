@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
@@ -25,6 +25,7 @@ pub type CaptureQueue = Arc<Mutex<VecDeque<f32>>>;
 pub type PlaybackQueue = Arc<Mutex<VecDeque<[f32; 2]>>>;
 
 const CAPTURE_LIMIT: usize = SAMPLE_RATE as usize;
+const DEVICE_RETRY: Duration = Duration::from_secs(1);
 
 /// Names of the input devices, for the settings page.
 pub fn input_devices() -> Vec<String> {
@@ -66,29 +67,34 @@ impl AudioIo {
             .spawn(move || {
                 let mut current = None;
                 let mut stream = None;
+                let mut retry_at = Instant::now();
                 while !stopping.load(Ordering::Relaxed) {
                     let next = wanted();
                     if next != current {
                         drop(stream.take());
                         current = next;
+                        retry_at = Instant::now();
                         status("closed".into());
-                        if let Some(device) = &current {
-                            // Built paused: the player may mute, disconnect or change devices
-                            // while it opens.
-                            let opened = open(&cpal::default_host(), device);
-                            if stopping.load(Ordering::Relaxed) {
-                                break;
+                    }
+                    if stream.is_none()
+                        && let Some(device) = &current
+                        && Instant::now() >= retry_at
+                    {
+                        // Built paused: the player may mute, disconnect or change devices while it opens.
+                        let opened = open(&cpal::default_host(), device);
+                        if stopping.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        match opened.and_then(|(name, handle)| Ok((start(device, &handle)?, name, handle))) {
+                            Ok((true, name, handle)) => {
+                                stream = Some(handle);
+                                status(name);
                             }
-                            match opened.and_then(|(name, handle)| {
-                                Ok((start(device, &handle)?, name, handle))
-                            }) {
-                                Ok((true, name, handle)) => {
-                                    stream = Some(handle);
-                                    status(name);
-                                }
-                                // No longer wanted: dropped unstarted; the next round sees the new request.
-                                Ok((false, ..)) => current = None,
-                                Err(e) => status(format!("none ({e})")),
+                            // No longer wanted: dropped unstarted; the next round sees the new request.
+                            Ok((false, ..)) => current = None,
+                            Err(e) => {
+                                retry_at = Instant::now() + DEVICE_RETRY;
+                                status(format!("none ({e})"));
                             }
                         }
                     }
@@ -122,16 +128,9 @@ impl Drop for AudioIo {
     }
 }
 
-fn pick(
-    devices: impl Iterator<Item = cpal::Device>,
-    name: Option<&str>,
-    default: Option<cpal::Device>,
-) -> Option<cpal::Device> {
+fn pick(devices: impl Iterator<Item = cpal::Device>, name: Option<&str>, default: Option<cpal::Device>) -> Option<cpal::Device> {
     if let Some(name) = name {
-        if let Some(d) = devices
-            .into_iter()
-            .find(|d| d.name().ok().as_deref() == Some(name))
-        {
+        if let Some(d) = devices.into_iter().find(|d| d.name().ok().as_deref() == Some(name)) {
             return Some(d);
         }
     }
@@ -140,8 +139,7 @@ fn pick(
 
 // A chosen device that fails falls back to the system default, retaining the original error.
 fn with_fallback(
-    name: Option<&str>,
-    open: impl Fn(Option<&str>) -> Result<(String, cpal::Stream), String>,
+    name: Option<&str>, open: impl Fn(Option<&str>) -> Result<(String, cpal::Stream), String>,
 ) -> Result<(String, cpal::Stream), String> {
     open(name).or_else(|e| match name {
         Some(name) => open(None)
@@ -151,19 +149,11 @@ fn with_fallback(
     })
 }
 
-pub(crate) fn open_input(
-    host: &cpal::Host,
-    name: Option<&str>,
-    capture: CaptureQueue,
-) -> Result<(String, cpal::Stream), String> {
+pub(crate) fn open_input(host: &cpal::Host, name: Option<&str>, capture: CaptureQueue) -> Result<(String, cpal::Stream), String> {
     with_fallback(name, |name| try_open_input(host, name, capture.clone()))
 }
 
-fn try_open_input(
-    host: &cpal::Host,
-    name: Option<&str>,
-    capture: CaptureQueue,
-) -> Result<(String, cpal::Stream), String> {
+fn try_open_input(host: &cpal::Host, name: Option<&str>, capture: CaptureQueue) -> Result<(String, cpal::Stream), String> {
     let devices = host.input_devices().map_err(|e| e.to_string())?;
     let device = pick(devices, name, host.default_input_device()).ok_or("no microphone found")?;
     let supported = device.default_input_config().map_err(|e| e.to_string())?;
@@ -177,17 +167,10 @@ fn try_open_input(
     }?;
     // Left paused: `AudioIo`'s `start` plays it.
     let _ = stream.pause();
-    Ok((
-        device.name().unwrap_or_else(|_| "microphone".into()),
-        stream,
-    ))
+    Ok((device.name().unwrap_or_else(|_| "microphone".into()), stream))
 }
 
-fn build_input<T>(
-    device: &cpal::Device,
-    config: &cpal::StreamConfig,
-    capture: CaptureQueue,
-) -> Result<cpal::Stream, String>
+fn build_input<T>(device: &cpal::Device, config: &cpal::StreamConfig, capture: CaptureQueue) -> Result<cpal::Stream, String>
 where
     T: SizedSample + Sample,
     f32: FromSample<T>,
@@ -220,19 +203,11 @@ where
         .map_err(|e| e.to_string())
 }
 
-pub(crate) fn open_output(
-    host: &cpal::Host,
-    name: Option<&str>,
-    playback: PlaybackQueue,
-) -> Result<(String, cpal::Stream), String> {
+pub(crate) fn open_output(host: &cpal::Host, name: Option<&str>, playback: PlaybackQueue) -> Result<(String, cpal::Stream), String> {
     with_fallback(name, |name| try_open_output(host, name, playback.clone()))
 }
 
-fn try_open_output(
-    host: &cpal::Host,
-    name: Option<&str>,
-    playback: PlaybackQueue,
-) -> Result<(String, cpal::Stream), String> {
+fn try_open_output(host: &cpal::Host, name: Option<&str>, playback: PlaybackQueue) -> Result<(String, cpal::Stream), String> {
     let devices = host.output_devices().map_err(|e| e.to_string())?;
     let device = pick(devices, name, host.default_output_device()).ok_or("no speakers found")?;
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
@@ -248,11 +223,7 @@ fn try_open_output(
     Ok((device.name().unwrap_or_else(|_| "speakers".into()), stream))
 }
 
-fn build_output<T>(
-    device: &cpal::Device,
-    config: &cpal::StreamConfig,
-    playback: PlaybackQueue,
-) -> Result<cpal::Stream, String>
+fn build_output<T>(device: &cpal::Device, config: &cpal::StreamConfig, playback: PlaybackQueue) -> Result<cpal::Stream, String>
 where
     T: SizedSample + Sample + FromSample<f32>,
 {
@@ -285,4 +256,27 @@ where
             None,
         )
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retries_a_device_that_failed_to_open() {
+        let (attempts, received) = std::sync::mpsc::channel();
+        let _audio = AudioIo::start(
+            "earshot-test-device",
+            || Some(()),
+            move |_, _| {
+                attempts.send(Instant::now()).unwrap();
+                Err("device temporarily unavailable".into())
+            },
+            |_, _| panic!("opening the test device always fails"),
+            |_| {},
+        );
+        let first = received.recv_timeout(Duration::from_secs(5)).unwrap();
+        let second = received.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(second.duration_since(first) >= DEVICE_RETRY);
+    }
 }

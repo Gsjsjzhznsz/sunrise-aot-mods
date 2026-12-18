@@ -1,7 +1,7 @@
-//! The four in-place upgrades (upstream `ItemUpgrade`): sneak-use turns an AE2 host into its ExtendedAE variant.
+//! The in-place upgrades (upstream `ItemUpgrade`): sneak-use turns an AE2 host into its ExtendedAE variant.
 
 use crate::addons::extendedae::{
-    EX_EXPORT_BUS_PART, EX_IMPORT_BUS_PART, EX_INTERFACE_BLOCK, EX_PATTERN_ACCESS_PART, EX_PATTERN_PROVIDER_BLOCK,
+    EX_DRIVE, EX_EXPORT_BUS_PART, EX_IMPORT_BUS_PART, EX_INTERFACE_BLOCK, EX_PATTERN_ACCESS_PART, EX_PATTERN_PROVIDER_BLOCK,
 };
 use mod_api::{
     BlockClick, Host, HostSide, HostTransaction, InteractionResult, ItemPart, ItemPlace, ItemResource, ItemStack,
@@ -12,8 +12,9 @@ pub(crate) const PATTERN_PROVIDER_UPGRADE: &str = "extendedae:pattern_provider_u
 pub(crate) const INTERFACE_UPGRADE: &str = "extendedae:interface_upgrade";
 pub(crate) const IO_BUS_UPGRADE: &str = "extendedae:io_bus_upgrade";
 pub(crate) const PATTERN_TERMINAL_UPGRADE: &str = "extendedae:pattern_terminal_upgrade";
+pub(crate) const DRIVE_UPGRADE: &str = "extendedae:drive_upgrade";
 
-const UPGRADES: [&str; 4] = [PATTERN_PROVIDER_UPGRADE, INTERFACE_UPGRADE, IO_BUS_UPGRADE, PATTERN_TERMINAL_UPGRADE];
+const UPGRADES: [&str; 5] = [PATTERN_PROVIDER_UPGRADE, INTERFACE_UPGRADE, IO_BUS_UPGRADE, PATTERN_TERMINAL_UPGRADE, DRIVE_UPGRADE];
 
 /// What `item` turns `current` into; `side` is the cable bus side of a part, None for a block.
 fn target(item: &str, current: &str, side: Option<usize>) -> Option<&'static str> {
@@ -24,6 +25,7 @@ fn target(item: &str, current: &str, side: Option<usize>) -> Option<&'static str
         (IO_BUS_UPGRADE, "ae2:import_bus") if side.is_some() => Some(EX_IMPORT_BUS_PART),
         (IO_BUS_UPGRADE, "ae2:export_bus") if side.is_some() => Some(EX_EXPORT_BUS_PART),
         (PATTERN_TERMINAL_UPGRADE, "ae2:pattern_access_terminal") => Some(EX_PATTERN_ACCESS_PART),
+        (DRIVE_UPGRADE, "ae2:drive") if side.is_none() => Some(EX_DRIVE),
         _ => None,
     }
 }
@@ -93,6 +95,14 @@ mod tests {
     }
 
     #[test]
+    fn drive_upgrade_turns_only_a_drive_block() {
+        assert_eq!(target(DRIVE_UPGRADE, "ae2:drive", BLOCK), Some("extendedae:ex_drive"));
+        assert_eq!(target(DRIVE_UPGRADE, "ae2:drive", PART), None);
+        assert_eq!(target(DRIVE_UPGRADE, "ae2:chest", BLOCK), None);
+        assert_eq!(target(INTERFACE_UPGRADE, "ae2:drive", BLOCK), None);
+    }
+
+    #[test]
     fn flat_buses_and_provider_and_interface_parts_have_no_target() {
         assert_eq!(target(IO_BUS_UPGRADE, "ae2:import_bus", BLOCK), None);
         assert_eq!(target(IO_BUS_UPGRADE, "ae2:export_bus", BLOCK), None);
@@ -108,6 +118,7 @@ mod tests {
             EX_IMPORT_BUS_PART,
             EX_EXPORT_BUS_PART,
             EX_PATTERN_ACCESS_PART,
+            EX_DRIVE,
             "merequester:requester_terminal",
             "ae2:storage_bus",
             "ae2:terminal",

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "F": "ae2:inscriber",
+    "A": "ae2:storage_bus",
+    "E": "#ae2:interface"
+  },
+  "pattern": [
+    "FAF",
+    "AEA",
+    "FAF"
+  ],
+  "result": {
+    "id": "extendedae:ex_inscriber",
+    "count": 1
+  }
+}

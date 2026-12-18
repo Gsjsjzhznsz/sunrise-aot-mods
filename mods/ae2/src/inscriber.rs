@@ -182,7 +182,7 @@ fn named(stack: &ItemStack, name: &str) -> Option<ItemStack> {
 }
 
 /// What the slots make now, and whether it uses up the presses.
-fn task(host: &dyn Host, all: &[Recipe], items: &[Option<ItemStack>]) -> Option<(ItemStack, bool)> {
+pub(crate) fn task(host: &dyn Host, all: &[Recipe], items: &[Option<ItemStack>]) -> Option<(ItemStack, bool)> {
     let middle = items.get(1)?.as_ref()?;
     let (a, b) = (items[0].as_ref(), items[2].as_ref());
     let is_name = |s: Option<&ItemStack>| s.is_some_and(|p| sid(p) == NAME_PRESS);

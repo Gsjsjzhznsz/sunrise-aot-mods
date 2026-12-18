@@ -1,0 +1,416 @@
+{
+  "agricarnation": {
+    "sounds": [
+      {
+        "name": "botania:agricarnation",
+        "volume": 0.01
+      }
+    ],
+    "subtitle": "botania.subtitle.agricarnation"
+  },
+  "altar_craft": {
+    "sounds": [
+      "botania:altarcraft"
+    ],
+    "subtitle": "botania.subtitle.altarCraft"
+  },
+  "arcane_rose_disenchant": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:block.grindstone.use",
+        "volume": 0.3
+      }
+    ],
+    "subtitle": "botania.subtitle.arcane_rose_disenchant"
+  },
+  "babylon_attack": {
+    "sounds": [
+      "botania:babylonattack"
+    ],
+    "subtitle": "botania.subtitle.babylonAttack"
+  },
+  "babylon_spawn": {
+    "sounds": [
+      "botania:babylonspawn"
+    ],
+    "subtitle": "botania.subtitle.babylonSpawn"
+  },
+  "bifrost_rod": {
+    "sounds": [
+      {
+        "name": "botania:bifrostrod",
+        "volume": 0.5,
+        "pitch": 0.25
+      }
+    ],
+    "subtitle": "botania.subtitle.bifrostRod"
+  },
+  "dice_of_fate": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.arrow.shoot",
+        "volume": 0.5
+      }
+    ],
+    "subtitle": "botania.subtitle.diceOfFate"
+  },
+  "ding": {
+    "sounds": [
+      "botania:ding"
+    ],
+    "subtitle": "botania.subtitle.ding"
+  },
+  "enchanter_enchant": {
+    "sounds": [
+      "botania:enchanterenchant"
+    ],
+    "subtitle": "botania.subtitle.enchanterEnchant"
+  },
+  "enchanter_fade": {
+    "sounds": [
+      {
+        "name": "botania:enchanterblock",
+        "volume": 0.5,
+        "pitch": 10
+      }
+    ],
+    "subtitle": "botania.subtitle.enchanterFade"
+  },
+  "enchanter_form": {
+    "sounds": [
+      {
+        "name": "botania:enchanterblock",
+        "volume": 0.5,
+        "pitch": 0.6
+      }
+    ],
+    "subtitle": "botania.subtitle.enchanterForm"
+  },
+  "entropinnyum_angry": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.generic.extinguish_fire",
+        "volume": 0.2
+      }
+    ],
+    "subtitle": "botania.subtitle.entropinnyumAngry"
+  },
+  "entropinnyum_happy": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.generic.explode",
+        "volume": 0.2
+      }
+    ],
+    "subtitle": "botania.subtitle.entropinnyumHappy"
+  },
+  "equip_elementium": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:item.armor.equip_iron"
+      }
+    ],
+    "subtitle": "botania.subtitle.equipElementium"
+  },
+  "equip_manasteel": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:item.armor.equip_iron"
+      }
+    ],
+    "subtitle": "botania.subtitle.equipManasteel"
+  },
+  "equip_manaweave": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:item.armor.equip_leather"
+      }
+    ],
+    "subtitle": "botania.subtitle.equipManaweave"
+  },
+  "equip_terrasteel": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:item.armor.equip_diamond"
+      }
+    ],
+    "subtitle": "botania.subtitle.equipTerrasteel"
+  },
+  "flugel_eye_bind": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.enderman.teleport",
+        "pitch": 5
+      }
+    ],
+    "subtitle": "botania.subtitle.flugelEyeBind"
+  },
+  "flugel_eye_teleport": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.enderman.teleport"
+      }
+    ],
+    "subtitle": "botania.subtitle.flugelEyeTeleport"
+  },
+  "gaia_death": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.generic.explode",
+        "volume": 20
+      }
+    ],
+    "subtitle": "botania.subtitle.gaiaDeath"
+  },
+  "gaia_summon": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.ender_dragon.growl",
+        "volume": 10,
+        "pitch": 0.1
+      }
+    ],
+    "subtitle": "botania.subtitle.gaiaSummon"
+  },
+  "gaia_teleport": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.enderman.teleport"
+      }
+    ],
+    "subtitle": "botania.subtitle.gaiaTeleport"
+  },
+  "gaia_trap": {
+    "sounds": [
+      {
+        "name": "botania:gaiatrap",
+        "volume": 0.3
+      }
+    ],
+    "subtitle": "botania.subtitle.gaiaTrap"
+  },
+  "labellia": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:item.book.page_turn"
+      }
+    ],
+    "subtitle": "botania.subtitle.labellia"
+  },
+  "lexicon_open": {
+    "sounds": [
+      "botania:lexiconopen"
+    ],
+    "subtitle": "botania.subtitle.lexiconOpen"
+  },
+  "lexicon_page": {
+    "sounds": [
+      "botania:lexiconpage"
+    ],
+    "subtitle": "botania.subtitle.lexiconPage"
+  },
+  "mana_pool_craft": {
+    "sounds": [
+      {
+        "name": "botania:manapoolcraft",
+        "volume": 0.4,
+        "pitch": 4
+      }
+    ],
+    "subtitle": "botania.subtitle.manaPoolCraft"
+  },
+  "missile": {
+    "sounds": [
+      {
+        "name": "botania:missile",
+        "volume": 0.6
+      }
+    ],
+    "subtitle": "botania.subtitle.missile"
+  },
+  "music.gaia1": {
+    "sounds": [
+      {
+        "name": "botania:music/endureemptiness",
+        "stream": true
+      }
+    ]
+  },
+  "music.gaia2": {
+    "sounds": [
+      {
+        "name": "botania:music/fightforquiescence",
+        "stream": true
+      }
+    ]
+  },
+  "narslimmus_eat_big": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.slime.squish",
+        "pitch": 0.02
+      }
+    ],
+    "subtitle": "botania.subtitle.narslimmusEat"
+  },
+  "narslimmus_eat_small": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.slime.squish_small",
+        "pitch": 0.02
+      }
+    ],
+    "subtitle": "botania.subtitle.narslimmusEat"
+  },
+  "orechid": {
+    "sounds": [
+      {
+        "name": "botania:orechid",
+        "volume": 2
+      }
+    ],
+    "subtitle": "botania.subtitle.orechid"
+  },
+  "rune_altar_craft": {
+    "sounds": [
+      "botania:runealtarcraft"
+    ],
+    "subtitle": "botania.subtitle.runeAltarCraft"
+  },
+  "rune_altar_start": {
+    "sounds": [
+      "botania:runealtarstart"
+    ],
+    "subtitle": "botania.subtitle.runeAltarStart"
+  },
+  "shulk_me_not": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.shulker.death",
+        "pitch": 0.1
+      }
+    ],
+    "subtitle": "botania.subtitle.shulkMeNot"
+  },
+  "spreader_add_lens": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:block.glass.place"
+      }
+    ],
+    "subtitle": "botania.subtitle.spreaderAddLens"
+  },
+  "spreader_cover": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:block.wool.place"
+      }
+    ],
+    "subtitle": "botania.subtitle.spreaderCover"
+  },
+  "spreader_fire": {
+    "sounds": [
+      "botania:spreaderfire"
+    ],
+    "subtitle": "botania.subtitle.spreaderFire"
+  },
+  "spreader_remove_lens": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:block.glass.place"
+      }
+    ],
+    "subtitle": "botania.subtitle.spreaderRemoveLens"
+  },
+  "spreader_scaffold": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:block.scaffolding.place"
+      }
+    ],
+    "subtitle": "botania.subtitle.spreaderScaffold"
+  },
+  "spreader_un_scaffold": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:block.scaffolding.break"
+      }
+    ],
+    "subtitle": "botania.subtitle.spreaderUnScaffold"
+  },
+  "spreader_uncover": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:block.wool.break"
+      }
+    ],
+    "subtitle": "botania.subtitle.spreaderUncover"
+  },
+  "terra_pick_mode": {
+    "sounds": [
+      {
+        "name": "botania:terrapickmode",
+        "volume": 0.5,
+        "pitch": 0.4
+      }
+    ],
+    "subtitle": "botania.subtitle.terraPickMode"
+  },
+  "terrablade": {
+    "sounds": [
+      {
+        "name": "botania:terrablade",
+        "volume": 0.4,
+        "pitch": 1.4
+      }
+    ],
+    "subtitle": "botania.subtitle.terraBlade"
+  },
+  "terrasteel_craft": {
+    "sounds": [
+      "botania:terrasteelcraft"
+    ],
+    "subtitle": "botania.subtitle.terrasteelCraft"
+  },
+  "thermalily": {
+    "sounds": [
+      {
+        "name": "botania:thermalily",
+        "volume": 0.2
+      }
+    ],
+    "subtitle": "botania.subtitle.thermalily"
+  },
+  "tigerseye_pacify": {
+    "sounds": [
+      {
+        "type": "event",
+        "name": "minecraft:entity.creeper.hurt"
+      }
+    ],
+    "subtitle": "botania.subtitle.tigerseyePacify"
+  }
+}

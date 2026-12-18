@@ -1,7 +1,8 @@
 //! The wireless access point (WirelessAccessPointBlockEntity: its booster slot, range, look and the link slots) and
 //! the item-held menus (ItemMenuHost): the wireless terminal and wireless crafting terminal (WirelessTerminalItem,
 //! WirelessCraftingTerminalItem, WirelessTerminalMenuHost), the portable item and fluid cells (`portable`) and the
-//! network tool's toolbox (`toolbox`, NetworkToolMenuHost / ToolboxMenu).
+//! network tool's toolbox (`toolbox`, NetworkToolMenuHost / ToolboxMenu), and the cell workbench an addon's item hosts
+//! (`api::menu::open_item_cell_workbench`).
 //!
 //! An item opens a blockless mod menu (`PlayerRef::open_mod_menu`, as Java's `MenuOpener.open` with an item locator):
 //! one content menu type per kind, `data/ae2/sunrise/menu/<kind>.json`, whose `owned_slots` are the item's own
@@ -20,6 +21,7 @@
 //! point of its grid (`WirelessTerminalMenuHost.rangeCheck`), and every ten ticks it pays its drain
 //! (`ItemMenuHost.drainPower`); a failed check closes the menu (`stillValid`).
 
+use crate::api::hosts::{ItemHostSpec, item_host};
 use crate::cells::*;
 use crate::config::config;
 use crate::screens::{side_panel, spr, tr};
@@ -39,6 +41,7 @@ pub(crate) const WCT: &str = "ae2:wireless_crafting_terminal";
 pub(crate) const PORTABLE_ITEM: &str = "ae2:portable_item_cell";
 pub(crate) const PORTABLE_FLUID: &str = "ae2:portable_fluid_cell";
 pub(crate) const TOOLBOX: &str = "ae2:network_tool";
+pub(crate) const CELL_WORKBENCH: &str = "ae2:portable_cell_workbench";
 
 const TEXT: u32 = 0xFF40_4040;
 /// The item's custom data: its link (`ae2:link`, the access point's position, and `ae2:link_dim`), the wireless
@@ -46,6 +49,12 @@ const TEXT: u32 = 0xFF40_4040;
 const LINK: &str = "ae2:link";
 const LINK_DIM: &str = "ae2:link_dim";
 const GRID: &str = "ae2:craft_grid";
+/// The portable cell workbench's pane (CellWorkbenchBlockEntity's saved fields) and its slots under `items`.
+const WORKBENCH: &str = "ae2:workbench";
+const WORKBENCH_ITEMS: &str = "items";
+const ARMOUR_SLOTS: std::ops::RangeInclusive<i32> = 100..=103;
+/// A wireless pattern access terminal's display mode (Settings.TERMINAL_SHOW_PATTERN_PROVIDERS).
+const SHOW: &str = "ae2:show_pattern_providers";
 /// ItemPlace::PlayerSlot's number for the off hand, and the menu rules' (MenuContainer::Player).
 const OFF_HAND_SLOT: i32 = -106;
 const OFF_HAND_INDEX: usize = 40;
@@ -68,17 +77,30 @@ pub(crate) enum Kind {
     PortableItem,
     PortableFluid,
     Toolbox,
+    /// Hosted by whatever item an addon opens it from: no `of_item`.
+    CellWorkbench,
+    /// An addon's wireless terminal (`api::hosts::register_item_host`): its base's rules, its own menu and terminal.
+    Addon(ItemHostSpec),
 }
 
+/// The addon item menus served here, as `hosts` looks item hosts up by item only.
+static ADDONS: Mutex<Vec<ItemHostSpec>> = Mutex::new(Vec::new());
+
 impl Kind {
+    pub(crate) const ALL: [Kind; 6] = [Kind::Wireless, Kind::WirelessCrafting, Kind::PortableItem, Kind::PortableFluid, Kind::Toolbox, Kind::CellWorkbench];
+
     pub(crate) fn of_item(item: &str) -> Option<Kind> {
+        Kind::resolve(item, item_host(item))
+    }
+
+    fn resolve(item: &str, addon: Option<ItemHostSpec>) -> Option<Kind> {
         Some(match item {
             WT => Kind::Wireless,
             WCT => Kind::WirelessCrafting,
             TOOLBOX => Kind::Toolbox,
             i if i.starts_with("ae2:portable_item_cell_") => Kind::PortableItem,
             i if i.starts_with("ae2:portable_fluid_cell_") => Kind::PortableFluid,
-            _ => return None,
+            _ => return addon.map(Kind::Addon),
         })
     }
 
@@ -90,29 +112,60 @@ impl Kind {
             Kind::PortableItem => PORTABLE_ITEM,
             Kind::PortableFluid => PORTABLE_FLUID,
             Kind::Toolbox => TOOLBOX,
+            Kind::CellWorkbench => CELL_WORKBENCH,
+            Kind::Addon(a) => a.menu,
         }
     }
 
     pub(crate) fn from_screen(s: &str) -> Option<Kind> {
-        [Kind::Wireless, Kind::WirelessCrafting, Kind::PortableItem, Kind::PortableFluid, Kind::Toolbox].into_iter().find(|k| k.screen() == s)
+        Kind::ALL.into_iter().find(|k| k.screen() == s).or_else(|| ADDONS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|a| a.menu == s).map(|a| Kind::Addon(*a)))
+    }
+
+    /// The AE2 kind whose rules it follows.
+    fn base(self) -> Kind {
+        match self {
+            Kind::Addon(a) if a.base == WCT => Kind::WirelessCrafting,
+            Kind::Addon(_) => Kind::Wireless,
+            k => k,
+        }
     }
 
     pub(crate) fn wireless(self) -> bool {
-        matches!(self, Kind::Wireless | Kind::WirelessCrafting)
+        matches!(self.base(), Kind::Wireless | Kind::WirelessCrafting)
     }
 
     pub(crate) fn portable(self) -> bool {
         matches!(self, Kind::PortableItem | Kind::PortableFluid)
     }
 
+    /// Whether it has the crafting grid.
+    pub(crate) fn crafting(self) -> bool {
+        self.base() == Kind::WirelessCrafting
+    }
+
+    /// The terminal a wireless kind views its grid as (the viewer record's block).
+    pub(crate) fn terminal(self) -> Option<&'static str> {
+        match self {
+            Kind::Wireless => Some("ae2:terminal"),
+            Kind::WirelessCrafting => Some("ae2:crafting_terminal"),
+            Kind::Addon(a) => Some(a.terminal),
+            _ => None,
+        }
+    }
+
+    /// Whether it shows the grid's pattern providers instead of its storage.
+    pub(crate) fn patterns(self) -> bool {
+        self.base() == Kind::Wireless && self.terminal() != Some("ae2:terminal")
+    }
+
     /// The item's upgrade slots (its UpgradeInventory): two on a wireless terminal, four on a portable item cell,
     /// three on a portable fluid cell.
     pub(crate) fn card_slots(self) -> usize {
         match self {
-            Kind::Wireless | Kind::WirelessCrafting => 2,
+            Kind::Wireless | Kind::WirelessCrafting | Kind::Addon(_) => 2,
             Kind::PortableItem => 4,
             Kind::PortableFluid => 3,
-            Kind::Toolbox => 0,
+            Kind::Toolbox | Kind::CellWorkbench => 0,
         }
     }
 
@@ -120,6 +173,9 @@ impl Kind {
     pub(crate) fn own_slots(self) -> usize {
         match self {
             Kind::WirelessCrafting | Kind::Toolbox => 9,
+            // The cell and its four upgrade slots.
+            Kind::CellWorkbench => 5,
+            Kind::Addon(a) => a.own_slots,
             _ => 0,
         }
     }
@@ -131,7 +187,7 @@ impl Kind {
 
     /// The cards the item takes and how many of each (Upgrades.add for the item).
     pub(crate) fn card_limit(self, card: &str) -> usize {
-        match (self, card) {
+        match (self.base(), card) {
             (Kind::Wireless | Kind::WirelessCrafting, "ae2:energy_card") => 2,
             // [tools] InitUpgrades: two Energy Cards on a portable cell.
             (Kind::PortableItem | Kind::PortableFluid, "ae2:energy_card") => 2,
@@ -143,23 +199,25 @@ impl Kind {
 
     /// The terminal's rows below its grid (the wireless crafting terminal has the crafting part).
     fn bottom(self) -> f32 {
-        if self == Kind::WirelessCrafting { 170.0 } else { 97.0 }
+        if self.crafting() { 170.0 } else { 97.0 }
     }
 
     /// The menu's title (the item's name; a portable cell's screen says "Portable Cell").
-    fn title_key(self) -> &'static str {
+    fn title_key(self) -> String {
         match self {
-            Kind::Wireless => "item.ae2.wireless_terminal",
-            Kind::WirelessCrafting => "item.ae2.wireless_crafting_terminal",
-            Kind::PortableItem | Kind::PortableFluid => "gui.ae2.PortableCell",
-            Kind::Toolbox => "gui.ae2.NetworkTool",
+            Kind::Wireless => "item.ae2.wireless_terminal".to_owned(),
+            Kind::WirelessCrafting => "item.ae2.wireless_crafting_terminal".to_owned(),
+            Kind::PortableItem | Kind::PortableFluid => "gui.ae2.PortableCell".to_owned(),
+            Kind::Toolbox => "gui.ae2.NetworkTool".to_owned(),
+            Kind::CellWorkbench => "gui.ae2.CellWorkbench".to_owned(),
+            Kind::Addon(a) => format!("item.{}", a.id.replace(':', ".")),
         }
     }
 }
 
 /// Whether `block` is an item menu's terminal kind (the terminal's drawing and clicks take it).
 pub(crate) fn is_item_term(block: &str) -> bool {
-    matches!(block, WT | WCT | PORTABLE_ITEM | PORTABLE_FLUID)
+    Kind::from_screen(block).is_some_and(|k| k != Kind::Toolbox && !k.patterns())
 }
 
 pub(crate) fn is_portable(block: &str) -> bool {
@@ -177,7 +235,10 @@ pub(crate) fn title(host: &dyn ClientHost, block: &str) -> Option<String> {
         WT => tr(host, "item.ae2.wireless_terminal", "Wireless Terminal"),
         WCT => tr(host, "item.ae2.wireless_crafting_terminal", "Wireless Crafting Terminal"),
         PORTABLE_ITEM | PORTABLE_FLUID => tr(host, "gui.ae2.PortableCell", "Portable Cell"),
-        _ => return None,
+        _ => match Kind::from_screen(block)? {
+            kind @ Kind::Addon(a) => tr(host, &kind.title_key(), a.id),
+            _ => return None,
+        },
     })
 }
 
@@ -226,6 +287,18 @@ pub(crate) fn drain_ten_ticks(distance: f64, drain_multiplier: f64, usage: f64) 
     10.0 * drain_multiplier * distance * usage
 }
 
+/// An open item menu's ten ticks of drain: a wireless terminal by distance, a portable cell half an AE a tick.
+pub(crate) fn drain_cost(kind: Kind, distance: f64, drain_multiplier: f64, usage: f64) -> f64 {
+    if kind.wireless() {
+        drain_ten_ticks(distance, drain_multiplier, usage)
+    } else if kind.portable() {
+        // PortableCellItem.getIdleDrain
+        5.0 * usage
+    } else {
+        0.0
+    }
+}
+
 // ---- The access point
 
 pub(crate) fn has_screen(block: &str) -> bool {
@@ -247,7 +320,7 @@ pub(crate) fn slot_rules(menu: &str, slot: usize, stack: &ItemStack, may_place: 
             *max_stack = 64;
         }
         1 => {
-            *may_place = crate::powered::is_wireless_terminal(sid(stack));
+            *may_place = crate::api::wireless::linkable(sid(stack));
             *max_stack = 1;
         }
         _ => *may_place = false,
@@ -289,12 +362,18 @@ pub(crate) fn wap_tick(host: &mut dyn ServerHost, pos: Pos, fields: &mut Fields)
     {
         crate::util::set_prop(host, pos, "state", look, 2);
     }
-    let linkable = fields.items[1].as_ref().is_some_and(|s| crate::powered::is_wireless_terminal(sid(s)));
-    if linkable && fields.items[2].is_none() {
-        if let Some(mut t) = fields.items[1].take() {
-            set_link(&mut t, dim, pos);
-            fields.items[2] = Some(t);
-        }
+    let [_, input, output, ..] = &mut fields.items[..] else { return };
+    link_step(input, output, |s| crate::api::wireless::linkable(sid(s)), |s| set_link(s, dim, pos));
+}
+
+/// A linkable item in the link slot is linked and moves to the empty out slot.
+pub(crate) fn link_step<T>(input: &mut Option<T>, output: &mut Option<T>, linkable: impl Fn(&T) -> bool, link: impl FnOnce(&mut T)) {
+    if output.is_none()
+        && input.as_ref().is_some_and(linkable)
+        && let Some(mut t) = input.take()
+    {
+        link(&mut t);
+        *output = Some(t);
     }
 }
 
@@ -395,9 +474,14 @@ pub(crate) fn link_of(stack: &ItemStack) -> Option<(String, Pos)> {
 
 /// The wireless crafting terminal's grid, as saved on it.
 pub(crate) fn grid_of(host: &dyn Host, stack: &ItemStack) -> Vec<Option<ItemStack>> {
-    let mut out = vec![None; 9];
-    if let Some(Tag::List(cells)) = custom_data(stack).and_then(|d| d.get(&java(GRID))) {
-        for (i, c) in cells.iter().enumerate().take(9) {
+    stacks_from(host, custom_data(stack).and_then(|d| d.get(&java(GRID))), 9)
+}
+
+/// `n` slots saved as a list of item compounds (an empty one an empty slot).
+fn stacks_from(host: &dyn Host, tag: Option<&Tag>, n: usize) -> Vec<Option<ItemStack>> {
+    let mut out = vec![None; n];
+    if let Some(Tag::List(cells)) = tag {
+        for (i, c) in cells.iter().enumerate().take(n) {
             if let Tag::Compound(c) = c
                 && !c.is_empty()
             {
@@ -408,12 +492,16 @@ pub(crate) fn grid_of(host: &dyn Host, stack: &ItemStack) -> Vec<Option<ItemStac
     out
 }
 
+fn stacks_list(host: &dyn Host, stacks: &[Option<ItemStack>], n: usize) -> Tag {
+    Tag::List((0..n).map(|i| Tag::Compound(stacks.get(i).cloned().flatten().and_then(|s| s.to_nbt(host)).unwrap_or_default())).collect())
+}
+
 /// The grid as saved on the item (none for an empty grid): made before the item is edited, as the edit holds the host.
 pub(crate) fn grid_tag(host: &dyn Host, grid: &[Option<ItemStack>]) -> Option<Tag> {
     if grid.iter().all(Option::is_none) {
         return None;
     }
-    Some(Tag::List((0..9).map(|i| Tag::Compound(grid.get(i).cloned().flatten().and_then(|s| s.to_nbt(host)).unwrap_or_default())).collect()))
+    Some(stacks_list(host, grid, 9))
 }
 
 pub(crate) fn set_grid(stack: &mut ItemStack, tag: Option<Tag>) {
@@ -424,6 +512,29 @@ pub(crate) fn set_grid(stack: &mut ItemStack, tag: Option<Tag>) {
         None => {
             d.remove(&java(GRID));
         }
+    });
+}
+
+/// The portable workbench's saved pane and slots.
+fn workbench_of(host: &dyn Host, stack: &ItemStack) -> (Compound, Vec<Option<ItemStack>>) {
+    let mut pane = match custom_data(stack).and_then(|d| d.get(&java(WORKBENCH))) {
+        Some(Tag::Compound(c)) => c.clone(),
+        _ => Compound::new(),
+    };
+    let items = stacks_from(host, pane.remove(&java(WORKBENCH_ITEMS)).as_ref(), Kind::CellWorkbench.own_slots());
+    (pane, items)
+}
+
+fn workbench_tag(host: &dyn Host, mut pane: Compound, items: &[Option<ItemStack>]) -> Tag {
+    if items.iter().any(Option::is_some) {
+        pane.insert(java(WORKBENCH_ITEMS), stacks_list(host, items, Kind::CellWorkbench.own_slots()));
+    }
+    Tag::Compound(pane)
+}
+
+fn set_workbench(stack: &mut ItemStack, tag: Tag) {
+    edit_custom_data(stack, |d| {
+        d.insert(java(WORKBENCH), tag);
     });
 }
 
@@ -438,6 +549,14 @@ pub(crate) fn set_cards(stack: &mut ItemStack, cards: &[String]) {
     });
 }
 
+fn show_of(stack: &ItemStack) -> i64 {
+    custom_data(stack).map_or(0, |d| nbt_i64(d, SHOW).clamp(0, 2))
+}
+
+fn set_show(stack: &mut ItemStack, mode: i64) {
+    edit_custom_data(stack, |d| set_nbt_i64(d, SHOW, mode));
+}
+
 // ---- Sessions (server): the ItemMenuHost of each player's open item menu
 
 #[derive(Clone, Debug)]
@@ -450,6 +569,8 @@ pub(crate) struct Session {
     /// The access point it reaches its grid through now (wireless kinds).
     pub(crate) wap: Option<Pos>,
     distance: f64,
+    /// The pattern access display mode, as on the item.
+    show: i64,
     ticks: u64,
     /// The menu's window, once known (a menu opened inside a transaction installs later).
     window: Option<i32>,
@@ -493,6 +614,11 @@ fn update(player: u128, f: impl FnOnce(&mut Session)) {
 /// Whether the player has a wireless terminal open that passed its checks (storage's viewer record stands on it).
 pub(crate) fn session_ok(player: u128) -> bool {
     with_server(|s| s.sessions.get(&player).is_some_and(|x| x.kind.wireless()))
+}
+
+/// The open wireless pattern access terminal's display mode.
+pub(crate) fn show_mode(player: u128) -> i64 {
+    session(player).map_or(0, |s| s.show)
 }
 
 /// ItemMenuHost.ensureItemStillInSlot: the session's item, if its slot still holds that item.
@@ -591,10 +717,14 @@ fn set_slots(host: &mut dyn ServerHost, menu: MenuRef, from: usize, new: &[Optio
 
 /// What the item's menu slots hold, from the item: its own inventory, then its cards.
 fn slots_of(host: &dyn Host, kind: Kind, stack: &ItemStack) -> Vec<Option<ItemStack>> {
-    let mut out = match kind {
-        Kind::WirelessCrafting => grid_of(host, stack),
-        Kind::Toolbox => crate::toolbox::items_of(host, stack),
-        _ => Vec::new(),
+    let mut out = if kind.crafting() {
+        grid_of(host, stack)
+    } else if kind == Kind::Toolbox {
+        crate::toolbox::items_of(host, stack)
+    } else if kind == Kind::CellWorkbench {
+        workbench_of(host, stack).1
+    } else {
+        Vec::new()
     };
     // Each card in its own slot, as UpgradeInventory saves them.
     let cards = card_slots(stack);
@@ -627,15 +757,20 @@ fn seed(host: &mut dyn ServerHost, player: u128) -> bool {
 /// Opens the item in `slot` (its use, or a hotkey): AE2's checks, then its menu (MenuOpener.open with the item's
 /// locator).
 pub(crate) fn open(host: &mut dyn ServerHost, player: u128, slot: i32) -> bool {
-    open_as(host, player, slot, MenuReplace::CloseFirst)
+    open_as(host, player, slot, None, MenuReplace::CloseFirst)
+}
+
+/// The cell workbench hosted by the item in `slot`, any slot of the player's inventory, armour included.
+pub(crate) fn open_workbench(host: &mut dyn ServerHost, player: u128, slot: i32) -> bool {
+    open_as(host, player, slot, Some(Kind::CellWorkbench), MenuReplace::CloseFirst)
 }
 
 /// `open`, the old menu replaced as `replace` says (a sub-menu returning: `MenuReplace::InPlace`).
-fn open_as(host: &mut dyn ServerHost, player: u128, slot: i32, replace: MenuReplace) -> bool {
+fn open_as(host: &mut dyn ServerHost, player: u128, slot: i32, hosted: Option<Kind>, replace: MenuReplace) -> bool {
     crate::cells::ids(&*host);
     let Some(stack) = ItemPlace::PlayerSlot { player, slot }.stack_owned(host) else { return false };
     let item = sid(&stack);
-    let Some(kind) = Kind::of_item(item) else { return false };
+    let Some(kind) = hosted.or_else(|| Kind::of_item(item)) else { return false };
     if session(player).is_some() {
         close(host, player, None);
     }
@@ -671,7 +806,11 @@ fn open_as(host: &mut dyn ServerHost, player: u128, slot: i32, replace: MenuRepl
         debug(&format!("wireless: no menu type {}", kind.screen()));
         return false;
     };
-    let Some(index) = inventory_index(slot) else { return false };
+    // An armour slot is not in the menu, so nothing is locked for it.
+    let index = inventory_index(slot);
+    if index.is_none() && !(kind == Kind::CellWorkbench && ARMOUR_SLOTS.contains(&slot)) {
+        return false;
+    }
     let selected = host.player(player).and_then(|p| p.selected_slot(&*host)).map(|s| s as i32);
     let mut request = ModMenuOpen::new(key, Text::translate(kind.title_key(), Vec::new()));
     request.replace = replace;
@@ -683,9 +822,12 @@ fn open_as(host: &mut dyn ServerHost, player: u128, slot: i32, replace: MenuRepl
         None
     };
     // The locked slot, for the client's own slot rules (it predicts clicks).
-    request.extra = (index as u32).to_le_bytes().to_vec();
+    request.extra = index.map_or(u32::MAX, |i| i as u32).to_le_bytes().to_vec();
+    if kind == Kind::CellWorkbench {
+        request.data = vec![0, -1, 0];
+    }
     // The session first: the slot rules and `menu_still_valid` ask for it as the menu installs.
-    let s = Session { kind, slot, item, dim, wap, distance: dist, ticks: 0, window: None, seeded: false, why: None };
+    let s = Session { kind, slot, item, dim, wap, distance: dist, show: show_of(&stack), ticks: 0, window: None, seeded: false, why: None };
     with_server(|sv| sv.sessions.insert(player, s));
     let Some(p) = host.player(player) else { return false };
     let window = match p.open_mod_menu(host, request) {
@@ -697,15 +839,17 @@ fn open_as(host: &mut dyn ServerHost, player: u128, slot: i32, replace: MenuRepl
         }
     };
     update(player, |x| x.window = window);
-    match kind {
-        Kind::Wireless => storage::opened_remote(player, dim, wap.unwrap_or_default(), "ae2:terminal"),
-        Kind::WirelessCrafting => storage::opened_remote(player, dim, wap.unwrap_or_default(), "ae2:crafting_terminal"),
-        Kind::PortableItem | Kind::PortableFluid => crate::portable::opened(player),
-        Kind::Toolbox => {}
+    match kind.terminal() {
+        Some(terminal) if kind.patterns() => crate::access_term::opened_remote(player, dim, wap.unwrap_or_default(), terminal),
+        Some(terminal) => storage::opened_remote(player, dim, wap.unwrap_or_default(), terminal),
+        None if kind.portable() => crate::portable::opened(player),
+        None if kind == Kind::CellWorkbench => crate::parts::opened(player),
+        None => {}
     }
     // A staged open fills its slots at the player's next tick.
     if window.is_some() {
         seed(host, player);
+        workbench_work(host, player, None);
     }
     debug(&format!("wireless: {player:x} opened {item} in slot {slot}, window {window:?}"));
     true
@@ -735,7 +879,7 @@ pub(crate) fn close(host: &mut dyn ServerHost, player: u128, why: Option<&'stati
 /// mirror the item (written after each change), so what they held is already on it.
 fn end(host: &mut dyn ServerHost, player: u128) {
     let Some(s) = with_server(|sv| sv.sessions.remove(&player)) else { return };
-    if s.kind == Kind::WirelessCrafting
+    if s.kind.crafting()
         && s.why.is_none()
         && crate::autocraft::clears_grid(player)
         && let Some(wap) = s.wap
@@ -815,7 +959,7 @@ pub(crate) fn reopen(host: &mut dyn ServerHost, player: u128, slot: i32) -> bool
     if with_server(|sv| sv.sessions.remove(&player)).is_some() && storage::is_remote(player) {
         storage::closed(player);
     }
-    open_as(host, player, slot, MenuReplace::InPlace)
+    open_as(host, player, slot, None, MenuReplace::InPlace)
 }
 
 pub(crate) fn logged_out(player: u128) {
@@ -898,14 +1042,10 @@ pub(crate) fn player_tick(host: &mut dyn ServerHost, player: u128) {
         return;
     }
     let Some((s, stack)) = checked_as(host, player, ticks % 5 == 1) else { return };
+    workbench_work(host, player, None);
     if ticks % 10 == 0 && !creative(&*host, player) {
         let c = config();
-        let cost = match s.kind {
-            Kind::Wireless | Kind::WirelessCrafting => drain_ten_ticks(s.distance, c.wireless_terminal_drain_multiplier, c.power_usage_multiplier),
-            // PortableCellItem.getIdleDrain: half an AE a tick.
-            Kind::PortableItem | Kind::PortableFluid => 5.0 * c.power_usage_multiplier,
-            Kind::Toolbox => 0.0,
-        };
+        let cost = drain_cost(s.kind, s.distance, c.wireless_terminal_drain_multiplier, c.power_usage_multiplier);
         if cost > 0.0 {
             let mut ok = true;
             let edited = edit_held(host, player, &s, |st| ok = crate::powered::use_power(st, cost));
@@ -939,16 +1079,45 @@ pub(crate) fn player_tick(host: &mut dyn ServerHost, player: u128) {
 
 // ---- The item's slots (server)
 
+/// CellWorkbenchBlockEntity's work for the hosted workbench: a button, then its tick, over the menu's slots and the
+/// item's pane. Run each tick and before each click, so a taken cell's cards are never still in their slots.
+fn workbench_work(host: &mut dyn ServerHost, player: u128, button: Option<(i32, &Option<ItemStack>)>) {
+    let Some(s) = session(player).filter(|s| s.kind == Kind::CellWorkbench && s.seeded) else { return };
+    let Some(menu) = open_menu(&*host, player, &s) else { return };
+    let Some(stack) = held(host, player, &s) else { return };
+    let slots: Vec<Option<ItemStack>> = (0..s.kind.own_slots()).map(|i| menu.slot(&*host, i).flatten()).collect();
+    let (pane, _) = workbench_of(&*host, &stack);
+    let mut fields = Fields { items: slots.clone(), nbt: pane.clone(), ..Fields::default() };
+    if let Some((id, carried)) = button {
+        crate::parts::workbench_button(&*host, &mut fields, id, carried);
+    }
+    crate::parts::workbench_tick(&*host, &mut fields);
+    if fields.nbt != pane || fields.items != slots {
+        // The item first: the slot writes' own notices then store the same values.
+        let tag = workbench_tag(&*host, fields.nbt.clone(), &fields.items);
+        if !edit_held(host, player, &s, |st| set_workbench(st, tag)) {
+            return;
+        }
+        if !set_slots(host, menu, 0, &fields.items) {
+            debug(&format!("wireless: {player:x}'s cell workbench slots not written"));
+        }
+    }
+    for (i, v) in fields.data.iter().enumerate() {
+        let _ = menu.set_data_slot(host, i, *v);
+    }
+    crate::parts::send_workbench_config(host, player, &fields.nbt);
+}
+
 /// The wireless crafting terminal's grid now (the open menu's first nine slots).
 pub(crate) fn grid_now(host: &mut dyn ServerHost, player: u128) -> Option<Vec<Option<ItemStack>>> {
-    let s = session(player).filter(|s| s.kind == Kind::WirelessCrafting && s.seeded)?;
+    let s = session(player).filter(|s| s.kind.crafting() && s.seeded)?;
     let menu = open_menu(&*host, player, &s)?;
     Some((0..9).map(|i| menu.slot(&*host, i).flatten()).collect())
 }
 
 /// The wireless crafting terminal's grid set (its menu slots; the item follows through `slots_changed`).
 pub(crate) fn set_grid_now(host: &mut dyn ServerHost, player: u128, grid: &[Option<ItemStack>]) -> bool {
-    let Some(s) = session(player).filter(|s| s.kind == Kind::WirelessCrafting && s.seeded) else { return false };
+    let Some(s) = session(player).filter(|s| s.kind.crafting() && s.seeded) else { return false };
     let Some(menu) = open_menu(&*host, player, &s) else { return false };
     set_slots(host, menu, 0, &grid[..grid.len().min(9)])
 }
@@ -962,10 +1131,15 @@ fn slots_changed(host: &mut dyn ServerHost, player: u128, menu: &str, read: &dyn
     let kind = s.kind;
     let own: Vec<Option<ItemStack>> = (0..kind.own_slots()).map(read).collect();
     let cards = cards_to_save(&(kind.own_slots()..kind.slots()).map(|i| read(i).map(|c| sid(&c).to_owned())).collect::<Vec<_>>());
-    let tag = match kind {
-        Kind::WirelessCrafting => (grid_of(&*host, &stack) != own).then(|| grid_tag(&*host, &own)),
-        Kind::Toolbox => (crate::toolbox::items_of(&*host, &stack) != own).then(|| crate::toolbox::toolbox_tag(&*host, &own)),
-        _ => None,
+    let tag = if kind.crafting() {
+        (grid_of(&*host, &stack) != own).then(|| grid_tag(&*host, &own))
+    } else if kind == Kind::Toolbox {
+        (crate::toolbox::items_of(&*host, &stack) != own).then(|| crate::toolbox::toolbox_tag(&*host, &own))
+    } else if kind == Kind::CellWorkbench {
+        let (pane, saved) = workbench_of(&*host, &stack);
+        (saved != own).then(|| Some(workbench_tag(&*host, pane, &own)))
+    } else {
+        None
     };
     let new_cards = kind.card_slots() > 0 && card_slots(&stack) != cards;
     if tag.is_none() && !new_cards {
@@ -973,10 +1147,14 @@ fn slots_changed(host: &mut dyn ServerHost, player: u128, menu: &str, read: &dyn
     }
     let ok = edit_held(host, player, &s, |st| {
         if let Some(tag) = tag {
-            if kind == Kind::Toolbox {
-                crate::toolbox::set_toolbox(st, tag);
-            } else {
-                set_grid(st, tag);
+            match kind {
+                Kind::Toolbox => crate::toolbox::set_toolbox(st, tag),
+                Kind::CellWorkbench => {
+                    if let Some(tag) = tag {
+                        set_workbench(st, tag);
+                    }
+                }
+                _ => set_grid(st, tag),
             }
         }
         if new_cards {
@@ -1010,6 +1188,9 @@ fn item_slot_rules(event: &mut MenuSlotRulesEvent<'_>) {
             if slot < kind.own_slots() {
                 if kind == Kind::Toolbox && !crate::toolbox::is_card(sid(event.stack)) {
                     event.may_place = false;
+                }
+                if kind == Kind::CellWorkbench {
+                    crate::parts::slot_rules("ae2:cell_workbench", slot, event.stack, &mut event.may_place, &mut event.max_stack);
                 }
                 return;
             }
@@ -1057,7 +1238,8 @@ fn clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent<'_>) -> Flow {
     if event.mode == SWAP && s.slot == OFF_HAND_SLOT {
         return Flow::Cancel;
     }
-    if event.mode != QUICK_MOVE || event.slot < 0 || s.kind == Kind::Toolbox {
+    workbench_work(host, player, None);
+    if event.mode != QUICK_MOVE || event.slot < 0 || matches!(s.kind, Kind::Toolbox | Kind::CellWorkbench) {
         return Flow::Continue;
     }
     let Some(menu) = open_menu(&*host, player, &s) else { return Flow::Continue };
@@ -1078,16 +1260,13 @@ fn quick_move_in(host: &mut dyn ServerHost, player: u128, kind: Kind, menu: Menu
     if p.set_inventory_slot(host, slot as u32, None).is_err() {
         return;
     }
-    let stored = match s.kind {
-        Kind::Wireless | Kind::WirelessCrafting => match s.wap {
-            Some(wap) => {
-                let key = key_of(&*host, &st);
-                storage::insert(host, Scope::Grid(wap), None, &key, i64::from(st.count())).clamp(0, i64::from(st.count())) as u32
-            }
-            None => 0,
-        },
-        Kind::PortableItem | Kind::PortableFluid => crate::portable::store(host, player, &s, &stack, &st),
-        Kind::Toolbox => 0,
+    let stored = match s.wap {
+        _ if s.kind.portable() => crate::portable::store(host, player, &s, &stack, &st),
+        Some(wap) if s.kind.wireless() && !s.kind.patterns() => {
+            let key = key_of(&*host, &st);
+            storage::insert(host, Scope::Grid(wap), None, &key, i64::from(st.count())).clamp(0, i64::from(st.count())) as u32
+        }
+        _ => 0,
     }
     .min(st.count());
     let mut left = with_count(&st, st.count() - stored);
@@ -1113,15 +1292,16 @@ fn menu_button(host: &mut dyn ServerHost, player: u128, menu: &str, id: i32, car
         return;
     }
     match s.kind {
-        Kind::Wireless | Kind::WirelessCrafting => {
+        Kind::Wireless | Kind::WirelessCrafting | Kind::Addon(_) if s.kind.patterns() => pattern_button(host, player, &s, id, carried),
+        Kind::Wireless | Kind::WirelessCrafting | Kind::Addon(_) => {
             let Some(wap) = s.wap else { return };
-            let grid = if s.kind == Kind::WirelessCrafting { grid_now(host, player).unwrap_or_else(|| vec![None; 9]) } else { vec![None; 9] };
+            let grid = if s.kind.crafting() { grid_now(host, player).unwrap_or_else(|| vec![None; 9]) } else { vec![None; 9] };
             let mut fields = Fields { items: vec![None; 11], ..Fields::default() };
             for (i, g) in grid.iter().enumerate() {
                 fields.items[1 + i] = g.clone();
             }
             storage::menu_button(host, player, wap, id, &mut fields, carried);
-            if s.kind == Kind::WirelessCrafting {
+            if s.kind.crafting() {
                 let now: Vec<Option<ItemStack>> = fields.items[1..10].to_vec();
                 if now != grid && !set_grid_now(host, player, &now) {
                     debug(&format!("wireless: {player:x}'s crafting grid not written"));
@@ -1133,7 +1313,26 @@ fn menu_button(host: &mut dyn ServerHost, player: u128, menu: &str, id: i32, car
                 crate::portable::button(host, player, &s, stack, id, carried);
             }
         }
+        Kind::CellWorkbench => {
+            if id >= 0 && storage::rate_ok(player) {
+                workbench_work(host, player, Some((id, carried)));
+            }
+        }
         Kind::Toolbox => {}
+    }
+}
+
+/// A wireless pattern access terminal's buttons (`access_term::button`), its display mode kept on the item.
+fn pattern_button(host: &mut dyn ServerHost, player: u128, s: &Session, id: i32, carried: &mut Option<ItemStack>) {
+    if !storage::rate_ok(player) {
+        return;
+    }
+    let mut fields = Fields::default();
+    set_nbt_i64(&mut fields.nbt, "show", s.show);
+    crate::access_term::button(host, player, id, &mut fields, carried);
+    let show = nbt_i64(&fields.nbt, "show");
+    if show != s.show && edit_held(host, player, s, |st| set_show(st, show)) {
+        update(player, |x| x.show = show);
     }
 }
 
@@ -1371,7 +1570,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         let k = r.item_key(id);
         r.item_part(k, ItemScreen);
     }
-    for kind in [Kind::Wireless, Kind::WirelessCrafting, Kind::PortableItem, Kind::PortableFluid, Kind::Toolbox] {
+    for kind in Kind::ALL {
         r.menu_part(kind.screen(), ItemMenus);
         if let Err(e) = r.register_menu_screen(kind.screen(), std::sync::Arc::new(menu_screen)) {
             debug(&format!("screens: {}: {e}", kind.screen()));
@@ -1380,6 +1579,25 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     for (id, label, _) in KEYS {
         r.register_key_mapping(KeyRegistration::new(id, "key.keyboard.unknown").label(label).category("key.ae2.category").context(KeyConflictContext::InGame));
     }
+}
+
+/// An addon's wireless terminal (`api::hosts::register_item_host`): its use, battery, menu rules and screen.
+pub(crate) fn register_item_host(r: &mut dyn Registrar, spec: ItemHostSpec) {
+    record_menu(spec);
+    let k = r.item_key(spec.id);
+    r.item_part(k, ItemScreen);
+    crate::powered::register_item(r, spec.id);
+    r.menu_part(spec.menu, ItemMenus);
+    if let Err(e) = r.register_menu_screen(spec.menu, std::sync::Arc::new(menu_screen)) {
+        panic!("item host {}: menu screen {}: {e}", spec.id, spec.menu);
+    }
+}
+
+/// Panics on a menu already taken, or own slots the base keeps no inventory for.
+fn record_menu(spec: ItemHostSpec) {
+    assert!(Kind::from_screen(spec.menu).is_none(), "item host {}: {} is already an item menu", spec.id, spec.menu);
+    assert_eq!(spec.own_slots, Kind::Addon(spec).base().own_slots(), "item host {}: own slots over {}", spec.id, spec.base);
+    ADDONS.lock().unwrap_or_else(|e| e.into_inner()).push(spec);
 }
 
 // ---- The screens (client)
@@ -1403,8 +1621,15 @@ pub(crate) fn queue(msg: String) {
 }
 
 /// Where a card slot is: the upgrade panel beside the window (as the view cells beside a terminal's).
-fn card_slot(i: usize) -> [f32; 2] {
-    [205.0, 8.0 + 18.0 * i as f32]
+fn card_slot(width: f32, i: usize) -> [f32; 2] {
+    [width + 10.0, 8.0 + 18.0 * i as f32]
+}
+
+fn on_card_slot(kind: Kind, width: f32, at: [f32; 2]) -> bool {
+    (0..kind.card_slots()).any(|i| {
+        let p = card_slot(width, i);
+        at[0] >= p[0] && at[0] < p[0] + 16.0 && at[1] >= p[1] && at[1] < p[1] + 16.0
+    })
 }
 
 /// The menu's layout: a terminal's (its rows by the terminal style; a portable cell's three), the crafting grid at
@@ -1420,6 +1645,9 @@ fn layout(kind: Kind) -> MenuScreenLayout {
         own_background: true,
         ..MenuScreenLayout::default()
     };
+    if kind == Kind::CellWorkbench {
+        return crate::part_screens::screen("ae2:cell_workbench").unwrap_or_default();
+    }
     if kind == Kind::Toolbox {
         return base(176.0, 166.0, (0..9).map(|i| [62.0 + (i % 3) as f32 * 18.0, 17.0 + (i / 3) as f32 * 18.0]).collect(), 84.0);
     }
@@ -1427,10 +1655,10 @@ fn layout(kind: Kind) -> MenuScreenLayout {
     let rows = crate::screens::item_rows(crate::screens::gui(), kind.bottom(), fixed);
     let h = 17.0 + 18.0 * rows as f32 + kind.bottom();
     let mut slots: Vec<[f32; 2]> = Vec::new();
-    if kind == Kind::WirelessCrafting {
+    if kind.crafting() {
         slots.extend((0..9).map(|i| [37.0 + (i % 3) as f32 * 18.0, h - 154.0 + (i / 3) as f32 * 18.0]));
     }
-    slots.extend((0..kind.card_slots()).map(card_slot));
+    slots.extend((0..kind.card_slots()).map(|i| card_slot(195.0, i)));
     base(195.0, h, slots, h - 82.0)
 }
 
@@ -1441,7 +1669,13 @@ fn menu_screen(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option<MenuS
         *CLIENT_LOCK.lock().unwrap_or_else(|e| e.into_inner()) = Some((open.menu.to_owned(), u32::from_le_bytes(b) as usize));
     }
     let locked = CLIENT_LOCK.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(m, _)| m == open.menu).map(|(_, i)| *i);
+    if kind.patterns() {
+        return pattern_screen(kind, locked);
+    }
     let layout = layout(kind);
+    if kind == Kind::CellWorkbench {
+        return Some(workbench_screen(layout, locked));
+    }
     let inv_y = layout.inventory_y;
     Some(
         MenuScreen::new(layout)
@@ -1452,13 +1686,63 @@ fn menu_screen(_host: &dyn ClientHost, open: MenuScreenOpen<'_>) -> Option<MenuS
                     return;
                 }
                 let mut own: Vec<String> = Vec::new();
-                if (0..kind.card_slots()).any(|i| {
-                    let p = card_slot(i);
-                    frame.at[0] >= p[0] && frame.at[0] < p[0] + 16.0 && frame.at[1] >= p[1] && frame.at[1] < p[1] + 16.0
-                }) {
+                if on_card_slot(kind, 195.0, frame.at) {
                     own.push(tr(host, "gui.ae2.CompatibleUpgrades", "Compatible Upgrades:"));
                 } else if !crate::craft_screens::covered() && !crate::term_ui::settings_open() {
                     crate::screens::screen_tooltip(host, kind.screen(), frame.at, &mut own);
+                }
+                lines.extend(own.into_iter().map(|l| (Text::literal(l), u32::MAX)));
+            }),
+    )
+}
+
+/// The block workbench's screen over the hosted workbench's menu.
+fn workbench_screen(layout: MenuScreenLayout, locked: Option<usize>) -> MenuScreen {
+    const BLOCK: &str = "ae2:cell_workbench";
+    let inv_y = layout.inventory_y;
+    MenuScreen::new(layout)
+        .with_draw(move |host, frame, d| {
+            crate::part_screens::screen_draw(host, BLOCK, frame.data, d, frame.origin);
+            dim_locked(d, frame.origin, [8.0, inv_y], locked);
+        })
+        .with_click(|host, frame, right| crate::part_screens::screen_click(host, BLOCK, frame.data, frame.at, right).flatten())
+        .with_tooltip(|host, frame, _slot, lines| {
+            if !lines.is_empty() {
+                return;
+            }
+            let mut own: Vec<String> = Vec::new();
+            crate::part_screens::screen_tooltip(host, BLOCK, frame.data, frame.at, &mut own);
+            lines.extend(own.into_iter().map(|l| (Text::literal(l), u32::MAX)));
+        })
+}
+
+/// A pattern access item menu: its terminal's own screen (`api::menu::PartScreen`) with the item's cards beside it.
+fn pattern_screen(kind: Kind, locked: Option<usize>) -> Option<MenuScreen> {
+    let terminal = kind.terminal()?;
+    let Some(part) = crate::api::menu::part_screen(terminal) else {
+        debug(&format!("wireless: {terminal} registered no part screen"));
+        return None;
+    };
+    let mut layout = (part.layout)();
+    let (width, inventory) = (layout.width, [layout.inventory_x, layout.inventory_y]);
+    layout.slots = (0..kind.card_slots()).map(|i| Some(slot_at(card_slot(width, i)))).collect();
+    Some(
+        MenuScreen::new(layout)
+            .with_draw(move |host, frame, d| {
+                (part.draw)(host, d, frame.origin);
+                side_panel(d, frame.origin, width, kind.card_slots());
+                dim_locked(d, frame.origin, inventory, locked);
+            })
+            .with_click(move |host, frame, right| (part.click)(host, frame.at, right).map(|button| button.unwrap_or(crate::screens::CLIENT_ONLY)))
+            .with_tooltip(move |host, frame, _slot, lines| {
+                if !lines.is_empty() {
+                    return;
+                }
+                let mut own: Vec<String> = Vec::new();
+                if on_card_slot(kind, width, frame.at) {
+                    own.push(tr(host, "gui.ae2.CompatibleUpgrades", "Compatible Upgrades:"));
+                } else {
+                    (part.tooltip)(host, frame.at, &mut own);
                 }
                 lines.extend(own.into_iter().map(|l| (Text::literal(l), u32::MAX)));
             }),
@@ -1475,9 +1759,13 @@ fn draw(host: &dyn ClientHost, kind: Kind, d: &mut dyn DrawContext, o: [f32; 2],
             side_panel(d, o, 195.0, kind.card_slots());
         }
     }
-    // The item's own slot takes no click (a DisabledSlot).
+    dim_locked(d, o, [8.0, inv_y], locked);
+}
+
+/// The item's own slot takes no click (a DisabledSlot).
+fn dim_locked(d: &mut dyn DrawContext, o: [f32; 2], [x, y]: [f32; 2], locked: Option<usize>) {
     if let Some(i) = locked.filter(|i| *i < 36) {
-        let p = if i < 9 { [8.0 + 18.0 * i as f32, inv_y + 58.0] } else { [8.0 + 18.0 * ((i - 9) % 9) as f32, inv_y + 18.0 * ((i - 9) / 9) as f32] };
+        let p = if i < 9 { [x + 18.0 * i as f32, y + 58.0] } else { [x + 18.0 * ((i - 9) % 9) as f32, y + 18.0 * ((i - 9) / 9) as f32] };
         d.fill([o[0] + p[0], o[1] + p[1], 16.0, 16.0], 0x80_202020);
     }
 }
@@ -1575,9 +1863,92 @@ mod tests {
         assert_eq!(Kind::PortableItem.slots(), 4);
         assert_eq!(Kind::PortableFluid.slots(), 3);
         assert_eq!(Kind::Toolbox.slots(), 9);
-        for kind in [Kind::Wireless, Kind::WirelessCrafting, Kind::PortableItem, Kind::PortableFluid, Kind::Toolbox] {
+        assert_eq!(Kind::CellWorkbench.slots(), 5);
+        assert!(include_str!("../data/ae2/sunrise/menu/portable_cell_workbench.json").contains("\"slots\": 5"));
+        for kind in Kind::ALL {
             assert_eq!(Kind::from_screen(kind.screen()), Some(kind));
         }
+    }
+
+    fn spec(id: &'static str, base: &'static str, menu: &'static str, terminal: &'static str) -> ItemHostSpec {
+        ItemHostSpec { id, base, menu, own_slots: if base == WCT { 9 } else { 0 }, terminal }
+    }
+
+    #[test]
+    fn an_addon_item_is_found_by_item_and_by_menu() {
+        let ct = spec("t3dw:find_ct", WCT, "t3dw:find_ct_menu", "t3dw:ct_part");
+        assert_eq!(Kind::resolve(ct.id, Some(ct)), Some(Kind::Addon(ct)));
+        assert_eq!(Kind::resolve(ct.id, None), None);
+        // AE2's own ids never take an addon's spec.
+        assert_eq!(Kind::resolve(WT, Some(ct)), Some(Kind::Wireless));
+        assert_eq!(Kind::from_screen(ct.menu), None);
+        assert!(!is_item_menu(Some(ct.menu)) && !is_item_term(ct.menu));
+        record_menu(ct);
+        assert_eq!(Kind::from_screen(ct.menu), Some(Kind::Addon(ct)));
+        assert!(is_item_menu(Some(ct.menu)) && is_item_term(ct.menu));
+        assert_eq!(Kind::from_screen(WCT), Some(Kind::WirelessCrafting));
+        assert_eq!(Kind::of_item("minecraft:stick"), None);
+    }
+
+    #[test]
+    fn an_addon_terminal_follows_its_base() {
+        let ct = Kind::Addon(spec("t3dw:ct", WCT, "t3dw:ct_menu", "t3dw:ct_part"));
+        let plain = Kind::Addon(spec("t3dw:plain", WT, "t3dw:plain_menu", "ae2:terminal"));
+        let pat = Kind::Addon(spec("t3dw:pat", WT, "t3dw:pat_menu", "t3dw:pat_part"));
+        for (kind, base) in [(ct, Kind::WirelessCrafting), (plain, Kind::Wireless), (pat, Kind::Wireless)] {
+            assert!(kind.wireless() && !kind.portable());
+            assert_eq!((kind.own_slots(), kind.card_slots(), kind.slots()), (base.own_slots(), base.card_slots(), base.slots()));
+            assert_eq!(kind.crafting(), base.crafting());
+            assert_eq!(kind.bottom(), base.bottom());
+            for card in ["ae2:energy_card", "ae2:fuzzy_card"] {
+                assert_eq!(kind.card_limit(card), base.card_limit(card), "{card}");
+            }
+            let e = "ae2:energy_card".to_owned();
+            assert!(card_fits(kind, &e, std::slice::from_ref(&e)));
+            assert!(!card_fits(kind, &e, &[e.clone(), e.clone()]));
+        }
+        assert_eq!(ct.title_key(), "item.t3dw.ct");
+    }
+
+    #[test]
+    fn menu_and_terminal_routing() {
+        let ct = spec("t3dw:route_ct", WCT, "t3dw:route_ct_menu", "t3dw:ct_part");
+        let pat = spec("t3dw:route_pat", WT, "t3dw:route_pat_menu", "t3dw:pat_part");
+        record_menu(ct);
+        record_menu(pat);
+        assert_eq!((Kind::Addon(ct).screen(), Kind::Addon(ct).terminal()), ("t3dw:route_ct_menu", Some("t3dw:ct_part")));
+        assert_eq!((Kind::Addon(pat).screen(), Kind::Addon(pat).terminal()), ("t3dw:route_pat_menu", Some("t3dw:pat_part")));
+        assert!(Kind::Addon(pat).patterns() && !Kind::Addon(ct).patterns());
+        // A pattern access menu is an item menu but not a storage terminal.
+        assert!(is_item_menu(Some(pat.menu)) && !is_item_term(pat.menu));
+        assert_eq!(Kind::Wireless.terminal(), Some("ae2:terminal"));
+        assert_eq!(Kind::WirelessCrafting.terminal(), Some("ae2:crafting_terminal"));
+        for kind in [Kind::PortableItem, Kind::PortableFluid, Kind::Toolbox] {
+            assert_eq!(kind.terminal(), None);
+        }
+        assert!(Kind::ALL.into_iter().all(|k| !k.patterns()));
+    }
+
+    #[test]
+    #[should_panic(expected = "is already an item menu")]
+    fn an_item_menu_serves_one_item() {
+        record_menu(spec("t3dw:steal", WT, WT, "ae2:terminal"));
+    }
+
+    #[test]
+    #[should_panic(expected = "own slots over")]
+    fn own_slots_are_the_bases() {
+        record_menu(ItemHostSpec { own_slots: 3, ..spec("t3dw:slots", WT, "t3dw:slots_menu", "ae2:terminal") });
+    }
+
+    #[test]
+    fn an_open_menus_drain() {
+        let ct = Kind::Addon(spec("t3dw:drain", WCT, "t3dw:drain_menu", "t3dw:ct_part"));
+        for kind in [Kind::Wireless, Kind::WirelessCrafting, ct] {
+            assert_eq!(drain_cost(kind, 12.0, 0.5, 2.0), drain_ten_ticks(12.0, 0.5, 2.0), "{kind:?}");
+        }
+        assert_eq!(drain_cost(Kind::PortableItem, 12.0, 0.5, 2.0), 10.0);
+        assert_eq!(drain_cost(Kind::Toolbox, 12.0, 0.5, 2.0), 0.0);
     }
 
     #[test]

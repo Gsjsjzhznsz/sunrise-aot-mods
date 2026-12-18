@@ -190,6 +190,12 @@ pub mod hosts;
 pub mod menu;
 /// World fluid models (RegisterFluidModelsEvent).
 pub mod fluids;
+/// Read-only views of AE2's inscriber and charger rules (API 1.4).
+pub mod machines;
+/// Global player, living-entity and client hooks AE2 forwards (NeoForge's events of the same names).
+pub mod player;
+/// Grid-linked items and the linked grid: IGridLinkableHandler, IGridLinkedItem.getLinkedGrid.
+pub mod wireless;
 
 pub use crate::core::{Actionable, AeKey, AmountFormat, FuzzyMode, GenericStack, KeyType};
 
@@ -198,7 +204,7 @@ pub type Pos = [i32; 3];
 
 /// The addon API's version: major, minor. A minor bump only adds; a major bump may change or remove. An addon
 /// checks it with `api_version()` when it needs something added in a later minor.
-pub const API_VERSION: (u16, u16) = (1, 3);
+pub const API_VERSION: (u16, u16) = (1, 6);
 
 /// `API_VERSION`, as a function an optional dependency can call through `mod_api::if_installed!`.
 pub fn api_version() -> (u16, u16) {

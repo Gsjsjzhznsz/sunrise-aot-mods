@@ -29,9 +29,9 @@ pub(crate) const POWERED_ITEMS: [&str; 16] = [
     "ae2:portable_fluid_cell_256k",
 ];
 
-/// Whether this item is a wireless terminal (its Energy Cards only double the battery).
+/// Whether this item is a wireless terminal, AE2's or an addon's (each Energy Card adds one base capacity).
 pub(crate) fn is_wireless_terminal(item: &str) -> bool {
-    matches!(item, "ae2:wireless_terminal" | "ae2:wireless_crafting_terminal")
+    matches!(item, "ae2:wireless_terminal" | "ae2:wireless_crafting_terminal") || crate::api::hosts::item_host(item).is_some()
 }
 
 /// A battery's capacity with `energy_cards` Energy Cards (`setAEMaxPowerMultiplier`): one more base capacity a card on
@@ -41,10 +41,13 @@ pub(crate) fn capacity_with_cards(base: f64, energy_cards: usize, wireless: bool
     base * (1.0 + energy_cards as f64 * per)
 }
 
-/// A powered item's capacity in AE, its cards counted; None for an item with no battery.
+/// A powered item's capacity in AE, its cards counted (AE2's items only); None for an item with no battery.
 pub(crate) fn capacity(stack: &ItemStack) -> Option<f64> {
     let item = sid(stack);
     let (base, _) = item_battery(item)?;
+    if crate::api::storage::registered_battery(item).is_some() {
+        return Some(base);
+    }
     let cards = cell_cards(stack).iter().filter(|c| c.as_str() == "ae2:energy_card").count();
     Some(capacity_with_cards(base, cards, is_wireless_terminal(item)))
 }
@@ -154,13 +157,22 @@ impl EnergyHandler for ItemFe {
 
 pub(crate) fn register(r: &mut dyn Registrar) {
     for id in POWERED_ITEMS {
-        if item_battery(id).is_none() {
-            continue;
+        if item_battery(id).is_some() {
+            attach(r, id);
         }
-        let k = r.item_key(id);
-        r.item_part(k, PoweredBar);
-        r.item_capability(&ITEM_ENERGY, id, |_host, place| Some(Box::new(ItemFe(place.clone())) as Box<dyn EnergyHandler>));
     }
+}
+
+/// A powered item's charge bar and FE capability.
+pub(crate) fn attach(r: &mut dyn Registrar, id: &'static str) {
+    register_item(r, id);
+}
+
+/// A powered item's charge bar and FE capability.
+pub(crate) fn register_item(r: &mut dyn Registrar, id: &str) {
+    let k = r.item_key(id);
+    r.item_part(k, PoweredBar);
+    r.item_capability(&ITEM_ENERGY, id, |_host, place| Some(Box::new(ItemFe(place.clone())) as Box<dyn EnergyHandler>));
 }
 
 #[cfg(test)]
@@ -172,6 +184,12 @@ mod tests {
         assert_eq!(capacity_with_cards(1000.0, 0, false), 1000.0);
         assert_eq!(capacity_with_cards(1000.0, 1, false), 9000.0);
         assert_eq!(capacity_with_cards(1000.0, 2, true), 3000.0);
+    }
+
+    #[test]
+    fn only_ae2s_two_are_wireless_without_item_hosts() {
+        assert!(is_wireless_terminal("ae2:wireless_terminal") && is_wireless_terminal("ae2:wireless_crafting_terminal"));
+        assert!(!is_wireless_terminal("ae2:portable_item_cell_1k") && !is_wireless_terminal("tpow:unregistered"));
     }
 
     #[test]

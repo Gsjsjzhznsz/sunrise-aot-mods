@@ -1,0 +1,21 @@
+id = "mysticalagriculture"
+name = "Mystical Agriculture"
+version = "0.3.0-alpha.1"
+description = "Mystical Agriculture on Sunrise (alpha, 62% parity with 9.0.12): Inferium, Prosperity, and Soulium ores with overworld/nether worldgen (including Soulstone), Tiers 1–3 essences/ingots/nuggets/gemstones/blocks/farmlands (Inferium, Prudentium, Tertium) with cross-tier conversion, tints, and tooltips, Fertilized Essence & Mystical Fertilizer, Infusion Crystals, and the Infusion Altar, Pedestals, Wand, and custom infusion recipe type. A port of AdLf0208's Horizon port of Mystical Agriculture by BlakeBr0."
+authors = ["Sunrise port: nugwa", "Horizon port: AdLf0208", "BlakeBr0"]
+license = "MIT"
+license_url = "https://github.com/Nugwa628/MysticalAgriculture-Sunrise/blob/main/LICENSE"
+homepage = "https://github.com/Nugwa628/MysticalAgriculture-Sunrise"
+issues = "https://github.com/Nugwa628/MysticalAgriculture-Sunrise/issues"
+credits = "Mystical Agriculture was created by BlakeBr0 (github.com/BlakeBr0/MysticalAgriculture, MIT). This is a Sunrise port of AdLf0208's Horizon port (github.com/AdLf0208/mystical_agriculture, 0.2.1, MIT); parity target Mystical Agriculture 9.0.12. Not endorsed by the original author. LICENSE and LICENSE-NOTICE.md say where each part came from."
+# side = "both": the crop, items, models and textures must exist on the client too.
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+# Pinned to Sunrise Dev 2026-12-02 (814d486), the pin the Botania and Avaritia ports use.
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

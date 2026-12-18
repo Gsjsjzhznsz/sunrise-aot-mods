@@ -1,0 +1,17 @@
+id = "daybreak"
+name = "Daybreak"
+version = "0.1.0"
+description = "What you need on screen, in one menu that is nice to use"
+authors = ["StripedSilver"]
+license = "MIT"
+homepage = "https://gitlab.com/StripedSilver/daybreak"
+issues = "https://gitlab.com/StripedSilver/daybreak/-/issues"
+# A native mod: Rust in src/, compiled by `cargo sunrise-mod build` against the game build [native] pins, beside data/ and assets/.
+side = "client"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "94256510f74e6843754e0a93fd9e4da7e45b1056"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

@@ -1,22 +1,24 @@
 <p align="center"><img src="icon.png" width="128" alt="Earshot icon"></p>
 
-# Earshot (Sunrise mod)
+# Earshot (Horizon mod)
 
-Proximity voice chat for [Sunrise](https://playsunrise.net), the Rust rewrite of Minecraft: Java Edition 26.3.
-Talk to the players near you on servers that run **Simple Voice Chat**: with Java players using Simple Voice Chat,
-and with other Sunrise players using Earshot.
-
-A port of selfmonoraque5's [Earshot](https://github.com/selfmonoraque5/earshot) for Horizon to Sunrise's mod API, by arismoko.
+Proximity voice chat for [Horizon](https://playhorizon.dev/), the Rust rewrite of Minecraft: Java Edition 26.3.
+Talk to the players near you on servers that run **Simple Voice Chat** or **Plasmo Voice**: with Java players using
+those mods, and with other Horizon players using Earshot.
 
 > Earshot is an independent project, **not affiliated with or endorsed by Simple Voice Chat** or its author.
 > It contains no Simple Voice Chat code or assets. Its protocol support was worked out only from our own
 > network captures; see [PROTOCOL.md](PROTOCOL.md), which records where each fact came from.
+>
+> Earshot is also **not affiliated with or endorsed by Plasmo Voice** or its authors. Its Plasmo Voice support is
+> Earshot's own code, written from protocol facts read in Plasmo Voice's source (LGPL-3.0); see [PLASMO.md](PLASMO.md),
+> which credits it and names the file each fact came from.
 
 ## Screenshots
 
 | Voice menu (V) | Settings | Voice groups |
 |---|---|---|
-| ![The voice menu: settings, groups, players, and mic, sound and voice switches](page/voice-menu.png) | ![Settings: volumes, push to talk, mic test and level, noise reduction, devices](page/settings.png) | ![Creating a voice group with a name, an optional password and a type](page/create-group.png) |
+| ![The voice menu: settings, groups, players, and mic, sound and voice switches](screenshots/voice-menu.png) | ![Settings: volumes, push to talk, mic test and level, noise reduction, devices](screenshots/settings.png) | ![Creating a voice group with a name, an optional password and a type](screenshots/create-group.png) |
 
 ## Features
 
@@ -24,29 +26,20 @@ A port of selfmonoraque5's [Earshot](https://github.com/selfmonoraque5/earshot) 
 - **Push to talk** (Mouse 4), held or pressed once to switch on and off, or **voice activation** with an adjustable
   threshold and a live mic level.
 - A **mic test** in the settings: hear yourself as the others would.
-- **Whisper** (Mouse 5, held): talk so only players close by hear you (the server sets how close).
+- **Whisper** (Mouse 5, held): talk so only players close by hear you (the server sets how close). Simple Voice Chat
+  servers only: Plasmo Voice has no whisper, so there the key does nothing.
 - **Voice groups**: create one (normal, open or isolated, with an optional password), join one with a click, leave it. Group members hear each
-  other at any distance, and a panel lists them (top left by default), lighting up whoever is talking. A **group volume**,
+  other at any distance, and a panel in the top-left corner lists them, lighting up whoever is talking. A **group volume**,
   and a short **chime** when someone joins or leaves your group (Earshot's own sound; it can be turned off).
 - **Group invites** show in chat in Earshot's own words, with the server's join link still clickable.
 - **Noise reduction**, **per-player volume**, **mute** and **deafen**.
 - A **mic icon** on the HUD (idle, talking, muted, voice off), and beside other players' name tags a **speaker icon**:
   green while they talk, red if they turned voice chat off, grey and crossed out if they aren't connected to voice
   (no voice chat mod) on a server that runs it.
-- The original's **client options**, under its names and defaults, in the voice menu's **Advanced** and **Icons** screens and
-  in `client.txt`:
-  - `voice_deactivation_delay` (25) and `ptt_deactivation_delay` (5): how many 20 ms frames the microphone stays on after
-    the voice falls quiet or the push-to-talk key is let go.
-  - `output_buffer_size` (5) and `audio_packet_threshold` (3): how many frames are collected before a voice plays, and
-    how many later frames (or ticks) a missing one is waited for before it is given up.
-  - `audio_type` (`NORMAL`, `REDUCED`, `OFF`): full left/right placement, a softer one that never silences an ear, or none.
-  - `mute_on_join` (off): start muted each time you join a world.
-  - `offline_player_volume_adjustment` (off): the Players screen also lists players with a saved volume who aren't online.
-  - `show_fake_players_disconnected` (off): mark players the voice server doesn't list (NPCs) with the not-connected icon.
-  - `hide_icons`, `show_nametag_icons`, `show_hud_icons`, `show_group_hud`, `show_own_group_icon`, `hud_icon_scale`,
-    `group_hud_icon_scale`, `group_player_icon_orientation` (`VERTICAL` or `HORIZONTAL`), and the four positions
-    `hud_icon_pos_x`/`_y` and `group_player_icon_pos_x`/`_y` (a negative position counts from the right or bottom).
-- Opus audio and AES-128-GCM encryption, as the server expects.
+- Opus audio, encrypted as the server expects: AES-128-GCM for Simple Voice Chat, AES-128-CBC (with an RSA key exchange)
+  for Plasmo Voice.
+- On a **Plasmo Voice** server: proximity voice, push to talk, voice activation, mute, deafen, per-player volume and the
+  icons. Plasmo Voice's own groups and addons aren't supported, and the server must use 48 kHz audio (its default).
 
 ## Keys
 
@@ -56,38 +49,31 @@ A port of selfmonoraque5's [Earshot](https://github.com/selfmonoraque5/earshot) 
 | **Mouse 4** (side button) | Push to talk (hold, or press to switch: Settings in the voice menu) |
 | **Mouse 5** (other side button) | Whisper, while held |
 | **M** | Mute your microphone |
-| **N** | Disable voice chat (and enable it again) |
-| **H** | Hide or show the voice chat icons |
-| **G** | Group management: your group, or the list of groups to join |
-| Unbound | Voice chat settings; adjust volumes (the Players screen); deafen |
+| **N** | Deafen |
 
 Rebind them in Options > Controls. Options > Mods > Earshot > **Config** has a **Voice chat** switch and a **Debug info**
 switch for connection details.
-
-## Differences from Simple Voice Chat
-
-Earshot has the original's client features except those listed here.
-
-- **Not in Earshot:** automatic gain control and voice activity detection (the original's use native libraries; the
-  threshold mode here is a plain level), recording (including its key and options), onboarding, the group invite
-  button on the social screen ([sunrise-org/sunrise#5299](https://github.com/sunrise-org/sunrise/issues/5299); invites that arrive in chat work), and the macOS microphone check. The denoiser is
-  Earshot's own filter, not RNNoise.
-- **Different:** volume falls off with distance by Earshot's own curve, over the range the server sends. The disable key
-  turns voice chat off for the session; the **Voice chat** switch in Options > Mods keeps it off. Deafen is an addition of Earshot's, so it is unbound.
-- Menu and HUD text is English only.
 
 ## Works with
 
 - Servers running **Simple Voice Chat 2.6.27** (compatibility version 20): Fabric and Paper (the Bukkit plugin).
 - 2.0 tested in game on Windows with Simple Voice Chat servers. Earshot 1.x was also tested on Linux (PipeWire),
   but 2.0 doesn't build on Linux yet (see Compatibility).
-- A server without Simple Voice Chat: Earshot stays quiet and sends nothing.
+- Servers running **Plasmo Voice 2.x** (tested in game with 2.2.0-beta.4 on Paper; protocol as of 2.1.17
+  and 2.2.0 beta).
+- A server without either: Earshot stays quiet and sends nothing.
 
 ## Network use
 
 When you join a server that runs Simple Voice Chat, Earshot asks it for a voice key over the game connection.
 It uses **UDP** for encrypted (AES-128-GCM) voice packets, to the address the server names (default port 24454). It
 contacts nothing else.
+
+On a server that runs Plasmo Voice, Earshot registers Plasmo Voice's channel, sends the server an RSA public key (made
+on your computer, a new one for each voice connection) and gets back the voice address and an AES audio key sealed to
+that key. Voice packets then go over **UDP**, AES-128-CBC encrypted, to the address the server names for that
+connection. With **Voice chat** off, none of this happens: Earshot doesn't register the channel or answer the server,
+and switching it off drops the connection, its key and anything not yet sent.
 
 Earshot opens the microphone when voice chat is enabled, the mic is unmuted, and either the game server supplies
 voice connection details or you start the mic test. Muting closes the microphone while keeping playback available
@@ -98,39 +84,53 @@ Earshot sends microphone audio only over a connected voice session when voice ch
 and push-to-talk, whisper, or voice activation is active. The mic test plays back locally and does not start
 transmission on its own.
 
-**This version does not host voice on dedicated servers.** It can still join servers running Simple Voice Chat.
+**This version does not host voice on Horizon dedicated servers.** It can still join servers running Simple Voice Chat.
 Earshot 1.x could host voice on a dedicated server and listened on UDP port 24454 on all interfaces by default.
 
 ## Install
 
-Made for Sunrise Dev build `bdad86d` (`dev-2026-11-25-bdad86d`). It uses only the mod API, so the launcher also builds it on later Sunrise
-builds where nothing it uses changed.
+Made for Horizon **Nightly 2026-11-22 · f1bb66f**.
+It uses only the mod API, so the launcher also builds it on later Horizon builds where nothing it uses
+changed.
 
-From the Sunrise registry: open **Mods** in the launcher, find **Earshot**, and choose **Install**. The launcher
-builds it on your computer from its signed source.
+From GitHub:
 
-To build a local copy: `cargo sunrise-mod build` in this folder.
+1. Download the `earshot-….hmod` file from the [latest release](https://github.com/selfmonoraque5/earshot/releases/latest).
+2. Put it in the `horizon-native-mods` folder of your game folder, not in `mods`. On Windows that is
+   `%APPDATA%\horizon\horizon-native-mods`.
+3. In the launcher, open the Mods page and click **Build** (the first build downloads the mod SDK and takes a few
+   minutes). After a build the launcher can look stuck for a while as it cleans its cache: let it finish.
+4. When it says **Up to date**, play.
 
-Earshot keeps its menu settings and player volumes in `client.txt` in the game's mod data folder for `earshot`.
+From the Horizon registry, open **Mods**, find **Earshot**, and choose **Install**.
+
+To build a local copy: `horizon-launcher native-build <this folder> --instance <instance> --trust-native-code`.
+
+Earshot 2.0 is made for Horizon's mod API. Its menu settings and player volumes are kept in `client.txt` in the
+game's `horizon-mod-data/earshot/` folder, so they start from the defaults again once: the 1.x settings files aren't
+read.
 
 ## Compatibility
 
-A native mod on Sunrise's mod API (`sunrise-mod.toml`, `[native]`). Everything on the client goes through the mod
+A native mod on Horizon's mod API (`horizon-mod.toml`, `[native]`). Everything on the client goes through the mod
 API's hooks: the server's packets (`client_packet`), chat lines (`client_chat_received`), the HUD
 (`render_gui_post`), the name tag icons (`render_player_post`), the voice menu (a mod screen and the screen hooks),
-the keys (registered key mappings) and the settings. It patches no game function.
+the keys and the settings. It patches no game function, so the launcher also builds it on later Horizon builds
+where nothing it uses changed.
 
-Earshot's audio library (cpal) uses ALSA on Linux, CoreAudio on macOS and WASAPI on Windows; the mod brings its own
-copy of these bindings.
+**Tested on Windows.** macOS should work but is untested. On Linux the launcher refuses it: Earshot's audio library (cpal) uses ALSA there,
+which the game links too, and a mod may not link a second copy. A Linux version is being worked on.
 
-Hosting voice on a dedicated server is off in this version: its game patch is gone, and the server half has not yet
-moved to the mod API's raw plugin channels.
+The voice server for Horizon dedicated servers needs a hook the mod API doesn't have yet (a player's custom payloads
+on the server); it used a game patch that stopped compiling after Horizon's gameplay split
+([horizon-rust/horizon#18462](https://github.com/horizon-rust/horizon/issues/18462), since fixed in the launcher), so it
+is off in this version and comes back once that patch is tested again.
 
 ## How it works
 
 | Path | What |
 |---|---|
-| `sunrise-mod.toml` | Mod manifest and Sunrise build requirements |
+| `horizon-mod.toml` | Mod manifest and Horizon build requirements |
 | `src/lib.rs` | The hooks |
 | `src/client.rs` | The voice client between hooks: keys, positions, the HUD, the name tag icons, the voice menu and its settings |
 | `src/server.rs` | Dedicated-server voice code and settings. Hosting is disabled in this release. |
@@ -145,7 +145,7 @@ cargo test --workspace
 
 ## Dependencies and licenses
 
-Shipped in the mod, pinned in its own `Cargo.lock`:
+Shipped in the mod (Horizon only allows crates already in its own `Cargo.lock`):
 
 | Dependency | Version | License | How it's used |
 |---|---|---|---|
@@ -166,7 +166,7 @@ Shipped in the mod, pinned in its own `Cargo.lock`:
 
 From `cargo tree -p earshot-core -e normal --target all` and `cargo metadata`, in this repository's own build. All are
 permissive (MIT, Apache-2.0, BSD-2/3-Clause, Zlib, Unlicense or Unicode-3.0); where a crate offers a choice, Earshot uses
-it under MIT or Apache-2.0. The launcher builds the mod with the versions in this `Cargo.lock`.
+it under MIT or Apache-2.0. When Horizon builds the mod, it uses the versions in Horizon's own `Cargo.lock`.
 
 | Crate | Version | License |
 |---|---|---|
@@ -285,4 +285,4 @@ it under MIT or Apache-2.0. The launcher builds the mod with the versions in thi
 
 ## License
 
-Earshot's own code is MIT ([LICENSE](LICENSE)), © selfmonoraque5; the Sunrise port is by arismoko under the same license. The vendored opus-rs keeps its BSD-3-Clause license.
+Earshot's own code is MIT ([LICENSE](LICENSE)). The vendored opus-rs keeps its BSD-3-Clause license.

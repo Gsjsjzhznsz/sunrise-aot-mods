@@ -16,12 +16,13 @@
 //! in this level and in reach; clicks are rate limited; the crafting result is no slot: taking it works the recipe
 //! out on the server again.
 
+use crate::api::hosts::{TerminalModes, terminal_modes};
 use crate::cells::*;
 use crate::core::{Actionable, AeKey, BasicCellInventory, KeyCounter, KeyType};
 use crate::grid::{MeStorage, NetworkStorage};
 use crate::util::*;
 use mod_api::*;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 
 pub(crate) const NET_ITEMS: &str = "ae2:items";
@@ -41,6 +42,8 @@ pub(crate) const CT_STASH: i32 = (1 << 27) | 1;
 pub(crate) const CT_STASH_PLAYER: i32 = (1 << 27) | 2;
 pub(crate) const CT_TAKE: i32 = (1 << 27) | 3;
 pub(crate) const CT_TAKE_ALL: i32 = (1 << 27) | 4;
+/// `CT_MODE | mode`: an extended crafting terminal's mode tab.
+pub(crate) const CT_MODE: i32 = (1 << 27) | (1 << 8);
 
 /// The crafting terminal's container: slot 0 the insert slot, 1..10 the grid, 10 the result (no slot), then view cells.
 pub(crate) const CT_GRID: std::ops::Range<usize> = 1..10;
@@ -55,15 +58,15 @@ const ENTRY_DATA_BYTES: usize = 8 * 1024;
 const BUTTONS_PER_SECOND: u32 = 60;
 
 pub(crate) fn is_terminal(block: &str) -> bool {
-    matches!(block, "ae2:terminal" | "ae2:crafting_terminal" | "ae2:pattern_encoding_terminal")
+    matches!(crate::api::hosts::base_of(block), "ae2:terminal" | "ae2:crafting_terminal" | "ae2:pattern_encoding_terminal")
 }
 
 pub(crate) fn is_holder(block: &str) -> bool {
-    matches!(block, "ae2:drive" | "ae2:chest")
+    matches!(crate::api::hosts::base_of(block), "ae2:drive" | "ae2:chest")
 }
 
 pub(crate) fn holder_slots(block: &str) -> u32 {
-    if block == "ae2:drive" { 10 } else { 1 }
+    if crate::api::hosts::base_of(block) == "ae2:drive" { crate::api::hosts::drive_slots(block) } else { 1 }
 }
 
 // ---- A mounted cell
@@ -152,6 +155,7 @@ pub(crate) struct Sent {
     full_after: u64,
     pending: VecDeque<Vec<u8>>,
     extras: u64,
+    modes: u64,
 }
 
 /// A player with a terminal (or drive, chest) menu open.
@@ -169,6 +173,15 @@ pub(crate) struct Viewer {
     /// The store's tick when it opened.
     opened_tick: u64,
     sent: Sent,
+    item: ItemSettings,
+}
+
+/// A wireless extended terminal's mode settings, kept on its item (HostWirelessExCT) and copied here while open.
+#[derive(Default)]
+struct ItemSettings {
+    values: BTreeMap<&'static str, String>,
+    loaded: bool,
+    dirty: bool,
 }
 
 
@@ -799,8 +812,13 @@ pub(crate) fn pay_moved(dim: &'static str, pos: Pos, key: &AeKey, moved: i64) {
 /// A formation plane whose use took nothing gives its item back to this call (`planes::RefundFrame`): it counts as
 /// never stored and costs no power, so the caller keeps it, as Java's placeInWorld answering 0 left it at the source.
 pub(crate) fn insert(host: &mut dyn ServerHost, scope: Scope, own: Own<'_>, key: &AeKey, amount: i64) -> i64 {
-    crate::parts::note_max_stack(&*host, key);
     let dim = host.dimension();
+    insert_in(host, dim, scope, own, key, amount)
+}
+
+/// `insert` on `scope` in level `dim`, whichever level the host is in.
+pub(crate) fn insert_in(host: &mut dyn ServerHost, dim: &'static str, scope: Scope, own: Own<'_>, key: &AeKey, amount: i64) -> i64 {
+    crate::parts::note_max_stack(&*host, key);
     let at = scope_pos(scope);
     let Some((done, refunds)) = with_storage_refunds(host, dim, scope, own, |st| {
         let fits = st.insert(key, amount, Actionable::Simulate);
@@ -818,8 +836,13 @@ pub(crate) fn insert(host: &mut dyn ServerHost, scope: Scope, own: Own<'_>, key:
 /// A powered extraction from `scope`'s storage: how much came out.
 pub(crate) fn extract(host: &mut dyn ServerHost, scope: Scope, own: Own<'_>, key: &AeKey, amount: i64) -> i64 {
     let dim = host.dimension();
+    extract_in(host, dim, scope, own, key, amount)
+}
+
+/// `extract` on `scope` in level `dim`.
+pub(crate) fn extract_in(host: &mut dyn ServerHost, dim: &'static str, scope: Scope, own: Own<'_>, key: &AeKey, amount: i64) -> i64 {
     let at = scope_pos(scope);
-    with_storage(host, scope, own, |st| {
+    with_storage_in(host, dim, scope, own, |st| {
         let has = st.extract(key, amount, Actionable::Simulate);
         let want = power_allows(dim, at, key, has);
         let done = if want > 0 { st.extract(key, want, Actionable::Modulate) } else { 0 };
@@ -831,8 +854,14 @@ pub(crate) fn extract(host: &mut dyn ServerHost, scope: Scope, own: Own<'_>, key
 
 /// How much of `key` `scope` would take (`insert`) or give (`!insert`), power aside.
 pub(crate) fn simulate(host: &mut dyn ServerHost, scope: Scope, own: Own<'_>, key: &AeKey, amount: i64, insert: bool) -> i64 {
+    let dim = host.dimension();
+    simulate_in(host, dim, scope, own, key, amount, insert)
+}
+
+/// `simulate` on `scope` in level `dim`.
+pub(crate) fn simulate_in(host: &mut dyn ServerHost, dim: &'static str, scope: Scope, own: Own<'_>, key: &AeKey, amount: i64, insert: bool) -> i64 {
     crate::parts::note_max_stack(&*host, key);
-    with_storage(host, scope, own, |st| if insert { st.insert(key, amount, Actionable::Simulate) } else { st.extract(key, amount, Actionable::Simulate) }).unwrap_or(0)
+    with_storage_in(host, dim, scope, own, |st| if insert { st.insert(key, amount, Actionable::Simulate) } else { st.extract(key, amount, Actionable::Simulate) }).unwrap_or(0)
 }
 
 fn scope_pos(scope: Scope) -> Pos {
@@ -843,16 +872,22 @@ fn scope_pos(scope: Scope) -> Pos {
 
 /// What `scope` holds, most first.
 pub(crate) fn contents(host: &mut dyn ServerHost, scope: Scope, own: Own<'_>) -> Vec<(AeKey, i64)> {
+    let dim = host.dimension();
+    contents_in(host, dim, scope, own)
+}
+
+/// `contents` of `scope` in level `dim`.
+pub(crate) fn contents_in(host: &mut dyn ServerHost, dim: &'static str, scope: Scope, own: Own<'_>) -> Vec<(AeKey, i64)> {
     let mut items: Vec<(AeKey, i64)> =
-        with_storage(host, scope, own, |st| st.contents().iter().map(|(k, a)| (k.clone(), a)).filter(|(_, a)| *a > 0).collect()).unwrap_or_default();
+        with_storage_in(host, dim, scope, own, |st| st.contents().iter().map(|(k, a)| (k.clone(), a)).filter(|(_, a)| *a > 0).collect()).unwrap_or_default();
     items.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.id().cmp(b.0.id())));
     items
 }
 
 /// The listed contents with each amount replaced by `extract(Simulate)` from the same storage (one open, no power
 /// check: AE2's storage service inventory, not StorageHelper.poweredExtraction). Only > 0 kept.
-pub(crate) fn contents_extractable(host: &mut dyn ServerHost, scope: Scope, own: Own<'_>) -> Vec<(AeKey, i64)> {
-    let mut items: Vec<(AeKey, i64)> = with_storage(host, scope, own, |st| {
+pub(crate) fn contents_extractable(host: &mut dyn ServerHost, dim: &'static str, scope: Scope, own: Own<'_>) -> Vec<(AeKey, i64)> {
+    let mut items: Vec<(AeKey, i64)> = with_storage_in(host, dim, scope, own, |st| {
         let listed: Vec<(AeKey, i64)> = st.contents().iter().map(|(k, a)| (k.clone(), a)).filter(|(_, a)| *a > 0).collect();
         listed.into_iter().map(|(k, a)| (st.extract(&k, a, Actionable::Simulate), k)).filter(|(n, _)| *n > 0).map(|(n, k)| (k, n)).collect()
     })
@@ -863,6 +898,8 @@ pub(crate) fn contents_extractable(host: &mut dyn ServerHost, scope: Scope, own:
 
 /// A terminal's insert slot (never shown): what the game routed there goes into the network, the rest stays.
 pub(crate) fn flush_insert_slot(host: &mut dyn ServerHost, pos: Pos, fields: &mut Fields) {
+    // `parts::tick` never runs for a terminal, so its declared settings are written here.
+    crate::parts::apply_settings(host.dimension(), pos, fields);
     let Some(stack) = fields.items.first().cloned().flatten() else { return };
     let key = key_of(&*host, &stack);
     let stored = insert(host, Scope::Grid(pos), None, &key, i64::from(stack.count()));
@@ -910,7 +947,7 @@ pub(crate) fn opened(player: u128, window: Option<i32>, dim: &'static str, pos: 
     let window = window.filter(|w| *w != 0);
     with_store(|s| {
         let opened_tick = s.tick;
-        s.viewers.insert(player, Viewer { dim, pos, block: block.to_owned(), chest_term, window, remote: false, opened_tick, sent: Sent::default() });
+        s.viewers.insert(player, Viewer { dim, pos, block: block.to_owned(), chest_term, window, remote: false, opened_tick, sent: Sent::default(), item: ItemSettings::default() });
     });
 }
 
@@ -924,7 +961,7 @@ pub(crate) fn opened_remote(player: u128, dim: &'static str, pos: Pos, block: &s
     crate::autocraft::opened(player);
     with_store(|s| {
         let opened_tick = s.tick;
-        s.viewers.insert(player, Viewer { dim, pos, block: block.to_owned(), chest_term: false, window: None, remote: true, opened_tick, sent: Sent::default() });
+        s.viewers.insert(player, Viewer { dim, pos, block: block.to_owned(), chest_term: false, window: None, remote: true, opened_tick, sent: Sent::default(), item: ItemSettings::default() });
     });
 }
 
@@ -986,7 +1023,7 @@ pub(crate) fn clear_grid_on_close(host: &mut dyn ServerHost, dim: &'static str, 
         return;
     }
     let Some(level) = here(&*host) else { return };
-    if crate::net::block_id(&*host, level, pos) != "ae2:crafting_terminal" || !crate::net::device_state(dim, pos).2 {
+    if crate::api::hosts::base_of(&crate::net::block_id(&*host, level, pos)) != "ae2:crafting_terminal" || !crate::net::device_state(dim, pos).2 {
         return;
     }
     for slot in CT_GRID {
@@ -1144,12 +1181,34 @@ pub(crate) fn menu_button(host: &mut dyn ServerHost, player: u128, pos: Pos, id:
     let scope = if chest { Scope::Chest(pos) } else { Scope::Grid(pos) };
     // The chest's own cell is in `entity` (out of the world during this hook).
     let own_holder = chest || block == "ae2:chest";
-    if block == "ae2:crafting_terminal" && (id == CT_TAKE || id == CT_TAKE_ALL) {
-        crafting_take(host, player, pos, entity, carried, id == CT_TAKE_ALL);
+    if crate::api::hosts::base_of(&block) == "ae2:crafting_terminal" && (id == CT_TAKE || id == CT_TAKE_ALL) {
+        let all = id == CT_TAKE_ALL;
+        match terminal_modes(&block) {
+            None => crafting_take(host, player, pos, entity, carried, all),
+            Some(modes) => {
+                crate::parts::apply_settings(dim, pos, entity);
+                let Some(state) = viewer_mode_state(player, modes.modes(), Some(&entity.nbt)) else { return };
+                if state.mode == 0 {
+                    crafting_take(host, player, pos, entity, carried, all);
+                } else {
+                    mode_take(host, modes, &state, player, pos, entity, carried, all);
+                }
+            }
+        }
         refresh(player);
         return;
     }
-    if block == "ae2:crafting_terminal" && (id == CT_STASH || id == CT_STASH_PLAYER) {
+    if let Some(modes) = terminal_modes(&block)
+        && let Some(mode) = mode_of_button(id, modes.modes())
+    {
+        crate::parts::apply_settings(dim, pos, entity);
+        if !remote_setting(player, MODE_KEY, &mode.to_string()) {
+            entity.nbt.insert(java(&format!("x:{MODE_KEY}")), Tag::String(java(&mode.to_string())));
+        }
+        refresh(player);
+        return;
+    }
+    if crate::api::hosts::base_of(&block) == "ae2:crafting_terminal" && (id == CT_STASH || id == CT_STASH_PLAYER) {
         // CraftingTermMenu.clearCraftingGrid / clearToPlayerInventory.
         for slot in CT_GRID {
             let Some(stack) = entity.items.get_mut(slot).and_then(Option::take) else { continue };
@@ -1438,10 +1497,228 @@ fn crafting_take(host: &mut dyn ServerHost, player: u128, pos: Pos, entity: &mut
     }
 }
 
+/// The result of a mode beyond crafting taken: `TerminalModes::take` uses up the grid; nothing moves when it refuses.
+#[allow(clippy::too_many_arguments)]
+fn mode_take(host: &mut dyn ServerHost, modes: &dyn TerminalModes, state: &ModeState, player: u128, pos: Pos, entity: &mut Fields, carried: &mut Option<ItemStack>, all: bool) {
+    let dim = host.dimension();
+    let Some(level) = here(&*host) else { return };
+    let (selected, name) = (state.selected.as_deref(), state.name.as_deref());
+    let mut made: Option<AeKey> = None;
+    for _ in 0..if all { 64 } else { 1 } {
+        let mut grid: Vec<Option<ItemStack>> = CT_GRID.map(|i| entity.items.get(i).cloned().flatten()).collect();
+        let Some(result) = modes.result(&*host, level, state.mode, &grid, selected, name) else { break };
+        let key = key_of(&*host, &result);
+        if made.as_ref().is_some_and(|k| *k != key) {
+            break;
+        }
+        if !all
+            && let Some(c) = carried.as_ref()
+            && (key_of(&*host, c) != key || c.count() + result.count() > max_stack(&*host, c))
+        {
+            break;
+        }
+        if !modes.take(host, pos, player, state.mode, &mut grid, selected, name) {
+            break;
+        }
+        made = Some(key);
+        for (slot, stack) in CT_GRID.zip(grid) {
+            entity.items[slot] = stack;
+        }
+        if all {
+            with_store(|s| s.gives.push((player, dim, pos, result)));
+        } else {
+            *carried = match carried.take() {
+                Some(c) => with_count(&c, c.count() + result.count()),
+                None => Some(result),
+            };
+        }
+    }
+}
+
+// ---- Extended crafting terminals (`hosts::TerminalModes`); mode numbers are upstream's CraftingMode ordinals
+
+pub(crate) const MODE_STONECUTTING: u8 = 1;
+pub(crate) const MODE_ANVIL: u8 = 3;
+const MODE_KEY: &str = "craftingMode";
+const SELECTED_KEY: &str = "stonecuttingRecipe";
+const NAME_KEY: &str = "itemName";
+const MODE_KEYS: [&str; 3] = [MODE_KEY, SELECTED_KEY, NAME_KEY];
+
+#[derive(Debug, PartialEq)]
+struct ModeState {
+    mode: u8,
+    selected: Option<String>,
+    name: Option<String>,
+}
+
+/// The mode settings as saved; a mode the terminal doesn't have is crafting, an empty text is unset.
+fn mode_state(count: u8, setting: impl Fn(&str) -> Option<String>) -> ModeState {
+    let text = |key| setting(key).filter(|v| !v.is_empty());
+    let mode = text(MODE_KEY).and_then(|m| m.parse().ok()).filter(|m| *m < count).unwrap_or(0);
+    ModeState { mode, selected: text(SELECTED_KEY), name: text(NAME_KEY) }
+}
+
+fn part_setting(nbt: &Compound, key: &str) -> Option<String> {
+    match nbt.get(&java(&format!("x:{key}"))) {
+        Some(Tag::String(s)) => Some(s.to_string_lossy()),
+        _ => None,
+    }
+}
+
+/// The mode a `CT_MODE | mode` button picks, if the terminal has it.
+fn mode_of_button(id: i32, count: u8) -> Option<u8> {
+    let mode = u8::try_from(id & 0xFF).ok()?;
+    (id & !0xFF == CT_MODE && mode < count).then_some(mode)
+}
+
+/// `TerminalModes::inputs` numbers the grid from 1: where number `n` is in the nine stacks.
+pub(crate) fn grid_index(n: usize) -> Option<usize> {
+    (1..=CT_GRID.len()).contains(&n).then(|| n - 1)
+}
+
+/// The viewer's mode state: a wireless terminal's from its item (None until read), else from the part's `nbt`.
+fn viewer_mode_state(player: u128, count: u8, nbt: Option<&Compound>) -> Option<ModeState> {
+    let remote = with_store(|s| {
+        s.viewers.get(&player).filter(|v| v.remote).map(|v| v.item.loaded.then(|| mode_state(count, |k| v.item.values.get(k).cloned())))
+    });
+    match remote {
+        Some(state) => state,
+        None => Some(mode_state(count, |k| nbt.and_then(|n| part_setting(n, k)))),
+    }
+}
+
+/// The mode of the terminal `player` has open; 0 (crafting) for AE2's.
+pub(crate) fn open_mode(host: &dyn Host, player: u128) -> u8 {
+    let Some((_, pos, block, _, _)) = viewer_host(player) else { return 0 };
+    let Some(modes) = terminal_modes(&block) else { return 0 };
+    let nbt = here(host).and_then(|l| crate::bus::nbt_at(host, l, pos));
+    viewer_mode_state(player, modes.modes(), nbt.as_ref()).map_or(0, |s| s.mode)
+}
+
+/// A setting for `player`'s wireless extended terminal, saved on the item at their tick; false for any other viewer.
+pub(crate) fn remote_setting(player: u128, key: &str, value: &str) -> bool {
+    let Some(key) = MODE_KEYS.into_iter().find(|k| *k == key) else { return false };
+    with_store(|s| {
+        let Some(v) = s.viewers.get_mut(&player).filter(|v| v.remote && terminal_modes(&v.block).is_some()) else { return false };
+        v.item.values.insert(key, value.to_owned());
+        v.item.dirty = true;
+        true
+    })
+}
+
+/// The item's settings read once and written when changed (only the player's tick reaches the inventory).
+fn sync_item_settings(host: &mut dyn ServerHost, player: u128) {
+    let pending = with_store(|s| {
+        s.viewers.get(&player).is_some_and(|v| v.remote && (!v.item.loaded || v.item.dirty) && terminal_modes(&v.block).is_some())
+    });
+    if !pending {
+        return;
+    }
+    let Some((session, stack)) = crate::wireless::checked(host, player) else { return };
+    let Some((values, dirty)) = with_store(|s| {
+        let item = &mut s.viewers.get_mut(&player)?.item;
+        if !item.loaded {
+            for key in MODE_KEYS {
+                if let Some(Tag::String(v)) = custom_data(&stack).and_then(|d| d.get(&java(key))) {
+                    item.values.entry(key).or_insert_with(|| v.to_string_lossy());
+                }
+            }
+            item.loaded = true;
+        }
+        Some((item.values.clone(), item.dirty))
+    }) else {
+        return;
+    };
+    let wrote = dirty
+        && crate::wireless::edit_held(host, player, &session, |st| {
+            edit_custom_data(st, |d| {
+                for (key, value) in &values {
+                    if value.is_empty() {
+                        d.remove(&java(key));
+                    } else {
+                        d.insert(java(key), Tag::String(java(value)));
+                    }
+                }
+            });
+        });
+    if wrote {
+        with_store(|s| {
+            if let Some(v) = s.viewers.get_mut(&player) {
+                v.item.dirty = v.item.values != values;
+            }
+        });
+    }
+}
+
+/// The screen's mode block on `ae2:items`: `#modes <mode>`, then `#sel`, `#name` and a `#choice` per stonecutting result.
+fn mode_lines(state: &ModeState, choices: &[(String, AeKey, i64)]) -> Vec<String> {
+    let mut lines = vec![format!("#modes {}", state.mode)];
+    lines.extend(state.selected.iter().map(|r| format!("#sel {r}")));
+    lines.extend(state.name.iter().map(|n| format!("#name {n}")));
+    lines.extend(choices.iter().take(256).map(|(recipe, key, n)| format!("#choice {n} {recipe} {}", key_to_string(key))));
+    lines
+}
+
+/// An extended terminal's result and, when it changed, its mode block queued for the screen.
+fn stream_modes(host: &mut dyn ServerHost, level: LevelRef, modes: &dyn TerminalModes, player: u128, pos: Pos, remote: bool) -> Option<ItemStack> {
+    let nbt = if remote { None } else { crate::bus::nbt_at(&*host, level, pos) };
+    let state = viewer_mode_state(player, modes.modes(), nbt.as_ref())?;
+    let grid: Vec<Option<ItemStack>> = if remote {
+        crate::wireless::grid_now(host, player).unwrap_or_else(|| vec![None; CT_GRID.len()])
+    } else {
+        CT_GRID.map(|i| crate::bus::item_slot(&*host, level, pos, i)).collect()
+    };
+    let choices = if state.mode == MODE_STONECUTTING {
+        let input = modes.inputs(state.mode).first().and_then(|n| grid_index(*n)).and_then(|i| grid.get(i)?.as_ref());
+        crate::encoder::stonecut_options(&*host, &input.map(|s| (key_of(&*host, s), 1)))
+    } else {
+        Vec::new()
+    };
+    let lines = mode_lines(&state, &choices);
+    let hash = hash_of(&lines);
+    with_store(|s| {
+        if let Some(v) = s.viewers.get_mut(&player).filter(|v| v.sent.modes != hash) {
+            v.sent.modes = hash;
+            queue_lines(&mut v.sent.pending, lines);
+        }
+    });
+    if state.mode == 0 {
+        grid_recipe(&*host, level, grid)
+    } else {
+        modes.result(&*host, level, state.mode, &grid, state.selected.as_deref(), state.name.as_deref())
+    }
+}
+
+fn hash_of(value: &impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    value.hash(&mut h);
+    h.finish()
+}
+
+/// `lines` as `ae2:items` messages of at most `MESSAGE_BYTES`.
+fn queue_lines(pending: &mut VecDeque<Vec<u8>>, lines: Vec<String>) {
+    let mut body = String::new();
+    for line in lines {
+        if body.len() + line.len() + 1 > MESSAGE_BYTES {
+            pending.push_back(std::mem::take(&mut body).into_bytes());
+        }
+        body.push_str(&line);
+        body.push('\n');
+    }
+    if !body.is_empty() {
+        pending.push_back(body.into_bytes());
+    }
+}
+
 /// The crafting grid's result now (none when it makes nothing).
 fn crafting_result(host: &dyn Host, level: LevelRef, pos: Pos) -> Option<ItemStack> {
     let be = host.block_entity(level, pos)?;
     let cells: Vec<Option<ItemStack>> = CT_GRID.map(|i| be.item_slot(host, i as u32).ok().flatten()).collect();
+    grid_recipe(host, level, cells)
+}
+
+fn grid_recipe(host: &dyn Host, level: LevelRef, cells: Vec<Option<ItemStack>>) -> Option<ItemStack> {
     if cells.iter().all(Option::is_none) {
         return None;
     }
@@ -1502,6 +1779,7 @@ pub(crate) fn quick_move(host: &mut dyn ServerHost, pos: Pos, slot: usize, conta
 
 /// `player_tick_post` (the player's state in place): stacks for their inventory from the terminal's shift-clicks.
 pub(crate) fn player_tick(host: &mut dyn ServerHost, player: u128) {
+    sync_item_settings(host, player);
     settle_moves(host, player);
     let gives: Vec<(u128, &'static str, Pos, ItemStack)> = with_store(|s| {
         if !s.gives.iter().any(|g| g.0 == player) {
@@ -1659,23 +1937,11 @@ fn stream(host: &mut dyn ServerHost, level: LevelRef, tick: u64) {
         let (_, _, active) = crate::net::device_state(dim, pos);
         let scope = if chest { Scope::Chest(pos) } else { Scope::Grid(pos) };
         let remote = is_remote(player);
-        if block == "ae2:crafting_terminal" {
+        let modes = terminal_modes(&block);
+        if crate::api::hosts::base_of(&block) == "ae2:crafting_terminal" && modes.is_none() {
             // A wireless crafting terminal's grid is on the item.
             let result = if remote { crate::wireless::grid_result(host, player) } else { crafting_result(&*host, level, pos) };
-            let bytes = result.and_then(|r| r.to_nbt(&*host)).and_then(|c| Tag::Compound(c).to_network_bytes().ok()).unwrap_or_default();
-            let hash = {
-                use std::hash::{Hash, Hasher};
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                bytes.hash(&mut h);
-                h.finish()
-            };
-            if with_store(|s| s.viewers.get(&player).is_some_and(|v| v.sent.extras != hash)) && crate::util::send_to_player(host, player, NET_EXTRAS, &bytes).is_ok() {
-                with_store(|s| {
-                    if let Some(v) = s.viewers.get_mut(&player) {
-                        v.sent.extras = hash;
-                    }
-                });
-            }
+            send_result(host, player, result);
         }
         // The network's craftables (stage 5): listed with amount 0 when none is stored (AE2's craftable entries).
         let (craftables, pattern_gen) = if chest || !active { (Vec::new(), 0) } else { crate::autocraft::craftables(dim, pos) };
@@ -1737,20 +2003,15 @@ fn stream(host: &mut dyn ServerHost, level: LevelRef, tick: u64) {
                         lines.push(format!("{i} -1"));
                     }
                 }
-                let mut body = String::new();
-                for line in lines {
-                    if body.len() + line.len() + 1 > MESSAGE_BYTES {
-                        v.pending.push_back(std::mem::take(&mut body).into_bytes());
-                    }
-                    body.push_str(&line);
-                    body.push('\n');
-                }
-                if !body.is_empty() {
-                    v.pending.push_back(body.into_bytes());
-                }
+                queue_lines(&mut v.pending, lines);
                 v.generation = generation.max(1);
                 v.full_after = tick + 40;
             });
+        }
+        // After the list: its `#reset` clears the screen's mode state.
+        if let Some(modes) = modes {
+            let result = stream_modes(host, level, modes, player, pos, remote);
+            send_result(host, player, result);
         }
         for _ in 0..MESSAGES_PER_TICK {
             let Some(msg) = with_store(|s| s.viewers.get_mut(&player).and_then(|v| v.sent.pending.pop_front())) else { break };
@@ -1767,9 +2028,22 @@ fn stream(host: &mut dyn ServerHost, level: LevelRef, tick: u64) {
     }
 }
 
+/// The crafting result on `ae2:extras`, when it changed.
+fn send_result(host: &mut dyn ServerHost, player: u128, result: Option<ItemStack>) {
+    let bytes = result.and_then(|r| r.to_nbt(&*host)).and_then(|c| Tag::Compound(c).to_network_bytes().ok()).unwrap_or_default();
+    let hash = hash_of(&bytes);
+    if with_store(|s| s.viewers.get(&player).is_some_and(|v| v.sent.extras != hash)) && crate::util::send_to_player(host, player, NET_EXTRAS, &bytes).is_ok() {
+        with_store(|s| {
+            if let Some(v) = s.viewers.get_mut(&player) {
+                v.sent.extras = hash;
+            }
+        });
+    }
+}
+
 /// The cells in a terminal's view cell slots don't filter yet (their partition is set in the cell workbench, stage 4).
 pub(crate) fn view_cell_range(block: &str) -> Option<std::ops::Range<usize>> {
-    match block {
+    match crate::api::hosts::base_of(block) {
         "ae2:terminal" => Some(1..1 + VIEW_CELLS),
         "ae2:crafting_terminal" => Some(11..11 + VIEW_CELLS),
         "ae2:pattern_encoding_terminal" => Some(3..3 + VIEW_CELLS),
@@ -1780,13 +2054,13 @@ pub(crate) fn view_cell_range(block: &str) -> Option<std::ops::Range<usize>> {
 /// Which cell kinds an item slot takes (`menu_slot_rules`, no host there: the ids are mapped once by then).
 pub(crate) fn slot_rules(menu: &str, slot: usize, stack: &ItemStack, may_place: &mut bool, max_stack: &mut u32) {
     let id = sid(stack);
-    match menu {
+    match crate::api::hosts::menu_base_of(menu).map_or(menu, |(base, _)| base) {
         "ae2:drive" | "ae2:chest" => {
             *may_place = is_cell_item(id);
             *max_stack = 1;
         }
         "ae2:terminal" | "ae2:crafting_terminal" | "ae2:pattern_encoding_terminal" => {
-            if view_cell_range(menu).is_some_and(|r| r.contains(&slot)) {
+            if view_cell_range(crate::api::hosts::base_menu(menu)).is_some_and(|r| r.contains(&slot)) {
                 *may_place = id == "ae2:view_cell";
                 *max_stack = 1;
             }
@@ -2264,7 +2538,7 @@ mod s6_tests {
     use super::*;
 
     fn viewer(pos: Pos, block: &str) -> Viewer {
-        Viewer { dim: "minecraft:overworld", pos, block: block.to_owned(), chest_term: false, window: None, remote: false, opened_tick: 0, sent: Sent::default() }
+        Viewer { dim: "minecraft:overworld", pos, block: block.to_owned(), chest_term: false, window: None, remote: false, opened_tick: 0, sent: Sent::default(), item: ItemSettings::default() }
     }
 
     #[test]
@@ -2274,5 +2548,157 @@ mod s6_tests {
         assert_eq!(acting_terminal(&viewers, None, "minecraft:overworld", [0, 0, 0]), None);
         assert_eq!(acting_terminal(&viewers, Some(2), "minecraft:overworld", [0, 0, 0]), None);
         assert_eq!(acting_terminal(&viewers, Some(1), "minecraft:the_nether", [0, 0, 0]), None);
+    }
+}
+
+#[cfg(test)]
+mod terminal_mode_tests {
+    use super::*;
+    use crate::api::hosts::{HostKind, HostSpec, record_host, register_terminal_modes, setting_declared};
+    use mod_api::{Host, ServerHost};
+
+    struct Modes;
+    impl TerminalModes for Modes {
+        fn modes(&self) -> u8 {
+            4
+        }
+        fn inputs(&self, mode: u8) -> &'static [usize] {
+            [&[1, 2, 3, 4, 5, 6, 7, 8, 9][..], &[1], &[1, 2, 3], &[1, 2]][usize::from(mode)]
+        }
+        fn result(&self, _: &dyn Host, _: LevelRef, _: u8, _: &[Option<ItemStack>], _: Option<&str>, _: Option<&str>) -> Option<ItemStack> {
+            None
+        }
+        fn take(&self, _: &mut dyn ServerHost, _: Pos, _: u128, _: u8, _: &mut [Option<ItemStack>], _: Option<&str>, _: Option<&str>) -> bool {
+            false
+        }
+    }
+    static MODES: Modes = Modes;
+    const BLOCK: &str = "thost:storage_modes_ct";
+
+    fn registered() {
+        record_host(HostSpec::new(BLOCK, HostKind::CraftingTerminal)).unwrap();
+        register_terminal_modes(BLOCK, &MODES).unwrap();
+    }
+
+    fn nbt(pairs: &[(&str, &str)]) -> Compound {
+        let mut c = Compound::new();
+        for (k, v) in pairs {
+            c.insert(java(&format!("x:{k}")), Tag::String(java(v)));
+        }
+        c
+    }
+
+    #[test]
+    fn mode_state_reads_the_part_settings() {
+        let saved = nbt(&[("craftingMode", "1"), ("stonecuttingRecipe", "minecraft:stone_slab"), ("itemName", "")]);
+        let state = mode_state(4, |k| part_setting(&saved, k));
+        assert_eq!(state, ModeState { mode: 1, selected: Some("minecraft:stone_slab".into()), name: None });
+        for bad in ["4", "-1", "anvil", ""] {
+            assert_eq!(mode_state(4, |k| part_setting(&nbt(&[("craftingMode", bad)]), k)).mode, 0, "{bad}");
+        }
+        assert_eq!(mode_state(4, |_| None), ModeState { mode: 0, selected: None, name: None });
+    }
+
+    #[test]
+    fn mode_buttons() {
+        for mode in 0..4 {
+            assert_eq!(mode_of_button(CT_MODE | i32::from(mode), 4), Some(mode));
+        }
+        for id in [CT_MODE | 4, CT_TAKE, CT_TAKE_ALL, CT_STASH, CT_STASH_PLAYER, 0, 0x101, -1] {
+            assert_eq!(mode_of_button(id, 4), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn inputs_number_the_grid_from_one() {
+        assert_eq!(grid_index(0), None);
+        assert_eq!(grid_index(1), Some(0));
+        assert_eq!(grid_index(9), Some(8));
+        assert_eq!(grid_index(10), None);
+        for mode in 0..MODES.modes() {
+            assert!(MODES.inputs(mode).iter().all(|n| grid_index(*n).is_some()), "{mode}");
+        }
+    }
+
+    #[test]
+    fn a_wireless_viewer_keeps_its_settings_and_a_placed_one_does_not_take_them() {
+        registered();
+        assert!(setting_declared(BLOCK, SELECTED_KEY));
+        let (remote, placed, ae2) = (0x3d01, 0x3d02, 0x3d03);
+        opened(placed, None, "test:modes", [0, 0, 0], BLOCK, false);
+        opened_remote(remote, "test:modes", [0, 0, 0], BLOCK);
+        opened_remote(ae2, "test:modes", [0, 0, 0], "ae2:crafting_terminal");
+        assert!(!remote_setting(placed, MODE_KEY, "2"));
+        assert!(!remote_setting(ae2, MODE_KEY, "2"));
+        assert!(!remote_setting(remote, "oreExp", "x"));
+        assert!(remote_setting(remote, MODE_KEY, "2"));
+        assert_eq!(viewer_mode_state(remote, 4, None), None, "unread item");
+        with_store(|s| s.viewers.get_mut(&remote).unwrap().item.loaded = true);
+        assert_eq!(viewer_mode_state(remote, 4, None).map(|s| s.mode), Some(2));
+        let saved = nbt(&[("craftingMode", "3")]);
+        assert_eq!(viewer_mode_state(placed, 4, Some(&saved)).map(|s| s.mode), Some(3));
+        for player in [remote, placed, ae2] {
+            closed(player);
+        }
+    }
+
+    #[test]
+    fn mode_block_lines_split_into_messages() {
+        let stone = AeKey::item("minecraft:stone_slab", "", 0, 0);
+        let state = ModeState { mode: 1, selected: Some("minecraft:slab".into()), name: Some("My Wand".into()) };
+        let lines = mode_lines(&state, &[("minecraft:slab".into(), stone.clone(), 2)]);
+        assert_eq!(lines[..3], ["#modes 1".to_owned(), "#sel minecraft:slab".to_owned(), "#name My Wand".to_owned()]);
+        assert_eq!(lines[3], format!("#choice 2 minecraft:slab {}", key_to_string(&stone)));
+        let mut pending = VecDeque::new();
+        queue_lines(&mut pending, vec!["a".repeat(MESSAGE_BYTES - 1), "b".into()]);
+        assert_eq!(pending.len(), 2);
+        assert_eq!(pending[1], b"b\n");
+    }
+}
+
+#[cfg(test)]
+mod drive_slots_tests {
+    //! A 20-slot drive variant is a holder of its 20 slots; AE2's drive stays at 10.
+    use super::*;
+    use crate::api::hosts::{HostKind, HostSpec, record_host};
+
+    const EX: &str = "tdrive:ex_drive";
+
+    fn register() {
+        let _ = record_host(HostSpec::new(EX, HostKind::Drive { slots: 20 }).with_menu("tdrive:ex_drive_menu"));
+    }
+
+    fn cells_tag(block: &str) -> Vec<String> {
+        let mut fields = Fields { items: vec![None; holder_slots(block) as usize], ..Fields::default() };
+        holder_tick("test:overworld", [0, 64, 0], block, &mut fields);
+        match fields.nbt.get(&java("cells")) {
+            Some(Tag::List(l)) => l.iter().map(|t| if let Tag::String(s) = t { s.to_string_lossy() } else { String::new() }).collect(),
+            other => panic!("cells: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_twenty_slot_drive_is_a_holder_whose_mount_loop_covers_cells_zero_to_nineteen() {
+        register();
+        assert!(is_holder(EX));
+        assert_eq!(holder_slots(EX), 20);
+        let slots: Vec<usize> = (0..holder_slots(EX) as usize).collect();
+        assert_eq!((slots.first(), slots.last(), slots.len()), (Some(&0), Some(&19), 20));
+    }
+
+    #[test]
+    fn the_cells_list_has_a_look_for_each_slot() {
+        register();
+        assert_eq!(cells_tag(EX).len(), 20);
+        assert_eq!(cells_tag("ae2:drive").len(), 10);
+        assert!(cells_tag(EX).iter().all(String::is_empty));
+    }
+
+    #[test]
+    fn ae2_drives_and_chests_keep_their_slots() {
+        register();
+        assert_eq!((holder_slots("ae2:drive"), holder_slots("ae2:chest")), (10, 1));
+        assert!(is_holder("ae2:drive") && is_holder("ae2:chest") && !is_holder("ae2:terminal"));
+        assert_eq!(cells_tag("ae2:chest").len(), 1);
     }
 }

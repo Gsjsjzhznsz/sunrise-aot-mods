@@ -1,0 +1,22 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:registered",
+      "registry": "minecraft:item",
+      "value": "mysticalagriculture:supremium_essence"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " E ",
+    "EAE",
+    " E "
+  ],
+  "key": {
+    "E": "mysticalagriculture:supremium_essence",
+    "A": "minecraft:golden_apple"
+  },
+  "result": {
+    "id": "mysticalagradditions:supremium_apple"
+  }
+}

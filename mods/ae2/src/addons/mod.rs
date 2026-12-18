@@ -46,6 +46,12 @@ pub(crate) fn client_forget() {
     advanced_ae::client_forget();
 }
 
+pub(crate) fn player_logout(player: u128) {
+    merequester::player_logout(player);
+    extendedae::player_logout(player);
+    advanced_ae::player_logout(player);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ADDONS, RELEASED};

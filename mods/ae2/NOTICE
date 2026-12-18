@@ -17,6 +17,22 @@ stays under its own licence, and the ported versions are modified versions under
 - AdvancedAE (advanced_ae) by pedroksl, with base models and textures by Jm3 (https://github.com/pedroksl/AdvancedAE).
   GNU Lesser General Public License v3.0. Its forge/1.20.1 branch ships no LICENSE file and declares LGPL-3.0 in its
   mod_license metadata; the text in LICENSES/AdvancedAE-LGPL-3.0.md is the main branch's LICENSE.md.
+  Copied from it for the pattern providers and encoder: the block textures `adv_pattern_provider{,_alt,_back,_front}` and
+  `small_adv_pattern_provider{,_alt,_back,_front}`, the part textures `small_adv_pattern_provider*`, the item textures
+  `adv_pattern_encoder`, `adv_pattern_provider_upgrade`, `adv_pattern_provider_capacity_upgrade` and
+  `adv_processing_pattern`, and the GUI textures `adv_pattern_provider`, `adv_pattern_encoder`, the direction buttons
+  and `selection_ring` (all under `assets/advanced_ae/textures/`).
+  Copied from it for the Quantum Computer: the block textures `quantum_unit`, `quantum_core{,_out,_nucleus}`,
+  `quantum_storage_{128,256}`, `data_entangler`, `quantum_accelerator`, `quantum_multi_threader`, `quantum_structure` and
+  `quantum_internal_powered_animation{,_tb}` (under `assets/advanced_ae/textures/block/crafting/`), the models
+  `block/quantum_core{,_formed_on}`, and the `quantum_{internal,structure}_{formed_face,formed_sides,powered_sides}`
+  textures (under `tools/advanced_ae/quantum_looks/`). The connected textures under
+  `assets/advanced_ae/textures/block/hz/` are composed from the latter by `tools/advanced_ae/make_quantum_looks.py`.
+  Copied from it for the Quantum Armor: the item textures `quantum_{helmet,chestplate,leggings,boots}_{base,tint}` and
+  `upgrades/*`, the worn textures `quantum_armor{,_tint}` (under `assets/advanced_ae/textures/item/`), the model
+  `assets/advanced_ae/geckolib/models/armor/quantum_armor.geo.json`, the animation
+  `assets/advanced_ae/geckolib/animations/armor/quantum_armor.animation.json`, and the GUI textures
+  `assets/ae2/textures/guis/quantum_armor_{config,setting_config,filter_config,magnet}.png`.
 - ExtendedAE (extendedae) by GlodBlock, with textures and models by Sea_Kerman
   (https://github.com/GlodBlock/ExtendedAE). GNU Lesser General Public License v3.0; text in
   LICENSES/ExtendedAE-LGPL-3.0.txt.

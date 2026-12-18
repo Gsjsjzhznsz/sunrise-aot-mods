@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "P": "advanced_ae:quantum_processor",
+    "S": "ae2:spatial_cell_component_2",
+    "C": "ae2:cell_component_256k",
+    "Q": "ae2:quartz_vibrant_glass"
+  },
+  "pattern": [
+    "PSP",
+    "CQC",
+    "PCP"
+  ],
+  "result": {
+    "id": "advanced_ae:quantum_storage_component"
+  },
+  "show_notification": true
+}

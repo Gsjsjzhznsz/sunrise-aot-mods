@@ -1,3 +1,6 @@
+#[cfg(test)]
+#[path = "../../../mp_tests/merequester.rs"]
+mod mp_tests;
 pub(crate) mod terminal;
 
 use crate::addons::merequester::block::{self, REQUESTER_MENU};
@@ -191,6 +194,12 @@ pub(crate) fn forget_all() {
     terminal::forget_all();
 }
 
+// Second guard: the engine already closes a leaving player's menu before logout.
+pub(crate) fn player_logout(player: u128) {
+    with_sessions(|s| s.remove(&player));
+    terminal::player_logout(player);
+}
+
 pub(crate) fn client_forget() {
     *CLIENT_UI.lock().unwrap_or_else(|e| e.into_inner()) = None;
     terminal::client_forget();
@@ -202,6 +211,14 @@ fn removes_session(window: Option<i32>, prev_window: Option<i32>, closed: i32) -
         Some(window) => window == closed,
         None => prev_window.is_none(),
     }
+}
+
+fn close_window(player: u128, window: i32) {
+    with_sessions(|s| {
+        if s.get(&player).is_some_and(|sess| removes_session(sess.window, sess.prev_window, window)) {
+            s.remove(&player);
+        }
+    });
 }
 
 /// AE2's menus close beyond 8 blocks of the block's centre.
@@ -347,11 +364,7 @@ impl MenuPart for RequesterMenu {
     }
 
     fn menu_removed(&self, _host: &mut dyn ServerHost, event: &mut MenuRemovedEvent<'_>) {
-        with_sessions(|s| {
-            if s.get(&event.uuid).is_some_and(|sess| removes_session(sess.window, sess.prev_window, event.window)) {
-                s.remove(&event.uuid);
-            }
-        });
+        close_window(event.uuid, event.window);
     }
 
     fn menu_still_valid(&self, _cx: &dyn LoopContext, event: &mut MenuStillValidEvent<'_>) {
@@ -828,6 +841,33 @@ mod tests {
     use super::*;
     use crate::addons::merequester::logic::RequestSlot;
 
+    /// Held by every test that touches the global session tables, since `forget_all` empties them.
+    pub(super) static SESSION_TABLES: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn logout_ends_only_that_players_requester_session() {
+        let _tables = SESSION_TABLES.lock().unwrap_or_else(|e| e.into_inner());
+        let (p1, p2) = (0x5605, 0x5606);
+        let open = |player| {
+            let session = Session { dimension: "minecraft:overworld".into(), pos: [0, 0, 0], window: Some(1), prev_window: None };
+            with_sessions(|s| s.insert(player, session));
+        };
+        let holds = |player| with_sessions(|s| s.contains_key(&player));
+        open(p1);
+        open(p2);
+
+        close_window(p1, 1);
+        assert!(!holds(p1));
+        assert!(holds(p2));
+
+        open(p1);
+        crate::addons::merequester::player_logout(p1);
+        assert!(!holds(p1));
+        assert!(holds(p2));
+        crate::addons::merequester::player_logout(p2);
+        assert!(!holds(p2));
+    }
+
     #[test]
     fn submit_zero_amount_resets_slot_without_overwriting_batch() {
         let mut state = RequesterState::new(1);
@@ -858,6 +898,7 @@ mod tests {
 
     #[test]
     fn replaced_window_keeps_the_new_session_and_stop_forgets() {
+        let _tables = SESSION_TABLES.lock().unwrap_or_else(|e| e.into_inner());
         let session = |window, prev_window| Session { dimension: "minecraft:overworld".into(), pos: [0, 0, 0], window, prev_window };
         assert!(!removes_session(None, Some(3), 3));
         assert!(removes_session(None, None, 3));

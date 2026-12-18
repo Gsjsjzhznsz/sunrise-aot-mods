@@ -1,0 +1,17 @@
+{
+  "type": "mysticalagriculture:infusion",
+  "input": "mysticalagriculture:prosperity_seed_base",
+  "ingredients": [
+    "mysticalagradditions:dragon_scale",
+    "mysticalagradditions:dragon_egg_essence",
+    "mysticalagradditions:dragon_scale",
+    "mysticalagradditions:dragon_egg_essence",
+    "mysticalagradditions:dragon_scale",
+    "mysticalagradditions:dragon_egg_essence",
+    "mysticalagradditions:dragon_scale",
+    "mysticalagradditions:dragon_egg_essence"
+  ],
+  "result": {
+    "id": "mysticalagradditions:dragon_egg_seeds"
+  }
+}

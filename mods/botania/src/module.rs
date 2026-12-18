@@ -1,17 +1,23 @@
 //! One part of the mod (a block, the commands, ...); the root's `impl Hooks` forwards each hook here to every module.
 use mod_api::{
-    AddClientReloadListenersEvent, BlockDropsEvent, ClientHost, ClientReloadHost,
-    ClientReloadListenerContext, ClientResourcesReloadedEvent, ClientSetupContext,
-    ClientSetupEvent, ClientTickPostEvent, ComponentTypesEvent, DataLoadContext,
-    EntityInteractEvent, Flow, HostSide, InteractionResult, ItemModelPropertyEvent, LevelHost,
-    LevelRef, LivingEntityUseItemFinishEvent, LootTableLoadEvent, RegisterBlockTintSourcesEvent,
-    RegisterClientItemExtensionsEvent, RegisterClientTooltipComponentFactoriesEvent,
-    RegisterCommandsEvent, RegisterEntityLayersEvent, RegisterEntityRenderersEvent,
-    RegisterGuiLayersEvent, RegisterItemTintSourcesEvent, RegisterParticleProvidersEvent,
-    Registrar, RegistrationContext, ReloadContext, RenderGuiPostEvent, RightClickBlockEvent,
-    ScreenClosingEvent, ScreenInitPostEvent, ScreenKeyPressedPreEvent,
-    ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent,
-    ServerHost, StandaloneModelsEvent, TagsUpdatedEvent,
+    AddClientReloadListenersEvent, AttackEntityEvent, BlockDropsEvent, BreakBlockEvent,
+    CanPlayerSleepEvent, ClientHost, ClientReloadHost, ClientReloadListenerContext,
+    ClientResourcesReloadedEvent, ClientSetupContext, ClientSetupEvent, ClientTickPostEvent,
+    ComponentTypesEvent, CreateSkullModelsEvent, CriticalHitEvent, CustomizeBossEventProgressEvent,
+    DataLoadContext, EnderEntityTeleportEvent, EntityInteractEvent, EntityJoinLevelEvent,
+    EntityTickPostEvent, FinalizeSpawnEvent, Flow, HitHost, Host, HostSide, InteractionResult,
+    ItemModelPropertyEvent, LeftClickEmptyEvent, LevelHost, LevelRef, LevelTickPostEvent,
+    LivingDamagePostEvent, LivingDeathEvent, LivingDropsEvent, LivingEntityUseItemFinishEvent,
+    LivingHealEvent, LivingIncomingDamageEvent, LoopContext, LootDropsEvent, LootTableLoadEvent,
+    MobDespawnEvent, MusicEvent, PlaySoundEvent, PlayerStartTrackingEvent, PlayerStopTrackingEvent,
+    PlayerToggleFlightEvent, RegisterBlockTintSourcesEvent, RegisterClientItemExtensionsEvent,
+    RegisterClientTooltipComponentFactoriesEvent, RegisterCommandsEvent, RegisterEntityLayersEvent,
+    RegisterEntityRenderersEvent, RegisterGuiLayersEvent, RegisterItemTintSourcesEvent,
+    RegisterParticleProvidersEvent, Registrar, RegistrationContext, ReloadContext,
+    RenderGuiPostEvent, RightClickBlockEvent, ScreenClosingEvent, ScreenInitPostEvent,
+    ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent,
+    ScreenRenderPostEvent, ServerHost, StandaloneModelsEvent, TagsUpdatedEvent,
+    VanillaGameEventEvent,
 };
 
 use crate::client::hud::{WandHudBlock, WandHudEntity};
@@ -270,5 +276,178 @@ pub trait BotaniaModule: Sync {
         event: &mut LivingEntityUseItemFinishEvent<'_>,
     ) {
         let _ = (host, event);
+    }
+
+    /// `Hooks::living_heal` (both sides): every module runs in turn; any cancel cancels the heal.
+    fn living_heal(&self, context: &dyn LoopContext, event: &mut LivingHealEvent<'_>) -> Flow {
+        let _ = (context, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::create_skull_models` (client): every module registers its skull types.
+    fn create_skull_models(
+        &self,
+        cx: &RegistrationContext,
+        event: &mut CreateSkullModelsEvent<'_>,
+    ) {
+        let _ = (cx, event);
+    }
+
+    /// `Hooks::living_damage_post` (server): every module listens in turn.
+    fn living_damage_post(&self, level: &mut dyn HitHost, event: &mut LivingDamagePostEvent<'_>) {
+        let _ = (level, event);
+    }
+
+    /// `Hooks::living_drops` (server): every module sees and may append to the drops in turn.
+    fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::level_tick_post` (server side): every module runs in turn.
+    fn level_tick_post(&self, host: &mut dyn ServerHost, event: &mut LevelTickPostEvent) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::loot_drops` (server): every module filters or edits rolled loot drops in turn.
+    fn loot_drops(&self, host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_, '_>) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::break_block` (server): every module runs in turn; any cancel cancels the break.
+    fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::finalize_spawn` (server): every module runs in turn; any cancel cancels the spawn.
+    fn finalize_spawn(&self, host: &dyn Host, event: &mut FinalizeSpawnEvent<'_>) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::entity_join_level` (server): every module runs in turn; any cancel cancels the join.
+    fn entity_join_level(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut EntityJoinLevelEvent<'_>,
+    ) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::ender_entity_teleport` (server, no host): every module runs in turn; any cancel cancels the teleport.
+    fn ender_entity_teleport(
+        &self,
+        context: &dyn LoopContext,
+        event: &mut EnderEntityTeleportEvent<'_>,
+    ) -> Flow {
+        let _ = (context, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::vanilla_game_event` (server): the first module that answers `Flow::Cancel` cancels the event.
+    fn vanilla_game_event(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut VanillaGameEventEvent<'_>,
+    ) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::mob_despawn` (server): every module runs in turn.
+    fn mob_despawn(&self, host: &dyn Host, event: &mut MobDespawnEvent<'_>) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::play_sound` (client): every module runs in turn.
+    fn play_sound(&self, host: &mut dyn ClientHost, event: &mut PlaySoundEvent<'_>) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::attack_entity` (server): every module runs in turn; any cancel cancels the attack.
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut AttackEntityEvent<'_>) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::critical_hit` (both sides): every module runs in turn.
+    fn critical_hit(&self, host: HostSide<'_>, event: &mut CriticalHitEvent<'_>) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::living_incoming_damage` (server): every module runs in turn; any cancel cancels the damage.
+    fn living_incoming_damage(
+        &self,
+        level: &mut dyn HitHost,
+        event: &mut LivingIncomingDamageEvent<'_>,
+    ) -> Flow {
+        let _ = (level, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::entity_tick_post` (both sides): every module runs in turn.
+    fn entity_tick_post(&self, host: HostSide<'_>, event: &mut EntityTickPostEvent<'_>) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::living_death` (server): every module runs in turn; any cancel cancels the death.
+    fn living_death(&self, host: &mut dyn ServerHost, event: &mut LivingDeathEvent<'_>) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::can_player_sleep` (server): every module runs in turn.
+    fn can_player_sleep(&self, host: &mut dyn ServerHost, event: &mut CanPlayerSleepEvent<'_>) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::player_toggle_flight` (server): every module runs in turn; any cancel cancels the toggle.
+    fn player_toggle_flight(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut PlayerToggleFlightEvent<'_>,
+    ) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
+    }
+
+    /// `Hooks::player_start_tracking` (server): every module runs in turn.
+    fn player_start_tracking(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut PlayerStartTrackingEvent<'_>,
+    ) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::player_stop_tracking` (server): every module runs in turn.
+    fn player_stop_tracking(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut PlayerStopTrackingEvent<'_>,
+    ) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::left_click_empty` (client): every module runs in turn.
+    fn left_click_empty(&self, host: &mut dyn ClientHost, event: &mut LeftClickEmptyEvent) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::music` (client): every module runs in turn.
+    fn music(&self, host: &dyn ClientHost, event: &mut MusicEvent<'_>) {
+        let _ = (host, event);
+    }
+
+    /// `Hooks::customize_boss_event_progress` (client): the first module that answers `Flow::Cancel` skips vanilla's bar.
+    fn customize_boss_event_progress(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut CustomizeBossEventProgressEvent<'_>,
+    ) -> Flow {
+        let _ = (host, event);
+        Flow::Continue
     }
 }

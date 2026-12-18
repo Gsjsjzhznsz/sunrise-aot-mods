@@ -73,6 +73,11 @@ pub(crate) fn register(r: &mut dyn Registrar, _cx: &RegistrationContext) {
     grid_screen::register();
 }
 
+pub(crate) fn client_forget() {
+    text_screen::client_forget();
+    grid_screen::client_forget();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

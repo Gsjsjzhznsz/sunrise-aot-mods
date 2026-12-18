@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "#c:iron_ingots",
+    "K": "ae2:cell_component_1k",
+    "G": "ae2:quartz_glass"
+  },
+  "pattern": [
+    "IKI",
+    "G G",
+    "IKI"
+  ],
+  "result": {
+    "id": "extendedae:ingredient_buffer",
+    "count": 1
+  }
+}

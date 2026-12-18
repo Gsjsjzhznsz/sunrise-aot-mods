@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "#c:ingots",
+    "R": "minecraft:redstone",
+    "E": "minecraft:ender_pearl",
+    "L": "ae2:logic_processor"
+  },
+  "pattern": [
+    "IR",
+    "EL"
+  ],
+  "result": {
+    "id": "advanced_ae:adv_pattern_provider_upgrade"
+  },
+  "show_notification": true
+}

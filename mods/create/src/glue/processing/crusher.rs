@@ -1,0 +1,655 @@
+//! Crushing wheels (`CrushingWheelBlock`) and the controller between two of them
+//! (`CrushingWheelControllerBlockEntity`): the item it draws in, crushes and lets out.
+
+use super::{recipes, stacks};
+use crate::glue::kinetics::dir_name;
+use crate::glue::logistics::{insert_into_from, items, random_angle, upright};
+use crate::glue::names::Named as _;
+use crate::glue::owned::{LevelLists as _, OwnedStack as _};
+use crate::glue::server::{ServerLevel, update_all};
+use crate::glue::states;
+use crate::glue::world::{known_level_index, level_index, try_with_world, with_world};
+use crate::platform::{
+    AttachmentCodec, AttachmentDescriptor, AttachmentError, AttachmentKey, BlockPart, BlockState,
+    CollisionShapeEvent, Compound, EntityInsideEvent, EntityJoinLevelEvent, EntityRef, Holder,
+    HostBlockStates as _, InsideEffect, LevelRandomHost, LoopContext, Registrar, ServerHost, Tag,
+};
+use create_engine::kinetics::{Axis, Dir};
+use create_engine::{Block, belt, crusher, processing};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
+/// `CrushingWheelBlock.updateControllers` of the wheels whose controllers must be looked at:
+/// placed or removed since, or whose speed changed (`CrushingWheelBlockEntity.onSpeedChanged`,
+/// `fixControllers`) in a base tick before the next turn.
+pub fn fix_pending(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    let mut checks = with_world(|w| {
+        let c = &mut w.dims[dim].crusher_checks;
+        if c.is_empty() {
+            Vec::new()
+        } else {
+            std::mem::take(c)
+        }
+    })
+    .unwrap_or_default();
+    checks.sort();
+    checks.dedup();
+    for pos in checks {
+        fix_controllers(lv, pos);
+    }
+}
+
+/// `CrushingWheelControllerBlockEntity.tick` at the controller's turn in the level's
+/// block-entity order.
+pub(crate) fn crusher_turn(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    if recipes::ready() {
+        tick_crusher(lv, pos);
+    }
+}
+
+/// `BypassCrushingWheel` in an item's persistent data: the controller that let it out, which
+/// neither catches it again nor stops it.
+static BYPASS: RwLock<Option<AttachmentKey<Option<[i32; 3]>>>> = RwLock::new(None);
+
+thread_local! {
+    /// [`BYPASS`] of the loaded items that have one, by entity id, for the collision rule.
+    static BYPASSING: RefCell<HashMap<u32, [i32; 3]>> = RefCell::new(HashMap::new());
+}
+
+static VALID_FACINGS: OnceLock<HashMap<BlockState, Dir>> = OnceLock::new();
+
+pub(super) fn register(r: &mut dyn Registrar) {
+    let descriptor =
+        AttachmentDescriptor::<Option<[i32; 3]>>::new("create:bypass_crushing_wheel", || None)
+            .serialize(AttachmentCodec {
+                encode: |pos, _| {
+                    Ok(Some(Compound::from([(
+                        "Pos".into(),
+                        Tag::IntArray(pos.map_or_else(Vec::new, |p| p.to_vec())),
+                    )])))
+                },
+                decode: |saved, _| match saved.get(&"Pos".into()) {
+                    Some(Tag::IntArray(p)) => Ok(p.as_slice().try_into().ok()),
+                    _ => Err(AttachmentError::Decode),
+                },
+            });
+    match r.register_attachment_type(descriptor) {
+        Ok(key) => {
+            *BYPASS
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(key)
+        }
+        Err(e) => crate::create_log!("[create] declaring bypass_crushing_wheel: {e:?}"),
+    }
+    states::block_part(r, Block::CrushingWheelController, Passage);
+}
+
+pub(super) fn world_opened(host: &dyn crate::platform::Host) {
+    if VALID_FACINGS.get().is_some() {
+        return;
+    }
+    let key = states::key(Block::CrushingWheelController);
+    let Some(range) = host.block_states().states_of(key) else {
+        return;
+    };
+    let facings = range
+        .iter()
+        .filter_map(|state| {
+            let text = host.block_state_string(state)?;
+            let (_, props) = states::split(&text);
+            if !props.contains(&("valid", "true")) {
+                return None;
+            }
+            Dir::ALL
+                .into_iter()
+                .find(|&dir| props.contains(&("facing", dir_name(dir))))
+                .map(|dir| (state, dir))
+        })
+        .collect();
+    let _ = VALID_FACINGS.set(facings);
+}
+
+pub(super) fn clear() {
+    BYPASSING.with_borrow_mut(HashMap::clear);
+}
+
+fn bypassing(entity: u32) -> Option<[i32; 3]> {
+    BYPASSING.with_borrow(|m| m.get(&entity).copied())
+}
+
+fn bypass(host: &mut dyn ServerHost, entity: u32, controller: [i32; 3]) {
+    let key = BYPASS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(key) = key
+        && let Err(e) = key.set(host, Holder::Entity(entity), Some(controller))
+    {
+        crate::create_log!("[create] tagging a crushed item: {e:?}");
+    }
+    BYPASSING.with_borrow_mut(|m| m.insert(entity, controller));
+}
+
+/// An item back with its chunk keeps its tag.
+pub(super) fn item_joined(host: &mut dyn ServerHost, event: &EntityJoinLevelEvent<'_>) {
+    let key = BYPASS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if event.loaded_from_disk
+        && event.kind == "minecraft:item"
+        && let Some(key) = key
+        && let Ok(Some(Some(controller))) =
+            key.get_existing(host, Holder::Entity(event.subject.id()), |value| {
+                value.copied()
+            })
+    {
+        BYPASSING.with_borrow_mut(|m| m.insert(event.subject.id(), controller));
+    }
+}
+
+pub(super) fn item_left(entity: u32) {
+    BYPASSING.with_borrow_mut(|m| m.remove(&entity));
+}
+
+struct Passage;
+
+#[crate::platform::sunrise_part]
+impl BlockPart for Passage {
+    /// `CrushingWheelControllerBlock.getCollisionShape`.
+    fn collision_shape(&self, _context: &dyn LoopContext, event: &mut CollisionShapeEvent<'_>) {
+        let Some(facing) = VALID_FACINGS.get().and_then(|f| f.get(&event.state)) else {
+            return;
+        };
+        let Some(entity) = event.query.entity() else {
+            return;
+        };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if bypassing(entity) == Some(pos) && *facing != Dir::Up {
+            *event.shape = Some(crate::platform::VoxelShape::empty());
+            return;
+        }
+        // One position exists in every level: only the controller of the level the query is in
+        // takes the entity (`CollisionQuery::dimension`).
+        if event
+            .query
+            .dimension()
+            .and_then(known_level_index)
+            .is_some_and(|dim| holds_entity(dim, pos, entity) == Some(true))
+        {
+            *event.shape = Some(crate::platform::VoxelShape::empty());
+        }
+    }
+
+    /// `CrushingWheelControllerBlock.entityInside`.
+    fn entity_inside(&self, _level: &mut dyn LevelRandomHost, event: &mut EntityInsideEvent<'_>) {
+        let Some(&facing) = VALID_FACINGS.get().and_then(|f| f.get(&event.state)) else {
+            return;
+        };
+        let Some(dim) = level_index(event.dimension) else {
+            return;
+        };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if holds_entity(dim, pos, event.entity as u32) == Some(true) {
+            let multiplier = crusher::stuck_multiplier(facing);
+            event.run_before(InsideEffect::Freeze, move |view| {
+                view.make_stuck_in_block(multiplier);
+            });
+        }
+    }
+}
+
+/// Whether the controller at `pos` of level `dim` holds `entity`.
+fn holds_entity(dim: usize, pos: [i32; 3], entity: u32) -> Option<bool> {
+    try_with_world(|w| {
+        w.dims[dim]
+            .crushers
+            .get(&pos)
+            .is_some_and(|(c, _)| c.entity == Some(entity))
+    })
+}
+
+/// `updateControllers` for the wheel (or the place a wheel left) at `pos`.
+fn fix_controllers(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let dim = lv.dim;
+    let wheel = lv
+        .info(pos)
+        .filter(|(b, _)| *b == Block::CrushingWheel)
+        .map(|(_, i)| i.axis);
+    for side in Dir::ALL {
+        let cpos = super::step(pos, side, 1);
+        let existing = lv
+            .info(cpos)
+            .is_some_and(|(b, _)| b == Block::CrushingWheelController);
+        let want = wheel.and_then(|axis| {
+            let axis = axis?;
+            let speed = lv.speed(pos);
+            let opos = super::step(pos, side, 2);
+            let other = lv
+                .info(opos)
+                .filter(|(b, _)| *b == Block::CrushingWheel)
+                .and_then(|(_, i)| i.axis)
+                .map(|a| (a, lv.speed(opos)));
+            crusher::controller(axis, side, speed, other).map(|c| (c, speed))
+        });
+        match want {
+            // A wheel that went (`onRemove`) or no partner: no controller.
+            None => {
+                if existing && (wheel.is_none() || wheel.flatten() != Some(side.axis())) {
+                    let _ = lv.level.remove_block(&mut *lv.host, cpos, false);
+                }
+            }
+            Some(((valid, facing), speed)) => {
+                if !existing && !lv.replaceable(cpos) {
+                    continue;
+                }
+                let Some(state) = lv.host.block_state_id(&format!(
+                    "create:crushing_wheel_controller[facing={},valid={valid}]",
+                    dir_name(facing)
+                )) else {
+                    continue;
+                };
+                if lv.block_state(cpos) != Some(state) {
+                    lv.set_state(cpos, state, update_all());
+                }
+                let crushing = if valid {
+                    crate::glue::advancements::crushing(lv, pos, side);
+                    crusher::crushing_speed(speed)
+                } else {
+                    0.0
+                };
+                with_world(|w| w.set_crusher_speed(dim, cpos, crushing));
+            }
+        }
+    }
+}
+
+/// `CrushingWheelControllerBlockEntity.tick` (and the controller block's `entityInside`).
+fn tick_crusher(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let dim = lv.dim;
+    let Some(facing) = lv.facing_of(pos, Block::CrushingWheelController) else {
+        return;
+    };
+    let Some((mut c, speed)) = with_world(|w| w.dims[dim].crushers.get(&pos).cloned()).flatten()
+    else {
+        return;
+    };
+    if speed == 0.0 {
+        return;
+    }
+    let before = c.slots.clone();
+    if let Some(id) = c.entity {
+        tick_entity(lv, pos, facing, speed, &mut c, id);
+    } else if !c.occupied() {
+        c.entity = crushable_in(lv, pos);
+    } else {
+        match crusher::tick_inventory(&mut c, speed) {
+            crusher::Step::Wait => {}
+            crusher::Step::Apply => {
+                let host = &*lv.host;
+                let max = |i: &str| stacks::limit(host, i);
+                let mut rng = processing::Rng::new(lv.seed_at(pos));
+                let item = c.slots[0].0.clone();
+                // The input's crafting remainder comes out with the results.
+                let left = stacks::remainder(host, &item);
+                recipes::with(|r| {
+                    let recipe = crusher::recipe(&r.crushing, &r.milling, &item);
+                    crusher::apply(&mut c, recipe, max, &mut rng, left.as_deref());
+                });
+            }
+            crusher::Step::Output => {
+                // Facing anywhere but up: a belt or depot below (and on, past a sideways
+                // facing) takes the results from that side; what it doesn't take waits.
+                let side = if facing.axis() == Axis::Y {
+                    [0, 0, 0]
+                } else {
+                    facing.offset()
+                };
+                let next = [pos[0] + side[0], pos[1] - 1, pos[2] + side[2]];
+                if facing != Dir::Up && crate::glue::logistics::direct_input_at(lv, next) {
+                    // `canInsertFromSide`: what it takes nothing from this side waits.
+                    if !crate::glue::logistics::direct_input_accepts(lv, next, facing) {
+                        return;
+                    }
+                    let mut left = Vec::new();
+                    for (item, count) in std::mem::take(&mut c.slots) {
+                        let up = upright(&*lv.host, &item);
+                        let one = belt::Item::new(&item, count, random_angle(lv, pos), up);
+                        let n = insert_into_from(lv, next, facing, &one, false).unwrap_or(count);
+                        if n > 0 {
+                            left.push((item, n));
+                        }
+                    }
+                    c.slots = left;
+                } else {
+                    // Results thrown out past the facing side (`outPos`, `outSpeed`), tagged
+                    // `BypassCrushingWheel`.
+                    let (at, v) = crusher::output(pos, facing);
+                    for (item, count) in crusher::ejected(&mut c) {
+                        let Some(stack) = stacks::stack(&*lv.host, &item, u32::from(count)) else {
+                            continue;
+                        };
+                        for stack in items::full_stacks(&*lv.host, &stack) {
+                            if let Ok(Some(entity)) = lv.level.spawn_item_with_motion(
+                                &mut *lv.host,
+                                at[0],
+                                at[1],
+                                at[2],
+                                stack,
+                                v,
+                                0,
+                            ) {
+                                bypass(&mut *lv.host, entity.id(), pos);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    with_world(|w| {
+        if let Some(e) = w.dims[dim].crushers.get_mut(&pos) {
+            e.0 = c.clone();
+        }
+        if c.slots != before {
+            w.mark_unsaved(dim, pos);
+        }
+    });
+}
+
+/// The controller's inventory taking `count` of `item` from a belt, a saw or another crusher
+/// (`ProcessingInventory.insertItem` through its handler): only while it holds nothing and
+/// draws in no entity. Whether it took them.
+pub fn crusher_put(lv: &mut ServerLevel<'_>, pos: [i32; 3], item: &str, count: u8) -> bool {
+    let dim = lv.dim;
+    let time =
+        recipes::with(|r| crusher::recipe(&r.crushing, &r.milling, item).map(|x| x.time)).flatten();
+    with_world(|w| {
+        let (c, _) = w.dims[dim].crushers.get_mut(&pos)?;
+        if c.occupied() {
+            return None;
+        }
+        crusher::intake(c, item, count, time);
+        w.mark_unsaved(dim, pos);
+        Some(())
+    })
+    .flatten()
+    .is_some()
+}
+
+/// The controller's `ITEMS` handler (`CrushingWheelControllerBlockEntity.registerCapabilities`:
+/// its `ProcessingInventory` on every side): a stack into slot 0 while it holds nothing
+/// (`crusher::insert`), nothing out (`extractItem` gives nothing). The insert goes straight to
+/// the engine's controller under its [`StoreJournal`](crate::glue::journal::StoreJournal).
+pub struct CrusherItems {
+    pub dim: usize,
+    pub pos: [i32; 3],
+}
+
+impl CrusherItems {
+    fn slot(&self, index: usize) -> Option<(String, u8)> {
+        with_world(|w| {
+            let (c, _) = w.dims[self.dim].crushers.get(&self.pos)?;
+            // Results sit after the input's slot 0 in Create's inventory.
+            let i = if c.applied {
+                index.checked_sub(1)?
+            } else {
+                index
+            };
+            c.slots.get(i).cloned()
+        })
+        .flatten()
+    }
+}
+
+impl crate::platform::ResourceHandler<crate::platform::ItemResource> for CrusherItems {
+    fn size(&self, _host: &mut dyn crate::platform::ServerHost) -> usize {
+        32
+    }
+    fn resource(
+        &self,
+        host: &mut dyn crate::platform::ServerHost,
+        index: usize,
+    ) -> Option<crate::platform::ItemResource> {
+        let (item, n) = self.slot(index)?;
+        stacks::stack(&*host, &item, u32::from(n)).map(|s| crate::platform::ItemResource::of(&s))
+    }
+    fn amount(&self, _host: &mut dyn crate::platform::ServerHost, index: usize) -> u32 {
+        self.slot(index).map_or(0, |(_, n)| u32::from(n))
+    }
+    fn capacity(
+        &self,
+        host: &mut dyn crate::platform::ServerHost,
+        _index: usize,
+        resource: Option<&crate::platform::ItemResource>,
+    ) -> u32 {
+        resource.map_or(64, |r| {
+            u32::from(stacks::limit(&*host, &stacks::id(&*host, r.as_stack())))
+        })
+    }
+    fn is_valid(
+        &self,
+        _host: &mut dyn crate::platform::ServerHost,
+        index: usize,
+        _resource: &crate::platform::ItemResource,
+    ) -> bool {
+        index == 0
+            && with_world(|w| {
+                w.dims[self.dim]
+                    .crushers
+                    .get(&self.pos)
+                    .is_some_and(|(c, _)| !c.occupied())
+            })
+            .unwrap_or(false)
+    }
+    fn insert_at(
+        &self,
+        host: &mut dyn crate::platform::ServerHost,
+        tx: &crate::platform::TransactionContext,
+        index: usize,
+        resource: &crate::platform::ItemResource,
+        amount: u32,
+    ) -> Result<u32, crate::platform::TransactionError<crate::platform::Overanswered>> {
+        let stack = resource.as_stack();
+        // The engine keeps items by id: a stack with components stays out.
+        if stack.components().is_some() || stack.damage() != 0 || amount == 0 {
+            return Ok(0);
+        }
+        let item = stacks::id(&*host, stack);
+        let max = stacks::limit(&*host, &item);
+        let time =
+            recipes::with(|r| crusher::recipe(&r.crushing, &r.milling, &item).map(|x| x.time))
+                .flatten();
+        let count = amount.min(255) as u8;
+        let (dim, pos) = (self.dim, self.pos);
+        let takes = with_world(|w| {
+            let mut c = w.dims[dim].crushers.get(&pos)?.0.clone();
+            Some(crusher::insert(&mut c, index, &item, count, max, time) > 0)
+        })
+        .flatten()
+        .unwrap_or(false);
+        if !takes {
+            return Ok(0);
+        }
+        crate::glue::journal::StoreJournal::enlist(
+            host,
+            tx,
+            dim,
+            create_engine::journal::Store::Crusher,
+            pos,
+        )?;
+        Ok(with_world(|w| {
+            let c = w.tx_crusher_mut(dim, pos)?;
+            Some(u32::from(crusher::insert(
+                c, index, &item, count, max, time,
+            )))
+        })
+        .flatten()
+        .unwrap_or(0))
+    }
+    fn extract_at(
+        &self,
+        _host: &mut dyn crate::platform::ServerHost,
+        _tx: &crate::platform::TransactionContext,
+        _index: usize,
+        _resource: &crate::platform::ItemResource,
+        _amount: u32,
+    ) -> Result<u32, crate::platform::TransactionError<crate::platform::Overanswered>> {
+        Ok(0)
+    }
+}
+
+/// `CrushingWheelControllerBlockEntity.CRUSHER_DAMAGE` (`crushingDamage`, 4 by default).
+const CRUSHING_DAMAGE: f32 = 4.0;
+
+/// The damage the wheels deal: Create's own `create:crush`.
+const CRUSH: &str = "create:crush";
+
+/// `CrushingWheelControllerBlock.checkEntityForProcessing`.
+fn crushable_in(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> Option<u32> {
+    let lo = pos.map(f64::from);
+    let hi = lo.map(|v| v + 1.0);
+    let peaceful = lv.level.difficulty(&*lv.host) == Some("peaceful");
+    lv.level
+        .entities_in(&*lv.host, lo, hi)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|&entity| {
+            if bypassing(entity.id()) == Some(pos)
+                || (lv.host.item_entity(entity).is_none()
+                    && lv
+                        .host
+                        .living(entity)
+                        .is_none_or(|living| living.alive(&*lv.host) != Some(true)))
+            {
+                return false;
+            }
+            if entity.kind(&*lv.host).map(|k| k.name(&*lv.host)).as_deref()
+                == Some("minecraft:player")
+            {
+                return !peaceful
+                    && !entity
+                        .uuid(&mut *lv.host)
+                        .and_then(|u| lv.host.player(u))
+                        .and_then(|p| p.is_creative(&*lv.host))
+                        .unwrap_or(false);
+            }
+            true
+        })
+        .map(|e| e.id())
+}
+
+/// `CrushingWheelControllerBlockEntity.tick`.
+fn tick_entity(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    facing: Dir,
+    speed: f32,
+    c: &mut crusher::Crusher,
+    id: u32,
+) {
+    let Some(entity) = lv.host.entity(id).filter(|&entity| {
+        entity.level(&*lv.host) == Some(lv.level)
+            && entity
+                .bounding_box(&*lv.host)
+                .is_some_and(|bounds| crusher::overlaps(pos, 0.5, bounds))
+            && lv
+                .host
+                .living(entity)
+                .is_none_or(|l| l.alive(&*lv.host) == Some(true))
+    }) else {
+        c.entity = None;
+        return;
+    };
+    let Some(at) = entity.position(&*lv.host) else {
+        c.entity = None;
+        return;
+    };
+    let sneaking = entity.is_shift_key_down(&*lv.host) == Some(true);
+    let (motion, taken) = crusher::hold(pos, facing, speed, at, sneaking);
+    if let Some(item) = lv.host.item_entity(entity) {
+        let _ = entity.set_delta_movement(&mut *lv.host, motion);
+        let _ = item.set_pickup_delay(&mut *lv.host, 20);
+        if taken && let Some(stack) = item.stack(&*lv.host) {
+            let item = stacks::id(&*lv.host, &stack);
+            let count = stack.count().min(255) as u8;
+            let time =
+                recipes::with(|r| crusher::recipe(&r.crushing, &r.milling, &item).map(|x| x.time))
+                    .flatten();
+            crusher::intake(c, &item, count, time);
+            entity.discard(&mut *lv.host);
+        }
+        return;
+    }
+    stacks::set_velocity(&mut *lv.host, entity, motion);
+    crush_entity(lv, pos, facing, entity);
+}
+
+fn crush_entity(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir, entity: EntityRef) {
+    let (out, _) = crusher::output(pos, facing);
+    let o = facing.offset();
+    let out = [0, 1, 2].map(|i| out[i] + 0.5 * f64::from(o[i]));
+    let living = lv.host.living(entity);
+    if living
+        .and_then(|l| l.health(&*lv.host))
+        .is_some_and(|h| h - CRUSHING_DAMAGE <= 0.0)
+    {
+        entity.teleport_to(&mut *lv.host, out, None);
+    }
+    let _ = entity.hurt(&mut *lv.host, CRUSH, CRUSHING_DAMAGE, None, None);
+    if living.is_some_and(|l| l.alive(&*lv.host) != Some(true)) {
+        entity.teleport_to(&mut *lv.host, out, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use create_engine::world::{CreateWorld, StateTable};
+
+    fn empty_world() -> CreateWorld {
+        CreateWorld::new(StateTable::new(
+            10,
+            [(
+                "create:crushing_wheel_controller",
+                [("facing", "down")].into_iter(),
+            )]
+            .into_iter(),
+        ))
+    }
+
+    /// One position exists in every level: a controller holds only the entity of its own level.
+    #[test]
+    fn a_controller_holds_the_entity_of_its_own_level() {
+        let pos = [0, 64, 0];
+        let mut world = empty_world();
+        world.dims[0].crushers.insert(
+            pos,
+            (
+                crusher::Crusher {
+                    entity: Some(7),
+                    ..crusher::Crusher::default()
+                },
+                64.0,
+            ),
+        );
+        world.dims[1].crushers.insert(
+            pos,
+            (
+                crusher::Crusher {
+                    entity: Some(8),
+                    ..crusher::Crusher::default()
+                },
+                64.0,
+            ),
+        );
+        crate::glue::world::with_test_world(world, || {
+            assert_eq!(holds_entity(0, pos, 7), Some(true));
+            assert_eq!(holds_entity(1, pos, 7), Some(false));
+            assert_eq!(holds_entity(1, pos, 8), Some(true));
+            assert_eq!(holds_entity(2, pos, 7), Some(false));
+        });
+    }
+}

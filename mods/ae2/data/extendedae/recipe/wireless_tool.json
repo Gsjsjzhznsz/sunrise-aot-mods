@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "#c:iron_ingots",
+    "W": "ae2:wireless_receiver",
+    "C": "ae2:calculation_processor"
+  },
+  "pattern": [
+    " W ",
+    "ICI",
+    " I "
+  ],
+  "result": {
+    "id": "extendedae:wireless_tool",
+    "count": 1
+  }
+}

@@ -11,7 +11,7 @@
 //! `AEItemKey.toStack`, `AEKey.toTagGeneric` / `AEKey.fromTagGeneric`.
 
 use super::{Actionable, AeKey, Pos};
-use mod_api::{Host, ItemStack, ServerHost};
+use mod_api::{Host, ItemStack, Registrar, ServerHost};
 
 /// What the node at a position is to its grid (IGridNode.isOnline / isPowered / isActive).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,29 +85,72 @@ pub fn energy(host: &dyn Host, pos: Pos) -> Option<Energy> {
 
 /// IEnergyService.extractAEPower: up to `ae` from the grid of `pos` (an online grid only); what came (or would).
 pub fn extract_energy(host: &dyn Host, pos: Pos, ae: f64, mode: Actionable) -> f64 {
+    extract_energy_in(host.dimension(), pos, ae, mode)
+}
+
+pub(crate) fn extract_energy_in(dim: &'static str, pos: Pos, ae: f64, mode: Actionable) -> f64 {
     if !(ae.is_finite() && ae > 0.0) {
         return 0.0;
     }
     match mode {
-        Actionable::Modulate => crate::net::extract_power(host.dimension(), pos, ae),
+        Actionable::Modulate => crate::net::extract_power(dim, pos, ae),
         Actionable::Simulate => {
-            if !grid_status(host, pos).is_some_and(|s| s.online) {
+            if !crate::net::device_state(dim, pos).1 {
                 return 0.0;
             }
-            crate::net::grid_power(host.dimension(), pos).map_or(0.0, |(stored, _)| ae.min(stored.max(0.0)))
+            crate::net::grid_power(dim, pos).map_or(0.0, |(stored, _)| ae.min(stored.max(0.0)))
         }
     }
 }
 
 /// IEnergyService.injectPower: up to `ae` into the grid of `pos`, as far as there is room; what went in (or would).
 pub fn inject_energy(host: &dyn Host, pos: Pos, ae: f64, mode: Actionable) -> f64 {
+    inject_energy_in(host.dimension(), pos, ae, mode)
+}
+
+pub(crate) fn inject_energy_in(dim: &'static str, pos: Pos, ae: f64, mode: Actionable) -> f64 {
     if !(ae.is_finite() && ae > 0.0) {
         return 0.0;
     }
     match mode {
-        Actionable::Modulate => crate::net::inject_power(host.dimension(), pos, ae),
-        Actionable::Simulate => crate::net::grid_power(host.dimension(), pos).map_or(0.0, |(stored, cap)| ae.min((cap - stored).max(0.0))),
+        Actionable::Modulate => crate::net::inject_power(dim, pos, ae),
+        Actionable::Simulate => crate::net::grid_power(dim, pos).map_or(0.0, |(stored, cap)| ae.min((cap - stored).max(0.0))),
     }
+}
+
+static BATTERIES: std::sync::RwLock<Vec<(&'static str, f64, f64)>> = std::sync::RwLock::new(Vec::new());
+
+/// An addon's powered item (`appeng.items.tools.powered.powersink.AEBasePoweredItem`): its AE `capacity` and the
+/// charger's `charge_rate` a tick. AE2's charger takes it, it shows AE2's charge bar, and other mods charge it
+/// through its FE capability. Energy Cards do not raise its capacity. Call it after registering the item.
+pub fn register_powered_item(r: &mut dyn Registrar, item: &'static str, capacity: f64, charge_rate: f64) {
+    if record_powered(item, capacity, charge_rate) {
+        crate::powered::attach(r, item);
+    }
+}
+
+/// False for AE2's own ids and for an item already recorded.
+pub(crate) fn record_powered(item: &'static str, capacity: f64, charge_rate: f64) -> bool {
+    let mut batteries = BATTERIES.write().unwrap_or_else(|e| e.into_inner());
+    if item.starts_with("ae2:") || batteries.iter().any(|b| b.0 == item) {
+        return false;
+    }
+    batteries.push((item, capacity, charge_rate));
+    true
+}
+
+pub(crate) fn registered_battery(item: &str) -> Option<(f64, f64)> {
+    BATTERIES.read().unwrap_or_else(|e| e.into_inner()).iter().find(|b| b.0 == item).map(|b| (b.1, b.2))
+}
+
+/// IAEItemPowerStorage.getAECurrentPower.
+pub fn item_power(stack: &ItemStack) -> f64 {
+    crate::world::item_power(stack)
+}
+
+/// Stores `ae` as the item's charge; the caller keeps it within the capacity.
+pub fn set_item_power(stack: &mut ItemStack, ae: f64) {
+    crate::world::set_item_power(stack, ae);
 }
 
 /// AE per FE (AEConfig `PowerRatios`): what one FE that a block's FE face took is worth in AE.
@@ -154,6 +197,16 @@ mod tests {
     fn power_ratios_are_aes_defaults() {
         assert_eq!(ae_per_fe(), 2.0);
         assert_eq!(power_usage_multiplier(), 1.0);
+    }
+
+    #[test]
+    fn a_registered_powered_item_has_its_battery() {
+        assert_eq!(crate::world::item_battery("probe:battery"), None);
+        assert!(record_powered("probe:battery", 500.0, 20.0));
+        assert_eq!(crate::world::item_battery("probe:battery"), Some((500.0, 20.0)));
+        assert!(!record_powered("probe:battery", 1.0, 1.0));
+        assert!(!record_powered("ae2:stick", 1.0, 1.0));
+        assert_eq!(crate::world::item_battery("ae2:stick"), None);
     }
 
     #[test]

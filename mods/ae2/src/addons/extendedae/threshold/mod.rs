@@ -55,6 +55,10 @@ pub(crate) fn register(r: &mut dyn Registrar, _cx: &RegistrationContext) {
     register_part_screen(ACTIVE_FORMATION_PLANE_MENU, plane_screen::SCREEN);
 }
 
+pub(crate) fn client_forget() {
+    emitter_screen::client_forget();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

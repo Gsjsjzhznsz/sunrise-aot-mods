@@ -104,6 +104,10 @@ fn entry() -> MutexGuard<'static, Entry> {
     ENTRY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub(super) fn client_forget() {
+    *entry() = Entry { focus: None, text: String::new() };
+}
+
 fn saved(setting: &str) -> String {
     client_part_setting(setting).unwrap_or_else(|| "0".to_owned())
 }
@@ -244,6 +248,14 @@ mod tests {
 
     fn focused(i: usize, text: &str) -> Entry {
         Entry { focus: Some((i, None)), text: text.to_owned() }
+    }
+
+    #[test]
+    fn client_forget_drops_the_focus_and_the_typed_number() {
+        *entry() = focused(1, "42");
+        client_forget();
+        let e = entry();
+        assert_eq!((e.focused(), e.text.as_str()), (None, ""));
     }
 
     #[test]
