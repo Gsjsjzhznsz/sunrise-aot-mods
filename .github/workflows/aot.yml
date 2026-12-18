@@ -43,7 +43,7 @@ jobs:
 
       - name: Fetch mod sources
         env:
-          GITHUB_TOKEN: ${{ secrets.AOT_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if [ "${{ inputs.site }}" = "all" ] || [ "${{ inputs.site }}" = "" ]; then
             python3 tools/fetch_mods.py --auto-sync --check-updates
