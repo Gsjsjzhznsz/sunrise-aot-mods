@@ -127,7 +127,7 @@ def strip_native_section(toml_text: str) -> str:
     return "".join(out)
 
 
-def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path) -> str:
+def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path, engine_commit_full: str) -> str:
     """Point `sunrise-mod-api` (or `horizon-mod-api`) directly at the local
     Sunrise engine tree's `crates/sunrise-mod-api` so `cargo-sunrise-mod`
     detects the local game tree and compiles with exact ABI match."""
@@ -173,7 +173,15 @@ def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path) -> str:
 
     new_text = table_pattern.sub(repl_table, new_text)
 
-    # Strip `[workspace]` or `[patch.*]` that could interfere with isolated staging
+    # Ensure [package.metadata.sunrise] sdk = "<40-hex>" is set for cargo-sunrise-mod
+    if "[package.metadata.sunrise]" not in new_text and len(engine_commit_full) == 40:
+        new_text = new_text.rstrip() + f'\n\n[package.metadata.sunrise]\nsdk = "{engine_commit_full}"\n'
+    elif "[package.metadata.sunrise]" in new_text and len(engine_commit_full) == 40:
+        new_text = re.sub(
+            r'(?ms)(\[package\.metadata\.sunrise\][^\[]*?sdk\s*=\s*)"[^"]*"',
+            rf'\1"{engine_commit_full}"',
+            new_text,
+        )
     return new_text
 
 
@@ -190,7 +198,7 @@ def summarize_error(stderr: str, stdout: str) -> str:
     return " | ".join(tail)[:400] or "unknown build error"
 
 
-def stage_mod(mod_dir: Path, stage_dir: Path, api_crate_dir: Path) -> tuple[bool, dict, str]:
+def stage_mod(mod_dir: Path, stage_dir: Path, api_crate_dir: Path, engine_commit_full: str) -> tuple[bool, dict, str]:
     """Copy mod source to `stage_dir`, rewrite Cargo.toml + sunrise-mod.toml.
     Returns `(ok, manifest_dict, err_msg)`."""
     if not (mod_dir / "Cargo.toml").exists() or not (mod_dir / "src").exists():
@@ -222,7 +230,7 @@ def stage_mod(mod_dir: Path, stage_dir: Path, api_crate_dir: Path) -> tuple[bool
 
     cargo_path = stage_dir / "Cargo.toml"
     raw_cargo = cargo_path.read_text(encoding="utf-8", errors="replace")
-    rewritten_cargo = rewrite_cargo_toml(raw_cargo, api_crate_dir)
+    rewritten_cargo = rewrite_cargo_toml(raw_cargo, api_crate_dir, engine_commit_full)
     cargo_path.write_text(rewritten_cargo, encoding="utf-8")
 
     # Remove nested Cargo.lock if any
@@ -254,14 +262,18 @@ def build_one(
     slug: str,
     mod_dir: Path,
     tool_bin: Path,
+    engine_dir: Path,
     api_crate_dir: Path,
+    engine_commit_full: str,
     shared_target_dir: Path,
     out_dir: Path,
     timeout_sec: int,
 ) -> tuple[bool, dict, str]:
-    with tempfile.TemporaryDirectory(prefix=f"wasm-aot-{sanitize_filename(slug)}-") as tmp:
+    stage_root = engine_dir / ".wasm_aot_stage"
+    stage_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"mod-{sanitize_filename(slug)}-", dir=str(stage_root)) as tmp:
         stage_dir = Path(tmp) / "mod"
-        ok, manifest, err = stage_mod(mod_dir, stage_dir, api_crate_dir)
+        ok, manifest, err = stage_mod(mod_dir, stage_dir, api_crate_dir, engine_commit_full)
         if not ok:
             return False, {}, err
 
@@ -475,7 +487,9 @@ def main() -> int:
             slug=slug,
             mod_dir=mod_dir,
             tool_bin=tool_bin,
+            engine_dir=engine_dir,
             api_crate_dir=api_crate_dir,
+            engine_commit_full=engine_commit_full,
             shared_target_dir=shared_target_dir,
             out_dir=out_dir,
             timeout_sec=args.timeout,
