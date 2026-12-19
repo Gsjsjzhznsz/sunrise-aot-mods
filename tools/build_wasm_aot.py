@@ -342,22 +342,24 @@ def build_one(
         version = str(manifest.get("version") or "0.0.0")
         name = str(manifest.get("name") or slug)
 
-        # `cargo-sunrise-mod` resolves `PackageOutput::in_project(&root)` as `<stage_dir>/target/sunrise-mod`
-        # and ignores outer CARGO_TARGET_DIR; symlink `<stage_dir>/target` -> `shared_target_dir` so
-        # `-Zbuild-std=std,panic_abort` and `sunrise-mod-api` only compile once across all mods.
+        # `cargo-sunrise-mod` resolves `PackageOutput::in_project(&root)` as `<stage_dir>/target/sunrise-mod`,
+        # ignores outer CARGO_TARGET_DIR, AND rejects a symlinked `./target` ("./target is not a real directory").
+        # Atomically move `shared_target_dir` into `<stage_dir>/target` as a real directory for the build,
+        # then move it back in `finally:` so `-Zbuild-std` and `sunrise-mod-api` compile only once.
+        shared_target_dir.mkdir(parents=True, exist_ok=True)
         group_dir = shared_target_dir / "sunrise-mod" / "group"
         if group_dir.exists():
             shutil.rmtree(group_dir, ignore_errors=True)
-        target_link = stage_dir / "target"
-        if target_link.exists() or target_link.is_symlink():
-            if target_link.is_symlink() or target_link.is_file():
-                target_link.unlink()
+        stage_target = stage_dir / "target"
+        if stage_target.exists() or stage_target.is_symlink():
+            if stage_target.is_symlink() or stage_target.is_file():
+                stage_target.unlink()
             else:
-                shutil.rmtree(target_link, ignore_errors=True)
-        os.symlink(str(shared_target_dir), str(target_link))
+                shutil.rmtree(stage_target, ignore_errors=True)
+        shutil.move(str(shared_target_dir), str(stage_target))
 
         env = os.environ.copy()
-        env["CARGO_TARGET_DIR"] = str(shared_target_dir)
+        env["CARGO_TARGET_DIR"] = str(stage_target)
         env["CARGO_TERM_COLOR"] = "never"
 
         cmd = [str(tool_bin), "build", "--wasm"]
@@ -375,8 +377,8 @@ def build_one(
         except Exception as exc:
             return False, {}, f"spawn failed: {exc}"
         finally:
-            if target_link.is_symlink():
-                target_link.unlink()
+            if stage_target.exists() and not shared_target_dir.exists():
+                shutil.move(str(stage_target), str(shared_target_dir))
 
         if proc.returncode != 0:
             return False, {}, summarize_error(proc.stderr, proc.stdout)
