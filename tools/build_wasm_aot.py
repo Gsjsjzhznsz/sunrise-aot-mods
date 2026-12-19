@@ -239,7 +239,7 @@ def inject_extern_aliases(lib_rs: Path, aliases: list[str]) -> None:
             insert_at = idx + 1
             continue
         break
-    stmts = [f"extern crate sunrise_mod_api as {a};\n" for a in aliases]
+    stmts = [f"extern crate mod_api as {a};\n" for a in aliases if a != "mod_api"]
     lines[insert_at:insert_at] = stmts
     lib_rs.write_text("".join(lines), encoding="utf-8")
 
