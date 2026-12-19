@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-18T23:20:36.020810+00:00",
+  "updated_at": "2026-12-19T04:54:03.490394+00:00",
   "engine_commit": "8be3979f6c5c",
   "mods": {
     "accelerated-decay": {
@@ -7,1104 +7,1104 @@
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "b7770828cc97b2af9864fd202a1ffc79ee240d0fd9db4a0f3050e3dd511f76ca",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:41.484472+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:53:59.615162+00:00"
     },
     "additional-lights": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "7174c286a10037c6a94da7e8909be078bd8c9d990998f6f4e0aba88d57816cfa",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:41.488249+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:53:59.618263+00:00"
     },
     "advplus": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "3d75ca8c18db1394b0e9f0551ae7d7bf11e8ebb815ed4cf3b4c32d3039c54e1f",
-      "error": "error: ./Cargo.toml: TOML parse error at line 14, column 2",
-      "built_at": "2026-12-18T17:37:41.493450+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:53:59.622093+00:00"
     },
     "ae2": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "6774623bb73b3d8fa83a1274f1ad311334a7515956bed6a3c9d520cc3ab52421",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:42.484076+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.131297+00:00"
     },
     "apothic_spawners": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "76a8cc29961fb3b34a1b853c3b196af6eb2b8d5970e2dbe1e0ed8790a67b5376",
-      "error": "error: ./Cargo.toml: TOML parse error at line 16, column 2",
-      "built_at": "2026-12-18T17:37:42.593767+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.135661+00:00"
     },
     "appleskin": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "4419cfebe00eea82ccb78c48be1f0250da347f5151351ae413ba033609a1cbce",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.597645+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.138821+00:00"
     },
     "armor-hud": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "585be6758bf01dab0e669ab13488318e16ecbcb27ce94a51d42ba8a7dfc61586",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.600891+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.142008+00:00"
     },
     "armor-statues": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "c4001b8c829222d56c5fce0e7bdf464cfdd2a80c819980b764e9975eac869899",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.604247+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.145149+00:00"
     },
     "auk": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "1da5db447db1af706026f98e17ffc5f6ce64017da9383869ff182067ccf25767",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.607198+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.148069+00:00"
     },
     "auto_fishing": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "4a38d9526789de56bb6ac113c0c5e452eebf8d2bed424da4064bc57d287b2290",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:42.610175+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.151067+00:00"
     },
     "autologin": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "46955524fe0488719bdca5edab5b7e2345b1d83ed246e13b27a850b31d7902cb",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:42.613172+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.153858+00:00"
     },
     "avaritia": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "0a34a09f8d12a7c424cd0f284bda7779868bed908be2c4b7dd5f53e389b18f51",
-      "error": "error: ./Cargo.toml: TOML parse error at line 23, column 2",
-      "built_at": "2026-12-18T17:37:42.619861+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.158738+00:00"
     },
     "backpack": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "07e91afc122fb1f219f567aad88181797bc089ac07dc856fb5f8a4506e56bbcb",
-      "error": "error: ./Cargo.toml: TOML parse error at line 8, column 2",
-      "built_at": "2026-12-18T17:37:42.623882+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.162092+00:00"
     },
     "badwithernocookie": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "3a913523ca85597d7d77f9b7721d7a1b6820538a0a00a58e16431a01dc224a0e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.627161+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.164987+00:00"
     },
     "bebpm": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "fa7e6a0fec531f1afed4bc187c6f2495ee41f847775536660b263e302460e17e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:42.630359+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.168120+00:00"
     },
     "better-days": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8603a256d664242b2634f5bf1811a08e6a7761e960629367be3d4d64f1243e86",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.633467+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.170984+00:00"
     },
     "better-ping-display": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "ca7df03cbf8e6a23ba22adf758e957b5bded5313d2958f93f618ee8cb35f0d2f",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.636540+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.173725+00:00"
     },
     "better-than-mending": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "ece62b26f23025ff22b493e540f85d08407df635b7dc53d44e628e230faeceab",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.639414+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.176305+00:00"
     },
     "better_inventory": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "1f3833291f6310b65d1527d219e0f9795a733959e1adb85da2db3f496d0e7125",
-      "error": "error: ./Cargo.toml: TOML parse error at line 16, column 2",
-      "built_at": "2026-12-18T17:37:42.643775+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.179679+00:00"
     },
     "blackbirds": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "f76dbc65dc88a7c3b237aa977c9ede4dce6845d67d99f9d2bd01025fa6dd7ffe",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.646646+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.182264+00:00"
     },
     "block-runner": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "c9b0e1b3324a466ef924435381ca37a3efb230e6f628d3d447d103b00808b5f9",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:42.649503+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.184886+00:00"
     },
     "bloodmagic": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "bb5ded6384d7523e69d8c552578815b036fd7043fbda24e507ef00068c1a42b3",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:42.655390+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.189453+00:00"
     },
     "botania": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "55a86bcfdab8b04a188664e42302db4e29c2a0bfe3882bb616eeef2e839b73b5",
-      "error": "error: ./Cargo.toml: TOML parse error at line 24, column 2",
-      "built_at": "2026-12-18T17:37:43.043495+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.389192+00:00"
     },
     "bridging-mod": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "c0a08add587ac3e773dafa76e8643c9f09ed810bd666f97c23bf69f9cf3f5666",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:43.047828+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.392975+00:00"
     },
     "butterflies": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "aea69d1264c97ffbf1302b0726b42a52a5adc7f60535b6a75c1279d9ab13bbb2",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:43.051045+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.396159+00:00"
     },
     "carry-on": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "48246e138aee5efdbc19659b8b4d1e62c75079dd31b2ffa133ebf3d8c2a2a55c",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:43.054302+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.399128+00:00"
     },
     "carryon": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "88bf321c3f88e46df8a2d8b93227ef572140a9a0744360c1078a0e9ae0de3013",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:43.059369+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.402993+00:00"
     },
     "chatty": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "b83fb99a3ed7806b94da7ae365112ce0159012b4b7a32d97b2cc0ebb261770ed",
-      "error": "error: ./Cargo.toml: TOML parse error at line 16, column 2",
-      "built_at": "2026-12-18T17:37:43.063836+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.406437+00:00"
     },
     "chunksmith_bridge": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "4b6e6c4010483aa3ca9727e0cb9b7a2cd82410e3987e07dac57dad64ba180f8e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:43.067551+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.409655+00:00"
     },
     "clickthrough": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "f5c54cd4aeb5e41de7812b78b045857d51ce4317c73e0818ac290ce9fdbb4173",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:43.070347+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.412301+00:00"
     },
     "cloudglass": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "bc86c31e60c7f540329ed01dbf3bf03c2a920b822084ba3763e59780e9fc6f06",
-      "error": "error: ./Cargo.toml: TOML parse error at line 18, column 2",
-      "built_at": "2026-12-18T17:37:43.086027+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.422179+00:00"
     },
     "clumps": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "43af825f42673998c648483b5d8b74984f60c7f0b84f4df23b332aafe09f7929",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:43.089005+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.424956+00:00"
     },
     "clutter": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "0e19834ba685dbd26b191414b931d5e392f887a827f0e7b4b8c508a3174bea23",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:44.014226+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.963360+00:00"
     },
     "comforts": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "1bec3751abbdd259ada3e9cc10f1f02b1618209cd971e50b6c5a9e9293196bb9",
-      "error": "error: ./Cargo.toml: TOML parse error at line 19, column 2",
-      "built_at": "2026-12-18T17:37:44.022011+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.981727+00:00"
     },
     "convenient-name-tags": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "e39f26bcf295329ca440e07086db6557b0067d6848b2eef92adf0e8801219ba9",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.025236+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:00.985050+00:00"
     },
     "create": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "0c6c3a5745968a348879930d1701ae1b6b1d3bc68b0bdef33a5bddbfacfa469d",
-      "error": "error: ./Cargo.toml: TOML parse error at line 11, column 2",
-      "built_at": "2026-12-18T17:37:44.554013+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.260487+00:00"
     },
     "creature": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "fccbc6fe1c22a27e3886e42e5657958bfa96f7a7c7bef6e5f524cd8f91aa97bb",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.560893+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.265721+00:00"
     },
     "crops-love-rain": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "d85af87b66aec3f65502a521184ccf0f682eeb3b3618f59357681770872110bd",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.563989+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.268814+00:00"
     },
     "curios": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "04f56a69b90e04bc7d2e52fee9b665bc1ff9189a52a069d01e639bfebc819f71",
-      "error": "error: ./Cargo.toml: TOML parse error at line 12, column 2",
-      "built_at": "2026-12-18T17:37:44.567349+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.271818+00:00"
     },
     "cut-through": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "d6118d14d8bca834b7f2df9b3b8656ed896f0eee5f938213f1a7d444fd7ec3ce",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.570604+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.275053+00:00"
     },
     "cyclops": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "d9db8ab2dc3cb437f73d93a238bf54280376e853ad81e333a9cdbd3ef60de7f4",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.574115+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.300183+00:00"
     },
     "daybreak": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "4195b629c3d2700e9e159f184559e4d57e5c280558011c773d006937f611574a",
-      "error": "error: ./Cargo.toml: TOML parse error at line 11, column 2",
-      "built_at": "2026-12-18T23:20:36.020382+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.312685+00:00"
     },
     "deepbore-quarry": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "d7c794486c1a1ffd6f87c3e6fed46e92b27b155d114921f172e70163e4ea9795",
-      "error": "error: ./Cargo.toml: TOML parse error at line 11, column 2",
-      "built_at": "2026-12-18T17:37:44.581726+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.315556+00:00"
     },
     "dis-enchanting-table": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8834d4320587bcafe883af5ba519db38561cb0b807452f01528eead990d719cc",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.584923+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.318769+00:00"
     },
     "dung_beetles": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "45cf500530837fb7fa6da51c858882363cf3eb8bf4f7c2b5e2c5a0f7c5a2e351",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.587892+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.321533+00:00"
     },
     "dynamic-fps": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "39abd1f0eeabab8acaa40d1c4bed6e46f66cb3ce9c8604f1e0177652d560ee9a",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.591195+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.324750+00:00"
     },
     "earshot": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "79e7f018569a0a94b61049eaf95a9ad7a4bfbe52aa5cdf09d4840a8fc226ec74",
-      "error": "error: ./Cargo.toml: TOML parse error at line 12, column 2",
-      "built_at": "2026-12-18T17:37:44.602785+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.332154+00:00"
     },
     "easy-anvils": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "cb0bf885bb8f09e0decb3b9887077a607943e8c5538e3fd17f2f8de8b4a50606",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.606254+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.335156+00:00"
     },
     "easy-magic": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "9b46d3f2c7c9812ad8c5f07b79e353a4e870a2ebcd1c35e7351987ca8d3520ba",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.609595+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.338383+00:00"
     },
     "elephant": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "d6b4fd53c2b40de1a8a3ce554e936e75d2b1fec83bd3f3ad1a30398fc24074de",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.612898+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.342046+00:00"
     },
     "elevatorid": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "f17dcbc7f3f4df8aec1392fef3cb40af93bff7d4ba1e80df8317ea3a7048de0e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 15, column 2",
-      "built_at": "2026-12-18T17:37:44.631641+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.354460+00:00"
     },
     "enchantment-descriptions": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "5032c9c7435eaab6e021735816055f1c06f3048c3d9c0e82490a061db265bca5",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.634699+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.357114+00:00"
     },
     "factory-blocks": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "18876509db9c31fc5957b068a7fc0ba9a18f0972bfc14ec83ef34fffa2385f4f",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:44.637565+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.360173+00:00"
     },
     "fairies": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "7ace0d23c87b70ddad68e0bfbbf6866f53c4ca7427cb62cdfde735f1355db884",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.640643+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.362837+00:00"
     },
     "falling-leaves": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "e85dde2ae2af5254f4223beed8e878b96b19a4ed13a7c36eb247a8c393da7d25",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.643871+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.365567+00:00"
     },
     "falling-trees": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "af361024416663528b58a1c83c3dc21ef89b5c32169cfeef136af8b0bf1d4ed8",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.646904+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.368298+00:00"
     },
     "fast_totem": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "f871856b606b37cea6299693b75f375bf7d00ad1829e4e139d3947ccdd544e3c",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.649658+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.370844+00:00"
     },
     "fireflies": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "71534640642956a9d6c7ba9aac5b775ce91544920155c412636f5a65d00a188e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.652453+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.373390+00:00"
     },
     "flying_fish": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "883a53412301e1577dd71de40660fbb0a916303a0791aa31850443f0aa8a08b8",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.655331+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.376050+00:00"
     },
     "frontier": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "5701bb6c4b0ec6795cf430a46b7a224985c67fb631833b69f8d6dee4865bcb56",
-      "error": "error: ./Cargo.toml: TOML parse error at line 16, column 2",
-      "built_at": "2026-12-18T17:37:44.660166+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.379649+00:00"
     },
     "gamma_utils_sunrise": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "9d914425a9f1322b12a9d664c574547bcf8c423352475eea9b96aa5291fe73b2",
-      "error": "error: ./Cargo.toml: TOML parse error at line 12, column 2",
-      "built_at": "2026-12-18T17:37:44.663116+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.382407+00:00"
     },
     "guideme": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "151f66a62c84db781996e884a12a726f63719b3c2e2cbcf7116398ffc91d88a0",
-      "error": "error: ./Cargo.toml: TOML parse error at line 8, column 2",
-      "built_at": "2026-12-18T17:37:44.667080+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.385595+00:00"
     },
     "holo_damage_indicator_sunrise": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "e69ed21a7583c820891ff15382107af6c2ed0d99b420be00fbf5a1f29b825a0b",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.670930+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.388592+00:00"
     },
     "hookline": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "58b2ef980eccf915dd509a28e44db74b15269893c5da88b5d503223e5f20c748",
-      "error": "error: ./Cargo.toml: TOML parse error at line 17, column 2",
-      "built_at": "2026-12-18T17:37:44.674955+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.397877+00:00"
     },
     "hostilenetworks": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8843ad1134f20f53917ad45fc873348b1cdf65cc4a260442ca09d65ee603c432",
-      "error": "error: ./Cargo.toml: TOML parse error at line 21, column 2",
-      "built_at": "2026-12-18T17:37:44.684613+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.410487+00:00"
     },
     "invisible-frames": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "09fd6e98f9b382644b2c71c015fcc86e4053a6151506954151f93120f14f88c1",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.687500+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.413122+00:00"
     },
     "invmove": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "56c5aef16e7fc7b0691a65fc053aeceae5bdcb1e5fece61efa888dd4c5a74983",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.690779+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.415944+00:00"
     },
     "iron-furnaces-arismoko": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "1a34b6a7ff807dcc2782c67b3bb2cdb871a1b5e2cfae3b341fb506dad74276a9",
-      "error": "error: ./Cargo.toml: TOML parse error at line 8, column 2",
-      "built_at": "2026-12-18T17:37:44.695095+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.419235+00:00"
     },
     "ironchest": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "9d3db0196adc49c7c9bb0f709daddf7bf837d2eedfaa6eb32c69bb91f38cceb8",
-      "error": "error: ./Cargo.toml: TOML parse error at line 14, column 2",
-      "built_at": "2026-12-18T17:37:44.699211+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.422460+00:00"
     },
     "ironchest-1s3kg5b7": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "258f3dff9147a2f437380a144cbd6395225ffa3bd4b3df4c298f71b89c890729",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.702536+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.425302+00:00"
     },
     "ironfurnaces": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "5619081bc251c4a7699fd67932322ec934175b05e29b4ef91f647045b437d462",
-      "error": "error: ./Cargo.toml: TOML parse error at line 8, column 2",
-      "built_at": "2026-12-18T17:37:44.706734+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.428639+00:00"
     },
     "jade": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "3d32d8d9ce906a8fd90ce3ea6badc3fffdd5e92817d7e32a0be7cca86bae9788",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.710918+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.432027+00:00"
     },
     "jade-arismoko": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "6977687e0c925336b874c771082d53cf1514e2c471413da2a954467d0fe6654a",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.714869+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.435227+00:00"
     },
     "jei": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "3a411794358d4084ebfdbab76d9552f763be1687d504ef89ba61535d5dd87d11",
-      "error": "error: ./Cargo.toml: TOML parse error at line 8, column 2",
-      "built_at": "2026-12-18T17:37:44.719504+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.438805+00:00"
     },
     "jellyfish": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "6a8cb0cf17ceedea1d4eda79bf34fcf50ed74025b7b2870e0d0e2edfe79b6f11",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.723473+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.441348+00:00"
     },
     "ladybugs": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "c376bc6e0bb6ef1a99579575801df684f07c898f123680f80e6c1fb77e1a3800",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.726313+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.448993+00:00"
     },
     "lete114_chop_pop": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "34c566d60492ffa1b34fb28d853e8adffea587cc0f5e9f058fbf93ac62a073df",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:44.729401+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.451594+00:00"
     },
     "lete114_leaf_pop": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "0c8cdb30490ca4227029064db0c96aa105713b93ef6c3515e60da4eb87601001",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:44.732995+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.454658+00:00"
     },
     "letmeafk": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "9790672621edfc9a1d8eb3d4bb02b285a55f27b76b5dcb13a80627ef3718ed74",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.735737+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.457312+00:00"
     },
     "locator_heads": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "a0d41eaf4c46081d1909be2ef93c087f745437b8d1027ef007701c3a41ab469e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.742515+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.459919+00:00"
     },
     "macaws-doors": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "51cb88216ec6830648ce5949a5b807d6a5e4cc76ffe1f783988275051a5cf293",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:44.746420+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.463018+00:00"
     },
     "macaws-fences-and-walls": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "34db2be9899563151478ace8f6f09c88781e80c410bad55b8d17e9634adc1e16",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:44.749708+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.465958+00:00"
     },
     "macaws-paths-and-pavings": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8d8255423c6d0994ac2104931afb25840c484c4ed5f0965ef510a652e9d17208",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:44.776236+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.480001+00:00"
     },
     "magma_golem": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "7ab8b2d4b95f4b0f964573d2d51729bb175d75c98bcde72ade2e8cff34ae2163",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.779506+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.482753+00:00"
     },
     "minecraft-accelerated": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "cb8d05fa9cb7aa3bb0afa7b6e97790e2242b294206f4e2a0c46a93a8e7d0f38f",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.782436+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.485305+00:00"
     },
     "modernmarkings": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "523d253bd79c2c64b05b13d390c550ffc5c0adb1b29cd24a362a57caf367f0d2",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.785490+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.488035+00:00"
     },
     "morechathistory": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "fa73c344d278d115112e2dc88edb04548042607b5328863a667dd69f537a2a41",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.788392+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.602598+00:00"
     },
     "motion_blur": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "31ce2ab371f4eaf5042eb7a685251d98ff6703d79a972b47064196714b7c8346",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:44.792687+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.606244+00:00"
     },
     "mouse-wheelie": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "4b93e688669b53c40e03e052c153aa8f012d4e78b684ca9d238abe3bd7f7c574",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.795623+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.609181+00:00"
     },
     "mysticalagradditions": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "637258ae3f0844c849e4d182b9a24075f03e3a66edafc95a30906924820c7217",
-      "error": "error: ./Cargo.toml: TOML parse error at line 19, column 2",
-      "built_at": "2026-12-18T17:37:44.830989+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.628200+00:00"
     },
     "mysticalagriculture": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "bdb1fb31d9b6d5db40e8057626cfdd0541b01418ef7345be33badbce432e38d1",
-      "error": "error: ./Cargo.toml: TOML parse error at line 19, column 2",
-      "built_at": "2026-12-18T17:37:44.871570+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.649337+00:00"
     },
     "mythic-upgrades": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "d2a484126bbb103e52a57b3c76492e49fc3587026f7a5f780cc9203338a87a4e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.874697+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.652129+00:00"
     },
     "no_way": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "b564caefbc26ee99fbda9d6870f208de95fdaf4876d0870165cdb87e1a3a8da8",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.878225+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.654972+00:00"
     },
     "overflowing-bars": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "92a5ad535fed2361ce0ed500f105824e9bfb01207bccefae5f1dd70d1982d738",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.881314+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.658036+00:00"
     },
     "owo": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "c1a0bfb1a082246692505218e11a9d50c72b990417c5000252d40378b35204f3",
-      "error": "error: ./Cargo.toml: TOML parse error at line 11, column 2",
-      "built_at": "2026-12-18T17:37:44.884576+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.661157+00:00"
     },
     "phasmids": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "a76f00a3134004952038ba84fbc12d938ea90279527fc08613615f6c56ac1eab",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.887531+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.666552+00:00"
     },
     "pick-up-notifier": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8ab18b88084e28859d3c7fc6dad7af4a17bca0310cdc0b2f5f55afc2b01a167f",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.890704+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.670129+00:00"
     },
     "ping-wheel": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "66234ce778c9b0f95fee013fa53619f1fddd9934cd19d78b4a8a797d9d33ccd7",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.894089+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.673623+00:00"
     },
     "pipes": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "e285bf45eef5e2c661880e79d75d0ced12741da2b82a6bcdc518b355f91b31b6",
-      "error": "error: ./Cargo.toml: TOML parse error at line 14, column 2",
-      "built_at": "2026-12-18T17:37:44.897206+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.676426+00:00"
     },
     "playeranimator": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "114efafd573388948a187be1a99b621b6e7f79f8514f7f6fca1e2ce3800d0d30",
-      "error": "error: ./Cargo.toml: TOML parse error at line 11, column 2",
-      "built_at": "2026-12-18T17:37:44.900192+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.834416+00:00"
     },
     "plutolib": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "d9f8b03a471e504a4b1dd47ed288b33194523a117077f710b749dc60ffa89ba5",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.943729+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.858605+00:00"
     },
     "preferred-gamerules": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8dcef819a512dff5db34fdef54d448a9154498adede8ea05a2615c18eb5a1d8b",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.946837+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.861796+00:00"
     },
     "respect-my-trims": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8dc773ed345504bcb292533b561f623bbcc65fa9761f5afce95755c45089219d",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.949649+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.864661+00:00"
     },
     "right-click-harvest": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "b5ab7b3bfe79cc1aadac98d93658b8c632a537dcdbde791ff29114268fbafd63",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.953085+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.867683+00:00"
     },
     "safe-spawn": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "0ab9d8793aaebc9adfe648d1beebc34614429743d988ee0b38c5c3576dae766d",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.956008+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.870831+00:00"
     },
     "scorpions": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "45aa516aff7cb199fef9003f37cf913e5cdfd2509f1a46c11dfc4e5823d23859",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.959036+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.873737+00:00"
     },
     "seagulls": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "e584819c4aeb376191a29db31bb46eeb41806cceccad73f79774daf5d6a72c46",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.961959+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.876783+00:00"
     },
     "secure-crops": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "9710d2e27adae87cce2d3f56f245496c803446df3b16e0f3b690ac68f230545a",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.964754+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.879505+00:00"
     },
     "shoulder-surfing-reloaded": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "bbde4f318b9ffe9547286d8b7b4c8423e152971c808d6309de912dc78d10a53a",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.968286+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.882875+00:00"
     },
     "show-me-what-you-got": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "7165ad7694c10c7cc2059dcfc7a4276e015d72bab9ec072f2c1832d5135fb942",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.971272+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.885504+00:00"
     },
     "shulker_tooltip": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "962362a70c1fd036941355cf48ce37847f2a75df8f04fc3254f29654a1ac49f5",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:44.974117+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.892006+00:00"
     },
     "silents-gems": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "25799fad848b296350700b0140f8a2218f277a71d996ad15e86917109777b71e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.977473+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.894860+00:00"
     },
     "simply-light": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "299476a0c2617fca60bc53d085841b2ad7da827c8a86626a8031085692837581",
-      "error": "error: ./Cargo.toml: TOML parse error at line 15, column 2",
-      "built_at": "2026-12-18T17:37:44.980959+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.897760+00:00"
     },
     "sooty-chimneys": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "0cfe4c83cb02dbc3b5e6877e4e42df45ee2ee10db98959e128e02fae36d29cc4",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.984075+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.900516+00:00"
     },
     "sophisticated-backpacks-and-storage": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "6b88d08bfa75cd1f20014eea370b66800cf75f605b36aea16ac2c37df916ed78",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.989876+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.904724+00:00"
     },
     "spelunkery": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "2bfa5f41ea42d7d64fd05c30477c633b99c102e56606961816c6da03dd348fad",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.993024+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.907652+00:00"
     },
     "sporelins": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "e17fb3080d6b3cfb0d23aa195b163538c8a13a2914ffd8ad0fe289574f24c3c2",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:44.996006+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.910356+00:00"
     },
     "statsplus": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8ac1b9d70504cd415095d7f2abc8b328b16fa92cc0dea5d50ffc2827d1ef9041",
-      "error": "error: ./Cargo.toml: TOML parse error at line 14, column 2",
-      "built_at": "2026-12-18T17:37:45.000479+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.929851+00:00"
     },
     "stellarsky": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "818822aef69d1b602e920cc87c6ed854f4d845e464bdf49a70f320508362de6d",
-      "error": "error: ./Cargo.toml: TOML parse error at line 14, column 2",
-      "built_at": "2026-12-18T17:37:45.006378+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:01.935837+00:00"
     },
     "storagedrawers": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "5b48e3cdfd07dc3e65a512c2b73b1ee909c6c7ba30b417d57e470bdd5e02f3fc",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:45.119900+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:02.006139+00:00"
     },
     "storm_spirits": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "e31aa90fe8fac6d3638c10053e1a148939e7355e7486ecb5e26e114f0dccba1e",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:45.123341+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:02.009744+00:00"
     },
     "strangely_charming": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "4431dc48bed27f132502082905e1be4e10f521b509de2f297ea49e0fec559390",
-      "error": "error: ./Cargo.toml: TOML parse error at line 8, column 2",
-      "built_at": "2026-12-18T17:37:47.398120+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.209706+00:00"
     },
     "sunny_ultimine": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "1b66cd830f4a1beed027fcf962677746c21f4a5c61dfb12f43a4bed0f37e8c59",
-      "error": "error: ./Cargo.toml: TOML parse error at line 12, column 2",
-      "built_at": "2026-12-18T17:37:47.403638+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.222834+00:00"
     },
     "sunnyevolution": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "64f903ca453650b386ba4c7e9fce048ac0870682cd4e47c0f34963d2703f69c9",
-      "error": "error: ./Cargo.toml: TOML parse error at line 8, column 2",
-      "built_at": "2026-12-18T17:37:47.413783+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.420584+00:00"
     },
     "sunnyf3": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "2a09ce850df3821b0bfc0c09d4d1c107d93c3190d3982a9a8db502999af4cb0c",
-      "error": "error: ./Cargo.toml: TOML parse error at line 16, column 2",
-      "built_at": "2026-12-18T17:37:47.417671+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.424766+00:00"
     },
     "sunnylyrics": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "160c16419524b2268365aad6f042a08cff3b402c779d161eda64595f146ba1e8",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:47.425142+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.430813+00:00"
     },
     "sunnymods": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "41c1ab6024d090565625b48063cb906947f5862eda8fcad1c6c39d0f51faa270",
-      "error": "error: ./Cargo.toml: TOML parse error at line 16, column 2",
-      "built_at": "2026-12-18T17:37:47.429353+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.438921+00:00"
     },
     "sunrise_creative_editor": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "8407ac95ef218c60161479af5f40db798a38efacd7d420b0df5ee87f9fe51b68",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:47.433680+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.442431+00:00"
     },
     "sunrise_tweaks": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "5fa54d1b6fd14d2ecdfa8ebd8cbff615171ada7fa1586b9bd7b18926b604776c",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:47.437061+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.445398+00:00"
     },
     "sunrise_zoom": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "3585f293136341f0ee0678f6cbaf9aaf9b4403fac907e43da38c5666e109d7a4",
-      "error": "error: ./Cargo.toml: TOML parse error at line 8, column 2",
-      "built_at": "2026-12-18T17:37:47.439869+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.448030+00:00"
     },
     "supercam": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "7949d05a1abc5fa746cb3b52f487d43e01ec62dbc7831529ad6f4e7e209b6d6f",
-      "error": "error: ./Cargo.toml: TOML parse error at line 16, column 2",
-      "built_at": "2026-12-18T17:37:47.443702+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.451220+00:00"
     },
     "supercapes": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "2eef08566d973cdd4e25406920cce6f42121c0c3c3c5daabc2ddcafad18eed18",
-      "error": "error: ./Cargo.toml: TOML parse error at line 14, column 2",
-      "built_at": "2026-12-18T17:37:47.447929+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.454587+00:00"
     },
     "tconstruct": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "bc8ce026883d68de6cc9edb6da2073164b28d3bc250abcdc165f884f3e2a6318",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:47.452100+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.458362+00:00"
     },
     "things": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "b817a10f7c01473cbd3a236e6e3e4ed8c4d72271f551ab723b7003999817eb69",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:47.477734+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.473429+00:00"
     },
     "travelerstitles": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "3633ea701070078d5170b413cf9d217f768345b04bec3af4808166e8ce78b2bf",
-      "error": "error: ./Cargo.toml: TOML parse error at line 13, column 2",
-      "built_at": "2026-12-18T17:37:47.482615+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.477784+00:00"
     },
     "trinkets": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "d936bfc5627f5030d659d221310fe1bb9b555356a10239ab2b055ba77a5df8f0",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:47.491229+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.484060+00:00"
     },
     "universal_viewer": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "3510ff788b5dcfd44ee782b7d3f969d4ab68285a223d83eeb9797e556a14056a",
-      "error": "error: ./Cargo.toml: TOML parse error at line 10, column 2",
-      "built_at": "2026-12-18T17:37:47.494673+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.487102+00:00"
     },
     "villagefolk": {
       "site": "sunrise",
       "state": "failed",
       "engine_commit": "8be3979f6c5c",
       "source_sha256": "fbc0554b55621f0e0fbfa6327d04a86e8a83b10a60e9d86a3d89977810425f45",
-      "error": "error: ./Cargo.toml: TOML parse error at line 9, column 2",
-      "built_at": "2026-12-18T17:37:47.497603+00:00"
+      "error": "error: Cargo.toml has no [package.metadata.sunrise] sdk: the SDK build this mod is made for",
+      "built_at": "2026-12-19T04:54:03.489932+00:00"
     }
   }
 }
