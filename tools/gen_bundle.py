@@ -346,6 +346,8 @@ def main() -> int:
                     try:
                         _txt = open(_fp, encoding="utf-8").read()
                         _new = re.sub(r"#\[(?:mod_api|horizon_mod_api)::horizon_mod\]", "#[mod_api::sunrise_mod]", _txt)
+                        _new = re.sub(r"#\[(?:mod_api|horizon_mod_api)::horizon_part\]", "#[mod_api::sunrise_part]", _new)
+                        _new = _new.replace("horizon_mod_api::", "mod_api::")
                         if _new != _txt:
                             open(_fp, "w", encoding="utf-8").write(_new)
                     except Exception:

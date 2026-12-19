@@ -76,10 +76,9 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: Gsjsjzhznsz/horizon-26-3-web
+          repository: Gsjsjzhznsz/quartz-sunrise-26-3-web
           ref: ${{ inputs.engine_ref || 'wasm-port' }}
           path: engine
-          token: ${{ secrets.AOT_TOKEN }}
 
       - name: Install nightly-2026-10-14 with rust-src + wasm32
         run: |
