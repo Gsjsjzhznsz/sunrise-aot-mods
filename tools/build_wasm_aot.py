@@ -127,55 +127,63 @@ def strip_native_section(toml_text: str) -> str:
     return "".join(out)
 
 
-def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path, engine_commit_full: str) -> str:
-    """Point `sunrise-mod-api` (or `horizon-mod-api`) directly at the local
-    Sunrise engine tree's `crates/sunrise-mod-api` so `cargo-sunrise-mod`
-    detects the local game tree and compiles with exact ABI match."""
+def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path, engine_commit_full: str) -> tuple[str, list[str]]:
+    """Point `sunrise-mod-api` (or `horizon-mod-api` / aliased `mod_api`) directly at the local
+    Sunrise engine tree's `crates/sunrise-mod-api` under the single canonical key `sunrise-mod-api`
+    so `sdk_fetch::game_tree()` resolves the local engine workspace without triggering Cargo's
+    duplicate-crate-dependency error. Returns `(new_cargo_toml, rust_aliases_for_lib_rs)`."""
     api_path = api_crate_dir.resolve().as_posix()
+    aliases: list[str] = []
 
-    # Replace single-line `sunrise-mod-api = { ... }` or `sunrise-mod-api = "..."`
-    def repl_sunrise(m: re.Match) -> str:
-        key = m.group(2)
-        if key == "sunrise-mod-api":
-            return f'sunrise-mod-api = {{ path = "{api_path}" }}'
-        return f'{key} = {{ package = "sunrise-mod-api", path = "{api_path}" }}'
+    def record_alias(dep_key: str) -> None:
+        rust_ident = dep_key.replace("-", "_")
+        if rust_ident != "sunrise_mod_api" and rust_ident not in aliases:
+            aliases.append(rust_ident)
 
-    # Match dependency lines like:
-    #   sunrise-mod-api = { path = "..." }
-    #   sunrise-mod-api = "0.2"
-    #   horizon-mod-api = { ... }
-    #   mod_api = { package = "sunrise-mod-api", ... }
+    # Replace single-line `sunrise-mod-api = ...` or `horizon-mod-api = ...`
+    def repl_direct(m: re.Match) -> str:
+        record_alias(m.group(2))
+        return f'{m.group(1)}sunrise-mod-api = {{ path = "{api_path}" }}'
+
     pattern = re.compile(
         r'^(\s*)(sunrise-mod-api|horizon-mod-api)\s*=\s*(\{[^\n]*\}|"[^"]*")\s*$',
         re.MULTILINE,
     )
-    new_text = pattern.sub(lambda m: f"{m.group(1)}{repl_sunrise(m)}", cargo_text)
+    new_text = pattern.sub(repl_direct, cargo_text)
 
     # Also handle aliased `package = "sunrise-mod-api"` or `package = "horizon-mod-api"`
+    def repl_alias(m: re.Match) -> str:
+        record_alias(m.group(2))
+        return f'{m.group(1)}sunrise-mod-api = {{ path = "{api_path}" }}'
+
     alias_pattern = re.compile(
         r'^(\s*)([A-Za-z0-9_-]+)\s*=\s*\{[^\n]*package\s*=\s*"(?:sunrise-mod-api|horizon-mod-api)"[^\n]*\}\s*$',
         re.MULTILINE,
     )
-    new_text = alias_pattern.sub(
-        lambda m: f'{m.group(1)}{m.group(2)} = {{ package = "sunrise-mod-api", path = "{api_path}" }}',
-        new_text,
-    )
+    new_text = alias_pattern.sub(repl_alias, new_text)
 
-    # Also handle `[dependencies.sunrise-mod-api]` table syntax
+    # Also handle `[dependencies.sunrise-mod-api]` / `[dependencies.horizon-mod-api]` table syntax
     table_pattern = re.compile(
         r'(?ms)^\[dependencies\.(sunrise-mod-api|horizon-mod-api)\]\s*\n(?:(?!\[).*\n?)*'
     )
     def repl_table(m: re.Match) -> str:
-        key = m.group(1)
-        if key == "sunrise-mod-api":
-            return f'[dependencies.sunrise-mod-api]\npath = "{api_path}"\n'
-        return f'[dependencies.horizon-mod-api]\npackage = "sunrise-mod-api"\npath = "{api_path}"\n'
+        record_alias(m.group(1))
+        return f'[dependencies.sunrise-mod-api]\npath = "{api_path}"\n'
 
     new_text = table_pattern.sub(repl_table, new_text)
 
-    # Ensure [dependencies] has an explicit `sunrise-mod-api = { path = ... }` key
-    # (even when the mod aliases it as `mod_api` or `horizon-mod-api`) so
-    # `sdk_fetch::game_tree()` always resolves the local engine workspace.
+    # Deduplicate if a Cargo.toml somehow listed both sunrise-mod-api and horizon-mod-api
+    seen_dep = False
+    dedup_lines: list[str] = []
+    for line in new_text.splitlines(keepends=True):
+        if re.match(r'^\s*sunrise-mod-api\s*=\s*\{\s*path\s*=', line):
+            if seen_dep:
+                continue
+            seen_dep = True
+        dedup_lines.append(line)
+    new_text = "".join(dedup_lines)
+
+    # Ensure [dependencies] has `sunrise-mod-api = { path = ... }` if none was present
     if not re.search(r'^\s*sunrise-mod-api\s*=|^\[dependencies\.sunrise-mod-api\]', new_text, re.MULTILINE):
         if re.search(r'^\[dependencies\]\s*$', new_text, re.MULTILINE):
             new_text = re.sub(
@@ -204,7 +212,36 @@ def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path, engine_commit_full:
     if not re.search(r'^\[workspace\]', new_text, re.MULTILINE):
         new_text = new_text.rstrip() + "\n\n[workspace]\n"
 
-    return new_text
+    return new_text, aliases
+
+
+def inject_extern_aliases(lib_rs: Path, aliases: list[str]) -> None:
+    """Inject `extern crate sunrise_mod_api as <alias>;` after any leading `#![...]`
+    inner attributes or doc comments in `src/lib.rs`."""
+    if not aliases or not lib_rs.exists():
+        return
+    lines = lib_rs.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    insert_at = 0
+    in_block_comment = False
+    for idx, line in enumerate(lines):
+        s = line.strip()
+        if in_block_comment:
+            if "*/" in s:
+                in_block_comment = False
+            insert_at = idx + 1
+            continue
+        if not s or s.startswith("//") or s.startswith("#!["):
+            insert_at = idx + 1
+            continue
+        if s.startswith("/*"):
+            if "*/" not in s:
+                in_block_comment = True
+            insert_at = idx + 1
+            continue
+        break
+    stmts = [f"extern crate sunrise_mod_api as {a};\n" for a in aliases]
+    lines[insert_at:insert_at] = stmts
+    lib_rs.write_text("".join(lines), encoding="utf-8")
 
 
 def sanitize_filename(s: str) -> str:
@@ -252,8 +289,10 @@ def stage_mod(mod_dir: Path, stage_dir: Path, api_crate_dir: Path, engine_commit
 
     cargo_path = stage_dir / "Cargo.toml"
     raw_cargo = cargo_path.read_text(encoding="utf-8", errors="replace")
-    rewritten_cargo = rewrite_cargo_toml(raw_cargo, api_crate_dir, engine_commit_full)
+    rewritten_cargo, api_aliases = rewrite_cargo_toml(raw_cargo, api_crate_dir, engine_commit_full)
     cargo_path.write_text(rewritten_cargo, encoding="utf-8")
+    if api_aliases:
+        inject_extern_aliases(stage_dir / "src" / "lib.rs", api_aliases)
 
     # Remove nested Cargo.lock if any
     lock_path = stage_dir / "Cargo.lock"
@@ -303,6 +342,20 @@ def build_one(
         version = str(manifest.get("version") or "0.0.0")
         name = str(manifest.get("name") or slug)
 
+        # `cargo-sunrise-mod` resolves `PackageOutput::in_project(&root)` as `<stage_dir>/target/sunrise-mod`
+        # and ignores outer CARGO_TARGET_DIR; symlink `<stage_dir>/target` -> `shared_target_dir` so
+        # `-Zbuild-std=std,panic_abort` and `sunrise-mod-api` only compile once across all mods.
+        group_dir = shared_target_dir / "sunrise-mod" / "group"
+        if group_dir.exists():
+            shutil.rmtree(group_dir, ignore_errors=True)
+        target_link = stage_dir / "target"
+        if target_link.exists() or target_link.is_symlink():
+            if target_link.is_symlink() or target_link.is_file():
+                target_link.unlink()
+            else:
+                shutil.rmtree(target_link, ignore_errors=True)
+        os.symlink(str(shared_target_dir), str(target_link))
+
         env = os.environ.copy()
         env["CARGO_TARGET_DIR"] = str(shared_target_dir)
         env["CARGO_TERM_COLOR"] = "never"
@@ -321,6 +374,9 @@ def build_one(
             return False, {}, f"timeout after {timeout_sec}s"
         except Exception as exc:
             return False, {}, f"spawn failed: {exc}"
+        finally:
+            if target_link.is_symlink():
+                target_link.unlink()
 
         if proc.returncode != 0:
             return False, {}, summarize_error(proc.stderr, proc.stdout)
