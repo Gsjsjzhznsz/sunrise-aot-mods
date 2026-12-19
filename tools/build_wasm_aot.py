@@ -110,14 +110,14 @@ def strip_native_section(toml_text: str) -> str:
         stripped = line.strip()
         if stripped.startswith("[") and not stripped.startswith("[["):
             header = stripped.strip("[]").strip()
-            if header == "native" or header.startswith("native."):
+            if header in ("native", "dependencies") or header.startswith(("native.", "dependencies.")):
                 in_native = True
                 continue
             else:
                 in_native = False
         elif stripped.startswith("[["):
             header = stripped.strip("[]").strip()
-            if header == "native" or header.startswith("native."):
+            if header in ("native", "dependencies") or header.startswith(("native.", "dependencies.")):
                 in_native = True
                 continue
             else:
