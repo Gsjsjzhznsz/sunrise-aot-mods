@@ -135,7 +135,7 @@ def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path) -> str:
 
     # Replace single-line `sunrise-mod-api = { ... }` or `sunrise-mod-api = "..."`
     def repl_sunrise(m: re.Match) -> str:
-        key = m.group(1)
+        key = m.group(2)
         if key == "sunrise-mod-api":
             return f'sunrise-mod-api = {{ path = "{api_path}" }}'
         return f'{key} = {{ package = "sunrise-mod-api", path = "{api_path}" }}'
