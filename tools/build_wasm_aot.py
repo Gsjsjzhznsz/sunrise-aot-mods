@@ -173,6 +173,21 @@ def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path, engine_commit_full:
 
     new_text = table_pattern.sub(repl_table, new_text)
 
+    # Ensure [dependencies] has an explicit `sunrise-mod-api = { path = ... }` key
+    # (even when the mod aliases it as `mod_api` or `horizon-mod-api`) so
+    # `sdk_fetch::game_tree()` always resolves the local engine workspace.
+    if not re.search(r'^\s*sunrise-mod-api\s*=|^\[dependencies\.sunrise-mod-api\]', new_text, re.MULTILINE):
+        if re.search(r'^\[dependencies\]\s*$', new_text, re.MULTILINE):
+            new_text = re.sub(
+                r'(^\[dependencies\]\s*$)',
+                rf'\1\nsunrise-mod-api = {{ path = "{api_path}" }}',
+                new_text,
+                count=1,
+                flags=re.MULTILINE,
+            )
+        else:
+            new_text = new_text.rstrip() + f'\n\n[dependencies]\nsunrise-mod-api = {{ path = "{api_path}" }}\n'
+
     # Ensure [package.metadata.sunrise] sdk = "<40-hex>" is set for cargo-sunrise-mod
     if "[package.metadata.sunrise]" not in new_text and len(engine_commit_full) == 40:
         new_text = new_text.rstrip() + f'\n\n[package.metadata.sunrise]\nsdk = "{engine_commit_full}"\n'
@@ -182,6 +197,13 @@ def rewrite_cargo_toml(cargo_text: str, api_crate_dir: Path, engine_commit_full:
             rf'\1"{engine_commit_full}"',
             new_text,
         )
+
+    # Declare an empty [workspace] table so Cargo treats the staged mod inside
+    # `<engine>/.wasm_aot_stage/` as its own workspace instead of failing with
+    # "current package believes it's in a workspace when it's not".
+    if not re.search(r'^\[workspace\]', new_text, re.MULTILINE):
+        new_text = new_text.rstrip() + "\n\n[workspace]\n"
+
     return new_text
 
 
