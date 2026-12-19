@@ -166,7 +166,7 @@ pub enum Requirement {
     Invalid,
     /// Items consumed.
     Items(Vec<(String, u32)>),
-    /// Stacks consumed, for an entity.
+    /// Stacks consumed, each [`Like`] it: an entity's, or a block's own item with its components.
     Stacks(Vec<Held>),
     /// One use of a damageable item (`ItemUseType.DAMAGE`): the item loses one point of durability.
     Damage(String),
@@ -177,7 +177,8 @@ impl Requirement {
     pub fn first_stack(&self) -> Option<(&str, u32)> {
         match self {
             Self::Items(items) => items.first().map(|(item, count)| (item.as_str(), *count)),
-            Self::Empty | Self::Invalid | Self::Stacks(_) | Self::Damage(_) => None,
+            Self::Stacks(stacks) => stacks.first().map(|h| (h.item.as_str(), h.count)),
+            Self::Empty | Self::Invalid | Self::Damage(_) => None,
         }
     }
 }
@@ -206,6 +207,8 @@ pub struct Entry {
     /// `BlockHelper.prepareBlockEntityData` keeps the schematic's block entity data for the
     /// state: a block tagged `create:safe_nbt` (all of it) or a copycat (`writeSafe`).
     pub safe_nbt: bool,
+    /// The block costs `requirement`'s item with its own components ([`CannonWorld::price`]).
+    pub own_stack: bool,
 }
 
 /// A belt segment as the printer reads it: its facing (a horizontal offset), slope and part,
@@ -306,7 +309,12 @@ pub struct Printer {
     /// The template's block entity data (`StructureBlockInfo.nbt`), by where it is placed.
     pub data: std::collections::HashMap<[i32; 3], Packed>,
     /// What the printed blocks hold, by where they are placed.
-    pub held: std::collections::HashMap<[i32; 3], Held>,
+    pub held: std::collections::HashMap<[i32; 3], Vec<Held>>,
+    /// What a printed block costs where its data changes that (`ItemRequirement.of(state, be)`:
+    /// a track's curves), by where it is placed.
+    pub required: std::collections::HashMap<[i32; 3], Requirement>,
+    /// The game's version that wrote the template's data.
+    pub data_version: Option<i32>,
 }
 
 /// An item the data of a printed block or entity puts in it, which the print takes besides its own.
@@ -317,6 +325,25 @@ pub struct Held {
     pub like: Like,
 }
 
+impl Held {
+    /// `count` of `item`, whatever its components.
+    pub fn any(item: &str, count: u32) -> Self {
+        Self {
+            item: item.to_owned(),
+            count,
+            like: Like::Item,
+        }
+    }
+
+    /// The stack wanted, where more than its item matters.
+    pub fn stack(&self) -> Option<&Packed> {
+        match &self.like {
+            Like::Item => None,
+            Like::Exact(stack) | Like::Partial(stack) | Like::Ominous(stack) => Some(stack),
+        }
+    }
+}
+
 /// The stacks that pay for a [`Held`] item.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Like {
@@ -324,8 +351,12 @@ pub enum Like {
     Item,
     /// `StrictNbtStackRequirement`: the same components as this stack.
     Exact(Packed),
-    /// `PartialStrictNbtStackRequirement` of a filter: as `Exact`, however the filter is set.
-    Filter(Packed),
+    /// `PartialStrictNbtStackRequirement`: as `Exact`, however a filter is set or whatever a
+    /// clipboard says.
+    Partial(Packed),
+    /// An older file's ominous banner: this one, a raid captain's, or as an outpost's is now, the
+    /// same without its hidden tooltip.
+    Ominous(Packed),
 }
 
 /// A stack as the game reads it.
@@ -345,11 +376,7 @@ pub fn entity_requirement(nbt: &mut Nbt, read: impl Fn(&Nbt) -> Option<ReadStack
         return Requirement::Invalid;
     };
     let kind = c.get("id").and_then(Nbt::text).unwrap_or_default();
-    let mut stacks = vec![Held {
-        item: kind.to_owned(),
-        count: 1,
-        like: Like::Item,
-    }];
+    let mut stacks = vec![Held::any(kind, 1)];
     let mut charge = |saved: Nbt, most: u32| {
         let stack = read_safe(saved, most, &read)?;
         // Create's own lookup would let one pay for two; only plain stacks follow it there.
@@ -405,6 +432,40 @@ pub fn entity_requirement(nbt: &mut Nbt, read: impl Fn(&Nbt) -> Option<ReadStack
     Requirement::Stacks(stacks)
 }
 
+/// `BannerBlockEntity.getItem`: `item` with the components a printed banner of `data` has.
+pub fn banner_stack(item: &str, data: Option<&Nbt>) -> Nbt {
+    let key = |k: &str| match k.contains(':') {
+        true => k.to_owned(),
+        false => format!("minecraft:{k}"),
+    };
+    let mut components: BTreeMap<String, Nbt> = match data.and_then(|d| d.get("components")) {
+        Some(Nbt::Compound(c)) => (c.iter())
+            .filter(|(k, _)| !k.starts_with('!'))
+            .map(|(k, v)| (key(k), v.clone()))
+            .collect(),
+        _ => BTreeMap::new(),
+    };
+    // `collectImplicitComponents`: these two are the block entity's own, or none.
+    for (own, component) in [
+        ("patterns", "minecraft:banner_patterns"),
+        ("CustomName", "minecraft:custom_name"),
+    ] {
+        components.remove(component);
+        match data.and_then(|d| d.get(own)) {
+            Some(Nbt::List(none)) if none.is_empty() => {}
+            Some(value) => {
+                components.insert(component.to_owned(), value.clone());
+            }
+            None => {}
+        }
+    }
+    let mut stack = vec![("id", Nbt::String(item.to_owned())), ("count", Nbt::Int(1))];
+    if !components.is_empty() {
+        stack.push(("components", Nbt::Compound(components)));
+    }
+    Nbt::compound(stack)
+}
+
 /// `ArmorStand.getAllSlots`.
 const SLOTS: [&str; 6] = ["mainhand", "offhand", "feet", "legs", "chest", "head"];
 
@@ -450,6 +511,11 @@ pub fn casing_of(nbt: Option<&crate::schematic::Nbt>) -> u8 {
 }
 
 impl Printer {
+    /// What the block at `rel` costs (`getCurrentRequirement`).
+    pub fn requirement<'a>(&'a self, rel: [i32; 3], entry: &'a Entry) -> &'a Requirement {
+        self.required.get(&rel).unwrap_or(&entry.requirement)
+    }
+
     /// `prepareBlockEntityData` for the block at `rel`: the template's data when its state
     /// keeps it (`Entry::safe_nbt`).
     pub fn block_data(&self, rel: [i32; 3], entry: &Entry) -> Option<Packed> {
@@ -479,6 +545,8 @@ impl Printer {
             casings: Default::default(),
             data: Default::default(),
             held: Default::default(),
+            required: Default::default(),
+            data_version: s.data_version,
         };
         // The anchor is supplied separately from the parsed template. A box that overflows
         // world coordinates cannot be placed; use the same empty path as a refused file.
@@ -876,6 +944,10 @@ pub trait CannonWorld {
     /// `SchematicItem.loadSchematic` and the template placed (an unreadable file is an empty
     /// schematic).
     fn load(&mut self, data: &SchematicData) -> Loaded;
+    /// Puts what the block at `rel` costs with its own components into `printer.required`, and the
+    /// data it is printed with into `printer.data`: once, for an [`Entry::own_stack`] about to be
+    /// printed, as a file may hold thousands.
+    fn price(&mut self, printer: &mut Printer, rel: [i32; 3], entry: &Entry);
     fn loaded(&mut self, pos: [i32; 3]) -> bool;
     fn spot(&mut self, pos: [i32; 3]) -> Spot;
     /// `grabItemsFromAttachedInventories` of a consumed item.
@@ -946,7 +1018,8 @@ pub struct Cannon {
     pub options: Options,
     pub blocks_placed: i32,
     pub blocks_to_place: i32,
-    pub missing: Option<String>,
+    /// `missingItem`.
+    pub missing: Option<Held>,
     pub position_not_loaded: bool,
     pub creative: bool,
     /// `printerCooldown`.
@@ -1291,9 +1364,10 @@ impl Cannon {
                 if !self.should_place_at(w, pos, e) {
                     continue;
                 }
-                if matches!(e.requirement, Requirement::Items(_)) {
-                    c.require(&e.requirement);
-                    if let Some(h) = l.printer.held.get(&rel) {
+                let requirement = l.printer.requirement(rel, e);
+                if matches!(requirement, Requirement::Items(_) | Requirement::Stacks(_)) {
+                    c.require(requirement);
+                    for h in l.printer.held.get(&rel).into_iter().flatten() {
                         c.require(&Requirement::Items(vec![(h.item.clone(), h.count)]));
                     }
                     n += 1;
@@ -1427,17 +1501,18 @@ impl Cannon {
         } else {
             None
         };
-        let requirement = entity.map_or(&entry.requirement, |e| &e.0);
-        if *requirement == Requirement::Invalid
-            || (entity.is_none() && !self.should_place_at(w, target, entry))
-        {
+        let placed = entity.is_some() || self.should_place_at(w, target, entry);
+        if placed && entity.is_none() && entry.own_stack && !l.printer.required.contains_key(&rel) {
+            w.price(&mut l.printer, rel, entry);
+        }
+        let requirement = entity.map_or_else(|| l.printer.requirement(rel, entry), |e| &e.0);
+        if !placed || *requirement == Requirement::Invalid {
             self.status = Status::Searching;
             return true;
         }
-        let held = if entity.is_none() {
-            l.printer.held.get(&rel)
-        } else {
-            None
+        let held = match l.printer.held.get(&rel) {
+            Some(held) if entity.is_none() => held.as_slice(),
+            _ => &[],
         };
         // A block whose held item was not taken after all (a placard holding the one placard
         // there was) prints without its data; Create gives it the item.
@@ -1448,17 +1523,18 @@ impl Cannon {
                 Requirement::Items(items) => items
                     .iter()
                     .find(|(item, count)| !self.present(w, item, *count))
-                    .map(|(item, _)| item),
-                Requirement::Stacks(stacks) => stacks
-                    .iter()
-                    .find(|h| !w.grab_held(h, true))
-                    .map(|h| &h.item),
-                Requirement::Damage(item) => (!w.grab_damage(item, true)).then_some(item),
+                    .map(|(item, count)| Held::any(item, *count)),
+                Requirement::Stacks(stacks) => {
+                    stacks.iter().find(|h| !w.grab_held(h, true)).cloned()
+                }
+                Requirement::Damage(item) => {
+                    (!w.grab_damage(item, true)).then(|| Held::any(item, 1))
+                }
                 Requirement::Empty | Requirement::Invalid => None,
             }
-            .map(|item| (item, true))
-            .or_else(|| Some((&held.filter(|h| !w.grab_held(h, true))?.item, false)));
-            if let Some((item, next)) = absent {
+            .map(|missing| (missing, true))
+            .or_else(|| Some((held.iter().find(|h| !w.grab_held(h, true))?.clone(), false)));
+            if let Some((missing, next)) = absent {
                 if self.options.skip_missing {
                     self.status = Status::Skipping;
                     if self.missing.is_some() {
@@ -1469,7 +1545,7 @@ impl Cannon {
                     // entity waits for the next tick.
                     return next && !matches!(requirement, Requirement::Stacks(_));
                 }
-                self.missing = Some(item.clone());
+                self.missing = Some(missing);
                 self.state = State::Paused;
                 self.status = Status::MissingBlock;
                 return false;
@@ -1491,7 +1567,7 @@ impl Cannon {
                 }
                 Requirement::Empty | Requirement::Invalid => {}
             }
-            paid = held.is_none_or(|h| w.grab_held(h, false));
+            paid = held.iter().all(|h| w.grab_held(h, false));
         }
         self.state = State::Running;
         self.status = if entry.plain_air && entity.is_none() {
@@ -1729,6 +1805,10 @@ pub fn decode(mut d: &[u8]) -> Vec<Aim> {
 mod tests {
     use super::*;
 
+    fn missing(c: &Cannon) -> Option<&str> {
+        c.missing.as_ref().map(|h| h.item.as_str())
+    }
+
     #[test]
     fn a_checklist_lists_what_is_missing_then_what_is_done() {
         let mut c = Checklist::default();
@@ -1904,6 +1984,7 @@ mod tests {
             other: None,
             belt: None,
             safe_nbt: false,
+            own_stack: false,
         }
     }
 
@@ -1920,6 +2001,7 @@ mod tests {
             other: None,
             belt: None,
             safe_nbt: false,
+            own_stack: false,
         }
     }
 
@@ -2229,6 +2311,8 @@ mod tests {
         entries: Vec<Entry>,
         entities: Vec<(Requirement, PlacedEntity)>,
         placed_entities: Vec<PlacedEntity>,
+        priced: Vec<[i32; 3]>,
+        price: Requirement,
         loads: u32,
         fired: Vec<u64>,
         now: u64,
@@ -2280,6 +2364,12 @@ mod tests {
                 entries: self.entries.clone(),
                 air: air(),
             }
+        }
+        fn price(&mut self, printer: &mut Printer, rel: [i32; 3], _: &Entry) {
+            self.priced.push(rel);
+            printer.required.insert(rel, self.price.clone());
+            let data = Nbt::Int(self.priced.len() as i32);
+            printer.data.insert(rel, Packed::new(&data));
         }
         fn loaded(&mut self, _: [i32; 3]) -> bool {
             true
@@ -2358,6 +2448,8 @@ mod tests {
             entries: vec![entry(5, false)],
             entities: Vec::new(),
             placed_entities: Vec::new(),
+            priced: Vec::new(),
+            price: Requirement::Invalid,
             loads: 0,
             fired: Vec::new(),
             now: 0,
@@ -2428,6 +2520,142 @@ mod tests {
         assert_eq!(f.blocks.get(&[10, 0, 0]), Some(&5));
     }
 
+    /// `getCurrentRequirement` from the block entity: a track and its curve's tracks, all or none.
+    #[test]
+    fn a_block_whose_data_sets_its_cost_is_paid_whole() {
+        let shoot = |have: u32| {
+            let mut f = fake(1);
+            f.items = HashMap::from([("item5".to_owned(), have)]);
+            let mut c = Cannon::new([0, 0, 0], Options::default());
+            c.tick(1, &mut f);
+            let cost = Requirement::Items(vec![("item5".to_owned(), 13)]);
+            c.loaded
+                .as_mut()
+                .unwrap()
+                .printer
+                .required
+                .insert([0; 3], cost);
+            c.update_checklist(&mut f);
+            c.configure(2, Configure::Play);
+            c.tick(2, &mut f);
+            (c, f)
+        };
+        let (c, f) = shoot(13);
+        assert_eq!(c.checklist.required["item5"], 13);
+        assert_eq!(f.items["item5"], 0);
+        assert_eq!(c.flying[0].stack, Some(("item5".to_owned(), 13)));
+        let (c, f) = shoot(12);
+        assert_eq!(missing(&c), Some("item5"));
+        assert_eq!(f.items["item5"], 12);
+        assert!(c.flying.is_empty());
+    }
+
+    #[test]
+    fn a_banner_costs_the_components_its_block_entity_has() {
+        let text = |s: &str| Nbt::String(s.into());
+        let creeper = Nbt::List(vec![Nbt::compound([("pattern", text("creeper"))])]);
+        let data = Nbt::compound([
+            ("patterns", creeper.clone()),
+            ("CustomName", text("Flag")),
+            (
+                "components",
+                Nbt::compound([
+                    ("rarity", text("rare")),
+                    ("banner_patterns", text("not its own")),
+                    ("!minecraft:lore", Nbt::compound(Vec::<(&str, Nbt)>::new())),
+                ]),
+            ),
+        ]);
+        let flag = [
+            ("minecraft:banner_patterns", creeper),
+            ("minecraft:custom_name", text("Flag")),
+            ("minecraft:rarity", text("rare")),
+        ];
+        let white = "minecraft:white_banner";
+        assert_eq!(banner_stack(white, Some(&data)), saved(white, 1, &flag));
+        let plain = saved(white, 1, &[]);
+        assert_eq!(banner_stack(white, None), plain);
+        let empty = Nbt::compound([
+            ("patterns", Nbt::List(Vec::new())),
+            (
+                "components",
+                Nbt::compound([("custom_name", text("not its own"))]),
+            ),
+        ]);
+        assert_eq!(banner_stack(white, Some(&empty)), plain);
+    }
+
+    #[test]
+    fn a_block_costing_a_stack_is_counted_named_and_launched_with_it() {
+        let shoot = |have: u32| {
+            let mut f = fake(1);
+            f.items = HashMap::from([("item5".to_owned(), have)]);
+            let mut c = Cannon::new([0, 0, 0], Options::default());
+            c.tick(1, &mut f);
+            let cost = Held {
+                like: Like::Exact(Packed::new(&saved("item5", 1, &[]))),
+                ..Held::any("item5", 1)
+            };
+            let loaded = c.loaded.as_mut().unwrap();
+            let cost = Requirement::Stacks(vec![cost]);
+            loaded.printer.required.insert([0; 3], cost);
+            c.update_checklist(&mut f);
+            assert_eq!((c.blocks_to_place, c.checklist.required["item5"]), (1, 1));
+            c.configure(2, Configure::Play);
+            c.tick(2, &mut f);
+            (c, f)
+        };
+        let (c, f) = shoot(1);
+        assert_eq!(f.items["item5"], 0);
+        assert_eq!(c.flying[0].stack, Some(("item5".to_owned(), 1)));
+        let (c, _) = shoot(0);
+        assert!(c.flying.is_empty());
+        assert!(c.missing.unwrap().stack().is_some());
+    }
+
+    /// A file may hold thousands of banners, each with its own components.
+    #[test]
+    fn a_block_costing_its_own_stack_is_priced_once_when_it_is_about_to_be_printed() {
+        let own = Entry {
+            own_stack: true,
+            safe_nbt: true,
+            ..entry(5, false)
+        };
+        let mut f = fake(3);
+        f.entries = vec![own];
+        f.items.clear();
+        f.blocks.insert([10, 0, 0], 5);
+        f.price = Requirement::Stacks(vec![Held {
+            like: Like::Exact(Packed::new(&saved("item5", 1, &[]))),
+            ..Held::any("item5", 1)
+        }]);
+        let mut c = Cannon::new([0, 0, 0], Options::default());
+        run(&mut c, &mut f, 1, 5);
+        assert_eq!((c.blocks_to_place, c.checklist.required["item5"]), (2, 2));
+        assert_eq!(f.priced, Vec::<[i32; 3]>::new());
+        c.configure(6, Configure::Play);
+        run(&mut c, &mut f, 6, 60);
+        assert_eq!(c.status, Status::MissingBlock);
+        assert_eq!(f.priced, [[1, 0, 0]]);
+        f.items.insert("item5".to_owned(), 2);
+        c.tick(80, &mut f);
+        assert_eq!(c.flying[0].data, Some(Packed::new(&Nbt::Int(1))));
+        run(&mut c, &mut f, 81, 400);
+        assert_eq!((c.status, f.items["item5"]), (Status::Finished, 0));
+        assert_eq!(f.priced, [[1, 0, 0], [2, 0, 0]]);
+
+        let mut f = fake(1);
+        f.entries = vec![Entry {
+            own_stack: true,
+            ..entry(5, false)
+        }];
+        let mut c = Cannon::new([0, 0, 0], Options::default());
+        c.tick(1, &mut f);
+        c.configure(2, Configure::Play);
+        run(&mut c, &mut f, 2, 60);
+        assert_eq!((c.status, f.fired.len()), (Status::Finished, 0));
+    }
+
     #[test]
     fn a_print_takes_what_its_block_holds_or_leaves_it_out() {
         let shoot = |gems: u32, held: &str| {
@@ -2443,7 +2671,7 @@ mod tests {
                 like: Like::Item,
             };
             let loaded = c.loaded.as_mut().unwrap();
-            loaded.printer.held.insert([0; 3], held);
+            loaded.printer.held.insert([0; 3], vec![held]);
             c.update_checklist(&mut f);
             c.configure(2, Configure::Play);
             c.tick(2, &mut f);
@@ -2454,9 +2682,41 @@ mod tests {
         assert_eq!((f.items["item5"], f.items["gem"]), (0, 0));
         assert!(c.flying[0].data.is_some());
         let (c, f) = shoot(1, "gem");
-        assert_eq!(c.missing.as_deref(), Some("gem"));
+        assert_eq!(missing(&c), Some("gem"));
         assert_eq!((f.items["item5"], f.items["gem"]), (1, 1));
         assert!(c.flying.is_empty());
+    }
+
+    #[test]
+    fn a_print_takes_everything_its_block_holds_or_none_of_it() {
+        let shoot = |coal: u32| {
+            let mut f = fake(1);
+            f.structure.blocks[0].nbt = Some(Nbt::Byte(1));
+            f.entries[0].safe_nbt = true;
+            f.items = HashMap::from([("item5", 1), ("gem", 2), ("coal", coal)])
+                .into_iter()
+                .map(|(id, n)| (id.to_owned(), n))
+                .collect();
+            let mut c = Cannon::new([0, 0, 0], Options::default());
+            c.tick(1, &mut f);
+            let held = [("gem", 2), ("coal", 1)].map(|(item, count)| Held {
+                item: item.to_owned(),
+                count,
+                like: Like::Item,
+            });
+            let loaded = c.loaded.as_mut().unwrap();
+            loaded.printer.held.insert([0; 3], held.to_vec());
+            c.update_checklist(&mut f);
+            assert_eq!(
+                (c.checklist.required["gem"], c.checklist.required["coal"]),
+                (2, 1)
+            );
+            c.configure(2, Configure::Play);
+            c.tick(2, &mut f);
+            (c.flying.len(), f.items["gem"], f.items["coal"])
+        };
+        assert_eq!(shoot(1), (1, 0, 0));
+        assert_eq!(shoot(0), (0, 2, 0));
     }
 
     #[test]
@@ -2476,7 +2736,7 @@ mod tests {
                 count: 1,
                 like: Like::Item,
             };
-            printer.held.insert([x, 0, 0], held);
+            printer.held.insert([x, 0, 0], vec![held]);
         }
         c.configure(2, Configure::Play);
         let mut targets = Vec::new();
@@ -2597,7 +2857,7 @@ mod tests {
             like: Like::Item,
         };
         let loaded = c.loaded.as_mut().unwrap();
-        loaded.printer.held.insert([0; 3], held);
+        loaded.printer.held.insert([0; 3], vec![held]);
         c.configure(2, Configure::Play);
         c.tick(2, &mut f);
         assert_eq!(f.items["item5"], 0);
@@ -2692,7 +2952,7 @@ mod tests {
         c.configure(2, Configure::Play);
         run(&mut c, &mut f, 2, 200);
         assert_eq!(
-            (c.state, c.status, c.missing.as_deref()),
+            (c.state, c.status, missing(&c)),
             (
                 State::Paused,
                 Status::MissingBlock,
@@ -2876,7 +3136,7 @@ mod tests {
         f.items.insert("item5".into(), 0);
         run(&mut c, &mut f, 13, 40);
         assert_eq!((c.state, c.status), (State::Paused, Status::MissingBlock));
-        assert_eq!(c.missing.as_deref(), Some("item5"));
+        assert_eq!(missing(&c), Some("item5"));
         assert_eq!(c.target(), Some([12, 0, 0]));
         assert_eq!(c.next_wake(40), Some(40 + u64::from(DELAY) + 1));
         // Items again: printed on the next try.

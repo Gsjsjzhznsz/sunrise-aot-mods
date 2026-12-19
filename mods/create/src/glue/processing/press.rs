@@ -8,8 +8,8 @@ use crate::glue::logistics::{random_angle, upright};
 use crate::glue::net;
 use crate::glue::server::ServerLevel;
 use crate::glue::world::with_world;
-use crate::platform::{PlayerRef, ServerHost};
-use create_engine::{belt, depot, press, processing, sequenced};
+use crate::platform::{HostBlockStates as _, PlayerRef, ServerHost};
+use create_engine::{Block, belt, depot, press, processing, sequenced};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -29,7 +29,6 @@ pub fn clear() {
 /// Whether a press over `at` (two below it) stands over a belt, depot or ejector
 /// (`TransportedItemStackHandlerBehaviour`) or a basin, which it works on instead of the ground.
 fn over_handler(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
-    use create_engine::Block;
     matches!(
         lv.info([at[0], at[1] - 2, at[2]]).map(|(b, _)| b),
         Some(Block::Belt | Block::Depot | Block::WeightedEjector | Block::Basin)
@@ -96,6 +95,20 @@ fn scan_world(lv: &mut ServerLevel<'_>) {
     }
 }
 
+/// Whether the block two below the press at `at` has `SoundType.WOOL`
+/// (`PressingBehaviour.tick`'s belt variant), which a belt is. A host that cannot tell a
+/// state's sound type answers by the belt itself.
+fn over_wool(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
+    let below = [at[0], at[1] - 2, at[2]];
+    let Some(state) = lv.block_state(below) else {
+        return false;
+    };
+    match lv.host.block_states().sound(state) {
+        Some(sound) => sound.place.as_str() == "minecraft:block.wool.place",
+        None => lv.info(below).is_some_and(|(b, _)| b == Block::Belt),
+    }
+}
+
 /// `PressingBehaviour.applyInWorld` with `MechanicalPressBlockEntity.tryProcessInWorld`, the
 /// head at its lowest: the first item on the ground under the press (not `bulkPressing`, off by
 /// default) is pressed; a single item becomes the recipe's results where it lies
@@ -119,6 +132,7 @@ fn press_in_world(lv: &mut ServerLevel<'_>, at: [i32; 3]) {
     .flatten() else {
         return;
     };
+    tell_pressed(lv, at, press::Mode::World, vec![item.clone()]);
     crate::glue::advancements::pressed(lv, at, results.first().map(|(i, n)| (&**i, *n)));
     if d.stack.count() == 1 {
         let mut out = results.into_iter();
@@ -201,6 +215,7 @@ pub(crate) fn depot_turn(lv: &mut ServerLevel<'_>, depot: [i32; 3]) {
             });
         }
         Step::Process => {
+            tell_pressed(lv, above, press::Mode::Belt, vec![item.clone()]);
             held = match &sequenced {
                 Some((a, progress, _)) => {
                     held.fan.clear();
@@ -255,8 +270,29 @@ pub(crate) fn press_turn(lv: &mut ServerLevel<'_>, at: [i32; 3]) {
         super::basin::press_on_basin(lv, at);
     }
     match with_world(|w| w.tick_press(dim, at)).flatten() {
-        Some((Mode::World, Tick::Down)) => press_in_world(lv, at),
-        Some((Mode::Basin, Tick::Down)) => super::basin::compact_in_basin(lv, at),
+        Some((mode, Tick::Down)) => {
+            // `PressingBehaviour.tick`: the clang (or the bonk over a belt) at the head's
+            // lowest point, from the server.
+            let sounds = press::activation(lv.speed(at), over_wool(lv, at));
+            super::play_sounds(lv, at, crate::platform::SoundSource::Blocks, sounds);
+            match mode {
+                Mode::World => press_in_world(lv, at),
+                Mode::Basin => {
+                    super::basin::compact_in_basin(lv, at);
+                    // `tryProcessInBasin`: crumbs of what is left in the basin's inputs.
+                    let basin = [at[0], at[1] - 2, at[2]];
+                    let left: Vec<String> = lv
+                        .read_slots(basin, 0, create_engine::basin::INPUTS.end)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .flatten()
+                        .map(|(i, _)| i)
+                        .collect();
+                    tell_pressed(lv, at, Mode::Basin, left);
+                }
+                Mode::Belt => {}
+            }
+        }
         Some((_, Tick::Done)) => {
             // `onPressingCompleted`.
             let Some(mut p) = with_world(|w| w.dims[dim].presses.get(&at).copied()).flatten()
@@ -277,6 +313,22 @@ pub(crate) fn press_turn(lv: &mut ServerLevel<'_>, at: [i32; 3]) {
         }
         _ => {}
     }
+}
+
+/// Tells the clients that see the press at `at` what it pressed (`ParticleItems`, sent with its
+/// data), for their crumbs.
+fn tell_pressed(lv: &mut ServerLevel<'_>, at: [i32; 3], mode: press::Mode, items: Vec<String>) {
+    use create_engine::machine_fx::{CHANNEL, Told, encode};
+    if items.is_empty() {
+        return;
+    }
+    let players = lv.watchers(at);
+    let m = encode(&Told::Press {
+        pos: at,
+        mode,
+        items,
+    });
+    net::send_to_players(lv.host, &players, CHANNEL, &m);
 }
 
 /// The presses of `dim` at `presses`, to `players`: their cycles, which their clients run on.
@@ -436,6 +488,8 @@ pub fn press_on_belt(
         o.locked = true;
         o.angle = random_angle(lv, at);
     }
+    let pressed = create_engine::arm::item_id(&item.item).to_owned();
+    tell_pressed(lv, above, Mode::Belt, vec![pressed]);
     crate::glue::advancements::pressed(lv, above, outputs.first().map(|o| (&*o.item, o.count)));
     Some(Process::Convert {
         held: item.left_after_one().into_iter().collect(),

@@ -100,6 +100,9 @@ pub struct Deployer {
     /// `owner`: the player who placed it (`DeployerBlock.setPlacedBy`). Its fake player acts as
     /// [`FAKE_UUID`] all the same (`API_GAPS.md`).
     pub owner: Option<u128>,
+    /// The fake player's yaw, set before each use as Create's `setYRot` (not saved): [`yaw`], or
+    /// [`riding_yaw`] on a contraption.
+    pub yaw: f32,
 }
 
 /// `DeployerFakePlayer`'s fallback profile, `9e2faded-cafe-4ec2-c314-dad129ae971d`.
@@ -676,6 +679,73 @@ pub fn ray(pos: [i32; 3], facing: Dir) -> ([f64; 3], [f64; 3]) {
         std::array::from_fn(|i| f64::from(pos[i]) + 0.5 + f64::from(o[i]) * scale)
     };
     (at(3.0 / 2.0 + 1.0 / 64.0), at(5.0 / 2.0 - 1.0 / 64.0))
+}
+
+/// The yaw of a standing deployer's fake player (`Direction.toYRot`): up and down have east's.
+pub fn yaw(facing: Dir) -> f32 {
+    match facing {
+        Dir::South => 0.0,
+        Dir::West => 90.0,
+        Dir::North => 180.0,
+        Dir::East | Dir::Up | Dir::Down => 270.0,
+    }
+}
+
+/// What carries a riding deployer, for the look it has when it faces up or down
+/// (`DeployerMovementBehaviour.activate`'s `initial`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Carrier {
+    /// A bearing's, a piston's, a pulley's or a gantry's structure: (0, 0, 1).
+    Controlled,
+    /// A cart's (`OrientedContraptionEntity`), `initial` its initial orientation.
+    Cart { initial: Dir },
+    /// A train's carriage, of a train whose front faced `heading` when assembled: its initial
+    /// orientation is the assembly direction's clockwise, and its look a quarter turn more.
+    Carriage { heading: [i32; 2] },
+}
+
+impl Carrier {
+    /// `initial`, before the contraption's rotation.
+    fn initial(self) -> [f64; 3] {
+        use crate::actors::turn_vec;
+        use crate::kinetics::Axis;
+        let south = [0.0, 0.0, 1.0];
+        let initial_yaw = |d| f64::from(crate::mounted::y_rot(d));
+        match self {
+            Carrier::Controlled => south,
+            Carrier::Cart { initial } => turn_vec(south, Axis::Y, initial_yaw(initial)),
+            Carrier::Carriage { heading } => {
+                let assembly =
+                    Dir::from_offset([-heading[0], 0, -heading[1]]).unwrap_or(Dir::South);
+                let v = turn_vec(
+                    south,
+                    Axis::Y,
+                    initial_yaw(crate::place::clockwise(assembly)),
+                );
+                turn_vec(v, Axis::Y, 90.0)
+            }
+        }
+    }
+}
+
+/// `AbstractContraptionEntity.yawFromVector`, in `[0, 360)`.
+fn yaw_from_vector(v: [f64; 3]) -> f32 {
+    ((270.0 + v[2].atan2(v[0]).to_degrees()) as f32).rem_euclid(360.0)
+}
+
+/// The yaw of a riding deployer's fake player (`DeployerMovementBehaviour.activate`): its facing
+/// turned with the contraption (`turns`, `context.rotation`), or, when that is within a degree of
+/// straight up or down, its carrier's `initial` turned with the contraption.
+pub fn riding_yaw(facing: Dir, turns: &crate::actors::Turns, carrier: Carrier) -> f32 {
+    use crate::actors::turn_all;
+    let v = turn_all(facing.offset().map(f64::from), turns);
+    let x_rot = v[1].clamp(-1.0, 1.0).acos().to_degrees() - 90.0;
+    let look = if x_rot.abs() > 89.0 {
+        turn_all(carrier.initial(), turns)
+    } else {
+        v
+    };
+    yaw_from_vector(look)
 }
 
 /// The face the fake player clicks: the ray starts and ends inside the block it reaches, so
@@ -1352,6 +1422,167 @@ mod tests {
             Some("minecraft:glass_bottle")
         );
         assert_eq!(d.held, Some(("minecraft:honey_bottle".into(), 2)));
+    }
+
+    /// A track a standing vertical deployer puts down runs east and west (`TrackBlock.
+    /// getStateForPlacement` looks along the yaw), so a run is laid along x and refused along z.
+    #[test]
+    fn a_vertical_deployer_lays_track_along_x() {
+        use crate::track::{End, Failure, Request, TrackShape, try_connect};
+        let yaw = yaw(Dir::Down);
+        assert_eq!((yaw, super::yaw(Dir::Up)), (270.0, 270.0));
+        let look = crate::place::look_angle(yaw, 90.0);
+        let flat = crate::place::look_angle(yaw, 0.0);
+        let shape = TrackShape::for_placement(flat, |_| false);
+        assert_eq!(shape, TrackShape::Xo);
+        let lay = |from: TrackShape, step: [i32; 3]| {
+            let request = Request {
+                original_present: true,
+                second_tilted: false,
+                max_length: 32,
+                maximise_turn: false,
+                preview: false,
+            };
+            let from = End::select([0, 64, 0], from, look);
+            let to = [6 * step[0], 64, 6 * step[2]];
+            let placed = try_connect(from, End::select(to, shape, look), request);
+            (placed.valid, placed.message)
+        };
+        for k in [1, -1] {
+            assert_eq!(lay(TrackShape::Xo, [k, 0, 0]), (true, None));
+            let refused = (false, Some(Failure::TooSharp));
+            assert_eq!(lay(TrackShape::Zo, [0, 0, k]), refused);
+        }
+    }
+
+    /// Create's Java, as written: catnip's `VecHelper.rotate` and `yawFromVector`.
+    mod java {
+        pub fn rotate(v: [f64; 3], deg: f64, axis: char) -> [f64; 3] {
+            let (s, c) = deg.to_radians().sin_cos();
+            let [x, y, z] = v;
+            match axis {
+                'x' => [x, y * c - z * s, z * c + y * s],
+                'y' => [x * c + z * s, y, z * c - x * s],
+                _ => [x * c - y * s, y * c + x * s, z],
+            }
+        }
+
+        pub fn yaw_from_vector(v: [f64; 3]) -> f64 {
+            (3.0 * std::f64::consts::PI / 2.0 + v[2].atan2(v[0])) / std::f64::consts::PI * 180.0
+        }
+    }
+
+    fn same_yaw(a: f32, b: f64) -> bool {
+        let d = (f64::from(a) - b).rem_euclid(360.0);
+        d.min(360.0 - d) < 1e-3
+    }
+
+    #[test]
+    fn a_riding_deployer_turns_its_look_with_a_bearing() {
+        use crate::actors::one_turn;
+        use crate::kinetics::Axis;
+        for (deg, look) in [(0.0, 0.0), (90.0, 270.0), (180.0, 180.0), (270.0, 90.0)] {
+            let turns = one_turn(Axis::Y, deg);
+            for d in [Dir::Up, Dir::Down] {
+                let yaw = riding_yaw(d, &turns, Carrier::Controlled);
+                assert!(same_yaw(yaw, look), "{d:?} at {deg}: {yaw}");
+            }
+            let java = java::yaw_from_vector(java::rotate([0.0, 0.0, 1.0], deg, 'y'));
+            assert!(same_yaw(
+                riding_yaw(Dir::Down, &turns, Carrier::Controlled),
+                java
+            ));
+            for d in [Dir::North, Dir::East, Dir::South, Dir::West] {
+                let turned = crate::actors::posed_facing(d, &turns);
+                assert!(same_yaw(
+                    riding_yaw(d, &turns, Carrier::Controlled),
+                    f64::from(yaw(turned))
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn a_riding_deployer_on_a_horizontal_bearing_looks_its_turned_way() {
+        use crate::actors::one_turn;
+        use crate::kinetics::Axis;
+        let yaw = riding_yaw(Dir::Down, &one_turn(Axis::X, 90.0), Carrier::Controlled);
+        assert!(same_yaw(yaw, 180.0), "{yaw}");
+        let yaw = riding_yaw(Dir::North, &one_turn(Axis::X, 90.0), Carrier::Controlled);
+        assert!(same_yaw(yaw, 0.0), "{yaw}");
+    }
+
+    #[test]
+    fn a_riding_deployer_on_a_gantry_or_piston_looks_south() {
+        let none = crate::actors::NO_TURNS;
+        for d in [Dir::Up, Dir::Down] {
+            assert!(same_yaw(riding_yaw(d, &none, Carrier::Controlled), 0.0));
+        }
+    }
+
+    /// `activate` for a cart (`OrientedContraptionEntity.applyRotation` after `initial` turned by
+    /// the initial yaw), against the cart's pose as the port turns its actors.
+    #[test]
+    fn a_riding_deployer_on_a_cart_turns_its_look_with_the_cart() {
+        use crate::mounted::{Orientation, pose, y_rot};
+        for initial in [Dir::South, Dir::West, Dir::North, Dir::East] {
+            let init = f64::from(y_rot(initial));
+            for turn in [0.0f32, 90.0, 180.0, 270.0, 30.0, -123.0] {
+                let yaw = y_rot(initial) + turn;
+                let at = Orientation {
+                    pitch: 0.0,
+                    ..Orientation::at(yaw)
+                };
+                let turns = pose([0.5, 64.0, 0.5], initial, &at).turns;
+                let v = java::rotate([0.0, 0.0, 1.0], init, 'y');
+                let v = java::rotate(v, init, 'y');
+                let v = java::rotate(v, 0.0, 'z');
+                let v = java::rotate(v, -f64::from(yaw), 'y');
+                let java = java::yaw_from_vector(v);
+                let got = riding_yaw(Dir::Down, &turns, Carrier::Cart { initial });
+                assert!(same_yaw(got, java), "{initial:?} {turn}: {got} vs {java}");
+            }
+        }
+        let still = pose([0.5, 64.0, 0.5], Dir::East, &Orientation::at(270.0)).turns;
+        let got = riding_yaw(Dir::Down, &still, Carrier::Cart { initial: Dir::East });
+        assert!(same_yaw(got, 90.0), "{got}");
+    }
+
+    /// `activate` for a carriage: `initial` turned by its initial yaw (the assembly direction's
+    /// clockwise) and a quarter more, then by its rotation, which `Carriage.alignEntity` makes
+    /// none at assembly (`yaw = atan2(dz, dx) + 180` of its front).
+    #[test]
+    fn a_riding_deployer_on_a_carriage_turns_its_look_with_it() {
+        use crate::train_controls::Frame;
+        for heading in [[1, 0], [0, 1], [-1, 0], [0, -1]] {
+            let assembly = Dir::from_offset([-heading[0], 0, -heading[1]]).unwrap();
+            let init = f64::from(crate::mounted::y_rot(crate::place::clockwise(assembly)));
+            let front_yaw = |f: [f64; 3]| f[2].atan2(f[0]).to_degrees() + 180.0;
+            let h = [f64::from(heading[0]), 0.0, f64::from(heading[1])];
+            assert!((front_yaw(h) - init).rem_euclid(360.0) < 1e-9);
+            for deg in [0.0f64, 30.0, 90.0, 180.0, 270.0, -45.0] {
+                let (s, c) = deg.to_radians().sin_cos();
+                let front = [h[0] * c + h[2] * s, 0.0, h[2] * c - h[0] * s];
+                let turns = Frame::new([0.0, 64.0, 0.0], front, heading).actor_pose().1;
+                let v = java::rotate([0.0, 0.0, 1.0], init, 'y');
+                let v = java::rotate(v, 90.0, 'y');
+                let v = java::rotate(v, init, 'y');
+                let v = java::rotate(v, 0.0, 'z');
+                let v = java::rotate(v, -front_yaw(front), 'y');
+                let java = java::yaw_from_vector(v);
+                let got = riding_yaw(Dir::Down, &turns, Carrier::Carriage { heading });
+                assert!(same_yaw(got, java), "{heading:?} {deg}: {got} vs {java}");
+            }
+        }
+        let east = Frame::new([0.0; 3], [1.0, 0.0, 0.0], [1, 0]).actor_pose().1;
+        let got = riding_yaw(Dir::Down, &east, Carrier::Carriage { heading: [1, 0] });
+        assert!(same_yaw(got, 90.0), "{got}");
+        let s30 = 30f64.to_radians();
+        let bend = Frame::new([0.0; 3], [s30.cos(), 0.0, -s30.sin()], [1, 0])
+            .actor_pose()
+            .1;
+        let got = riding_yaw(Dir::Down, &bend, Carrier::Carriage { heading: [1, 0] });
+        assert!(same_yaw(got, 60.0), "{got}");
     }
 
     #[test]

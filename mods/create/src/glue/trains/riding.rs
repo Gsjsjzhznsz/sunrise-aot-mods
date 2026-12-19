@@ -2,7 +2,8 @@
 //! a seat block of a carriage seats the player there, and the seat carries them with the
 //! train. Create seats them on the carriage entity itself; here, as the world's seats do
 //! (`contraptions::seats`), on an empty item display (no model, no hitbox, no gravity) tagged
-//! `create.carriage_seat` that the server moves to the seat every tick, gliding between. Getting
+//! `create.carriage_seat` that the server moves to the seat every tick, and each client to where it
+//! draws the seat (`contraptions::contacts`). Getting
 //! off puts the rider where Create does (`ContraptionDismountLocation`); a stand-in with no
 //! rider, or whose train went, goes. Stand-ins are never saved with their chunk, nor their riders
 //! with them (`EntityRef::set_persistent(false)`), as Create's carriage entity is not
@@ -36,8 +37,8 @@
 
 use super::super::server::ServerLevel;
 use super::super::world::{level_id, with_world};
-use crate::glue::contraptions::footing;
 use crate::glue::contraptions::moving_seats::{Joined, sitting_pose};
+use crate::glue::contraptions::{contacts, footing};
 use crate::glue::names::Named as _;
 use crate::platform::{Compound, EntityRef, EntityUuid, ServerHost, Tag};
 use create_engine::train_controls::{Frame, Target};
@@ -445,6 +446,26 @@ fn seat_crossing(lv: &mut ServerLevel<'_>) {
     }
 }
 
+/// Whether `e` was taken across a portal from a seat of train `train` and waits here, on the track,
+/// to sit down on it again: no carriage of that train runs them over. In Create a mob crosses as
+/// saved data, and to the client of a player who has just come every carriage is new, which hurts
+/// nobody at first (`nonDamageTicks`). Who finds their seat taken is no rider any more.
+pub fn crosses(lv: &ServerLevel<'_>, train: u32, e: EntityRef) -> bool {
+    let riders: Vec<u128> = SEATS.with_borrow(|s| {
+        s.iter()
+            .filter(|w| w.at.train == train && matches!(w.state, State::Crossing { .. }))
+            .filter(|w| {
+                !s.iter()
+                    .any(|s| s.at == w.at && matches!(s.state, State::Seated { .. }))
+            })
+            .map(|w| w.rider)
+            .collect()
+    });
+    riders
+        .into_iter()
+        .any(|r| lv.level.entity_by_uuid(&*lv.host, EntityUuid(r)) == Some(e))
+}
+
 /// `Carriage.DimensionalCarriageEntity.dismountPlayer` (capturing), and the same for a mob, which
 /// Create saves as the seat's passenger data (`updatePassengerLoadout`): the rider gets off their
 /// seat and is taken to where the carriage is in the other level, `to`, keeping the way they look
@@ -542,10 +563,9 @@ fn frame(dim: usize, at: Target) -> Option<Frame> {
     .flatten()
 }
 
-/// The stand-in's compound: tagged as ours, gliding between moves as a carriage's displays do.
+/// The stand-in's compound: tagged as ours.
 fn stand_nbt() -> Compound {
     let mut nbt = Compound::new();
-    nbt.insert("teleport_duration".into(), Tag::Int(2));
     nbt.insert("Tags".into(), Tag::List(vec![Tag::String(TAG.into())]));
     nbt
 }
@@ -626,6 +646,21 @@ pub fn seat_of(host: &dyn ServerHost, rider: EntityRef) -> Option<Target> {
     seat_on(rider.vehicle(host)?.id()).map(|s| s.at)
 }
 
+/// The seats of carriage `car` in use in level `dim`.
+pub fn seats_of(dim: usize, train: u32, car: usize) -> Vec<create_engine::contact::Seat> {
+    SEATS.with_borrow(|s| {
+        s.iter()
+            .filter(|s| s.dim == dim && s.at.train == train && usize::from(s.at.car) == car)
+            .filter_map(|s| match s.state {
+                State::Seated { stand } => {
+                    Some(create_engine::train_controls::seat_on(stand, s.at.local))
+                }
+                _ => None,
+            })
+            .collect()
+    })
+}
+
 /// The seat whose stand-in is `stand`.
 fn seat_on(stand: u32) -> Option<Seat> {
     SEATS.with_borrow(|s| {
@@ -649,8 +684,9 @@ pub fn dismounted(host: &mut dyn ServerHost, vehicle: u32, rider: u32) {
     if let (Some(f), Some(stand)) = (frame(s.dim, s.at), host.entity(vehicle)) {
         let at = f.dismount(s.at.local);
         stand.teleport_to(host, at, None);
-        if host.player(s.rider).is_some() {
+        if let Some(player) = host.player(s.rider) {
             footing::let_off(s.dim, rider, at);
+            contacts::seat_left(host, player, at);
         }
         crate::glue::advancements::let_off(host, s.rider, at);
     }
@@ -1063,6 +1099,7 @@ pub(super) mod tests {
         use create_engine::trains::{CarriageShape, Dimensional, Train, TrainOnTrack};
         TrainOnTrack {
             id,
+            key: u128::from(id),
             train: Train {
                 points: Vec::new(),
                 bogeys: Vec::new(),
@@ -1075,6 +1112,7 @@ pub(super) mod tests {
                 double_ended: false,
                 speed: 0.0,
                 nav: None,
+                announce: Default::default(),
                 at_station: None,
                 manual: None,
                 throttle: 1.0,
@@ -1195,6 +1233,11 @@ pub(super) mod tests {
     pub(in crate::glue::trains) fn seated(rider: u128, at: Target, stand: EntityRef) {
         let state = State::Seated { stand: stand.id() };
         SEATS.with_borrow_mut(|s| s.push(waiting(state, at, rider)));
+    }
+
+    /// `rider` was let off the seat `at` to cross a portal and waits to sit down on it.
+    pub(in crate::glue::trains) fn crossing(rider: u128, at: Target, player: bool) {
+        SEATS.with_borrow_mut(|s| s.push(waiting(State::Crossing { player }, at, rider)));
     }
 
     /// [`one_car_train`] in level `dim`.

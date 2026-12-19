@@ -650,13 +650,63 @@ pub(super) fn placed(
     with(dim, |n| add_panel(n, (pos, slot), net));
 }
 
+/// `FactoryPanelBlock.canBeReplaced` and `getStateForPlacement`: a gauge used on `pos` against
+/// `face` (a floor in a free quarter beside a gauge) adds a panel to the gauge it would be placed
+/// in. A tuned one adds it there and is used, an untuned one is refused (`place`); either way the
+/// placement fails, as the block stays. None when it would be placed in no gauge's free quarter.
+pub(super) fn placed_beside(
+    host: &mut dyn ServerHost,
+    player: PlayerRef,
+    hand: Hand,
+    stack: &ItemStack,
+    pos: [i32; 3],
+    face: [i32; 3],
+    point: [f64; 3],
+) -> Option<InteractionResult> {
+    let dimension = player.dimension(&*host)?.to_string();
+    let mut lv = ServerLevel::new(host, &dimension)?;
+    let dim = lv.dim;
+    let replaceable = lv
+        .block_state(pos)
+        .is_some_and(|s| super::replaced_by_gauge(&*lv.host, s));
+    let pp = fx::panel_placed_beside(
+        pos,
+        face,
+        point,
+        replaceable,
+        |at| orientation(&lv, at),
+        |at, s| with(dim, |n| n.gauges.contains_key(&(at, s))),
+    )?;
+    let Some(net) = super::tuned(stack) else {
+        deny(&mut lv, pp.0);
+        say(lv.host, player, "create.factory_panel.tune_before_placing");
+        return Some(InteractionResult::Fail);
+    };
+    if !with(dim, |n| add_panel(n, pp, net)) {
+        return Some(InteractionResult::Fail);
+    }
+    say(lv.host, player, "create.logistically_linked.connected");
+    let _ = items::use_one(lv.host, player, hand);
+    // `addPanel`: the place sound of a second panel.
+    let _ = lv.level.play_sound(
+        &mut *lv.host,
+        "minecraft:block.copper.place",
+        pp.0.map(|v| f64::from(v) + 0.5),
+        SoundSource::Blocks,
+        1.0,
+        0.8,
+        None,
+    );
+    Some(InteractionResult::Fail)
+}
+
 /// `FactoryPanelBlock.useItemOn`: a gauge clicked with a gauge outside its panels' value boxes.
 /// A tuned one adds a panel where it was clicked; an untuned one is refused.
 pub(super) fn use_item_on(
     host: &mut dyn ServerHost,
     click: &crate::platform::BlockClick<'_>,
 ) -> Option<InteractionResult> {
-    let player = host.player(click.player)?;
+    let player = crate::glue::clicker(&*host, click)?;
     let stack = click.stack?.clone();
     if stack.item().name(&*host) != "create:factory_gauge" {
         return Some(InteractionResult::Success);
@@ -741,7 +791,7 @@ pub(super) fn right_click(
     if at.is_none() {
         let wrench = click
             .stack
-            .is_some_and(|s| s.item().name(&*lv.host) == "create:wrench");
+            .is_some_and(|s| crate::glue::items::is_wrench_stack(&*lv.host, Some(s)));
         short_interact(&mut lv, player, click.hand, pp, wrench);
     } else if empty && click.hand == Hand::Main {
         short_interact(&mut lv, player, click.hand, pp, false);
@@ -1442,15 +1492,43 @@ pub(super) fn save(
         .collect()
 }
 
+/// `FactoryPanelBehaviour.writeSafe` of the panels of a saved `list`, one to a slot: the item, its
+/// amount, the network and the address, with no connection, recipe, promise or state.
+pub(super) fn printed(list: &[Tag]) -> Vec<Tag> {
+    SLOTS
+        .into_iter()
+        .filter_map(|slot| {
+            let panel = list.iter().find_map(|t| match t {
+                Tag::Compound(c) if slot_of(c) == slot => Some(c),
+                _ => None,
+            })?;
+            let settings = super::ints(panel.get(&"Settings".into()));
+            let at = |i: usize| settings.get(i).copied().unwrap_or(0);
+            let mut out = Compound::from([
+                ("Slot".into(), Tag::Byte(slot as i8)),
+                ("Settings".into(), Tag::IntArray(vec![at(0), at(1), 1, -1])),
+            ]);
+            for key in ["Freq", "RecipeAddress", "Filter"] {
+                out.extend(panel.get(&key.into()).map(|v| (key.into(), v.clone())));
+            }
+            Some(Tag::Compound(out))
+        })
+        .collect()
+}
+
+fn slot_of(panel: &Compound) -> u8 {
+    match panel.get(&"Slot".into()) {
+        Some(Tag::Byte(b)) => (*b as u8).min(3),
+        // A gauge saved before its panels: its one panel bottom left.
+        _ => 2,
+    }
+}
+
 pub(super) fn load(host: &dyn crate::platform::Host, n: &mut Net, now: u64, list: &[Compound]) {
     use super::{ints, pos_of, text};
     for c in list {
         let Some(pos) = pos_of(c) else { continue };
-        let slot = match c.get(&"Slot".into()) {
-            Some(Tag::Byte(b)) => (*b as u8).min(3),
-            // A gauge saved before its panels: its one panel bottom left.
-            _ => 2,
-        };
+        let slot = slot_of(c);
         let net = st::network_from_ints(&ints(c.get(&"Freq".into()))).unwrap_or(0);
         let mut g = Panel::new(net);
         let s = ints(c.get(&"Settings".into()));

@@ -67,7 +67,11 @@ pub fn use_funnel_filter(
     };
     let slot = create_engine::funnel::filter_slot(f.facing, f.belt, side);
     let local = crate::glue::aim(&*lv.host, p, click);
-    match board::filter_click(slot, local, held.as_deref()) {
+    match board::filter_click(
+        slot,
+        local,
+        crate::glue::items::wrench::engine_held(held.as_deref()),
+    ) {
         FilterClick::Miss => return false,
         FilterClick::Keep => return true,
         FilterClick::Set => {}
@@ -341,6 +345,7 @@ fn push_onto_depot(
     };
     let dim = lv.dim;
     with_world(|w| w.depot_put(dim, below, Some(held)));
+    super::depot::arrival_sound(lv, below, &held);
     super::flaps::funnel(lv, pos, false);
     crate::glue::redstone::detectors::funnel_transfer(lv, pos, &moved);
     Some(Some(true))

@@ -18,6 +18,27 @@ pub fn crushed(damage_type: &str) -> bool {
     damage_type == DAMAGE_TYPE
 }
 
+/// `CrushingWheelBlockEntity.handleCrushedMobDrops`: where a crushed mob's drop appears, and its
+/// motion. In Create's game a mob drops from its feet, which the controller has moved clear of
+/// itself; this game drops from half a block higher, back where the controller takes items in.
+pub fn crushed_drop(feet: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    (feet, [0.0; 3])
+}
+
+/// Whether the controller moves a living entity out before it hurts it, so that what it drops
+/// appears there: `getHealth() - crusherDamage <= 0 && hurtTime <= 0`. `hurtTime` runs the ten
+/// ticks after a hit in which `cooldown` (20 at the hit) is still above 10.
+pub fn moves_out(health: f32, damage: f32, cooldown: i32) -> bool {
+    health - damage <= 0.0 && cooldown <= 10
+}
+
+/// Where a crushed entity is moved: half a block past [`output`].
+pub fn entity_output(controller: [i32; 3], facing: Dir) -> [f64; 3] {
+    let (out, _) = output(controller, facing);
+    let o = facing.offset();
+    [0, 1, 2].map(|i| out[i] + 0.5 * f64::from(o[i]))
+}
+
 /// The looting level a crushed mob's `enchanted_count_increase` uses.
 pub fn crushed_looting(level: u32) -> u32 {
     level.saturating_add(LOOTING_BONUS)
@@ -64,6 +85,15 @@ pub fn crushing_speed(wheel_speed: f32) -> f32 {
     (wheel_speed / 50.0).abs()
 }
 
+/// `SoundScapes.crushing`: each sound (its event and the entry's first event's relative volume
+/// and pitch), how long after the last it plays again, and whether the group is heard every
+/// `delay` ticks.
+pub const CRUSHING_SCAPE: [(&str, f32, f32, i32); 3] = [
+    ("minecraft:block.netherrack.hit", 1.545, 0.75, 1),
+    ("minecraft:block.gravel.place", 0.425, 0.75, 2),
+    ("minecraft:block.netherite_block.break", 2.0, 1.75, 2),
+];
+
 /// A controller's state: the item entity it holds, else what it took in and made.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Crusher {
@@ -78,6 +108,12 @@ impl Crusher {
     /// `isOccupied`.
     pub fn occupied(&self) -> bool {
         self.entity.is_some() || !self.slots.is_empty()
+    }
+
+    /// `tickAudio`: it grinds audibly while it holds an entity or its input, slot 0. Results lie
+    /// in the slots after it, so a controller that cannot let them out is silent.
+    pub fn audible(&self) -> bool {
+        self.entity.is_some() || (!self.applied && !self.slots.is_empty())
     }
 }
 
@@ -266,6 +302,30 @@ mod tests {
     }
 
     #[test]
+    fn a_crushed_mob_drops_clear_of_the_controller() {
+        let pos = [0, 64, 0];
+        let item =
+            |[x, y, z]: [f64; 3]| [[x - 0.125, y, z - 0.125], [x + 0.125, y + 0.25, z + 0.125]];
+        for facing in [Dir::Down, Dir::North, Dir::South, Dir::West, Dir::East] {
+            let feet = entity_output(pos, facing);
+            let (at, motion) = crushed_drop(feet);
+            assert_eq!(motion, [0.0; 3]);
+            assert!(!overlaps(pos, 0.0, item(at)), "{facing:?}");
+        }
+        let [x, y, z] = entity_output(pos, Dir::Down);
+        assert!(overlaps(pos, 0.0, item([x, y + 0.5, z])));
+    }
+
+    #[test]
+    fn a_dying_mob_is_moved_out_only_once_its_hurt_time_is_over() {
+        assert!(!moves_out(6.0, 4.0, 0));
+        assert!(!moves_out(2.0, 4.0, 19));
+        assert!(!moves_out(2.0, 4.0, 11));
+        assert!(moves_out(2.0, 4.0, 10));
+        assert!(moves_out(4.0, 4.0, 0));
+    }
+
+    #[test]
     fn downward_intake_waits_until_the_item_crosses_the_threshold() {
         let pos = [0, 64, 0];
         let (motion, taken) = hold(pos, Dir::Down, 0.32, [0.75, 64.8125, 0.25], false);
@@ -441,6 +501,41 @@ mod tests {
         assert_eq!(
             output([0, 0, 0], Dir::East),
             ([0.5 + f64::from(0.55f32), 0.5, 0.5], [0.25, 0.0, 0.0])
+        );
+    }
+
+    /// `tickAudio` looks at the entity and slot 0 only: results waiting to leave are silent.
+    #[test]
+    fn a_crusher_is_heard_while_it_crushes_and_not_while_its_results_wait() {
+        let mut c = Crusher::default();
+        assert!(!c.audible());
+        c.entity = Some(7);
+        assert!(c.audible());
+        c.entity = None;
+        intake(&mut c, "minecraft:cobblestone", 1, Some(20));
+        assert!(c.audible());
+        while tick_inventory(&mut c, 2.0) != Step::Apply {
+            assert!(c.audible());
+        }
+        c.slots = vec![("minecraft:gravel".to_owned(), 1)];
+        c.remaining = 0.0;
+        assert!(c.occupied() && !c.audible());
+        assert_eq!(tick_inventory(&mut c, 2.0), Step::Output);
+        assert!(c.occupied() && !c.audible(), "nothing took them");
+        ejected(&mut c);
+        assert!(!c.audible());
+    }
+
+    /// `SoundScapes.crushing`: three sounds, the first every tick, the others every other.
+    #[test]
+    fn crushing_wheels_grind_with_three_scape_sounds() {
+        assert_eq!(
+            CRUSHING_SCAPE,
+            [
+                ("minecraft:block.netherrack.hit", 1.545, 0.75, 1),
+                ("minecraft:block.gravel.place", 0.425, 0.75, 2),
+                ("minecraft:block.netherite_block.break", 2.0, 1.75, 2),
+            ]
         );
     }
 }

@@ -27,6 +27,11 @@
    "enabled": true
   },
   {
+   "id": "allthearcanistgear",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "ambientsounds",
    "site": "horizon",
    "enabled": true
@@ -37,7 +42,17 @@
    "enabled": true
   },
   {
+   "id": "appleskin_plus",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "armorstatues",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "ars_nouveau",
    "site": "horizon",
    "enabled": true
   },
@@ -68,6 +83,11 @@
   },
   {
    "id": "bellsandwhistles",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "betteradvancedtooltips",
    "site": "horizon",
    "enabled": true
   },
@@ -157,6 +177,16 @@
    "enabled": true
   },
   {
+   "id": "bobby_horizon",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "bodymotion",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "botania",
    "site": "horizon",
    "enabled": true
@@ -178,6 +208,11 @@
   },
   {
    "id": "bwncr",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "calc_is_short_for_calculator",
    "site": "horizon",
    "enabled": true
   },
@@ -212,6 +247,11 @@
    "enabled": true
   },
   {
+   "id": "chunkmap",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "clickthrough",
    "site": "horizon",
    "enabled": true
@@ -233,6 +273,11 @@
   },
   {
    "id": "clutter",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "cobblemon",
    "site": "horizon",
    "enabled": true
   },
@@ -277,6 +322,11 @@
    "enabled": true
   },
   {
+   "id": "craftorio_idols",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "crashutilities",
    "site": "horizon",
    "enabled": true
@@ -302,6 +352,11 @@
    "enabled": true
   },
   {
+   "id": "crystal_visuals",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "data_exporter",
    "site": "horizon",
    "enabled": true
@@ -322,6 +377,11 @@
    "enabled": true
   },
   {
+   "id": "deeperdarker",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "dimstorage",
    "site": "horizon",
    "enabled": true
@@ -333,6 +393,11 @@
   },
   {
    "id": "durability",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "durabilityviewer",
    "site": "horizon",
    "enabled": true
   },
@@ -362,7 +427,17 @@
    "enabled": true
   },
   {
+   "id": "effortless",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "elevatorid",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "elitex",
    "site": "horizon",
    "enabled": true
   },
@@ -373,6 +448,11 @@
   },
   {
    "id": "emojiful",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "ench_desc",
    "site": "horizon",
    "enabled": true
   },
@@ -393,6 +473,11 @@
   },
   {
    "id": "ends_delight",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "enemy_target_lock",
    "site": "horizon",
    "enabled": true
   },
@@ -502,12 +587,27 @@
    "enabled": true
   },
   {
+   "id": "galaxy_physics",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "gamma",
    "site": "horizon",
    "enabled": true
   },
   {
    "id": "gateways",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "gearbox_veinminer",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "gearbox_waila",
    "site": "horizon",
    "enabled": true
   },
@@ -542,6 +642,11 @@
    "enabled": true
   },
   {
+   "id": "gui_tween",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "gyro",
    "site": "horizon",
    "enabled": true
@@ -553,6 +658,11 @@
   },
   {
    "id": "hostilenetworks",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "hp_bar",
    "site": "horizon",
    "enabled": true
   },
@@ -612,6 +722,16 @@
    "enabled": true
   },
   {
+   "id": "ironfurnaces",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "ironfurnaces_foundry",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "ironjetpacks",
    "site": "horizon",
    "enabled": true
@@ -632,12 +752,27 @@
    "enabled": true
   },
   {
+   "id": "jei_hzn",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "justdirethings",
    "site": "horizon",
    "enabled": true
   },
   {
    "id": "karak_house",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "keybindbundles",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "keybindspurger",
    "site": "horizon",
    "enabled": true
   },
@@ -693,6 +828,16 @@
   },
   {
    "id": "living_hands",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "login_guard",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "lootr",
    "site": "horizon",
    "enabled": true
   },
@@ -787,6 +932,16 @@
    "enabled": true
   },
   {
+   "id": "mns",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "mocreatures_horizon",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "modern_industrialization",
    "site": "horizon",
    "enabled": true
@@ -802,6 +957,11 @@
    "enabled": true
   },
   {
+   "id": "momawds_optimization",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "more_chat_history",
    "site": "horizon",
    "enabled": true
@@ -812,12 +972,27 @@
    "enabled": true
   },
   {
+   "id": "moreoverlays",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "morered",
    "site": "horizon",
    "enabled": true
   },
   {
    "id": "mousewheelie",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "mss",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "musica",
    "site": "horizon",
    "enabled": true
   },
@@ -847,6 +1022,26 @@
    "enabled": true
   },
   {
+   "id": "navis_camera",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "navis_hotbar_keys",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "navis_shulker_tooltips",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "navis_voice_chat",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "neovitae",
    "site": "horizon",
    "enabled": true
@@ -863,6 +1058,26 @@
   },
   {
    "id": "netherstarrecipe",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "nismos_better_double_doors",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "nismos_creative_flight",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "nismos_night_vision",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "nofog",
    "site": "horizon",
    "enabled": true
   },
@@ -888,6 +1103,21 @@
   },
   {
    "id": "oritech",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "pipes",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "pluto_lib",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "pluto_lib_pack",
    "site": "horizon",
    "enabled": true
   },
@@ -938,6 +1168,11 @@
   },
   {
    "id": "redstonepen",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "refined_storage_horizon",
    "site": "horizon",
    "enabled": true
   },
@@ -1092,6 +1327,16 @@
    "enabled": true
   },
   {
+   "id": "smithingtemplateviewer",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "smooth_scrolling",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "smwyg",
    "site": "horizon",
    "enabled": true
@@ -1117,7 +1362,17 @@
    "enabled": true
   },
   {
+   "id": "spatial_gui",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "speedometer",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "spelunkery",
    "site": "horizon",
    "enabled": true
   },
@@ -1128,6 +1383,11 @@
   },
   {
    "id": "statuseffectbars",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "stellarsky",
    "site": "horizon",
    "enabled": true
   },
@@ -1157,7 +1417,27 @@
    "enabled": true
   },
   {
+   "id": "tconstruct",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "techreborn",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "tectonic",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "the_bumblezone",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "the_lost_cities",
    "site": "horizon",
    "enabled": true
   },
@@ -1172,12 +1452,22 @@
    "enabled": true
   },
   {
+   "id": "third_person_camera",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "tiab",
    "site": "horizon",
    "enabled": true
   },
   {
    "id": "timeformatter",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "toastcontrol",
    "site": "horizon",
    "enabled": true
   },
@@ -1203,6 +1493,11 @@
   },
   {
    "id": "torchmaster",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "totemcounter",
    "site": "horizon",
    "enabled": true
   },
@@ -1247,6 +1542,11 @@
    "enabled": true
   },
   {
+   "id": "underground_villages",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "universal_viewer",
    "site": "horizon",
    "enabled": true
@@ -1267,7 +1567,22 @@
    "enabled": true
   },
   {
+   "id": "useful_armory",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
    "id": "useful_stuff",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "utilityvest",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "vanish",
    "site": "horizon",
    "enabled": true
   },
@@ -1333,6 +1648,11 @@
   },
   {
    "id": "veinsweep",
+   "site": "horizon",
+   "enabled": true
+  },
+  {
+   "id": "visuality",
    "site": "horizon",
    "enabled": true
   },
@@ -1623,6 +1943,11 @@
   },
   {
    "id": "dung_beetles",
+   "site": "sunrise",
+   "enabled": true
+  },
+  {
+   "id": "durability_ping",
    "site": "sunrise",
    "enabled": true
   },

@@ -295,6 +295,14 @@ pub(super) fn set_pulley_rest(lv: &mut ServerLevel<'_>, pos: [i32; 3], offset: i
     }
 }
 
+/// How far out the pulley whose data is `nbt` rests ([`set_pulley_rest`]).
+pub(super) fn resting(nbt: &Compound) -> i32 {
+    match super::super::kinetics::synced(nbt, PULLEY_REST) {
+        Some(Tag::Int(v)) => *v,
+        _ => 0,
+    }
+}
+
 /// The anchor at `anchor` draws nothing (its structure stopped or came apart).
 pub(super) fn hide(lv: &mut ServerLevel<'_>, anchor: [i32; 3]) {
     write(lv, anchor, None);
@@ -1733,6 +1741,7 @@ fn submit(
     top: Option<(Block, Model)>,
 ) {
     let pos = event.pos;
+    let block = event.block;
     let data = &event.entity.nbt();
     let draw = &mut *event.draw;
     let rev = int(c, "Rev").unwrap_or(0);
@@ -1902,9 +1911,13 @@ fn submit(
                     Lighting::Sampled(WorldPose::translated(pos, shift)),
                 );
                 draw.pop();
-                // The magnet and rope down to it.
+                // The magnet and rope down to it: another mod's pulley's own pair
+                // (`register_rope_pulley`).
                 if *rope {
-                    draw_hanging(host, draw, None, at, true);
+                    let own = (!block.starts_with("create:"))
+                        .then(|| super::ropes::pair_of(Some(block)))
+                        .flatten();
+                    draw_hanging(host, draw, None, at, true, own);
                 }
             }
             Shape::Elevator {
@@ -1957,7 +1970,7 @@ fn submit(
                 } else {
                     180.0
                 };
-                draw_hanging(host, draw, Some(turn), offset, true);
+                draw_hanging(host, draw, Some(turn), offset, true, None);
             }
         }
     });
@@ -2087,8 +2100,16 @@ pub(crate) fn ray_inputs(
         CrosshairTarget::Entity { point, .. } => Some(point),
         _ => None,
     });
-    let eye = camera.position;
-    let target = create_engine::moving_use::ray_target(eye, (camera.yaw, camera.pitch), reach, hit);
+    // Out of first person the camera is away from the eyes, and from the front it looks back.
+    let (eye, look) = if host.camera_type() == crate::platform::CameraType::FirstPerson {
+        (camera.position, (camera.yaw, camera.pitch))
+    } else {
+        let body = player.entity();
+        let [x, y, z] = body.position_at(host, camera.partial_tick)?;
+        let [yaw, pitch] = body.rotation(host)?;
+        ([x, y + body.eye_height(host)?, z], (yaw, pitch))
+    };
+    let target = create_engine::moving_use::ray_target(eye, look, reach, hit);
     Some((player, eye, target))
 }
 
@@ -2337,7 +2358,9 @@ pub fn use_key(
             .and_then(|me| {
                 crate::glue::owned::OwnedEquipment::hand_item(host.living(me)?, &*host, hand)
             })
-            .is_some_and(|s| crate::glue::processing::stacks::id(&*host, &s) == "create:wrench");
+            .is_some_and(|s| {
+                crate::glue::items::is_wrench_id(&crate::glue::processing::stacks::id(&*host, &s))
+            });
         if create_engine::moving_use::seat_takes(seat, wrench) {
             if me.is_some_and(|me| me.vehicle(&*host).is_none()) {
                 send(host, None);
@@ -2631,20 +2654,26 @@ thread_local! {
 /// `AbstractPulleyRenderer.renderSafe` (a rope pulley's: `turn` none) and
 /// `ElevatorPulleyRenderer.renderSafe` (an elevator's, turned `turn` degrees about up): the
 /// magnet (or its half near the pulley) `offset` blocks down while running or at 0, the rope's
-/// (or belt's) half under the pulley, and while running the rope down to the magnet.
+/// (or belt's) half under the pulley, and while running the rope down to the magnet. `own`:
+/// another mod's pulley's rope and magnet blocks, drawn in place of Create's; Create's half
+/// rope and half magnet are Create's look, so near the pulley none is drawn for them.
 fn draw_hanging(
     host: &dyn ClientHost,
     draw: &mut dyn BlockEntityDrawContext,
     turn: Option<f32>,
     offset: f32,
     running: bool,
+    own: Option<(&str, &str)>,
 ) {
-    let [rope, magnet] = HANGING.with_borrow_mut(|h| {
-        *h.get_or_insert_with(|| {
-            ["create:rope", "create:pulley_magnet"]
-                .map(|b| host.block_state_id(b).map(|s| s.block()))
-        })
-    });
+    let [rope, magnet] = match own {
+        Some((r, m)) => [r, m].map(|b| host.block_state_id(b).map(|s| s.block())),
+        None => HANGING.with_borrow_mut(|h| {
+            *h.get_or_insert_with(|| {
+                ["create:rope", "create:pulley_magnet"]
+                    .map(|b| host.block_state_id(b).map(|s| s.block()))
+            })
+        }),
+    };
     let at = |draw: &mut dyn BlockEntityDrawContext, key: Option<BlockKey>, down: f32| {
         let Some(key) = key else {
             return;
@@ -2671,12 +2700,14 @@ fn draw_hanging(
             if running || offset == 0.0 {
                 let m = if offset > 0.25 {
                     magnet
-                } else {
+                } else if own.is_none() {
                     part("part_rope_half_magnet")
+                } else {
+                    None
                 };
                 at(draw, m, offset);
             }
-            if offset > 0.75 && !(0.25..=0.75).contains(&f) {
+            if own.is_none() && offset > 0.75 && !(0.25..=0.75).contains(&f) {
                 at(draw, part("part_rope_half"), nudge);
             }
             if running {
@@ -2708,19 +2739,22 @@ fn draw_hanging(
     }
 }
 
-/// A rope or elevator pulley at rest draws what hangs from it (`PULLEY_REST`).
+/// A rope or elevator pulley at rest draws what hangs from it (`PULLEY_REST`): Create's rope
+/// and magnet, or a registered addon pulley's own pair (`register_rope_pulley`). A pulley whose
+/// family is no longer registered draws nothing, as it puts back nothing.
 fn draw_resting(host: &dyn ClientHost, event: &mut crate::glue::Submit<'_>) {
-    let elevator = match event.block {
-        "create:rope_pulley" => false,
-        "create:elevator_pulley" => true,
-        _ => return,
+    let (elevator, own) = match event.block {
+        "create:rope_pulley" => (false, None),
+        "create:elevator_pulley" => (true, None),
+        block if block.starts_with("create:") => return,
+        block => match super::ropes::pair_of(Some(block)) {
+            Some(pair) => (false, Some(pair)),
+            None => return,
+        },
     };
-    let offset = match super::super::kinetics::synced(event.entity.nbt(), PULLEY_REST) {
-        Some(Tag::Int(v)) => *v as f32,
-        _ => 0.0,
-    };
+    let offset = resting(event.entity.nbt()) as f32;
     let turn = elevator.then(|| facing_turn(host, event.state));
-    draw_hanging(host, event.draw, turn, offset, false);
+    draw_hanging(host, event.draw, turn, offset, false, own);
 }
 
 /// An elevator pulley's turn by its state's facing.
@@ -2841,7 +2875,8 @@ impl BlockEntityPart for StructurePart {
                 | "create:rope_pulley"
                 | "create:elevator_pulley"
                 | "create:gantry_shaft"
-        ) {
+        ) || super::ropes::pair_of(Some(event.block)).is_some()
+        {
             event.distance = event.distance.max(VIEW_DISTANCE);
         }
     }
@@ -2994,13 +3029,49 @@ mod world_light_tests {
 #[cfg(test)]
 mod click_tests {
     use super::*;
-    use crate::platform::{Camera, CrosshairTarget, PlayerRef, prelude::*};
+    use crate::platform::__private::game::BackendRefOf;
+    use crate::platform::{
+        BackendRef, Camera, CameraType, CrosshairTarget, EntityRef, PlayerRef, prelude::*,
+    };
 
-    struct Client(PlayerRef, Option<CrosshairTarget>);
+    struct Client(PlayerRef, Option<CrosshairTarget>, CameraType);
 
     crate::platform::__mod_api_impl_host_areas!(Client);
     crate::platform::__mod_api_impl_client_host_areas!(Client, except(client_view, menus));
-    impl crate::platform::Host for Client {}
+    crate::platform::__mod_api_impl_backend_areas!(
+        Client,
+        except(entity_position, entity_sight, player_modes)
+    );
+    impl crate::platform::Host for Client {
+        fn backend(&self) -> Option<BackendRef<'_>> {
+            Some(BackendRef::of(self))
+        }
+    }
+    impl crate::platform::Backend for Client {}
+    impl EntityPositionBackend for Client {
+        fn entity_position(&self, _: EntityRef) -> Option<[f64; 3]> {
+            Some([0.5, 68.0, 8.5])
+        }
+        fn entity_previous_position(&self, _: EntityRef) -> Option<[f64; 3]> {
+            Some([0.5, 64.0, 8.5])
+        }
+        fn entity_rotation(&self, _: EntityRef) -> Option<[f32; 2]> {
+            Some([180.0, 0.0])
+        }
+    }
+    impl PlayerModesBackend for Client {
+        fn player_is_spectator(&self, _: PlayerRef) -> Option<bool> {
+            Some(false)
+        }
+        fn player_is_creative(&self, _: PlayerRef) -> Option<bool> {
+            Some(false)
+        }
+    }
+    impl EntitySightBackend for Client {
+        fn entity_eye_height(&self, _: EntityRef) -> Option<f64> {
+            Some(1.5)
+        }
+    }
     impl ClientHost for Client {}
     impl MenusClientHost for Client {
         fn local_player(&self) -> Option<PlayerRef> {
@@ -3027,6 +3098,20 @@ mod click_tests {
         fn crosshair_target(&self) -> Option<CrosshairTarget> {
             self.1
         }
+        fn camera_type(&self) -> CameraType {
+            self.2
+        }
+    }
+
+    #[test]
+    fn a_click_comes_from_the_eyes_out_of_first_person() {
+        let mut fake = crate::platform::testing::FakeHost::new();
+        fake.join(1, 1);
+        let player = fake.player(1).unwrap();
+        for view in [CameraType::ThirdPersonBack, CameraType::ThirdPersonFront] {
+            let (_, eye, end) = ray_inputs(&Client(player, None, view)).unwrap();
+            assert_eq!((eye, end[2]), ([0.5, 65.5, 8.5], 4.0));
+        }
     }
 
     /// Issue #956: someone standing behind a chest on a moving structure does not stop the click
@@ -3036,7 +3121,10 @@ mod click_tests {
         let mut fake = crate::platform::testing::FakeHost::new();
         fake.join(1, 1);
         let player = fake.player(1).unwrap();
-        let end = |target| ray_inputs(&Client(player, target)).unwrap().2[2];
+        let end = |target| {
+            let client = Client(player, target, CameraType::FirstPerson);
+            ray_inputs(&client).unwrap().2[2]
+        };
         assert_eq!(end(None), 5.0);
         let behind = CrosshairTarget::Entity {
             entity: player.entity(),
@@ -3053,7 +3141,7 @@ mod carried_draw_tests {
     use crate::glue::trains::test_server::{TestServer, isolated_assembly};
     use crate::glue::world::with_test_world;
 
-    crate::platform::__mod_api_impl_client_host_areas!(TestServer);
+    crate::platform::__mod_api_impl_client_host_areas!(TestServer, except(effects, menus));
     impl ClientHost for TestServer {}
 
     const DOOR: states::tests::Props = &[
@@ -3101,6 +3189,61 @@ mod carried_draw_tests {
         let mut r = Recorder::new(s, 0, now, now as f64);
         let moving = draw_blocks(s, &mut r, [0; 3], &blocks, None, Lighting::Host);
         (r.finish().lines(), moving)
+    }
+
+    /// An addon rope pulley draws its own rope and magnet models while running, without Create's
+    /// stock half-rope and half-magnet partials (`register_rope_pulley`).
+    #[test]
+    fn a_pulley_draws_an_addon_pair_without_create_partials() {
+        isolated_assembly(
+            "glue::contraptions::draw::carried_draw_tests::a_pulley_draws_an_addon_pair_without_create_partials",
+            || {
+                let extra = [
+                    ("test:chain_pulley[axis=x]", 0),
+                    ("test:chain_pulley[axis=z]", 1),
+                    ("test:chain_rope[waterlogged=false]", 0),
+                    ("test:chain_rope[waterlogged=true]", 1),
+                    ("test:chain_magnet[waterlogged=false]", 0),
+                    ("test:chain_magnet[waterlogged=true]", 1),
+                    ("create:part_rope_half[facing=up]", 0),
+                    ("create:part_rope_half_magnet[facing=up]", 0),
+                ];
+                let (s, world) = TestServer::with_extra_states(&[], &extra, |r| {
+                    crate::glue::kinetics::register_kinetics(r);
+                    r.block_key("test:chain_rope");
+                    r.block_key("test:chain_magnet");
+                    let kind = r
+                        .block_entity_type("test:chain_pulleys")
+                        .blocks(&["test:chain_pulley"])
+                        .build();
+                    crate::api::blocks::register_rope_pulley(
+                        r,
+                        "test:chain_pulley",
+                        &kind,
+                        crate::api::blocks::RopeParts {
+                            rope: "test:chain_rope",
+                            magnet: "test:chain_magnet",
+                        },
+                    )
+                    .unwrap();
+                });
+                with_test_world(world, || {
+                    let count = |offset: f32, own| {
+                        let mut r = Recorder::new(&s, 0, 0, 0.0);
+                        draw_hanging(&s, &mut r, None, offset, true, own);
+                        r.finish()
+                            .lines()
+                            .iter()
+                            .filter(|line| *line == "other")
+                            .count()
+                    };
+                    let pair = Some(("test:chain_rope", "test:chain_magnet"));
+                    assert_eq!(count(2.0, pair), 2, "magnet and one rope");
+                    assert_eq!(count(0.1, pair), 0, "no Create half-magnet or half-rope");
+                    assert_eq!(count(2.0, None), 3, "Create's magnet, rope and half-rope");
+                });
+            },
+        );
     }
 
     /// `SlidingDoorRenderer` on a moving structure: the door's panel slides aside as it opens and

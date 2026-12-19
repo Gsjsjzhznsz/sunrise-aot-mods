@@ -132,7 +132,7 @@ impl ItemPart for TrackItem {
                 return (picked || on_track).then_some(InteractionResult::Success);
             }
         };
-        let player = host.player(event.player)?;
+        let player = crate::glue::player_of(&*host, event.player)?;
         let dimension = player
             .level(&*host)?
             .dimension()
@@ -158,7 +158,7 @@ impl ItemPart for TrackItem {
                 Some(InteractionResult::Success)
             }
             HostSide::Server(host) => {
-                let player = host.player(event.player)?;
+                let player = crate::glue::player_of(&*host, event.player)?;
                 if !items::sneaking(&*host, player) {
                     return None;
                 }
@@ -663,10 +663,7 @@ fn paver(
 ) -> Option<Paver> {
     let stack = items::held(host, player, crate::platform::Hand::Off)?;
     let id = stack.item().name(host);
-    if matches!(
-        id.as_str(),
-        "create:wooden_bracket" | "create:metal_bracket"
-    ) {
+    if crate::glue::decor::is_bracket_item(&id) {
         return None;
     }
     let block = host.item_block(stack.item())?;
@@ -892,8 +889,11 @@ fn pay_item(
 /// sleeper segment but the last, and two metal girders beside it on a girder curve.
 fn drop_curves(lv: &mut ServerLevel<'_>) {
     let dim = lv.dim;
-    let dropped =
-        with_world(|w| std::mem::take(&mut w.dims[dim].track_curves.dropped)).unwrap_or_default();
+    let dropped = with_world(|w| {
+        w.settle_moves();
+        std::mem::take(&mut w.dims[dim].track_curves.dropped)
+    })
+    .unwrap_or_default();
     for s in dropped {
         spawn_curve_items(lv, &s);
     }
@@ -1775,6 +1775,9 @@ pub fn curve_destroy_message(
     else {
         return;
     };
+    for end in [pos, key] {
+        crate::glue::persist::mark_pos_unsaved(dim, end);
+    }
     let creative = items::creative(&*lv.host, player);
     let at = sound.map(|v| f64::from(v) + 0.5);
     if wrench {
@@ -2021,7 +2024,7 @@ impl ItemPart for TargetingItem {
             }
         };
         PLACING.with_borrow_mut(|m| m.remove(&event.player));
-        let player = host.player(event.player)?;
+        let player = crate::glue::player_of(&*host, event.player)?;
         let dimension = player
             .level(&*host)?
             .dimension()
@@ -2288,20 +2291,14 @@ impl BlockEntityPart for TrackEntity {
         &self,
         event: &mut BlockEntityUpdateTagEvent<'_>,
     ) -> Option<Compound> {
-        let nbt = event.entity.nbt();
-        let mut out = Compound::new();
-        for key in [
+        let keys = [
             CURVES,
             LIGHT,
             SIGNAL_STATE,
             super::station_draw::KEY,
             super::station_draw::MARK,
-        ] {
-            if let Some(v) = nbt.get(&key.into()) {
-                out.insert(key.into(), v.clone());
-            }
-        }
-        (!out.is_empty()).then_some(out)
+        ];
+        crate::glue::told::update_tag(event.pos, event.entity.nbt(), keys.into_iter())
     }
 
     fn block_entity_render_bounding_box(

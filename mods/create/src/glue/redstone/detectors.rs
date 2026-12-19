@@ -118,12 +118,16 @@ pub(super) fn use_detector(
         }
         _ => None,
     };
-    let on_slot = filter_click(slot, crate::glue::aim(&*lv.host, player, click), held);
+    let on_slot = filter_click(
+        slot,
+        crate::glue::aim(&*lv.host, player, click),
+        crate::glue::items::wrench::engine_held(held),
+    );
     // `canShortInteract`: a deployer's wrench or arm does nothing, its click is still the slot's.
     if on_slot == FilterClick::Keep && fake {
         return true;
     }
-    if held == Some("create:wrench") {
+    if crate::glue::items::is_wrench_opt(held) {
         return false;
     }
     if on_slot == FilterClick::Set {
@@ -518,23 +522,13 @@ pub(crate) fn switch_seen(lv: &mut ServerLevel<'_>, target: [i32; 3]) -> (Seen, 
 
 /// `PulleyBlockEntity` as a `ThresholdSwitchObservable`: (the level's lowest y, the pulley's y
 /// less its offset, the pulley's y). A running pulley's offset is where it is
-/// (`getInterpolatedOffset(.5)`), a still one's the rope and magnet hanging from it.
+/// (`getInterpolatedOffset(.5)`), a still one's its own rope and magnet hanging from it.
 fn pulley_reading(lv: &ServerLevel<'_>, pos: [i32; 3]) -> (i32, i32, i32) {
     let dim = lv.dim;
     let min = lv.level.height(&*lv.host).map_or(-64, |h| h.0);
     let running = with_world(|w| w.dims[dim].lifts.pulleys.get(&pos).map(|p| p.offset)).flatten();
     let offset = running.map_or_else(
-        || {
-            let mut i = 1;
-            while i <= create_engine::pulley::MAX_ROPE_LENGTH
-                && lv
-                    .block_name([pos[0], pos[1] - i, pos[2]])
-                    .is_some_and(|n| n == "create:rope" || n == "create:pulley_magnet")
-            {
-                i += 1;
-            }
-            i - 1
-        },
+        || crate::glue::contraptions::hanging_rope(lv, pos),
         |o| o as i32,
     );
     (min, pos[1] - offset, pos[1])

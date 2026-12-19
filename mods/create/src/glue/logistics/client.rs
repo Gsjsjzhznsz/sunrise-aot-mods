@@ -6,14 +6,14 @@
 
 use super::super::kept::Kept;
 use super::super::states;
-use super::BELT_COLOR;
 use super::items::stack_of;
 use crate::glue::names::Named as _;
 use crate::glue::owned::OwnedEquipment as _;
 use crate::platform::HostBlockStates as _;
 use crate::platform::{
-    BlockEntityDrawContext, BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockPart,
-    ClientHost, Compound, Host, ItemDisplayContext, Tag,
+    BlockEntityDataReceivedEvent, BlockEntityDataSource, BlockEntityDrawContext, BlockEntityPart,
+    BlockEntityRenderBoundingBoxEvent, BlockPart, ClientHost, Compound, Host, ItemDisplayContext,
+    SoundSource, Tag,
 };
 use create_engine::Block;
 use create_engine::arm;
@@ -83,12 +83,10 @@ struct Client {
     /// The standalone models drawn with the terrain's sprites, resolved when models are baked
     /// (`Logistics::models_baked`): a riding block's renderer has no host to resolve them with.
     models: HashMap<&'static str, crate::platform::ModelRef>,
-    /// Belt segments drawn dyed, by position: what a click with water predicts.
-    dyed: std::collections::HashSet<[i32; 3]>,
     /// Flaps swinging back to rest, by block and side (`flaps::FUNNEL` for a funnel's): where
     /// they were a tick ago and are now (`LerpedFloat` chasing 0 at 0.05, exponentially).
     flaps: HashMap<([i32; 3], u8), (f32, f32)>,
-    /// The count of flaps each funnel and tunnel drawn has had (`flaps::KEY`).
+    /// When each funnel and tunnel last flapped, as it was last told (`flaps::KEY`).
     flapped: HashMap<[i32; 3], i32>,
 }
 
@@ -113,7 +111,6 @@ pub fn reset_logistics() {
         c.segments.clear();
         c.riders.clear();
         c.speeds.clear();
-        c.dyed.clear();
         c.flaps.clear();
         c.flapped.clear();
     });
@@ -193,7 +190,7 @@ fn wrench_target(host: &dyn ClientHost) -> Option<[i32; 3]> {
 /// straight in line, red when not.
 pub fn tick_ejector_arc(host: &mut dyn ClientHost) {
     let held = main_hand(&*host);
-    let wrench = held.as_deref() == Some("create:wrench");
+    let wrench = crate::glue::items::is_wrench_opt(held.as_deref());
     let selection = match held.as_deref() {
         Some("create:weighted_ejector") => EJECTOR_SEL.get(),
         _ if wrench => wrench_target(&*host),
@@ -275,7 +272,7 @@ fn arc_for(sel: [i32; 3], pos: [i32; 3]) -> Option<((bool, [i32; 3]), Dir, eject
 /// (`chaseAABB("valid", ..)`: a flat square where the ejector would stand).
 fn draw_ejector_target(host: &dyn ClientHost, lines: &mut Vec<crate::platform::WorldLine>) {
     let held = main_hand(host);
-    let wrench = held.as_deref() == Some("create:wrench");
+    let wrench = crate::glue::items::is_wrench_opt(held.as_deref());
     let sel = match held.as_deref() {
         Some("create:weighted_ejector") => EJECTOR_SEL.get(),
         _ if wrench => wrench_target(host),
@@ -335,7 +332,7 @@ pub fn prepare_arm_points(
         .map(|s| s.item().name(host));
     let points = match held.as_deref() {
         Some("create:mechanical_arm") => SELECTED.with_borrow(Clone::clone),
-        Some("create:wrench") => {
+        Some(id) if crate::glue::items::is_wrench_id(id) => {
             let Some(crate::platform::CrosshairTarget::Block { pos, .. }) = host.crosshair_target()
             else {
                 return;
@@ -471,10 +468,8 @@ pub fn animated(
     }
 }
 
-/// The client's prediction of a click a logistics block takes as the server will: water on a
-/// dyed belt washes it (`BeltBlock.useItemOn`), so the bucket is not emptied on the client's
-/// word; a click on a filter slot (`ValueSettingsInputHandler` cancels it on both sides), so the
-/// other hand is not used after it.
+/// A click on a filter slot (`ValueSettingsInputHandler` cancels it on both sides), so the other
+/// hand is not used after it.
 pub fn predict_click(
     host: &mut dyn ClientHost,
     event: &mut crate::platform::RightClickBlockEvent<'_>,
@@ -500,20 +495,6 @@ pub fn predict_click(
             .stack
             .is_none_or(|s| s.item().name(&*host) != "create:clipboard")
     {
-        *event.cancellation_result = crate::platform::InteractionResult::Success;
-        return crate::platform::Flow::Cancel;
-    }
-    if block != Block::Belt {
-        return crate::platform::Flow::Continue;
-    }
-    // A water bucket or a water bottle (a potion named with its contents).
-    let id = click.stack.map(|s| super::items::key_of(&*host, s));
-    let water = matches!(
-        id.as_deref(),
-        Some("minecraft:water_bucket" | "minecraft:potion|minecraft:water")
-    );
-    let dyed = CLIENT.with_borrow(|c| c.dyed.contains(&click.pos));
-    if water && dyed {
         *event.cancellation_result = crate::platform::InteractionResult::Success;
         return crate::platform::Flow::Cancel;
     }
@@ -594,24 +575,6 @@ pub fn tick_client_flaps() {
             *now -= *now * 0.05;
             true
         });
-    });
-}
-
-/// The flaps the server noted on the block entity at `pos` since it was last drawn start to
-/// swing (`flap`: out 1, in -1); those of a block first seen are past.
-fn new_flaps(pos: [i32; 3], data: &Compound) {
-    let Some((serial, flaps)) = super::flaps::read(data) else {
-        return;
-    };
-    CLIENT.with_borrow_mut(|c| {
-        let seen = c.flapped.insert(pos, serial);
-        if seen.is_none_or(|s| s == serial) {
-            return;
-        }
-        for (side, inward) in flaps {
-            let e = c.flaps.entry((pos, side)).or_insert((0.0, 0.0));
-            e.1 = if inward { -1.0 } else { 1.0 };
-        }
     });
 }
 
@@ -1260,6 +1223,40 @@ impl BlockPart for LogisticsEntity {}
 
 #[crate::platform::sunrise_part]
 impl BlockEntityPart for LogisticsEntity {
+    /// `FunnelFlapPacket`, `TunnelFlapPacket`: the flaps the server noted start to swing (`flap`:
+    /// out 1, in -1), a funnel's with its sound.
+    fn block_entity_data_received(&self, event: &mut BlockEntityDataReceivedEvent<'_>) {
+        let Some(pos) = event.subject.with_view(|v| v.position()) else {
+            return;
+        };
+        let Some((at, flaps)) = super::flaps::read(event.tag, pos) else {
+            return;
+        };
+        let with_chunk = matches!(event.source, BlockEntityDataSource::Chunk);
+        let new = CLIENT.with_borrow_mut(|c| {
+            let seen = c.flapped.insert(pos, at);
+            let new = create_engine::funnel::new_flap(seen, at, with_chunk);
+            if new {
+                for (side, inward) in &flaps {
+                    let e = c.flaps.entry((pos, *side)).or_insert((0.0, 0.0));
+                    e.1 = if *inward { -1.0 } else { 1.0 };
+                }
+            }
+            new
+        });
+        if !new {
+            return;
+        }
+        for (side, _) in flaps {
+            crate::glue::processing::play_locally(
+                event.subject.host(),
+                pos.map(|v| f64::from(v) + 0.5),
+                SoundSource::Blocks,
+                &create_engine::funnel::flap_sound(side != super::flaps::FUNNEL),
+            );
+        }
+    }
+
     fn block_entity_submit(
         &self,
         host: &dyn crate::platform::ClientHost,
@@ -1307,7 +1304,6 @@ impl LogisticsEntity {
         let Some((block, info)) = crate::glue::client_state(host, event.state) else {
             return;
         };
-        new_flaps(event.pos, event.entity.nbt());
         if matches!(block, Block::Chute | Block::SmartChute) {
             let smart = block == Block::SmartChute;
             draw_chute_item(&mut *event.draw, host, event.entity.nbt(), smart);
@@ -1348,14 +1344,7 @@ impl LogisticsEntity {
             .map(|c| [0, 1, 2].map(|k| (c.position[k] - f64::from(pos[k])) as f32));
         match block {
             Block::Belt => {
-                let color = belt_color(event.entity.nbt());
-                CLIENT.with_borrow_mut(|c| {
-                    if color.is_some() {
-                        c.dyed.insert(pos);
-                    } else {
-                        c.dyed.remove(&pos);
-                    }
-                });
+                let color = super::belt::color_in(event.entity.nbt());
                 // `BeltVisual.collectCrumblingInstances`, and the casing a cased belt's model has.
                 draw.crumbling(true);
                 draw_segment(draw, block, &info, pos, speeds, color.as_deref());
@@ -1387,15 +1376,6 @@ impl LogisticsEntity {
     }
 }
 
-/// A belt segment's dye (`BeltBlockEntity.color`), from its block entity data.
-fn belt_color(nbt: &Compound) -> Option<String> {
-    match nbt.get(&BELT_COLOR.into()) {
-        Some(Tag::String(c)) => Some(c.to_string_lossy().to_string()),
-        _ => None,
-    }
-    .filter(|c| !c.is_empty())
-}
-
 /// A belt segment riding a moving structure, still: `BeltRenderer`'s halves and pulley in its
 /// dye, and the casing of a `cased` one (`BeltModel`), from its block entity data `nbt`.
 fn draw_riding_belt(
@@ -1411,7 +1391,7 @@ fn draw_riding_belt(
         info,
         pos,
         [0.0; 2],
-        belt_color(nbt).as_deref(),
+        super::belt::color_in(nbt).as_deref(),
     );
     if cased && let Some(seg) = info.belt {
         draw_casing(draw, &seg, nbt);
@@ -1482,40 +1462,39 @@ fn scrolled(
 }
 
 /// A cased segment's casing, its block model drawn by its block entity (`BeltModel`): the brass
-/// casing's model, its texture swapped for the andesite casing's on an andesite one, and the
-/// cover over a horizontal one a block stands on.
+/// casing's model with its sprite swapped for its material's (`belt::casing_draw`: none for
+/// brass, the andesite casing's or an addon's), and the material's cover over a horizontal one a
+/// block stands on. No casing name, or one no registration names here (an addon's that is gone),
+/// draws the brass casing's model as it is, without a cover (`belt::casing_draw_saved`).
 fn draw_casing(draw: &mut dyn BlockEntityDrawContext, seg: &belt::Segment, nbt: &Compound) {
-    let andesite = matches!(
-        nbt.get(&super::BELT_CASING.into()),
-        Some(Tag::String(k)) if k.to_string_lossy() == "andesite"
-    );
-    let covered = matches!(nbt.get(&super::BELT_COVERED.into()), Some(Tag::Byte(1)));
-    let shift = crate::platform::TerrainUvShift::new(
-        "create:block/belt/brass_belt_casing",
-        "create:block/belt/andesite_belt_casing",
-        [1.0, 1.0],
-        [0.0, 0.0],
-    );
-    let options = if andesite {
-        crate::platform::TerrainModelOptions::default().with_uv_shift(shift)
-    } else {
-        crate::platform::TerrainModelOptions::default()
+    let saved = match nbt.get(&super::BELT_CASING.into()) {
+        Some(Tag::String(k)) => k.to_string_lossy(),
+        _ => "".into(),
     };
-    let (file, x, y) = belt::casing_model(seg);
+    // No casing name or one no registration has (its mod is gone) draws Create's brass casing
+    // model without a cover, as `BeltModel.getQuads` does for `casing=true`.
+    let casing = super::casing::saved_on_client(&saved);
+    let covered = matches!(nbt.get(&super::BELT_COVERED.into()), Some(Tag::Byte(1)));
+    let d = belt::casing_draw_saved(seg, &casing, covered);
+    let options = match d.sprite {
+        Some(sprite) => crate::platform::TerrainModelOptions::default().with_uv_shift(
+            crate::platform::TerrainUvShift::new(
+                belt::CASING_SPRITE,
+                sprite,
+                [1.0, 1.0],
+                [0.0, 0.0],
+            ),
+        ),
+        None => crate::platform::TerrainModelOptions::default(),
+    };
+    let (file, x, y) = d.model;
     draw.push();
     // A block state variant's turns: x first, then y, both clockwise.
     draw.rotate_about([0.0, 1.0, 0.0], -(y as f32), [0.5; 3]);
     draw.rotate_about([1.0, 0.0, 0.0], -(x as f32), [0.5; 3]);
     terrain(draw, file, options);
     draw.pop();
-    if covered && seg.slope == belt::Slope::Horizontal {
-        let along_x = seg.facing.axis() == Axis::X;
-        let cover = match (andesite, along_x) {
-            (true, true) => belt::COVER_MODELS[0],
-            (true, false) => belt::COVER_MODELS[1],
-            (false, true) => belt::COVER_MODELS[2],
-            (false, false) => belt::COVER_MODELS[3],
-        };
+    if let Some(cover) = d.cover {
         terrain(draw, cover, crate::platform::TerrainModelOptions::default());
     }
 }
@@ -1541,6 +1520,7 @@ pub(super) fn models_baked(host: &dyn ClientHost) {
         .chain(FLAP_MODELS.iter())
         .chain(ARM_BODY.iter())
         .copied()
+        .chain(super::casing::cover_models())
         .filter_map(|file| {
             let id = crate::platform::Identifier::parse(file).ok()?;
             Some((file, host.render_assets().model(&id).ok()?))
@@ -1820,6 +1800,11 @@ pub(super) const ARM_BODY: [&str; 2] = [
     "create:block/mechanical_arm/lower_body",
     "create:block/mechanical_arm/upper_body",
 ];
+
+/// Whether this client sees the arm at `pos` hold something.
+pub(super) fn arm_holds(pos: [i32; 3]) -> bool {
+    CLIENT.with_borrow(|c| c.arms.get(&pos).is_some_and(|a| a.shown.held.is_some()))
+}
 
 /// Whether this client sees goggles on the arm at `pos`.
 pub(super) fn arm_goggles(pos: [i32; 3]) -> bool {

@@ -11,6 +11,25 @@ use std::collections::BTreeMap;
 /// ([`PaletteState::saved`](crate::schematic::PaletteState::saved)).
 pub fn adopt(block: Block, data: &mut Nbt) {
     let (key, value) = match block {
+        Block::ItemHatch => ("HatchFilter", compound(data, FILTER)),
+        Block::CreativeCrate => ("Supply", filter_id(data)),
+        Block::SmartFluidPipe => {
+            let pipe = filter_id(data).map(|id| Nbt::compound([("Item", id)]));
+            ("SmartPipe", pipe)
+        }
+        Block::BrassTunnel => {
+            let mode = scroll(data).map(|mode| Nbt::compound([("SelectionMode", mode)]));
+            ("BrassTunnel", mode)
+        }
+        // `DeployerBlockEntity.writeSafe`'s `Mode`, where the port keeps it.
+        Block::Deployer => {
+            let mode = data.get("Mode").and_then(Nbt::text);
+            let values = mode.map(|m| vec![0, 0, 0, 0, i32::from(m == "PUNCH"), 0, 0]);
+            let state = values.map(|v| Nbt::compound([("Values", Nbt::IntArray(v))]));
+            ("DeployerState", state)
+        }
+        Block::FactoryGauge => ("GaugePanels", panels(data)),
+        Block::StockpileSwitch => return whole_amounts(data),
         // `PlacardBlockEntity.write`, `CopycatBlockEntity.write`.
         Block::Placard => ("PlacardItem", compound(data, "Item")),
         Block::CopycatPanel | Block::CopycatStep => ("CopycatItem", compound(data, "Item")),
@@ -32,6 +51,52 @@ pub fn adopt(block: Block, data: &mut Nbt) {
     if let (Nbt::Compound(c), Some(value)) = (data, value) {
         c.entry(key.to_owned()).or_insert(value);
     }
+}
+
+const FILTER: &str = "Filter";
+
+/// The item of `FilteringBehaviour.write`'s `Filter`, for a block the port keeps no more of.
+fn filter_id(data: &Nbt) -> Option<Nbt> {
+    let id = data.get(FILTER)?.get("id")?.text()?;
+    Some(Nbt::String(id.to_owned()))
+}
+
+/// `ThresholdSwitchBlockEntity.writeCommon` writes its whole amounts as floats.
+fn whole_amounts(data: &mut Nbt) {
+    let Nbt::Compound(c) = data else { return };
+    for key in ["OnAboveAmount", "OffBelowAmount"] {
+        if let Some(v) = c.get_mut(key)
+            && let Nbt::Float(bits) = v
+        {
+            *v = Nbt::Int(f32::from_bits(*bits) as i32);
+        }
+    }
+}
+
+/// `FactoryPanelBehaviour.writeSafe`: each active panel's settings, under its slot's name.
+fn panels(data: &Nbt) -> Option<Nbt> {
+    let slots = ["top_left", "top_right", "bottom_left", "bottom_right"];
+    let panels: Vec<Nbt> = slots
+        .into_iter()
+        .zip(0..)
+        .filter_map(|(name, slot)| {
+            let panel = data.get(name)?;
+            if !matches!(panel, Nbt::Compound(c) if !c.is_empty()) {
+                return None;
+            }
+            let int = |key: &str| panel.get(key).and_then(Nbt::int).unwrap_or(0);
+            let settings = vec![int("FilterAmount"), int("UpTo"), 1, -1];
+            let mut out = vec![
+                ("Slot", Nbt::Byte(slot)),
+                ("Settings", Nbt::IntArray(settings)),
+            ];
+            for key in ["Freq", "RecipeAddress", FILTER] {
+                out.extend(panel.get(key).map(|v| (key, v.clone())));
+            }
+            Some(Nbt::compound(out))
+        })
+        .collect();
+    (!panels.is_empty()).then_some(Nbt::List(panels))
 }
 
 fn compound(data: &Nbt, key: &str) -> Option<Nbt> {
@@ -57,10 +122,33 @@ fn tank(data: &Nbt) -> Option<Nbt> {
     Some(Nbt::compound([("FluidName", Nbt::String(id.to_owned()))]))
 }
 
-/// `ClipboardContent.CODEC` among the block entity's components, as the clipboard the port keeps.
+/// The block entity's components, `ClipboardContent.CODEC` among them, as the clipboard the port
+/// keeps.
 fn clipboard(data: &Nbt) -> Option<Nbt> {
     const CONTENT: &str = "create:clipboard_content";
-    let content = data.get("components")?.get(CONTENT)?;
+    const CUSTOM: &str = "minecraft:custom_data";
+    let Nbt::Compound(saved) = data.get("components")? else {
+        return None;
+    };
+    let mut components = saved.clone();
+    if let Some(content) = components.remove(CONTENT) {
+        let mut custom = match components.remove(CUSTOM) {
+            Some(Nbt::Compound(c)) => c,
+            _ => BTreeMap::new(),
+        };
+        custom.insert(CONTENT.to_owned(), clipboard_content(&content));
+        components.insert(CUSTOM.to_owned(), Nbt::Compound(custom));
+    }
+    (!components.is_empty()).then(|| {
+        Nbt::compound([
+            ("id", Nbt::String("create:clipboard".into())),
+            ("count", Nbt::Int(1)),
+            ("components", Nbt::Compound(components)),
+        ])
+    })
+}
+
+fn clipboard_content(content: &Nbt) -> Nbt {
     let mut kept = BTreeMap::new();
     for key in ["type", "read_only", "previously_opened_page"] {
         if let Some(v) = content.get(key) {
@@ -74,15 +162,7 @@ fn clipboard(data: &Nbt) -> Option<Nbt> {
         });
         kept.insert("pages".to_owned(), Nbt::List(pages.collect()));
     }
-    let custom = Nbt::compound([(CONTENT, Nbt::Compound(kept))]);
-    Some(Nbt::compound([
-        ("id", Nbt::String("create:clipboard".into())),
-        ("count", Nbt::Int(1)),
-        (
-            "components",
-            Nbt::compound([("minecraft:custom_data", custom)]),
-        ),
-    ]))
+    Nbt::Compound(kept)
 }
 
 /// `ClipboardEntry.CODEC`: its text component as plain text, its icon by its item alone.
@@ -197,7 +277,80 @@ mod tests {
     }
 
     #[test]
-    fn a_java_clipboard_keeps_its_pages_as_plain_text_and_no_copied_settings() {
+    fn javas_filters_and_their_blocks_settings_are_read() {
+        let adopted = |block, key: &str, fields: Vec<(&str, Nbt)>| {
+            let mut data = Nbt::compound(fields);
+            adopt(block, &mut data);
+            data.get(key).cloned()
+        };
+        let filter = || Nbt::compound([("id", text("minecraft:coal")), ("count", Nbt::Int(1))]);
+        let with_filter = || vec![(FILTER, filter())];
+        assert_eq!(
+            adopted(Block::ItemHatch, "HatchFilter", with_filter()),
+            Some(filter())
+        );
+        assert_eq!(
+            adopted(Block::CreativeCrate, "Supply", with_filter()),
+            Some(text("minecraft:coal"))
+        );
+        assert_eq!(
+            adopted(Block::SmartFluidPipe, "SmartPipe", with_filter()),
+            Some(Nbt::compound([("Item", text("minecraft:coal"))]))
+        );
+        let none = vec![(FILTER, Nbt::compound([]))];
+        assert_eq!(adopted(Block::CreativeCrate, "Supply", none), None);
+        assert_eq!(
+            adopted(
+                Block::BrassTunnel,
+                "BrassTunnel",
+                vec![("ScrollValue", Nbt::Int(4))]
+            ),
+            Some(Nbt::compound([("SelectionMode", Nbt::Int(4))]))
+        );
+        for (mode, index) in [("PUNCH", 1), ("USE", 0)] {
+            let values = Nbt::IntArray(vec![0, 0, 0, 0, index, 0, 0]);
+            assert_eq!(
+                adopted(Block::Deployer, "DeployerState", vec![("Mode", text(mode))]),
+                Some(Nbt::compound([("Values", values)]))
+            );
+        }
+        for amount in [Nbt::Float(96f32.to_bits()), Nbt::Int(96)] {
+            let data = vec![("OnAboveAmount", amount)];
+            assert_eq!(
+                adopted(Block::StockpileSwitch, "OnAboveAmount", data),
+                Some(Nbt::Int(96))
+            );
+        }
+    }
+
+    #[test]
+    fn javas_gauge_panels_are_read_by_slot_without_their_connections() {
+        let net = Nbt::IntArray(vec![1, 2, 3, 4]);
+        let filter = Nbt::compound([("id", text("minecraft:coal")), ("count", Nbt::Int(1))]);
+        let panel = Nbt::compound([
+            (FILTER, filter.clone()),
+            ("FilterAmount", Nbt::Int(5)),
+            ("UpTo", Nbt::Byte(1)),
+            ("Freq", net.clone()),
+            ("RecipeAddress", text("home")),
+            ("RecipeOutput", Nbt::Int(9)),
+            ("Craft", Nbt::List(vec![])),
+            ("TargetedBy", Nbt::List(vec![])),
+        ]);
+        let mut data = Nbt::compound([("bottom_left", panel), ("top_left", Nbt::compound([]))]);
+        adopt(Block::FactoryGauge, &mut data);
+        let read = Nbt::compound([
+            ("Slot", Nbt::Byte(2)),
+            ("Settings", Nbt::IntArray(vec![5, 1, 1, -1])),
+            ("Freq", net),
+            ("RecipeAddress", text("home")),
+            (FILTER, filter),
+        ]);
+        assert_eq!(data.get("GaugePanels"), Some(&Nbt::List(vec![read])));
+    }
+
+    #[test]
+    fn a_java_clipboard_keeps_its_pages_as_plain_text_its_name_and_no_copied_settings() {
         let styled = Nbt::compound([
             ("text", text("a")),
             (
@@ -219,7 +372,8 @@ mod tests {
         ]);
         let components = Nbt::compound([
             ("create:clipboard_content", content),
-            ("minecraft:custom_name", text("free")),
+            ("minecraft:custom_name", text("List")),
+            ("minecraft:custom_data", Nbt::compound([("a", Nbt::Int(1))])),
         ]);
         let mut data = Nbt::compound([("components", components)]);
         adopt(Block::Clipboard, &mut data);
@@ -237,11 +391,24 @@ mod tests {
             ),
         ]);
         let item = data.get("ClipboardItem").unwrap();
-        let custom = Nbt::compound([("create:clipboard_content", kept)]);
+        let custom = Nbt::compound([("a", Nbt::Int(1)), ("create:clipboard_content", kept)]);
         assert_eq!(
             item.get("components"),
-            Some(&Nbt::compound([("minecraft:custom_data", custom)]))
+            Some(&Nbt::compound([
+                ("minecraft:custom_data", custom),
+                ("minecraft:custom_name", text("List")),
+            ]))
         );
+        let name = Nbt::compound([("minecraft:custom_name", text("List"))]);
+        for (components, kept) in [
+            (name.clone(), Some(&name)),
+            (Nbt::compound(Vec::<(&str, Nbt)>::new()), None),
+        ] {
+            let mut data = Nbt::compound([("components", components.clone())]);
+            adopt(Block::Clipboard, &mut data);
+            let item = data.get("ClipboardItem");
+            assert_eq!(item.and_then(|i| i.get("components")), kept);
+        }
 
         let mut deep = text("x");
         for _ in 0..400 {

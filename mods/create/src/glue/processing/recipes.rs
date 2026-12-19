@@ -6,12 +6,16 @@
 use crate::glue::server::ServerLevel;
 use crate::platform::prelude::RecipesHost;
 use crate::platform::serde_json::Value;
-use crate::platform::{Identifier, ItemStack, RecipeInput, RecipeRule, ReloadContext};
-use create_engine::processing::{Book, Output, Recipe};
+use crate::platform::{Identifier, ItemStack, RecipeInput, RecipeMatch, RecipeRule, ReloadContext};
+use create_engine::processing::{Book, Output, Recipe, Slot, can_be_automated};
 use create_engine::{basin, deployer, drain, fan, runtime_data, sequenced, spout, tank};
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Mutex, RwLock};
 
 /// Create's recipe books, by the machine that runs them.
+#[derive(Default)]
 pub struct Recipes {
     pub milling: Book,
     pub pressing: Book,
@@ -22,8 +26,12 @@ pub struct Recipes {
     /// Create's mixing recipes, then shapeless crafting recipes of more than one ingredient
     /// the press doesn't compress (`allowShapelessInMixer`).
     pub mixing: Vec<basin::Recipe>,
-    /// Create's compacting recipes (a press over a basin).
+    /// Create's compacting recipes (a press over a basin), plus any addon basin recipe types
+    /// registered for the press.
     pub compacting: Vec<basin::Recipe>,
+    /// Loaded basin recipes by recipe type id (`create:basin`, `create:compacting`,
+    /// `create:mixing`, and any registered addon basin recipe types).
+    pub basin_types: HashMap<String, Vec<basin::Recipe>>,
     /// The fan's: Create's washing and haunting, vanilla's cooking.
     pub splashing: Book,
     pub haunting: Book,
@@ -41,9 +49,12 @@ pub struct Recipes {
     /// `create:sequenced_assembly`: steps the machines ask for first.
     pub sequenced: Vec<sequenced::Assembly>,
     /// `create:mechanical_crafting`, shaped.
-    pub mechanical_crafting: Vec<create_engine::crafter::Shaped>,
+    pub mechanical_crafting: Vec<MechanicalRecipe>,
     /// `create:sandpaper_polishing` (sand paper in a player's hands).
     pub polishing: Book,
+    /// The ids of the crafting recipes `FireworkRocketRecipe` reads
+    /// (`minecraft:crafting_special_firework_rocket`).
+    pub firework_rockets: Vec<String>,
 }
 
 impl Recipes {
@@ -57,6 +68,10 @@ impl Recipes {
         }
     }
 }
+
+/// A `create:mechanical_crafting` recipe: its shape as the engine matches it, and its result
+/// as the file gives it (`getResultItem`), components and all.
+pub type MechanicalRecipe = MechanicalRecipeOf<ItemStack>;
 
 /// Create's recipe serializers (`AllRecipeTypes`), each declaring a recipe type of the same id:
 /// the game loads a recipe file only through a registered serializer, and lists it under its
@@ -85,8 +100,71 @@ const SERIALIZERS: [&str; 19] = [
     "create:item_copying",
 ];
 
+/// An addon basin recipe type registered through `create::api::basin`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AddonBasinType {
+    pub id: String,
+    pub press: bool,
+}
+
+static ADDON_BASIN_TYPES: RwLock<Vec<AddonBasinType>> = RwLock::new(Vec::new());
+/// Each recipe type and serializer declaration and the registrar it went to (by address):
+/// registration runs once per registrar, so a client and a server sharing a process each get
+/// it, while a second call on the same registrar does not register it twice.
+static REGISTERED_WITH: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
+
+/// The registrar's identity for [`REGISTERED_WITH`]. Registrar objects live for a whole
+/// registration, and Create clears the book as it registers each game, so no address outlives
+/// the registration it names.
+fn registrar_id(r: &dyn crate::platform::Registrar) -> usize {
+    (r as *const dyn crate::platform::Registrar as *const ()) as usize
+}
+
+/// Registers an addon basin recipe type (`id`) and its raw JSON serializer with `r`, optionally
+/// adding it to Create's mechanical press over a basin if any call for the id asks for it.
+/// Each registrar is given the recipe type once.
+pub(crate) fn register_addon_basin_type(
+    r: &mut dyn crate::platform::Registrar,
+    id: &str,
+    press: bool,
+) {
+    let address = registrar_id(&*r);
+    let mut with = REGISTERED_WITH.lock().unwrap_or_else(|e| e.into_inner());
+    {
+        let mut types = ADDON_BASIN_TYPES.write().unwrap_or_else(|e| e.into_inner());
+        match types.iter_mut().find(|entry| entry.id == id) {
+            Some(existing) => existing.press |= press,
+            None => types.push(AddonBasinType {
+                id: id.to_owned(),
+                press,
+            }),
+        }
+    }
+    if with.iter().any(|(name, a)| name == id && *a == address) {
+        return;
+    }
+    r.register_recipe_type(id);
+    r.register_raw_recipe_serializer(id, id);
+    with.push((id.to_owned(), address));
+}
+
+pub(crate) fn addon_basin_types() -> Vec<AddonBasinType> {
+    ADDON_BASIN_TYPES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
 /// Declares Create's recipe types and their serializers, which read a file as its JSON.
 pub fn register(r: &mut dyn crate::platform::Registrar) {
+    ADDON_BASIN_TYPES
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+    REGISTERED_WITH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
     for id in SERIALIZERS {
         r.register_recipe_type(id);
         r.register_raw_recipe_serializer(id, id);
@@ -113,13 +191,27 @@ pub fn crafting_of(
         .collect()
 }
 
+struct PublishedRecipes {
+    books: Recipes,
+    basin_indexes: RefCell<HashMap<Vec<String>, Rc<BasinIndex>>>,
+}
+
 thread_local! {
-    static RECIPES: RefCell<Option<Recipes>> = const { RefCell::new(None) };
+    static RECIPES: RefCell<Option<PublishedRecipes>> = const { RefCell::new(None) };
+}
+
+fn replace(books: Recipes) {
+    RECIPES.with_borrow_mut(|r| {
+        *r = Some(PublishedRecipes {
+            books,
+            basin_indexes: RefCell::default(),
+        });
+    });
 }
 
 /// Runs `f` on the recipes in force; None before they are read or without Create's data.
 pub fn with<R>(f: impl FnOnce(&Recipes) -> R) -> Option<R> {
-    RECIPES.with_borrow(|r| r.as_ref().map(f))
+    RECIPES.with_borrow(|r| r.as_ref().map(|published| f(&published.books)))
 }
 
 /// Whether there are recipes to run (Create's data is installed and has been read).
@@ -130,6 +222,194 @@ pub fn ready() -> bool {
 /// Forgets the recipes (the world closed).
 pub fn clear() {
     RECIPES.with_borrow_mut(|r| *r = None);
+}
+
+/// Installs empty books in a test, so a machine's turn runs without Create's data (thread-local:
+/// one test's install reaches no other).
+#[cfg(test)]
+pub fn install_empty() {
+    let book = || Book::new(Vec::new());
+    replace(Recipes {
+        milling: book(),
+        pressing: book(),
+        crushing: book(),
+        cutting: book(),
+        mixing: Vec::new(),
+        compacting: Vec::new(),
+        basin_types: HashMap::new(),
+        splashing: book(),
+        haunting: book(),
+        smoking: book(),
+        smelting: book(),
+        blasting: book(),
+        deploying: Vec::new(),
+        manual_application: Vec::new(),
+        emptying: Vec::new(),
+        filling: Vec::new(),
+        sequenced: Vec::new(),
+        mechanical_crafting: Vec::new(),
+        polishing: book(),
+        firework_rockets: Vec::new(),
+    });
+}
+
+/// The book an API query of `recipe_type` reads: Create's effective mixing and compacting books
+/// (shapeless/potion mixing, addon press types), or a basin type as loaded.
+fn book_of<'a>(r: &'a Recipes, recipe_type: &str) -> Option<&'a [basin::Recipe]> {
+    match recipe_type {
+        "create:mixing" => Some(&r.mixing),
+        "create:compacting" => Some(&r.compacting),
+        _ => r.basin_types.get(recipe_type).map(Vec::as_slice),
+    }
+}
+
+/// All loaded recipes for `recipe_type` (`create:basin`, `create:compacting`, `create:mixing`, or
+/// a registered addon basin recipe type); `None` when recipes aren't ready or the type is unknown.
+pub(crate) fn with_basin_book<R>(
+    recipe_type: &str,
+    f: impl FnOnce(&[basin::Recipe]) -> R,
+) -> Option<R> {
+    with(|r| book_of(r, recipe_type).map(f)).flatten()
+}
+
+/// One loaded basin recipe by type and id.
+pub(crate) fn find_basin_recipe(recipe_type: &str, recipe_id: &str) -> Option<basin::Recipe> {
+    with(|r| {
+        book_of(r, recipe_type)?
+            .iter()
+            .find(|recipe| recipe.id == recipe_id)
+            .cloned()
+    })
+    .flatten()
+}
+
+struct BasinIndex {
+    /// The types the index was built over, sorted and without repeats.
+    keys: Vec<String>,
+    /// For each recipe id, every book it is in: the index into `keys`, and the recipe there.
+    entries: Vec<Vec<(usize, usize)>>,
+    trie: basin::RecipeTrie,
+}
+
+pub(super) struct BasinBooks<'recipes, 'types> {
+    types: &'types [&'types str],
+    books: Vec<&'recipes [basin::Recipe]>,
+    indexes: &'recipes RefCell<HashMap<Vec<String>, Rc<BasinIndex>>>,
+}
+
+impl<'recipes, 'types> BasinBooks<'recipes, 'types> {
+    fn index(&self) -> Rc<BasinIndex> {
+        // The order and repeats of the types do not make another index: it is built over their
+        // set, and a query picks the first type it asked for.
+        let mut key: Vec<String> = self.types.iter().map(|kind| (*kind).to_owned()).collect();
+        key.sort();
+        key.dedup();
+        self.indexes
+            .borrow_mut()
+            .entry(key.clone())
+            .or_insert_with(|| {
+                let books: Vec<&[basin::Recipe]> = key
+                    .iter()
+                    .filter_map(|kind| {
+                        let at = self.types.iter().position(|t| *t == kind.as_str())?;
+                        self.books.get(at).copied()
+                    })
+                    .collect();
+                let mut at: HashMap<&str, usize> = HashMap::new();
+                let mut entries: Vec<Vec<(usize, usize)>> = Vec::new();
+                for (book, recipes) in books.iter().enumerate() {
+                    for (index, recipe) in recipes.iter().enumerate() {
+                        match at.get(recipe.id.as_str()) {
+                            Some(&entry) => entries[entry].push((book, index)),
+                            None => {
+                                at.insert(recipe.id.as_str(), entries.len());
+                                entries.push(vec![(book, index)]);
+                            }
+                        }
+                    }
+                }
+                let trie = basin::RecipeTrie::new(entries.len(), |i| {
+                    let (book, recipe) = entries[i][0];
+                    &books[book][recipe]
+                });
+                Rc::new(BasinIndex {
+                    keys: key,
+                    entries,
+                    trie,
+                })
+            })
+            .clone()
+    }
+
+    pub(super) fn matching(
+        &self,
+        slots: &[Slot],
+        tanks: &basin::Tanks,
+        cx: &basin::Context,
+    ) -> Vec<(&'types str, &'recipes basin::Recipe)> {
+        let index = self.index();
+        let entry = |i: usize| {
+            // The first type the query asked for that has this recipe (`BasinIndex` is shared
+            // between the same set of types in any order).
+            let at = index.entries[i]
+                .iter()
+                .min_by_key(|&&(book, _)| {
+                    self.types
+                        .iter()
+                        .position(|t| *t == index.keys[book])
+                        .unwrap_or(usize::MAX)
+                })
+                .copied()
+                .unwrap_or((0, 0));
+            let asked = self
+                .types
+                .iter()
+                .position(|t| *t == index.keys[at.0])
+                .unwrap_or(0);
+            (self.types[asked], &self.books[asked][at.1])
+        };
+        index
+            .trie
+            .matching(|i| entry(i).1, slots, tanks, cx)
+            .into_iter()
+            .map(entry)
+            .collect()
+    }
+}
+
+pub(super) fn with_basin_books<R>(
+    types: &[&str],
+    f: impl FnOnce(BasinBooks<'_, '_>) -> R,
+) -> Option<R> {
+    RECIPES.with_borrow(|r| {
+        let published = r.as_ref()?;
+        let books = types
+            .iter()
+            .map(|kind| book_of(&published.books, kind))
+            .collect::<Option<_>>()?;
+        Some(f(BasinBooks {
+            types,
+            books,
+            indexes: &published.basin_indexes,
+        }))
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_recipes(next: Recipes) {
+    replace(next);
+}
+
+#[cfg(test)]
+pub(crate) fn clear_addon_basin_types_for_test() {
+    ADDON_BASIN_TYPES
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+    REGISTERED_WITH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
 }
 
 /// Reads every book from the server's recipes in force and replaces the old ones at once.
@@ -152,7 +432,23 @@ pub fn publish(host: &dyn ReloadContext) {
     cutting.extend(read_stonecutting(host));
     let mut splashing = read_book(host, "create:splashing").recipes;
     splashing.extend(runtime_data::splashing(&items));
-    let mut mixing = read_basin(host, "create:mixing");
+    let create_compacting = read_basin(host, "create:compacting");
+    let create_mixing = read_basin(host, "create:mixing");
+    let create_basin = read_basin(host, "create:basin");
+    let mut compacting = create_compacting.clone();
+    let mut basin_types = HashMap::from([
+        ("create:basin".to_owned(), create_basin),
+        ("create:compacting".to_owned(), create_compacting),
+        ("create:mixing".to_owned(), create_mixing.clone()),
+    ]);
+    for addon in addon_basin_types() {
+        let loaded = read_basin(host, &addon.id);
+        if addon.press {
+            compacting.extend(loaded.iter().cloned());
+        }
+        basin_types.insert(addon.id, loaded);
+    }
+    let mut mixing = create_mixing;
     mixing.extend(read_shapeless_mixing(host));
     let potions = read_potion_mixing(host);
     mixing.extend(potions);
@@ -162,7 +458,8 @@ pub fn publish(host: &dyn ReloadContext) {
         crushing: read_book(host, "create:crushing"),
         cutting: Book::new(cutting),
         mixing,
-        compacting: read_basin(host, "create:compacting"),
+        compacting,
+        basin_types,
         splashing: Book::new(splashing),
         haunting: read_book(host, "create:haunting"),
         smoking: read_cooking(host, "minecraft:smoking"),
@@ -178,8 +475,12 @@ pub fn publish(host: &dyn ReloadContext) {
         sequenced: read_sequenced(host),
         mechanical_crafting: read_mechanical_crafting(host),
         polishing: read_book(host, "create:sandpaper_polishing"),
+        firework_rockets: crafting_of(host, "minecraft:crafting_special_firework_rocket")
+            .into_iter()
+            .map(|r| r.id)
+            .collect(),
     };
-    RECIPES.with_borrow_mut(|r| *r = Some(next));
+    replace(next);
 }
 
 /// An ingredient's items in its order, from recipe-file JSON: an item, a `#tag` or a list of
@@ -213,7 +514,10 @@ fn output(host: &dyn ReloadContext, o: &Value) -> Option<Output> {
     Some(Output {
         item: item_name(host, stack.item()),
         count: stack.count().min(255) as u8,
-        chance: o["chance"].as_f64().unwrap_or(1.0) as f32,
+        chance: o["chance"]
+            .as_f64()
+            .filter(|c| c.is_finite())
+            .unwrap_or(1.0) as f32,
     })
 }
 
@@ -410,7 +714,7 @@ fn read_stonecutting(host: &dyn ReloadContext) -> Vec<Recipe> {
 fn read_shapeless_mixing(host: &dyn ReloadContext) -> Vec<basin::Recipe> {
     let mut found = Vec::new();
     for r in crafting_of(host, "minecraft:crafting_shapeless").iter() {
-        if r.ingredients.len() < 2 || r.id.ends_with("_manual_only") {
+        if r.ingredients.len() < 2 || !can_be_automated(&r.id) {
             continue;
         }
         let ingredients: Vec<Vec<String>> = r.ingredients.iter().map(|i| i.order.clone()).collect();
@@ -494,36 +798,54 @@ fn read_basin(host: &dyn ReloadContext, kind: &str) -> Vec<basin::Recipe> {
     host.recipes_of_type(kind)
         .iter()
         .filter_map(|r| {
-            let json = &*r.json;
-            let mut ingredients = Vec::new();
-            let mut fluids = Vec::new();
-            for i in json["ingredients"].as_array()? {
-                if i.get("amount").is_some() {
-                    fluids.push(recipe_ingredient(host, i)?);
-                } else {
-                    ingredients.push(ingredient(host, i)?);
-                }
-            }
-            let mut results = Vec::new();
-            let mut fluid_results = Vec::new();
-            for o in json["results"].as_array()? {
-                if o.get("amount").is_some() {
-                    fluid_results.push(recipe_fluid(o)?);
-                    continue;
-                }
-                results.push(output(host, o)?);
-            }
-            Some(basin::Recipe {
-                id: r.id.clone(),
-                ingredients,
-                results,
-                time: json["processing_time"].as_i64().unwrap_or(0) as i32,
-                heat: basin::HeatReq::read(json["heat_requirement"].as_str()),
-                fluids,
-                fluid_results,
-            })
+            parse_basin_recipe(
+                &r.id,
+                &r.json,
+                &mut |i| ingredient(host, i),
+                &mut |i| recipe_ingredient(host, i),
+                &mut |o| output(host, o),
+            )
         })
         .collect()
+}
+
+fn parse_basin_recipe(
+    id: &str,
+    json: &Value,
+    item_ingredient: &mut impl FnMut(&Value) -> Option<Vec<String>>,
+    fluid_ingredient: &mut impl FnMut(&Value) -> Option<(tank::Ingredient, u32)>,
+    item_output: &mut impl FnMut(&Value) -> Option<Output>,
+) -> Option<basin::Recipe> {
+    let mut ingredients = Vec::new();
+    let mut fluids = Vec::new();
+    for i in json["ingredients"].as_array()? {
+        if i.get("amount").is_some() {
+            fluids.push(fluid_ingredient(i)?);
+        } else {
+            ingredients.push(item_ingredient(i)?);
+        }
+    }
+    let mut results = Vec::new();
+    let mut fluid_results = Vec::new();
+    for o in json["results"].as_array()? {
+        if o.get("amount").is_some() {
+            fluid_results.push(recipe_fluid(o)?);
+            continue;
+        }
+        results.push(item_output(o)?);
+    }
+    Some(basin::Recipe {
+        id: id.to_owned(),
+        ingredients,
+        results,
+        // The JSON int is an i32 in Java: a larger or negative value never wraps around.
+        time: json["processing_time"]
+            .as_i64()
+            .map_or(0, |t| t.clamp(0, i64::from(i32::MAX)) as i32),
+        heat: basin::HeatReq::read(json["heat_requirement"].as_str()),
+        fluids,
+        fluid_results,
+    })
 }
 
 /// `ItemApplicationRecipe`s: the item worked on, the one held, the results; `_manual_only`
@@ -531,7 +853,7 @@ fn read_basin(host: &dyn ReloadContext, kind: &str) -> Vec<basin::Recipe> {
 fn read_application(host: &dyn ReloadContext, kind: &str, manual: bool) -> Vec<deployer::Recipe> {
     host.recipes_of_type(kind)
         .iter()
-        .filter(|r| manual || !r.id.ends_with("_manual_only"))
+        .filter(|r| manual || can_be_automated(&r.id))
         .filter_map(|r| {
             let json = &*r.json;
             let mut ingredients = json["ingredients"]
@@ -676,41 +998,96 @@ fn read_sequenced(host: &dyn ReloadContext) -> Vec<sequenced::Assembly> {
         .collect()
 }
 
-/// `create:mechanical_crafting`: a pattern of up to any size, its key, `accept_mirrored`.
-fn read_mechanical_crafting(host: &dyn ReloadContext) -> Vec<create_engine::crafter::Shaped> {
+/// `create:mechanical_crafting`: a pattern of up to any size, its key, `accept_mirrored`, and
+/// the port's optional `copy_from`: the one symbol of the pattern whose stack's own components
+/// the result takes (read here, before the key names its items). A file the engine refuses
+/// (`crafter::PatternError`) is logged and left out.
+fn read_mechanical_crafting(host: &dyn ReloadContext) -> Vec<MechanicalRecipe> {
     host.recipes_of_type("create:mechanical_crafting")
         .iter()
         .filter_map(|r| {
-            let json = &*r.json;
-            let pattern: Vec<&str> = json["pattern"]
-                .as_array()?
-                .iter()
-                .filter_map(|l| l.as_str())
-                .collect();
-            let height = pattern.len();
-            let width = pattern.iter().map(|l| l.chars().count()).max()?;
-            let mut cells = Vec::with_capacity(width * height);
-            for line in &pattern {
-                let chars: Vec<char> = line.chars().collect();
-                for c in 0..width {
-                    let ch = chars.get(c).copied().unwrap_or(' ');
-                    cells.push(if ch == ' ' {
-                        None
-                    } else {
-                        Some(ingredient(host, &json["key"][ch.to_string()])?)
-                    });
+            let read = mechanical_recipe(
+                &r.json,
+                |json| ingredient(host, json),
+                |json| {
+                    result(host, json).map(|out| {
+                        let n = out.count().min(64) as u8;
+                        ((item_name(host, out.item()), n), out)
+                    })
+                },
+            );
+            match read {
+                Ok(m) => m,
+                Err(e) => {
+                    crate::create_log!("[create] mechanical crafting recipe {}: {e}", r.id);
+                    None
                 }
             }
-            let out = result(host, &json["result"])?;
-            Some(create_engine::crafter::Shaped {
-                width,
-                height,
-                cells,
-                mirrored: json["accept_mirrored"].as_bool().unwrap_or(true),
-                result: (item_name(host, out.item()), out.count().min(64) as u8),
-            })
         })
         .collect()
+}
+
+/// A `create:mechanical_crafting` file's recipe, its ingredients and result read by
+/// `ingredient` and `result`: Ok(None) for a file whose ingredients or result this game
+/// doesn't have (as before `copy_from`, left out quietly), Err for one the recipe's own
+/// rules refuse.
+fn mechanical_recipe<R>(
+    json: &Value,
+    ingredient: impl Fn(&Value) -> Option<Vec<String>>,
+    result: impl Fn(&Value) -> Option<((String, u8), R)>,
+) -> Result<Option<MechanicalRecipeOf<R>>, String> {
+    let Some(rows) = json["pattern"].as_array() else {
+        return Ok(None);
+    };
+    let pattern: Vec<&str> = rows.iter().filter_map(|l| l.as_str()).collect();
+    let copy_from = match &json["copy_from"] {
+        Value::Null => None,
+        Value::String(s) => Some(s.as_str()),
+        other => return Err(format!("copy_from must be a string, not {other}")),
+    };
+    let Some((out, stack)) = result(&json["result"]) else {
+        create_engine::crafter::Shaped::check_copy_from(
+            &pattern,
+            |c| !json["key"][c.to_string()].is_null(),
+            copy_from,
+            json["result"]["count"].as_u64().unwrap_or(1).min(64) as u8,
+        )
+        .map_err(|e| e.to_string())?;
+        return Ok(None);
+    };
+    // Each symbol's items, once. The file's own rules are checked against its key as written;
+    // a symbol whose items this game lacks then makes the recipe none, as before.
+    let symbols = pattern
+        .iter()
+        .flat_map(|l| l.chars())
+        .chain(copy_from.into_iter().flat_map(str::chars));
+    let mut key: std::collections::HashMap<char, Option<Vec<String>>> =
+        std::collections::HashMap::new();
+    for c in symbols {
+        let entry = &json["key"][c.to_string()];
+        if c != ' ' && !entry.is_null() && !key.contains_key(&c) {
+            key.insert(c, ingredient(entry));
+        }
+    }
+    let shape = create_engine::crafter::Shaped::parse(
+        &pattern,
+        |c| key.get(&c).map(|items| items.clone().unwrap_or_default()),
+        json["accept_mirrored"].as_bool().unwrap_or(true),
+        out,
+        copy_from,
+    )
+    .map_err(|e| e.to_string())?;
+    let lacking = key.values().any(Option::is_none);
+    Ok((!lacking).then_some(MechanicalRecipeOf {
+        shape,
+        result: stack,
+    }))
+}
+
+/// A mechanical crafting recipe with a result of any type, as [`mechanical_recipe`] reads it.
+pub struct MechanicalRecipeOf<R> {
+    pub shape: create_engine::crafter::Shaped,
+    pub result: R,
 }
 
 /// `RecipeManager.getRecipeFor(CRAFTING, ..)` on a square grid of `size` (row-major, one item
@@ -721,17 +1098,33 @@ pub fn craft(lv: &ServerLevel<'_>, grid: &[Option<String>], size: usize) -> Opti
         .iter()
         .map(|c| c.as_ref().and_then(|i| super::stacks::stack(host, i, 1)))
         .collect();
+    let made = craft_stacks(lv, slots, size)?;
+    Some((super::stacks::id(host, &made), made.count().min(64) as u8))
+}
+
+/// [`craft`] on the grid's own stacks (`CraftingInput` of the real items, components and all):
+/// the stack the recipe assembles, whole.
+pub fn craft_stacks(
+    lv: &ServerLevel<'_>,
+    slots: Vec<Option<ItemStack>>,
+    size: usize,
+) -> Option<ItemStack> {
+    Some(craft_match(lv, slots, size)?.output)
+}
+
+/// [`craft_stacks`] with the recipe that matched.
+pub fn craft_match(
+    lv: &ServerLevel<'_>,
+    slots: Vec<Option<ItemStack>>,
+    size: usize,
+) -> Option<RecipeMatch> {
     let input = RecipeInput::Crafting {
         width: size as u32,
         height: size as u32,
         slots,
     };
     let kind = Identifier::parse("minecraft:crafting").ok()?;
-    let made = lv.level.recipe_for(host, &kind, &input).ok()??;
-    Some((
-        super::stacks::id(host, &made.output),
-        made.output.count().min(64) as u8,
-    ))
+    lv.level.recipe_for(&*lv.host, &kind, &input).ok()?
 }
 
 #[cfg(test)]
@@ -763,5 +1156,400 @@ mod tests {
             recipe_fluid(&json!({"tag": "c:lane_test_oils", "amount": 1})),
             None
         );
+    }
+
+    #[test]
+    fn parse_basin_recipe_reads_compression_molding_and_fermenting_fields() {
+        use crate::platform::serde_json::json;
+        let molding = parse_basin_recipe(
+            "createdieselgenerators:compression_molding/bowl",
+            &json!({
+                "type": "createdieselgenerators:compression_molding",
+                "ingredients": [
+                    {"item": "minecraft:oak_planks"},
+                    {"item": "createdieselgenerators:mold"}
+                ],
+                "results": [
+                    {"id": "minecraft:bowl", "count": 2, "chance": 0.75}
+                ]
+            }),
+            &mut |v| v["item"].as_str().map(|s| vec![s.to_owned()]),
+            &mut |v| ingredient_with(v, |_| Vec::new()),
+            &mut |v| {
+                Some(Output {
+                    item: v["id"].as_str()?.to_owned(),
+                    count: v["count"].as_u64().unwrap_or(1) as u8,
+                    chance: v["chance"].as_f64().unwrap_or(1.0) as f32,
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(molding.ingredients.len(), 2);
+        assert_eq!(molding.results.len(), 1);
+        assert_eq!(molding.results[0].count, 2);
+        assert_eq!(molding.results[0].chance, 0.75);
+        assert_eq!(molding.time, 0);
+        assert_eq!(molding.heat, basin::HeatReq::None);
+
+        let ferment = parse_basin_recipe(
+            "createdieselgenerators:basin_fermenting/ethanol",
+            &json!({
+                "type": "createdieselgenerators:basin_fermenting",
+                "ingredients": [
+                    {"item": "minecraft:sugar"},
+                    {"fluid": "minecraft:water", "amount": 250}
+                ],
+                "results": [
+                    {"id": "createdieselgenerators:ethanol", "amount": 200}
+                ],
+                "processing_time": 400,
+                "heat_requirement": "heated"
+            }),
+            &mut |v| v["item"].as_str().map(|s| vec![s.to_owned()]),
+            &mut |v| ingredient_with(v, |_| Vec::new()),
+            &mut |v| {
+                Some(Output {
+                    item: v["id"].as_str()?.to_owned(),
+                    count: v["count"].as_u64().unwrap_or(1) as u8,
+                    chance: 1.0,
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(ferment.ingredients.len(), 1);
+        assert_eq!(
+            ferment.fluids,
+            vec![(tank::Ingredient::Fluid(tank::Fluid::Water), 250)]
+        );
+        assert_eq!(
+            ferment.fluid_results,
+            vec![(
+                tank::Fluid::of_registry_id("createdieselgenerators:ethanol").unwrap(),
+                200
+            )]
+        );
+        assert_eq!(ferment.time, 400);
+        assert_eq!(ferment.heat, basin::HeatReq::Heated);
+    }
+
+    #[test]
+    fn register_addon_basin_type_accepts_press_if_any_registration_asks() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        isolated_assembly(
+            "glue::processing::recipes::tests::register_addon_basin_type_accepts_press_if_any_registration_asks",
+            || {
+                clear_addon_basin_types_for_test();
+                let (_server, _world) = TestServer::with_extra_states(&[], &[], |registrar| {
+                    register_addon_basin_type(registrar, "mymod:fermenting", false);
+                    register_addon_basin_type(registrar, "mymod:compression_molding", true);
+                    register_addon_basin_type(registrar, "mymod:fermenting", true);
+                    register_addon_basin_type(registrar, "mymod:fermenting", false);
+                    register_addon_basin_type(registrar, "mymod:compression_molding", false);
+                });
+                let registered = addon_basin_types();
+                assert_eq!(
+                    registered,
+                    vec![
+                        AddonBasinType {
+                            id: "mymod:fermenting".into(),
+                            press: true,
+                        },
+                        AddonBasinType {
+                            id: "mymod:compression_molding".into(),
+                            press: true,
+                        },
+                    ]
+                );
+                clear_addon_basin_types_for_test();
+            },
+        );
+    }
+
+    #[test]
+    fn basin_books_and_deduped_queries_return_loaded_recipes() {
+        use crate::glue::trains::test_server::isolated_assembly;
+        isolated_assembly(
+            "glue::processing::recipes::tests::basin_books_and_deduped_queries_return_loaded_recipes",
+            || {
+                let molding = basin::Recipe {
+                    id: "mymod:compression_molding/plate".into(),
+                    ingredients: vec![
+                        vec!["minecraft:iron_ingot".into()],
+                        vec!["mymod:mold".into()],
+                    ],
+                    results: vec![Output {
+                        item: "mymod:plate".into(),
+                        count: 1,
+                        chance: 1.0,
+                    }],
+                    time: 0,
+                    heat: basin::HeatReq::None,
+                    fluids: Vec::new(),
+                    fluid_results: Vec::new(),
+                };
+                let ferment = basin::Recipe {
+                    id: "mymod:fermenting/brew".into(),
+                    ingredients: vec![vec!["minecraft:sugar".into()]],
+                    results: Vec::new(),
+                    time: 200,
+                    heat: basin::HeatReq::Heated,
+                    fluids: Vec::new(),
+                    fluid_results: Vec::new(),
+                };
+                let shapeless = basin::Recipe {
+                    id: "create:mixing/shapeless_test".into(),
+                    ingredients: vec![
+                        vec!["minecraft:sugar".into()],
+                        vec!["minecraft:glass_bottle".into()],
+                    ],
+                    results: Vec::new(),
+                    time: 50,
+                    heat: basin::HeatReq::None,
+                    fluids: Vec::new(),
+                    fluid_results: Vec::new(),
+                };
+                set_test_recipes(Recipes {
+                    milling: Book::default(),
+                    pressing: Book::default(),
+                    crushing: Book::default(),
+                    cutting: Book::default(),
+                    mixing: vec![shapeless.clone()],
+                    compacting: vec![molding.clone()],
+                    basin_types: HashMap::from([
+                        ("mymod:compression_molding".into(), vec![molding.clone()]),
+                        ("mymod:fermenting".into(), vec![ferment.clone()]),
+                        // The raw books lack what the effective ones add.
+                        ("create:mixing".into(), Vec::new()),
+                        ("create:compacting".into(), Vec::new()),
+                    ]),
+                    splashing: Book::default(),
+                    haunting: Book::default(),
+                    smoking: Book::default(),
+                    smelting: Book::default(),
+                    blasting: Book::default(),
+                    deploying: Vec::new(),
+                    manual_application: Vec::new(),
+                    emptying: Vec::new(),
+                    filling: Vec::new(),
+                    sequenced: Vec::new(),
+                    mechanical_crafting: Vec::new(),
+                    polishing: Book::default(),
+                    firework_rockets: Vec::new(),
+                });
+                let book = |kind| with_basin_book(kind, <[basin::Recipe]>::to_vec);
+                assert_eq!(
+                    book("mymod:compression_molding"),
+                    Some(vec![molding.clone()])
+                );
+                assert_eq!(book("mymod:missing"), None);
+                // Queries of Create's own types read the books its machines run, not the raw
+                // per-type ones: addon press types are compacting, shapeless recipes are mixing.
+                assert_eq!(book("create:mixing"), Some(vec![shapeless.clone()]));
+                assert_eq!(book("create:compacting"), Some(vec![molding.clone()]));
+                assert_eq!(
+                    find_basin_recipe("create:mixing", "create:mixing/shapeless_test"),
+                    Some(shapeless.clone())
+                );
+                assert_eq!(
+                    find_basin_recipe("mymod:fermenting", "mymod:fermenting/brew"),
+                    Some(ferment.clone())
+                );
+                assert_eq!(find_basin_recipe("mymod:fermenting", "mymod:missing"), None);
+                let types = [
+                    "create:compacting",
+                    "mymod:compression_molding",
+                    "mymod:fermenting",
+                ];
+                let first = with_basin_books(&types, |books| books.index()).unwrap();
+                let second = with_basin_books(&types, |books| books.index()).unwrap();
+                assert!(Rc::ptr_eq(&first, &second));
+                assert_eq!(
+                    first.keys,
+                    [
+                        "create:compacting",
+                        "mymod:compression_molding",
+                        "mymod:fermenting"
+                    ]
+                );
+                assert_eq!(first.entries, vec![vec![(0, 0), (1, 0)], vec![(2, 0)]]);
+                // Another order, or a repeated type, shares the same index; the recipe in two
+                // books is listed under the first type asked for.
+                let reversed = [
+                    "mymod:fermenting",
+                    "mymod:compression_molding",
+                    "create:compacting",
+                    "mymod:fermenting",
+                ];
+                let third = with_basin_books(&reversed, |books| books.index()).unwrap();
+                assert!(Rc::ptr_eq(&first, &third));
+                let mut slots = vec![None; basin::SLOTS];
+                slots[0] = Some(("minecraft:iron_ingot".to_owned(), 1));
+                slots[1] = Some(("mymod:mold".to_owned(), 1));
+                let cx = basin::Context {
+                    heat: create_engine::fan::Heat::None,
+                    max: &|_| 64,
+                    remainder: &|_| None,
+                    spout: false,
+                };
+                let asked = |types: &[&str]| {
+                    with_basin_books(types, |books| {
+                        books
+                            .matching(&slots, &basin::Tanks::default(), &cx)
+                            .into_iter()
+                            .map(|(kind, recipe)| (kind.to_owned(), recipe.id.clone()))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap()
+                };
+                assert_eq!(
+                    asked(&["create:compacting", "mymod:compression_molding"]),
+                    [("create:compacting".to_owned(), molding.id.clone())]
+                );
+                assert_eq!(
+                    asked(&["mymod:compression_molding", "create:compacting"]),
+                    [("mymod:compression_molding".to_owned(), molding.id.clone())]
+                );
+                assert!(
+                    with_basin_books(&["mymod:compression_molding", "mymod:missing"], |_| ())
+                        .is_none()
+                );
+                clear();
+                assert!(with_basin_books(&types, |_| ()).is_none());
+            },
+        );
+    }
+    /// [`mechanical_recipe`] with each key entry naming one item (`{"item": id}`) or a
+    /// missing one (`{"item": "missing"}`), and the result's id and count.
+    fn read_jetpack_like(json: Value) -> Result<Option<MechanicalRecipeOf<()>>, String> {
+        mechanical_recipe(
+            &json,
+            |v| {
+                let id = v.as_str().or_else(|| v["item"].as_str())?;
+                (id != "missing").then(|| vec![id.to_owned()])
+            },
+            |v| {
+                let id = v["id"].as_str()?;
+                (id != "missing")
+                    .then(|| ((id.to_owned(), v["count"].as_u64().unwrap_or(1) as u8), ()))
+            },
+        )
+    }
+
+    fn jetpack_like(copy: Value, count: u64, tank: &str, result: &str) -> Value {
+        crate::platform::serde_json::json!({
+            "type": "create:mechanical_crafting",
+            "accept_mirrored": true,
+            "pattern": [" PSP ", "PYXYP", "PCECP", " C C "],
+            "key": {
+                "E": "minecraft:elytra", "C": "create:chute", "X": tank,
+                "S": "create:shaft", "Y": "create:precision_mechanism", "P": "create:brass_sheet"
+            },
+            "result": {"count": count, "id": result},
+            "copy_from": copy
+        })
+    }
+
+    fn jetpack(copy: Value, count: u64) -> Value {
+        jetpack_like(
+            copy,
+            count,
+            "create:copper_backtank",
+            "create_jetpack:jetpack",
+        )
+    }
+
+    #[test]
+    fn copy_from_is_read_from_the_file_before_its_key() {
+        let r = read_jetpack_like(jetpack("X".into(), 1)).unwrap().unwrap();
+        // The backtank is the third of the second row of the 5 x 4 pattern.
+        assert_eq!((r.shape.width, r.shape.height), (5, 4));
+        assert_eq!(r.shape.copy_from, Some(7));
+        assert_eq!(
+            r.shape.cells[7],
+            Some(vec!["create:copper_backtank".to_owned()])
+        );
+        // Without the field: no copying, the rest as it was.
+        let mut plain = jetpack(Value::Null, 1);
+        plain.as_object_mut().unwrap().remove("copy_from");
+        let p = read_jetpack_like(plain).unwrap().unwrap();
+        assert_eq!(p.shape.copy_from, None);
+        assert_eq!(p.shape.cells, r.shape.cells);
+    }
+
+    #[test]
+    fn copy_from_is_read_for_both_jetpack_tiers() {
+        for (tank, made) in [
+            ("create:copper_backtank", "create_jetpack:jetpack"),
+            (
+                "create:netherite_backtank",
+                "create_jetpack:netherite_jetpack",
+            ),
+        ] {
+            let r = read_jetpack_like(jetpack_like("X".into(), 1, tank, made))
+                .unwrap()
+                .unwrap();
+            assert_eq!((r.shape.width, r.shape.height), (5, 4));
+            assert_eq!(r.shape.copy_from, Some(7));
+            assert_eq!(r.shape.cells[7], Some(vec![tank.to_owned()]));
+            assert_eq!(r.shape.result, (made.to_owned(), 1));
+        }
+    }
+
+    #[test]
+    fn a_bad_copy_from_is_an_error_of_the_recipe() {
+        for (copy, count) in [
+            (Value::from(""), 1),
+            (Value::from("E E"), 1),
+            (Value::from("C"), 1),
+            (Value::from("Q"), 1),
+            (Value::from(" "), 1),
+            (Value::from(3), 1),
+            (Value::from("X"), 2),
+        ] {
+            assert!(
+                read_jetpack_like(jetpack(copy.clone(), count)).is_err(),
+                "{copy} x{count}"
+            );
+        }
+        // A key this game lacks items of: the recipe is quietly none, as before.
+        let mut lacking = jetpack("X".into(), 1);
+        lacking["key"]["E"] = crate::platform::serde_json::json!({"item": "missing"});
+        assert!(matches!(read_jetpack_like(lacking), Ok(None)));
+        // But a file whose copy symbol is lacking items is still checked first.
+        let mut both = jetpack("Z".into(), 1);
+        both["key"]["E"] = crate::platform::serde_json::json!({"item": "missing"});
+        assert!(read_jetpack_like(both).is_err());
+    }
+
+    #[test]
+    fn a_bad_copy_from_is_checked_without_its_result_item() {
+        for (copy, count) in [
+            (Value::from(""), 1),
+            (Value::from("E E"), 1),
+            (Value::from("C"), 1),
+            (Value::from("Q"), 1),
+            (Value::from(" "), 1),
+            (Value::from(3), 1),
+            (Value::from("X"), 2),
+        ] {
+            let mut json = jetpack(copy.clone(), count);
+            json["result"]["id"] = Value::from("missing");
+            assert!(read_jetpack_like(json).is_err(), "{copy} x{count}");
+        }
+        let mut good = jetpack("X".into(), 1);
+        good["result"]["id"] = Value::from("missing");
+        assert!(matches!(read_jetpack_like(good), Ok(None)));
+    }
+
+    #[test]
+    fn a_pattern_with_spaces_round_it_is_cut_to_its_symbols() {
+        let json = crate::platform::serde_json::json!({
+            "pattern": ["    ", " AB ", "    "],
+            "key": {"A": "a", "B": "b"},
+            "result": {"id": "r", "count": 2}
+        });
+        let r = read_jetpack_like(json).unwrap().unwrap();
+        assert_eq!((r.shape.width, r.shape.height), (2, 1));
+        assert_eq!(r.shape.result, ("r".to_owned(), 2));
     }
 }

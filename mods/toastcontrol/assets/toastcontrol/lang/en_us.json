@@ -1,0 +1,16 @@
+{
+  "toastcontrol.setting.block_all": "Block all toasts",
+  "toastcontrol.setting.block_all.tooltip": "Hide every toast, including system notices and now-playing popups.",
+  "toastcontrol.setting.block_standard": "Block all standard toast categories",
+  "toastcontrol.setting.block_standard.tooltip": "Hide advancement, recipe, tutorial and system toasts regardless of their individual settings.",
+  "toastcontrol.setting.block_advancements": "Block advancement toasts",
+  "toastcontrol.setting.block_advancements.tooltip": "Hide the popup when you complete an advancement. You still earn the advancement.",
+  "toastcontrol.setting.block_recipes": "Block recipe toasts",
+  "toastcontrol.setting.block_recipes.tooltip": "Hide new recipe popups. Recipes still unlock.",
+  "toastcontrol.setting.block_tutorial": "Block tutorial toasts",
+  "toastcontrol.setting.block_tutorial.tooltip": "Hide tutorial hints, including controls and progress reminders.",
+  "toastcontrol.setting.block_system": "Block system toasts",
+  "toastcontrol.setting.block_system.tooltip": "Hide system notices, including backup and resource-pack messages.",
+  "toastcontrol.setting.block_other": "Block music and other toasts",
+  "toastcontrol.setting.block_other.tooltip": "Hide now-playing popups and any toast outside the standard categories. This does not stop music or hide the song label on the pause screen."
+}

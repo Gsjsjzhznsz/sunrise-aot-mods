@@ -254,8 +254,8 @@ impl crate::platform::ItemPart for TunnelItem {
         };
         let pos = event.pos;
         let kind = match info_at(&lv, pos) {
-            Some((Block::BrassTunnel, _)) => "brass",
-            Some((Block::AndesiteTunnel, _)) => "andesite",
+            Some((Block::BrassTunnel, _)) => create_engine::belt::BRASS_CASING,
+            Some((Block::AndesiteTunnel, _)) => create_engine::belt::ANDESITE_CASING,
             _ => return,
         };
         let below = [pos[0], pos[1] - 1, pos[2]];
@@ -528,7 +528,11 @@ pub fn use_tunnel_filter(
     };
     let local = crate::glue::aim(&*lv.host, p, click);
     let slot = tunnel::filter_slot(axis, shape, side);
-    match board::filter_click(slot, local, held.as_deref()) {
+    match board::filter_click(
+        slot,
+        local,
+        crate::glue::items::wrench::engine_held(held.as_deref()),
+    ) {
         FilterClick::Miss => return false,
         FilterClick::Keep => return true,
         FilterClick::Set => {}
@@ -572,10 +576,12 @@ pub fn show_tunnel_filters(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
         })
         .collect();
     if let Some(e) = lv.host.block_entity(lv.level, pos) {
-        let data = crate::platform::Compound::from([(
-            SIDE_FILTERS.into(),
-            crate::platform::Tag::List(ids),
-        )]);
+        let ids = crate::platform::Tag::List(ids);
+        let shown = e.data(&*lv.host);
+        if shown.and_then(|d| d.get(&SIDE_FILTERS.into()).cloned()) == Some(ids.clone()) {
+            return;
+        }
+        let data = crate::platform::Compound::from([(SIDE_FILTERS.into(), ids)]);
         let _ = e.merge_data(&mut *lv.host, data);
     }
 }

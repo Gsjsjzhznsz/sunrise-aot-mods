@@ -401,7 +401,9 @@ fn collect_overlay(
             );
         }
         // `IDisplayAssemblyExceptions.addExceptionToTooltip`: why its last assembly failed.
-        if let Some(text) = assembly_exception(host, pos) {
+        if block.is_none_or(assembles)
+            && let Some(text) = assembly_exception(host, pos)
+        {
             if !lines.is_empty() {
                 lines.push(OverlayLine::Runs(Vec::new()));
             }
@@ -533,6 +535,24 @@ fn pole_length(host: &dyn ClientHost, pos: [i32; 3]) -> Option<u32> {
         poles += n as u32 - 1;
     }
     piston.then_some(poles)
+}
+
+/// Whether `block` takes up a structure and tells why it could not
+/// (`IDisplayAssemblyExceptions`).
+fn assembles(block: create_engine::Block) -> bool {
+    use create_engine::Block as B;
+    matches!(
+        block,
+        B::MechanicalBearing
+            | B::WindmillBearing
+            | B::ClockworkBearing
+            | B::GantryCarriage
+            | B::CartAssembler
+            | B::MechanicalPiston
+            | B::StickyMechanicalPiston
+            | B::RopePulley
+            | B::ElevatorPulley
+    )
 }
 
 /// The message of the last assembly the block at `pos` failed (`AssemblyException`), its
@@ -857,11 +877,16 @@ pub(super) mod tests {
             block_states,
             config,
             entities,
+            items,
             living,
-            players
+            players,
+            tags
         )
     );
-    crate::platform::__mod_api_impl_client_host_areas!(TestClient, except(client_view, menus));
+    crate::platform::__mod_api_impl_client_host_areas!(
+        TestClient,
+        except(client_input, client_view, menus)
+    );
     crate::platform::__mod_api_impl_backend_areas!(
         TestClient,
         except(
@@ -882,6 +907,14 @@ pub(super) mod tests {
     }
     impl crate::platform::Backend for TestClient {}
     impl ClientHost for TestClient {}
+    impl ClientInputClientHost for TestClient {
+        fn vanilla_key_mapping(
+            &self,
+            _: &str,
+        ) -> Result<crate::platform::VanillaKeyMappingRef, crate::platform::MappingError> {
+            Err(crate::platform::MappingError::Unavailable)
+        }
+    }
     impl PlayersHost for TestClient {
         fn player(&self, uuid: u128) -> Option<PlayerRef> {
             PlayersHost::player(&self.server, uuid)
@@ -918,6 +951,19 @@ pub(super) mod tests {
         }
         fn item_block(&self, item: ItemKey) -> Option<BlockKey> {
             BlockStatesHost::item_block(&self.server, item)
+        }
+    }
+    impl TagsHost for TestClient {
+        fn tags(&self) -> &dyn crate::platform::Tags {
+            TagsHost::tags(&self.server)
+        }
+    }
+    impl ItemsHost for TestClient {
+        fn item_key(&self, id: &Identifier) -> Option<ItemKey> {
+            ItemsHost::item_key(&self.server, id)
+        }
+        fn item_burn_time(&self, item: ItemKey) -> Option<i32> {
+            ItemsHost::item_burn_time(&self.server, item)
         }
     }
     impl BlockEntitiesHost for TestClient {

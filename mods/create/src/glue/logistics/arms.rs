@@ -209,21 +209,16 @@ impl Subsystem for Arms {
         }
     }
 
-    /// Not for its progress alone, which changes every tick it moves: a copy starts that move again.
-    fn copied(&self, block: create_engine::Block, was: &Compound, now: &Compound) -> bool {
-        let state = |fields: &Compound| {
-            let Some(Tag::Compound(c)) = fields.get(&ARM_STATE.into()) else {
-                return None;
-            };
-            let mut c = c.clone();
-            if let Some(Tag::IntArray(v)) = c.get_mut(&"v".into())
-                && let Some(progress) = v.get_mut(5)
-            {
-                *progress = 0;
-            }
-            Some(c)
-        };
-        block == Block::MechanicalArm && state(was) != state(now)
+    /// An arm's `MovementProgress`; an ejector's lid and its stacks' time in flight.
+    fn steady(&self, block: create_engine::Block, fields: &mut Compound) {
+        use crate::glue::entity_data::zero;
+        match block {
+            Block::MechanicalArm => zero(fields, [ARM_STATE, "v"], |i| i == 5),
+            Block::WeightedEjector => zero(fields, [EJECTOR_STATE, "v"], |i| {
+                i == 6 || i >= 9 && (i - 9).is_multiple_of(2)
+            }),
+            _ => {}
+        }
     }
 
     fn speed_changed(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], _speed: f32) {
@@ -1234,6 +1229,7 @@ pub(super) fn depot_insert(
             return count;
         }
         with_world(|w| w.depot_put(dim, pos, Some(motion)));
+        super::depot::arrival_sound(lv, pos, &motion);
     }
     count - n
 }
@@ -1516,6 +1512,7 @@ fn land(
             let h =
                 create_engine::depot::Held::new(random_angle(lv, target), upright(&*lv.host, item));
             with_world(|w| w.depot_put(dim, target, Some(h)));
+            super::depot::arrival_sound(lv, target, &h);
         }
         return Some(count - n);
     }
@@ -1651,6 +1648,15 @@ impl ejector::World for EjectorWorld<'_, '_> {
 
     fn extracting_funnel(&mut self, pos: [i32; 3]) -> bool {
         funnel_at(self.lv, pos).is_some_and(|f| f.belt.is_none() && f.extracting)
+    }
+
+    fn game_time(&self) -> i64 {
+        self.lv.game_time()
+    }
+
+    fn play(&mut self, sounds: &[create_engine::sound::Played]) {
+        let source = crate::platform::SoundSource::Blocks;
+        crate::glue::processing::play_sounds(self.lv, self.pos, source, sounds.to_vec());
     }
 }
 
@@ -3554,9 +3560,10 @@ mod hardening_tests {
                     let pos = [4, 64, 4];
                     server.place(pos, name);
                     server.set_entity_kind(pos, kind().unwrap());
-                    server.entity_data.insert(pos, Compound::new());
+                    let foreign = Compound::from([("Foreign".into(), Tag::Int(7))]);
+                    server.entity_data.insert(pos, foreign);
                     with_world(|w| w.dims[0].arms.placed(pos, false));
-                    for held in [None, Some(("minecraft:iron_ingot".to_owned(), 3))] {
+                    for held in [None, Some(("minecraft:iron_ingot".to_owned(), 3)), None] {
                         with_world(|w| {
                             let a = w.dims[0].arms.arms.get_mut(&pos).unwrap();
                             a.inputs = vec![point([6, 64, 4])];
@@ -3570,6 +3577,20 @@ mod hardening_tests {
                         };
                         let (_, a) = arm_from_tag(saved).unwrap();
                         assert_eq!((a.inputs, a.held), (vec![point([6, 64, 4])], held));
+                        let foreign = server.entity_data[&pos].get(&"Foreign".into());
+                        assert_eq!(foreign, Some(&Tag::Int(7)));
+                    }
+                    for worn in [true, false] {
+                        with_world(|w| {
+                            w.dims[0].arms.arms.get_mut(&pos).unwrap().goggles = worn;
+                        });
+                        crate::glue::entity_data::save(&mut server.level(), [0, 0]);
+                        let Some(Tag::Compound(saved)) =
+                            server.entity_data[&pos].get(&ARM_STATE.into())
+                        else {
+                            panic!("no arm state");
+                        };
+                        assert_eq!(saved.contains_key(&"Goggles".into()), worn);
                     }
                     let kept = server.entity_data[&pos].clone();
                     with_world(|w| w.dims[0].arms.arms.get_mut(&pos).unwrap().progress = 0.5);

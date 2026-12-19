@@ -106,6 +106,12 @@ pub fn roll(recipe: &Recipe, rng: &mut Rng) -> Vec<(String, u8)> {
         .collect()
 }
 
+/// `AllRecipeTypes.CAN_BE_AUTOMATED`: a recipe whose id ends in `_manual_only` is crafted by
+/// hand only.
+pub fn can_be_automated(id: &str) -> bool {
+    !id.ends_with("_manual_only")
+}
+
 /// A slot: an item and its count, with the item's stack limit.
 pub type Slot = Option<(String, u8)>;
 
@@ -159,6 +165,13 @@ pub struct Millstone {
 pub fn processing_speed(speed: f32) -> i32 {
     ((speed / 16.0).abs() as i32).clamp(1, 512)
 }
+
+/// `SoundScapes.milling`: each sound (its event and the entry's first event's relative volume
+/// and pitch) and how often it plays.
+pub const MILLING_SCAPE: [(&str, f32, f32, i32); 2] = [
+    ("minecraft:block.netherrack.hit", 1.545, 0.75, 1),
+    ("minecraft:block.gravel.place", 0.425, 0.75, 2),
+];
 
 /// One tick of `MillstoneBlockEntity.tick` on the server: returns the recipe to process now
 /// (`process()`), with its input taken and its results rolled by the caller. `input` is the
@@ -266,6 +279,18 @@ mod tests {
             ],
             time: 150,
         }])
+    }
+
+    /// `SoundScapes.milling`: two of the crushing sounds, every tick and every other one.
+    #[test]
+    fn a_millstone_grinds_with_two_scape_sounds() {
+        assert_eq!(
+            MILLING_SCAPE,
+            [
+                ("minecraft:block.netherrack.hit", 1.545, 0.75, 1),
+                ("minecraft:block.gravel.place", 0.425, 0.75, 2),
+            ]
+        );
     }
 
     #[test]

@@ -35,6 +35,17 @@ pub(super) fn live_fields(dim: usize, pos: [i32; 3], block: Block, fields: &mut 
     }
 }
 
+/// What a spout and a drain are processing, how far each flow and a drain's stack are, and the
+/// water a boiler was given lately.
+pub(super) fn steady(fields: &mut Compound) {
+    use crate::glue::entity_data::strip;
+    strip(fields, &[SPOUT, "ProcessingTicks"]);
+    strip(fields, &[DRAIN, "ProcessingTicks"]);
+    strip(fields, &[DRAIN, "HeldItem", "BeltPosition"]);
+    strip(fields, &[BOILER, "Supply"]);
+    strip(fields, &[CONNECTIONS[0], "*", "Flow", "Progress"]);
+}
+
 pub(super) fn saved_keys(block: Block) -> &'static [&'static str] {
     match block {
         Block::FluidTank => &[TANK, BOILER],
@@ -171,11 +182,13 @@ pub(super) fn hose_of(c: &Compound) -> (f32, Tank) {
     (float(c, "Offset").max(0.0), tank)
 }
 
-/// What `SpoutBlockEntity.write` saved: its fluid and `ProcessingTicks`.
+/// What `SpoutBlockEntity.write` saved: its fluid and `ProcessingTicks` (`int` returns `0` when
+/// the key is absent; present values below `-1` clamp to `-1`, idle).
 fn spout_of(c: &Compound) -> create_engine::spout::Spout {
     create_engine::spout::Spout {
         fluid: fluid_tank_of(c),
-        processing: processing_ticks(c),
+        processing: int(c, "ProcessingTicks").max(-1),
+        custom_process: None,
     }
 }
 
@@ -303,6 +316,17 @@ pub(super) fn save(lv: &ServerLevel<'_>, chunk: [i32; 2], out: &mut Entities) {
             out.entry(*p).or_default().extend(connections::encode(b));
         }
     });
+}
+
+/// A smart pipe's saved filter as a print gives it: the item, and the fluid it holds here.
+pub(crate) fn printed_pipe(saved: &Compound) -> Compound {
+    let Some(Tag::String(item)) = saved.get(&"Item".into()) else {
+        return Compound::new();
+    };
+    let mut c = Compound::from([("Item".into(), Tag::String(item.clone()))]);
+    let held = super::clicks::emptying(&item.to_string_lossy());
+    put_fluid(&mut c, held.map(|e| e.fluid));
+    c
 }
 
 /// The `read`s of the fields [`save`] writes.
@@ -480,8 +504,8 @@ mod tests {
                 ("ProcessingTicks".into(), Tag::Int(ticks)),
             ]))
         };
-        assert_eq!(spout(i32::MIN, 1).processing, 0);
-        assert_eq!(spout(-1, 1).processing, 0);
+        assert_eq!(spout(i32::MIN, 1).processing, -1);
+        assert_eq!(spout(-1, 1).processing, -1, "idle stays the sentinel");
         assert_eq!(spout(20, 1).processing, 20);
         assert_eq!(spout(0, i32::MIN).fluid.map(|f| f.1), Some(0));
         assert_eq!(spout(0, 250).fluid.map(|f| f.1), Some(250));

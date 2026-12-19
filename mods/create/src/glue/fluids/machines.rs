@@ -109,6 +109,7 @@ pub(crate) fn spout_on_depot(lv: &mut ServerLevel<'_>, depot: [i32; 3]) {
     };
     if let (Some(out), Some(_)) = (&filled, &held) {
         crate::glue::advancements::spouted(lv, pos, out);
+        tell_splash(lv, pos, before.fluid.map(|f| f.0));
     }
     match (filled, &sequenced, held, entity) {
         (Some(_), Some((a, progress, _, _)), Some((_, count)), _) => {
@@ -162,7 +163,36 @@ pub(crate) fn spout_on_depot(lv: &mut ServerLevel<'_>, depot: [i32; 3]) {
             w.depot_changed(dim, depot);
         }
     });
+    // `SpoutBlockEntity.whenItemHeld`: `SPOUTING` as a fill starts.
+    if before.processing == -1 && s.processing != -1 {
+        let roll = lv.random_float();
+        super::super::processing::play_sounds(
+            lv,
+            pos,
+            crate::platform::SoundSource::Blocks,
+            spout::sound(roll),
+        );
+    }
     put_spout(dim, pos, s, before);
+}
+
+/// `SpoutBlockEntity`'s `sendSplash`: the clients of the spout at `pos` see it splash `fluid`
+/// over what it filled.
+pub(super) fn tell_splash(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    fluid: Option<create_engine::tank::Fluid>,
+) {
+    use create_engine::machine_fx::{CHANNEL, Told, encode};
+    let Some(fluid) = fluid else {
+        return;
+    };
+    let players = lv.watchers(pos);
+    let m = encode(&Told::Splash {
+        pos,
+        fluid: fluid.key(),
+    });
+    crate::glue::net::send_to_players(lv.host, &players, CHANNEL, &m);
 }
 
 /// The spout at `pos` is `s` again after its belt or depot callback (it was `before`): a fill
@@ -205,12 +235,23 @@ pub(super) fn spout_on_belt(
         }
         None => spout::on_belt(&mut s, &item.item, &r.filling, locked),
     })?;
+    // `SpoutBlockEntity.whenItemHeld`: `SPOUTING` as a fill starts.
+    if before.processing == -1 && s.processing != -1 {
+        let roll = lv.random_float();
+        processing::play_sounds(
+            lv,
+            above,
+            crate::platform::SoundSource::Blocks,
+            spout::sound(roll),
+        );
+    }
     put_spout(dim, above, s, before);
     Some(match result {
         OnBelt::Pass => Process::Pass,
         OnBelt::Hold => Process::Hold,
         OnBelt::Fill(out) => {
             crate::glue::advancements::spouted(lv, above, &out);
+            tell_splash(lv, above, before.fluid.map(|f| f.0));
             item.fan.clear();
             let outputs = match &sequenced {
                 Some((a, _, _)) => {
@@ -675,6 +716,69 @@ mod tests {
                             }
                         }
                     }
+                });
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod sound_tests {
+    use super::*;
+    use crate::glue::trains::test_server::TestServer;
+    use crate::glue::world::with_test_world;
+    use create_engine::tank::Fluid;
+
+    /// `SpoutBlockEntity.whenItemHeld`: `SPOUTING` once, as the cycle starts (the second tick of
+    /// a held bottle), at .75 volume and a pitch between .9 and 1.1.
+    #[test]
+    fn a_spout_spurts_once_as_a_fill_starts() {
+        use crate::glue::trains::test_server::isolated_assembly;
+        isolated_assembly(
+            "glue::fluids::machines::sound_tests::a_spout_spurts_once_as_a_fill_starts",
+            || {
+                let extra = [("create:spout", 0), ("create:depot", 0)];
+                let (mut s, world) = TestServer::with_create(&extra, &["minecraft:glass_bottle"]);
+                with_test_world(world, || {
+                    recipes::install_empty();
+                    let spout = [0, 66, 0];
+                    let depot = [0, 64, 0];
+                    s.place(spout, "create:spout");
+                    s.container(depot, "create:depot", create_engine::depot::SLOTS);
+                    let bottle = s.stack_of("minecraft:glass_bottle", 1);
+                    s.put_slot(depot, 0, Some(bottle));
+                    with_world(|w| {
+                        w.dims[0].spouts.insert(
+                            spout,
+                            spout::Spout {
+                                fluid: Some((Fluid::Water, 1000)),
+                                processing: -1,
+                                ..Default::default()
+                            },
+                        );
+                        w.dims[0]
+                            .depots
+                            .insert(depot, Some(create_engine::depot::Held::new(0, false)));
+                    });
+                    // The first call locks the bottle; the second starts the cycle and sounds.
+                    spout_on_depot(&mut s.level(), depot);
+                    assert!(s.sounds.is_empty(), "{:?}", s.sounds);
+                    spout_on_depot(&mut s.level(), depot);
+                    assert_eq!(s.sounds, ["create:spout"]);
+                    let (volume, pitch) = s.sounds_volume[0];
+                    assert_eq!(volume, 0.75);
+                    assert!((0.9..1.1).contains(&pitch), "{pitch}");
+                    assert_eq!(s.sounds_at[0], [0.5, 66.5, 0.5]);
+                    assert_eq!(
+                        with_world(|w| w.dims[0].spouts[&spout].processing),
+                        Some(20)
+                    );
+                    // Once started, the rest of the cycle is silent.
+                    s.sounds.clear();
+                    for _ in 0..20 {
+                        spout_on_depot(&mut s.level(), depot);
+                    }
+                    assert!(s.sounds.is_empty(), "{:?}", s.sounds);
                 });
             },
         );

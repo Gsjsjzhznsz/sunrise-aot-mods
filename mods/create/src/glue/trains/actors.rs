@@ -33,6 +33,11 @@ pub fn forget() {
     LAST.with_borrow_mut(HashMap::clear);
 }
 
+/// Whether an actor of carriage `car` of train `train` holds it in level `dim`.
+pub fn stalled(dim: usize, train: u32, car: usize) -> bool {
+    CARRIED.with_borrow(|m| m.get(&(dim, train, car)).is_some_and(|c| c.stalled))
+}
+
 /// After the trains moved: each loaded carriage's actors tick where it is now; a train whose
 /// carriage an actor stalls stands still on its next tick.
 pub fn tick(lv: &mut ServerLevel<'_>) {
@@ -113,7 +118,10 @@ pub fn tick(lv: &mut ServerLevel<'_>) {
         }
         let (at, turns) = frame.actor_pose();
         let storage = super::cargo::key(train, car);
-        let s = actors::on_vehicle(&[], || {
+        let carrier = create_engine::deployer::Carrier::Carriage {
+            heading: frame.heading,
+        };
+        let s = actors::on_vehicle(&[], carrier, || {
             actors::tick_posed_actors(lv, storage, &mut carried, at, &turns)
         });
         carried.stalled = s;
@@ -173,7 +181,8 @@ pub fn disassembled(lv: &mut ServerLevel<'_>, train: u32) {
 /// thrown along the carriage's way and up; one it kills gives the driver `TRAIN_ROADKILL`.
 /// Hurts with Create's `run_over` damage type. One that rides any carriage of the train is spared
 /// (`EntityContraptionInteractionMixin`'s `ContraptionGrounded`), and a player on it lately until
-/// they stand on the level's ground ([`footing::rides`]).
+/// they stand on the level's ground ([`footing::rides`]). So is a rider taken across a portal, who
+/// waits on the track for their seat ([`super::riding::crosses`]).
 fn run_over(lv: &mut ServerLevel<'_>, train: u32, car: usize, frame: &Frame) {
     let dim = lv.dim;
     let key = (dim, train, car);
@@ -267,6 +276,7 @@ fn run_over(lv: &mut ServerLevel<'_>, train: u32, car: usize, frame: &Frame) {
             if !(on_ground || grounded.contains(&e.id()))
                 || carriers.iter().any(|c| contacts::rides(dim, *c, e))
                 || footing::rides(dim, e.id())
+                || super::riding::crosses(lv, train, e)
             {
                 continue;
             }
@@ -495,6 +505,8 @@ mod tests {
         with_test_world(world, || {
             run_over(&mut s.level(), id, 0, &at(0));
             super::super::riding::dismounted(&mut s, stand.id(), rider.id());
+            let told = s.sent.iter().filter(|(_, c, _)| c == contacts::SEAT_LEFT);
+            assert_eq!(told.count(), usize::from(player), "told a player's client");
             s.mounted = None;
             [1, 2, 3].map(|tick| {
                 if tick == 2 {
@@ -550,6 +562,48 @@ mod tests {
                 });
                 let hurt: Vec<_> = s.hurts.iter().map(|(e, kind, _)| (*e, &**kind)).collect();
                 assert_eq!(hurt, [(people[0], "create:run_over")]);
+            },
+        );
+    }
+
+    #[test]
+    fn who_crossed_a_portal_is_not_run_over_while_they_wait_for_their_seat() {
+        use super::super::riding::tests::{crossing, one_car_train, seated};
+        use create_engine::train_controls::Target;
+        isolated_assembly(
+            "glue::trains::actors::tests::who_crossed_a_portal_is_not_run_over_while_they_wait_for_their_seat",
+            || {
+                let (mut s, mut world) = TestServer::with_carts(&[], |_| {});
+                let id = one_car_train(&mut world);
+                world.railway.trains[0].cars = vec![vec![([0, 0, 0], num(s.state(STONE)))]];
+                let at = |x: f64| Frame::new([x, 65.0, 0.5], [1.0, 0.0, 0.0], [1, 0]);
+                let track = at(21.0).to_world([0.5, 0.2, 0.5]);
+                // A player and a mob who wait, one whose seat someone has taken, one of another
+                // train, and one who only stands there.
+                let people = [1u128, 2, 3, 4, 5].map(|uuid| {
+                    s.fake.join(uuid, 100 + uuid as u32);
+                    s.standing.push((uuid, track));
+                    s.player(uuid).unwrap().entity()
+                });
+                s.in_reach = people.to_vec();
+                let seat = |train, z| Target {
+                    train,
+                    car: 0,
+                    local: [0, 0, z],
+                };
+                let stand = s.mob(ITEM_DISPLAY, 9, Default::default());
+                with_test_world(world, || {
+                    crossing(1, seat(id, 1), true);
+                    crossing(2, seat(id, 2), false);
+                    crossing(3, seat(id, 3), true);
+                    seated(9, seat(id, 3), stand);
+                    crossing(4, seat(id + 1, 1), true);
+                    run_over(&mut s.level(), id, 0, &at(20.0));
+                    run_over(&mut s.level(), id, 0, &at(21.0));
+                    super::super::riding::forget();
+                });
+                let hurt: Vec<_> = s.hurts.iter().map(|h| h.0).collect();
+                assert_eq!(hurt, people[2..]);
             },
         );
     }

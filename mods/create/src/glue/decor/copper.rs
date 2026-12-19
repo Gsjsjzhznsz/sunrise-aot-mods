@@ -151,10 +151,17 @@ impl ItemPart for Honeycomb {
     /// creative), the block changed, the `block_change` game event and the wax-on level event
     /// (3003: its particles and sound).
     fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
-        let HostSide::Server(host) = host else {
-            return None;
+        let host = match host {
+            HostSide::Server(host) => host,
+            HostSide::Client(host) => {
+                let state = host
+                    .level(host.dimension())?
+                    .block_state(&*host, event.pos)?;
+                let block = create_block(&*host, state)?;
+                return decor::copper_waxed(block).map(|_| InteractionResult::Success);
+            }
         };
-        let player = host.player(event.player)?;
+        let player = crate::glue::player_of(&*host, event.player)?;
         let dimension = player_dimension(&*host, player)?;
         let mut lv = ServerLevel::new(host, &dimension)?;
         let pos = event.pos;

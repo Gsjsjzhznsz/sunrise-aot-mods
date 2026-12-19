@@ -67,14 +67,12 @@ pub(crate) fn may_use_value_box(host: &dyn Host, player: PlayerRef) -> bool {
 /// Read the behaviour's activity from the current client block entity.
 pub(crate) fn client_active(host: &dyn crate::platform::ClientHost, pos: [i32; 3]) -> bool {
     let block = super::super::redstone::client_block_of(host, pos);
-    let data = host
-        .level(host.dimension())
-        .and_then(|l| host.block_entity(l, pos))
-        .and_then(|e| e.data(host));
     match block.map(board::Activity::of) {
-        Some(board::Activity::IdleValve) => data
-            .as_ref()
-            .is_none_or(super::super::sources::handles::value_active),
+        Some(board::Activity::IdleValve) => host
+            .level(host.dimension())
+            .and_then(|l| host.block_entity(l, pos))
+            .and_then(|e| e.data(host))
+            .is_none_or(|d| super::super::sources::handles::value_active(&d)),
         Some(board::Activity::UndrivenSteamShaft) => super::super::client_table(host, |t| {
             let Some((_, info)) = t.get(super::board::block_at(host, pos)) else {
                 return true;
@@ -344,9 +342,9 @@ pub(super) fn right_click(host: &mut dyn ServerHost, event: &mut RightClickBlock
     })
     .unwrap_or(true);
     let charged = |_: [i32; 3]| charged_here;
-    let wrench = items::is(
+    let wrench = items::is_wrench_stack(
+        &*lv.host,
         items::held(&*lv.host, player, Hand::Main).as_ref(),
-        Item::Wrench,
     );
     let state = lv.block(pos);
     let hit = with_world(|w| {

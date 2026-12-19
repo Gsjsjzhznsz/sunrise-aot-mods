@@ -55,14 +55,16 @@ pub(crate) mod heaters;
 mod lava;
 pub(crate) mod machines;
 mod open_end;
+pub(crate) use flows::fluid_crumb;
 pub(crate) use open_end::drink_potion;
 pub(crate) mod pipes;
 mod place;
 pub(crate) mod plumbing;
 mod reach;
 pub(crate) mod rims;
-mod saved;
+pub(crate) mod saved;
 mod spouted;
+pub(crate) mod spouting;
 
 use super::server::ServerLevel;
 use super::subsystem::Subsystem;
@@ -335,6 +337,12 @@ impl Subsystem for Fluids {
 
     fn saved_keys(&self, block: create_engine::Block) -> &'static [&'static str] {
         saved::saved_keys(block)
+    }
+
+    fn steady(&self, block: create_engine::Block, fields: &mut Compound) {
+        if !saved::saved_keys(block).is_empty() {
+            saved::steady(fields);
+        }
     }
 
     fn live_fields(

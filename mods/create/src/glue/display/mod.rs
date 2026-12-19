@@ -167,6 +167,13 @@ impl Subsystem for Display {
         load_entity(lv.dim, pos, block, tag);
     }
 
+    /// The lines a link holds at its target are its own.
+    fn copied(&self, _block: create_engine::Block, fields: &mut Compound) {
+        if let Some(Tag::Compound(c)) = fields.get_mut(&LINK.into()) {
+            c.remove(&"Reserved".into());
+        }
+    }
+
     fn saved_keys(&self, block: create_engine::Block) -> &'static [&'static str] {
         match block {
             create_engine::Block::DisplayLink => &[LINK],
@@ -1495,7 +1502,7 @@ fn tick_boards(lv: &mut ServerLevel<'_>, checks: Vec<[i32; 3]>) {
 /// After a level's tick: links whose neighbours changed follow their signal, boards join, links
 /// due or told by their source refresh, and clients hear of tubes and boards that changed.
 /// Nothing runs when nothing is due.
-fn tick_displays(lv: &mut ServerLevel<'_>) {
+pub(in crate::glue) fn tick_displays(lv: &mut ServerLevel<'_>) {
     link_item::take_placed(lv);
     summary::tick(lv);
     let dim = lv.dim;
@@ -1998,7 +2005,7 @@ impl BlockPart for DisplayBlock {
         if block != Block::DisplayLink {
             return None;
         }
-        let player = host.player(event.click.player)?;
+        let player = crate::glue::clicker(&*host, event.click)?;
         if super::items::sneaking(&*host, player) {
             return None;
         }

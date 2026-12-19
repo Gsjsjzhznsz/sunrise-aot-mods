@@ -1044,8 +1044,27 @@ impl Subsystem for Stock {
         &SAVED_KEYS
     }
 
-    fn copied(&self, block: create_engine::Block, _was: &Compound, _now: &Compound) -> bool {
-        ours(block)
+    /// The age of a gauge's promises.
+    fn steady(&self, block: create_engine::Block, fields: &mut Compound) {
+        if block != Block::FactoryGauge {
+            return;
+        }
+        let Some(Tag::List(panels)) = fields.get_mut(&SAVED[3].1.into()) else {
+            return;
+        };
+        for panel in panels {
+            if let Tag::Compound(c) = panel
+                && let Some(Tag::List(promises)) = c.get_mut(&"Promises".into())
+            {
+                for promise in promises {
+                    if let Tag::Compound(c) = promise
+                        && let Some(Tag::IntArray(v)) = c.get_mut(&"Count".into())
+                    {
+                        v.truncate(1);
+                    }
+                }
+            }
+        }
     }
 
     /// Every block's data as it stands, before the first one taken lets go of the others.
@@ -2078,6 +2097,44 @@ fn join(dim: usize, net: Option<Network>, pos: [i32; 3], player: PlayerRef) {
     JOINS.with_borrow_mut(|j| j.push((dim, net, pos, owner)));
 }
 
+const GAUGE: &str = "create:factory_gauge";
+
+/// Whether `state` gives way to a gauge placed on it (`BlockPlaceContext.replacingClickedOnBlock`).
+fn replaced_by_gauge(host: &dyn crate::platform::Host, state: crate::platform::BlockState) -> bool {
+    use crate::platform::HostBlockStates as _;
+    let facts = host.block_states();
+    let snow = state.block().name(host).as_str() == "minecraft:snow";
+    let layers = state.property(&facts, "layers").ok().flatten();
+    create_engine::factory::replaced_by_gauge(
+        facts.replaceable(state) == Some(true),
+        layers.filter(|_| snow),
+    )
+}
+
+/// Whether `stack` is a gauge the game lets `player` place by a click on `event`'s block
+/// (`ItemStack.useOn`: in adventure mode, one that can be placed on that block).
+fn places_gauge(
+    host: &dyn crate::platform::Host,
+    player: PlayerRef,
+    event: &crate::platform::UseOnEvent<'_>,
+) -> bool {
+    let Some(face) = create_engine::kinetics::Dir::from_offset(event.face) else {
+        return false;
+    };
+    let beside = [0, 1, 2].map(|i| event.pos[i].saturating_add(event.face[i]));
+    let face = crate::glue::decor::face_of(face);
+    event.stack.item().name(host) == GAUGE
+        && player.may_use_item_at(host, beside, face, event.stack) == Some(true)
+}
+
+/// The panels of a gauge printed with the saved `panels` ([`gauge::printed`]).
+pub(crate) fn printed_panels(panels: &Tag) -> Vec<Tag> {
+    match panels {
+        Tag::List(list) => gauge::printed(list),
+        _ => Vec::new(),
+    }
+}
+
 /// `LogisticallyLinkedBlockItem`s.
 fn linked_item(id: &str) -> bool {
     matches!(
@@ -2150,39 +2207,52 @@ impl ItemPart for StockItem {
         match host {
             crate::platform::HostSide::Client(host) => {
                 let player = host.player(event.player)?;
-                if player.entity().is_shift_key_down(&*host) == Some(true) {
-                    return None;
+                let places = places_gauge(&*host, player, event);
+                if places
+                    && gauge_client::placed_beside(&*host, event.pos, event.face, event.hit.point)
+                {
+                    return Some(InteractionResult::Fail);
                 }
-                let state = host
-                    .level(host.dimension())?
-                    .block_state(&*host, event.pos)?;
-                let b = states::id(state).and_then(block_of);
-                if b.is_some_and(linked_block) {
-                    return Some(InteractionResult::Success);
+                if player.entity().is_shift_key_down(&*host) != Some(true) {
+                    let state = host
+                        .level(host.dimension())?
+                        .block_state(&*host, event.pos)?;
+                    let b = states::id(state).and_then(block_of);
+                    if b.is_some_and(linked_block) {
+                        return Some(InteractionResult::Success);
+                    }
                 }
                 // `FactoryPanelBlockItem.place`: an untuned gauge is refused.
-                (event.stack.item().name(&*host) == "create:factory_gauge"
-                    && tuned(event.stack).is_none())
-                .then_some(InteractionResult::Fail)
+                (places && tuned(event.stack).is_none()).then_some(InteractionResult::Fail)
             }
             crate::platform::HostSide::Server(host) => {
                 let player = crate::glue::player_of(&*host, event.player)?;
-                if player.entity().is_shift_key_down(&*host) == Some(true) {
-                    return None;
+                let places = places_gauge(&*host, player, event);
+                if places
+                    && let Some(result) = gauge::placed_beside(
+                        host,
+                        player,
+                        event.hand,
+                        event.stack,
+                        event.pos,
+                        event.face,
+                        event.hit.point,
+                    )
+                {
+                    return Some(result);
                 }
+                let sneaking = player.entity().is_shift_key_down(&*host) == Some(true);
                 let dimension = player.dimension(&*host)?.to_string();
                 let lv = ServerLevel::new(host, &dimension)?;
-                if !block_at(&lv, event.pos).is_some_and(linked_block) {
-                    if event.stack.item().name(&*lv.host) == "create:factory_gauge"
-                        && tuned(event.stack).is_none()
-                    {
-                        gauge::refuse_untuned(host, player, event.pos);
-                        return Some(InteractionResult::Fail);
-                    }
-                    return None;
+                if !sneaking && block_at(&lv, event.pos).is_some_and(linked_block) {
+                    tune(host, player, event.hand, event.stack.clone(), event.pos);
+                    return Some(InteractionResult::Success);
                 }
-                tune(host, player, event.hand, event.stack.clone(), event.pos);
-                Some(InteractionResult::Success)
+                if places && tuned(event.stack).is_none() {
+                    gauge::refuse_untuned(host, player, event.pos);
+                    return Some(InteractionResult::Fail);
+                }
+                None
             }
         }
     }
@@ -3230,6 +3300,85 @@ mod deployer_tests {
                 assert!(s.click(FAKE, Some(&held), front, &[]).consumes_action());
                 assert!(filled());
                 assert_eq!(s.carried(FAKE), coal(2));
+            },
+        );
+    }
+
+    /// `FactoryPanelBlock.canBeReplaced`: a gauge used on the floor in a free quarter beside a
+    /// gauge adds a panel there, and is used; a taken quarter or an untuned gauge adds none.
+    #[test]
+    fn a_gauge_used_on_the_floor_beside_a_gauge_adds_a_panel() {
+        use crate::glue::deployer_clicks::{PLAYER, place, run};
+        const GAUGE: &str =
+            "create:factory_gauge[face=floor,facing=north,powered=false,waterlogged=false]";
+        run(
+            "glue::stock::deployer_tests::a_gauge_used_on_the_floor_beside_a_gauge_adds_a_panel",
+            &[(GAUGE, 0), ("minecraft:stone", 0)],
+            &["create:factory_gauge"],
+            |s| {
+                let floor = [POS[0], POS[1] - 1, POS[2]];
+                place(s, floor, "minecraft:stone");
+                place(s, POS, GAUGE);
+                with(0, |n| n.gauges.insert((POS, 0), Panel::new(5)));
+                let mut tuned_stack = s.stack("create:factory_gauge", 3);
+                let freq = Tag::String(st::network_text(5).as_str().into());
+                super::super::items::set_custom(&mut tuned_stack, &[(FREQ, Some(freq))]);
+                let on_floor = |slot| {
+                    let c = create_engine::factory::slot_center(
+                        create_engine::steam::Face::Floor,
+                        create_engine::kinetics::Dir::North,
+                        slot,
+                    );
+                    [c[0], f64::from(POS[1]), c[2]]
+                };
+                let use_on = |s: &mut TestServer, stack: &ItemStack, slot| {
+                    s.act(PLAYER, Some(stack));
+                    let up = [0, 1, 0];
+                    let mut result = None;
+                    crate::platform::dispatch_use_on(
+                        crate::platform::HostSide::Server(s),
+                        crate::platform::__private::UseOnCall {
+                            stack,
+                            pos: floor,
+                            face: up,
+                            hand: Hand::Main,
+                            hit: crate::platform::BlockHit::new(on_floor(slot), up, false),
+                            player: PLAYER,
+                            player_entity_id: 0,
+                            result: &mut result,
+                        },
+                    );
+                    result
+                };
+                assert_eq!(use_on(s, &tuned_stack, 3), Some(InteractionResult::Fail));
+                assert!(with(0, |n| n.gauges.get(&(POS, 3)).map(|p| p.network)) == Some(5));
+                assert_eq!(s.carried(PLAYER), [("create:factory_gauge".to_owned(), 2)]);
+                // The quarter holding the first panel: placed as a block would be, beside it.
+                assert_eq!(use_on(s, &tuned_stack, 0), None);
+                assert_eq!(s.carried(PLAYER), [("create:factory_gauge".to_owned(), 3)]);
+                // `ItemStack.useOn`: an adventure player places nothing.
+                s.set_game_mode(PLAYER, crate::platform::GameMode::Adventure);
+                assert_eq!(use_on(s, &tuned_stack, 1), None);
+                assert!(with(0, |n| !n.gauges.contains_key(&(POS, 1))));
+                // One that can be placed on the block beside the floor, then on the floor.
+                s.places_on = vec![[floor[0] + 1, floor[1], floor[2]]];
+                assert_eq!(use_on(s, &tuned_stack, 1), None);
+                s.places_on = vec![floor];
+                assert_eq!(use_on(s, &tuned_stack, 1), Some(InteractionResult::Fail));
+                assert!(with(0, |n| n.gauges.remove(&(POS, 1))).is_some());
+                s.set_game_mode(PLAYER, crate::platform::GameMode::Survival);
+                let untuned = s.stack("create:factory_gauge", 3);
+                assert_eq!(use_on(s, &untuned, 1), Some(InteractionResult::Fail));
+                assert!(with(0, |n| !n.gauges.contains_key(&(POS, 1))));
+                assert_eq!(s.carried(PLAYER), [("create:factory_gauge".to_owned(), 3)]);
+                // `LogisticallyLinkedBlockItem.useOn` sneaking goes to `place` too.
+                with(0, |n| n.gauges.clear());
+                crate::glue::deployer_clicks::clear(s, POS);
+                for sneaking in [false, true] {
+                    s.sneaking = sneaking;
+                    assert_eq!(use_on(s, &untuned, 1), Some(InteractionResult::Fail));
+                    assert_eq!(use_on(s, &tuned_stack, 1), None);
+                }
             },
         );
     }

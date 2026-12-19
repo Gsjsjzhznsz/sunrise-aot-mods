@@ -1292,7 +1292,7 @@ pub(crate) fn value_settings(
         let id = held.as_ref().map(|s| s.item().name(&*lv.host));
         if !matches!(
             id.as_deref(),
-            Some("create:wrench" | "create:mechanical_arm")
+            Some(id) if id == "create:mechanical_arm" || crate::glue::items::is_wrench_id(id)
         ) {
             if set_price(lv, pos, held) {
                 sound(
@@ -1329,13 +1329,20 @@ pub(crate) fn value_settings(
 // ---------------------------------------------------------------------------------------------
 // Clients
 
+/// The block entity data of the cloth at `pos`; None for any other block, whose data (a copy of
+/// all it holds) is not read.
+fn client_cloth_data(host: &dyn ClientHost, pos: [i32; 3]) -> Option<Compound> {
+    crate::glue::redstone::client_block_of(host, pos).filter(|b| is_cloth(*b))?;
+    let level = host.level(host.dimension())?;
+    host.block_entity(level, pos)?.data(host)
+}
+
 /// The cloth at `pos` as its block entity's data tells this client.
 pub(crate) fn client_cloth(
     host: &dyn ClientHost,
     pos: [i32; 3],
 ) -> Option<(Dir, bool, bool, u128)> {
-    let level = host.level(host.dimension())?;
-    let data = host.block_entity(level, pos)?.data(host)?;
+    let data = client_cloth_data(host, pos)?;
     let Some(Tag::Compound(c)) = data.get(&DATA.into()) else {
         return None;
     };
@@ -1385,11 +1392,11 @@ impl BlockEntityPart for ClothEntity {
     ) -> Option<Compound> {
         // The shop and its items, and the sides its neighbours cull for the corners
         // (`decor::cloth`, drawn by its part on this type).
-        let shown: Compound = [DATA, crate::glue::decor::cloth::CULL]
-            .into_iter()
-            .filter_map(|k| Some((k.into(), event.entity.nbt().get(&k.into())?.clone())))
-            .collect();
-        (!shown.is_empty()).then_some(shown)
+        crate::glue::told::update_tag(
+            event.pos,
+            event.entity.nbt(),
+            [DATA, crate::glue::decor::cloth::CULL].into_iter(),
+        )
     }
 
     fn block_entity_submit(
@@ -1601,7 +1608,7 @@ impl crate::platform::ItemPart for ShoppingListPart {
     ) -> Option<InteractionResult> {
         match host {
             crate::platform::HostSide::Server(host) => {
-                let player = host.player(event.player)?;
+                let player = crate::glue::player_of(&*host, event.player)?;
                 discard_list(host, player, event.hand).then_some(InteractionResult::Success)
             }
             crate::platform::HostSide::Client(host) => {
@@ -1619,7 +1626,7 @@ impl crate::platform::ItemPart for ShoppingListPart {
     ) -> Option<InteractionResult> {
         match host {
             crate::platform::HostSide::Server(host) => {
-                let player = host.player(event.player)?;
+                let player = crate::glue::player_of(&*host, event.player)?;
                 discard_list(host, player, event.hand).then_some(InteractionResult::Success)
             }
             crate::platform::HostSide::Client(host) => {
@@ -1757,10 +1764,7 @@ pub(super) fn render_overlay(host: &dyn ClientHost, draw: &mut dyn crate::platfo
     if player.game_mode(host) == Some(crate::platform::GameMode::Spectator) {
         return;
     }
-    let Some(level) = host.level(host.dimension()) else {
-        return;
-    };
-    let Some(data) = host.block_entity(level, pos).and_then(|e| e.data(host)) else {
+    let Some(data) = client_cloth_data(host, pos) else {
         return;
     };
     let Some(Tag::Compound(c)) = data.get(&DATA.into()) else {

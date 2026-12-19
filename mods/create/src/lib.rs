@@ -203,6 +203,7 @@ impl Hooks for Create {
             glue::entity_data::column_unloaded(level, event.chunk);
         }
         glue::forget_column(dim, event.chunk);
+        glue::told::column_unloaded(event.chunk);
         for s in SUBSYSTEMS {
             s.chunk_unload(dim, event.chunk);
         }
@@ -217,6 +218,8 @@ impl Hooks for Create {
         };
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         glue::addon_parts::removed(level, dim, pos, event.old, event.new, event.flags);
+        glue::redstone::addon_links::removed(level, dim, pos, event.old, event.new, event.flags);
+        glue::contraptions::ropes::changed(level, dim, pos, event.old, event.new, event.flags);
         if old == 0 && new == 0 {
             world::with_world(|w| {
                 w.fluid_neighbour_changed(dim, pos);
@@ -228,6 +231,7 @@ impl Hooks for Create {
             glue::block_changed(dim, pos, old, new, event.flags);
         }
         glue::addon_parts::placed(level, dim, pos, event.old, event.new, event.flags);
+        glue::redstone::addon_links::placed(level, dim, pos, event.old, event.new, event.flags);
     }
 
     fn fluid_tick(
@@ -278,6 +282,7 @@ impl Hooks for Create {
             return;
         };
         glue::load_entities(&mut lv);
+        glue::trains::hold_stalled(lv.host, lv.dim);
         if !world::running() {
             return;
         }
@@ -305,12 +310,14 @@ impl Hooks for Create {
         let running = world::running();
         glue::kinetics::show_freeze(&mut lv);
         glue::settle_unheard(&mut lv);
+        glue::contraptions::ropes::break_due(&mut lv);
         for s in SUBSYSTEMS {
             if running || s.runs_frozen() {
                 s.level_tick(&mut lv);
             }
         }
         persist::publish(&mut lv);
+        glue::told::level_tick(&mut lv);
     }
 
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
@@ -379,6 +386,9 @@ impl Hooks for Create {
         glue::lang::install(host);
         glue::decor::ladders::client_tick(host);
         glue::kinetics::set_client_frozen(host.tick_rate().is_some_and(|t| t.frozen));
+        // The level's time still moves once after the game paused.
+        let level = (!host.is_paused()).then(|| host.level(host.dimension()));
+        glue::kinetics::set_client_time(level.flatten().and_then(|l| l.game_time(&*host)));
         for s in SUBSYSTEMS {
             s.client_tick(host);
         }
@@ -488,10 +498,33 @@ impl Hooks for Create {
 
     fn render_frame_pre(
         &self,
-        _host: &mut dyn ClientHost,
-        _event: &mut crate::platform::RenderFramePreEvent,
+        host: &mut dyn ClientHost,
+        event: &mut crate::platform::RenderFramePreEvent,
     ) {
         glue::equipment::grip_frame();
+        for s in SUBSYSTEMS {
+            s.render_frame(host, event.world_partial_tick);
+        }
+    }
+
+    fn camera_distance(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut crate::platform::CameraDistanceEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.camera_distance(event);
+        }
+    }
+
+    fn register_client_commands(
+        &self,
+        _host: &mut dyn ClientHost,
+        event: &mut crate::platform::RegisterClientCommandsEvent<'_>,
+    ) {
+        for s in SUBSYSTEMS {
+            s.register_client_commands(event.commands);
+        }
     }
 
     fn render_hand(
@@ -668,6 +701,9 @@ impl Hooks for Create {
         context: &dyn crate::platform::LoopContext,
         event: &mut crate::platform::EntityMoveEvent<'_>,
     ) -> Flow {
+        if glue::trains::held_move(context.side(), event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
         glue::contraptions::contacts::moved(context.side(), event);
         Flow::Continue
     }
@@ -1102,6 +1138,7 @@ impl Hooks for Create {
     ) {
         glue::models::forget();
         glue::stock::shop::resources_reloaded();
+        glue::processing::client::resources_reloaded();
         glue::schematics::forget_models();
         glue::pipelines::bind_steam_jets(cx.render_assets());
     }

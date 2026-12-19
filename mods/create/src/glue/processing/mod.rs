@@ -37,15 +37,17 @@ mod crafter;
 mod crusher;
 mod deployer;
 mod fan;
+mod grid_stacks;
 #[cfg(test)]
 mod journal_tests;
 pub(crate) use fan::flow_limit_from;
 mod filtering;
 mod fist;
+pub(crate) mod fx;
 pub(crate) use filtering::filter_at as machine_filter;
 mod millstone;
 mod operator;
-mod persist;
+pub(crate) mod persist;
 mod press;
 pub mod recipes;
 pub(crate) mod saw;
@@ -62,16 +64,20 @@ pub(crate) use deployer::acting_for;
 pub(crate) use deployer::activate as activate_deployer;
 #[cfg(test)]
 pub(crate) use deployer::as_deployer;
+#[cfg(test)]
+pub(crate) use deployer::attack_block as deployer_attacks;
 pub(crate) use deployer::held_stack as deployer_held_stack;
+pub(crate) use deployer::item_stack as deployer_item_stack;
 pub(crate) use deployer::set_held_stack as set_deployer_held;
 pub(crate) use persist::{deployers_from_nbt, deployers_to_nbt};
 pub use press::transitional_of;
 // The press's depot callbacks and its own turn, and the mixer's, in logistics' transport walk.
 pub(crate) use basin::mixer_turn;
 pub(crate) use crafter::crafter_turn;
-pub(crate) use crusher::{crusher_turn, fix_pending as fix_crushers};
+pub(crate) use crusher::{HEARD_KEY as CRUSH_HEARD_KEY, crusher_turn, fix_pending as fix_crushers};
 pub(crate) use deployer::{deployer_on_depot, deployer_turn};
 pub(crate) use fan::fan_turn;
+pub(crate) use millstone::HEARD_KEY as MILL_HEARD_KEY;
 pub(crate) use millstone::millstone_turn;
 pub(crate) use press::{depot_turn as press_depot_turn, press_turn};
 pub(crate) use saw::{drill_turn, saw_turn};
@@ -91,9 +97,65 @@ use crate::platform::{
     HostSide, ItemAfterVerticalCollisionEvent, LivingDropsEvent, PlayerRef, Registrar,
     RegistrationContext, RightClickBlockEvent, ServerHost,
 };
-use create_engine::Block;
 use create_engine::kinetics::Dir;
 use create_engine::parts::StateInfo;
+use create_engine::{Block, burner};
+
+/// Plays the sounds the engine asked for at the centre of `pos` (Create's `playOnServer`).
+pub(crate) fn play_sounds(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    source: crate::platform::SoundSource,
+    sounds: Vec<create_engine::sound::Played>,
+) {
+    let at = pos.map(|v| f64::from(v) + 0.5);
+    for (id, volume, pitch) in sounds {
+        let _ = lv
+            .level
+            .play_sound(&mut *lv.host, id, at, source, volume, pitch, None);
+    }
+}
+
+/// Plays `sounds` at `at` on this client, later when they are far (`playAt` with its distance
+/// delay).
+pub(crate) fn play_locally(
+    host: &dyn ClientHost,
+    at: [f64; 3],
+    source: crate::platform::SoundSource,
+    sounds: &[create_engine::sound::Played],
+) {
+    if sounds.is_empty() {
+        return;
+    }
+    let delay = host
+        .camera()
+        .map_or(0, |c| create_engine::sound::distance_delay(c.position, at));
+    for (id, volume, pitch) in sounds {
+        let play = crate::platform::SoundPlay::at(id, source, at)
+            .with_volume(*volume)
+            .with_pitch(*pitch);
+        let _ = host.play_local_sound(&play, delay);
+    }
+}
+
+/// [`play_sounds`] once the transaction `tx` is kept: never for one that is given up.
+pub(crate) fn play_when_kept(
+    host: &mut dyn ServerHost,
+    tx: &crate::platform::TransactionContext,
+    level: crate::platform::LevelRef,
+    pos: [i32; 3],
+    sounds: Vec<create_engine::sound::Played>,
+) -> Result<(), crate::platform::InvalidTransactionContext> {
+    use crate::platform::SnapshotJournal as _;
+    let at = pos.map(|v| f64::from(v) + 0.5);
+    crate::platform::RootCommitJournal::new(move |host: &mut dyn ServerHost| {
+        for (id, volume, pitch) in &sounds {
+            let source = crate::platform::SoundSource::Blocks;
+            let _ = level.play_sound(&mut *host, id, at, source, *volume, *pitch, None);
+        }
+    })
+    .update_snapshots(host, tx)
+}
 
 /// `Container.canPlaceItem` of a kinetic block entity's slots: the millstone's handler and the
 /// basin's inventory (`BasinInventory.insertItem`).
@@ -334,9 +396,13 @@ impl Subsystem for Processing {
             basin::FLUIDS_KEYS_KEY,
             basin::MIXER_KEY,
             basin::GOGGLES_KEY,
+            basin::CREATIVE_KEY,
             crafter::CRAFTER_KEY,
             saw::SAW_KEY,
             spoutput::VISUALIZED_KEY,
+            crusher::HEARD_KEY,
+            millstone::HEARD_KEY,
+            millstone::MILL_KEY,
         ]
     }
 
@@ -351,6 +417,7 @@ impl Subsystem for Processing {
             r.block_entity_capability_before_game(&crate::platform::ITEMS, kind, provide_items);
         });
         client::register(r);
+        fx::register(r);
         air::register(r);
         fan::register(r);
         for block in [Block::Basin, Block::MechanicalSaw, Block::Millstone] {
@@ -379,6 +446,53 @@ impl Subsystem for Processing {
         crusher::world_opened(&*host);
     }
 
+    /// `BlazeBurnerHandler.thrownEggsGetEatenByBurner`: an egg thrown at a lit blaze burner is
+    /// eaten, feeding it 80 ticks of normal fuel (unless it burns special fuel or is creative),
+    /// its block's heat updated and the burner munching.
+    fn projectile_impact(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::ProjectileImpactEvent<'_>,
+    ) -> crate::platform::Flow {
+        if event.kind != "minecraft:egg" || event.cancelled || event.entity.is_some() {
+            return crate::platform::Flow::Continue;
+        }
+        let pos = event.block;
+        let Some(dim) = super::world::level_index(event.dimension) else {
+            return crate::platform::Flow::Continue;
+        };
+        let Some(mut lv) = ServerLevel::new(host, event.dimension) else {
+            return crate::platform::Flow::Continue;
+        };
+        if !lv.info(pos).is_some_and(|(b, _)| b == Block::BlazeBurner) {
+            return crate::platform::Flow::Continue;
+        }
+        let Some(Some(heat)) = with_world(|w| w.feed_burner_egg(dim, pos)) else {
+            return crate::platform::Flow::Continue;
+        };
+        // `updateBlockState`: the block shows the burner's heat.
+        if lv.property(pos, "blaze").as_deref() != Some(burner::heat_name(heat)) {
+            lv.set_property(
+                pos,
+                "blaze",
+                burner::heat_name(heat),
+                super::server::update_all(),
+            );
+        }
+        // `projectile.discard()`.
+        if let Some(egg) = lv.host.entity(event.projectile) {
+            let _ = egg.discard(&mut *lv.host);
+        }
+        play_sounds(
+            &mut lv,
+            pos,
+            crate::platform::SoundSource::Blocks,
+            vec![burner::MUNCH],
+        );
+        event.cancelled = true;
+        crate::platform::Flow::Cancel
+    }
+
     fn entity_join_level(
         &self,
         host: &mut dyn ServerHost,
@@ -397,15 +511,21 @@ impl Subsystem for Processing {
         crusher::item_left(event.entity);
     }
 
-    /// `CrushingWheelBlockEntity.handleCrushedMobDrops`: a mob crushed to death drops still.
+    /// `CrushingWheelBlockEntity.handleCrushedMobDrops`: a mob crushed to death drops still, at
+    /// its feet. A player's inventory drops from where the game throws it, as in Create.
     fn living_drops(
         &self,
-        _host: &mut dyn ServerHost,
+        host: &mut dyn ServerHost,
         event: &mut LivingDropsEvent<'_>,
     ) -> crate::platform::Flow {
         if create_engine::crusher::crushed(event.source.damage_type) {
+            let feet = host
+                .entity(event.entity)
+                .filter(|_| event.player.is_none())
+                .and_then(|e| e.position(&*host));
             for drop in event.drops.iter_mut() {
-                drop.velocity = [0.0; 3];
+                (drop.position, drop.velocity) =
+                    create_engine::crusher::crushed_drop(feet.unwrap_or(drop.position));
             }
         }
         crate::platform::Flow::Continue
@@ -427,6 +547,8 @@ impl Subsystem for Processing {
         recipes::clear();
         stacks::clear_items();
         crusher::clear();
+        crusher::clear_heard();
+        millstone::clear_heard();
         saw::clear();
         press::clear();
         basin::clear();
@@ -504,6 +626,8 @@ impl Subsystem for Processing {
 
     fn entity_gone(&self, dim: usize, pos: [i32; 3]) {
         basin::mixer_gone(dim, pos);
+        crusher::heard_gone(dim, pos);
+        millstone::heard_gone(dim, pos);
     }
 
     fn tags_updated(&self, cx: &dyn crate::platform::ReloadContext) {
@@ -543,6 +667,10 @@ impl Subsystem for Processing {
 
     fn saved_keys(&self, block: create_engine::Block) -> &'static [&'static str] {
         persist::saved_keys(block)
+    }
+
+    fn steady(&self, block: create_engine::Block, fields: &mut Compound) {
+        persist::steady(block, fields);
     }
 
     fn live_fields(
@@ -646,6 +774,10 @@ impl Subsystem for Processing {
             air::from_server(data);
             return true;
         }
+        if channel == create_engine::machine_fx::CHANNEL {
+            fx::server_message(host, data);
+            return true;
+        }
         toolbelt::server_message(host, channel, data) || client::server_message(host, channel, data)
     }
 
@@ -665,6 +797,7 @@ impl Subsystem for Processing {
 
     fn client_tick(&self, host: &mut dyn ClientHost) {
         client::tick(host);
+        fx::tick(host);
         toolbelt::client_tick(host);
         air::tick(host);
     }
@@ -684,6 +817,7 @@ impl Subsystem for Processing {
 
     fn client_reset(&self) {
         air::reset();
+        fx::reset();
         client::reset();
         toolbelt::client_reset();
         toolbox_lid::reset();
@@ -772,6 +906,7 @@ impl Subsystem for Processing {
 
     fn models_baked(&self, host: &mut dyn ClientHost) {
         burner_draw::models_baked(host);
+        fx::models_baked();
     }
 
     fn right_click_block(
@@ -790,13 +925,14 @@ impl Subsystem for Processing {
             }
             HostSide::Client(host) => {
                 let click = event.click;
-                let block = host
+                let shown = host
                     .level(host.dimension())
                     .and_then(|l| l.block_state(&*host, click.pos))
-                    .and_then(|state| super::client_state(&*host, state))
-                    .map(|(block, _)| block);
-                if let Some(block) = block
-                    && client::filter_slot_click(&*host, block, click)
+                    .and_then(|state| super::client_state(&*host, state));
+                let block = shown.map(|(block, _)| block);
+                if let Some((block, info)) = shown
+                    && (client::filter_slot_click(&*host, block, click)
+                        || predict_machine(&*host, block, &info, click).is_some())
                 {
                     *event.cancellation_result = crate::platform::InteractionResult::Success;
                     return crate::platform::Flow::Cancel;
@@ -810,6 +946,48 @@ impl Subsystem for Processing {
             }
         }
     }
+}
+
+/// `useItemOn` of the deployer and the blaze burners on the client: a click on a deployer's front
+/// half is its own, a burner answers from what it shows.
+fn predict_machine(
+    host: &dyn ClientHost,
+    block: Block,
+    info: &StateInfo,
+    click: &crate::platform::BlockClick<'_>,
+) -> Option<create_engine::block_use::Answer> {
+    let player = host.player(click.player)?;
+    if passes_sneaking(host, player) || player.entity().spectator(host) == Some(true) {
+        return None;
+    }
+    let pos = click.pos;
+    match block {
+        Block::Deployer => {
+            let wrench = crate::glue::items::is_wrench_stack(host, click.stack);
+            let point = [0, 1, 2].map(|i| click.hit.point[i] - f64::from(pos[i]) - 0.5);
+            create_engine::block_use::deployer(wrench, info.facing?, point)
+        }
+        Block::BlazeBurner | Block::LitBlazeBurner => basin::predict_burner(
+            host,
+            host.level(host.dimension())?,
+            (
+                pos,
+                block,
+                info.heat.unwrap_or(create_engine::fan::Heat::None),
+            ),
+            click.stack,
+        ),
+        _ => None,
+    }
+}
+
+/// `ServerPlayerGameMode.useItemOn`: whether the game skips a block's use for `player`, who
+/// sneaks with something in hand.
+fn passes_sneaking(host: &dyn crate::platform::Host, player: crate::platform::PlayerRef) -> bool {
+    let hands_empty = [crate::platform::Hand::Main, crate::platform::Hand::Off]
+        .into_iter()
+        .all(|h| crate::glue::items::held(host, player, h).is_none());
+    create_engine::block_use::skipped(crate::glue::items::sneaking(host, player), hands_empty)
 }
 
 /// A toolbox placed from its item takes the contents the item keeps.
@@ -1025,8 +1203,8 @@ impl BlockPart for BurnerPlacement {
 }
 
 /// `MechanicalCrafterBlock.useItemOn` on the client: its answer from what the crafter's update
-/// tag shows (`crafter::CRAFTER_KEY`: phase, cover and slot item), the same clicks the server's
-/// `use_crafter` takes. The slot's item is compared by id, as the tag carries no components.
+/// tag shows (`crafter::CRAFTER_KEY`: phase, cover and slot stack), the same clicks the server's
+/// `use_crafter` takes.
 fn predict_crafter(
     host: &mut dyn ClientHost,
     event: &crate::platform::UseItemOnEvent<'_>,
@@ -1044,15 +1222,12 @@ fn predict_crafter(
                 _ => 0,
             },
             matches!(c.get(&"C".into()), Some(crate::platform::Tag::Byte(1))),
-            match c.get(&"I".into()) {
-                Some(crate::platform::Tag::String(s)) => s.to_string().ok(),
-                _ => None,
-            },
+            grid_stacks::shown_stack(&*host, c.get(&"N".into()), c.get(&"I".into())),
         ),
         _ => (0, false, None),
     };
     let held = click.stack.map(|s| stacks::id(&*host, s));
-    let wrenched = held.as_deref() == Some("create:wrench");
+    let wrenched = crate::glue::items::is_wrench_opt(held.as_deref());
     let is_hand = held.is_none() && click.hand == crate::platform::Hand::Main;
     if held.as_deref() == Some("create:mechanical_arm")
         || Some(Dir::from_offset(click.hit.face)?) != info.facing
@@ -1065,7 +1240,11 @@ fn predict_crafter(
     } else if slot.is_none() {
         covered && !wrenched
     } else {
-        is_hand || held == slot
+        is_hand
+            || click
+                .stack
+                .zip(slot.as_ref())
+                .is_some_and(|(h, s)| h.same_item(s) && h.same_components(s))
     };
     taken.then_some(crate::platform::InteractionResult::Success)
 }
@@ -1151,9 +1330,7 @@ pub(super) fn clicked(
     }
     // The wrench (`WrenchItem.useOn`, not sneaking): a deployer's front half changes its mode
     // (`onWrenched`), a crafter's edge joins or parts its input (`EdgeInteractionHandler`).
-    let wrench = click
-        .stack
-        .is_some_and(|s| stacks::id(&*lv.host, s) == "create:wrench");
+    let wrench = crate::glue::items::is_wrench_stack(&*lv.host, click.stack);
     let sneaking = player.entity().is_shift_key_down(&*lv.host) == Some(true);
     if wrench && !sneaking {
         let wrenched = match block {
@@ -1167,11 +1344,10 @@ pub(super) fn clicked(
         }
     }
     // The hook runs before the game skips a block's use for a sneaking player with a full hand.
-    let hands_empty = [crate::platform::Hand::Main, crate::platform::Hand::Off]
-        .into_iter()
-        .all(|h| crate::glue::items::held(&*lv.host, player, h).is_none());
-    if matches!(block, Block::BlazeBurner | Block::LitBlazeBurner)
-        && create_engine::block_use::skipped(sneaking, hands_empty)
+    if matches!(
+        block,
+        Block::BlazeBurner | Block::LitBlazeBurner | Block::Deployer
+    ) && passes_sneaking(&*lv.host, player)
     {
         return Some((block, false));
     }
@@ -1773,6 +1949,78 @@ mod over_basin_tests {
                         assert!(fits_over(&view, [8, 65, 0]), "{block} on air");
                     }
                 });
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod click_prediction_tests {
+    use super::*;
+    use crate::glue::interaction::TestClient;
+    use crate::glue::trains::test_server::{DEPLOYER, TestServer, isolated_assembly};
+    use crate::platform::{BlockHit, Hand, InteractionResult, LevelDimension, LogicalSide};
+
+    const BURNER: &str = "create:blaze_burner[blaze=smouldering,facing=north]";
+    const SEETHING: &str = "create:blaze_burner[blaze=seething,facing=north]";
+    const CRATE: &str = "create:creative_crate[facing=north]";
+
+    /// A click of `held` at `at` in `block` is the block's on the client too, so neither the
+    /// stack nor the other hand is used.
+    #[test]
+    fn the_client_takes_clicks_on_burners_deployers_and_crates() {
+        isolated_assembly(
+            "glue::processing::click_prediction_tests::the_client_takes_clicks_on_burners_deployers_and_crates",
+            || {
+                let (coal, stone) = ("minecraft:coal", "minecraft:stone");
+                let (mut server, _) = TestServer::with_create(
+                    &[(BURNER, 0), (SEETHING, 1), (CRATE, 0)],
+                    &[coal, stone, "create:wrench"],
+                );
+                server.fake.join(1, 1);
+                let player = crate::glue::player_of(&server, 1).unwrap();
+                let mut client = TestClient {
+                    server,
+                    player,
+                    head: None,
+                    main_hand: None,
+                    target: None,
+                };
+                let pos = [1, 64, 1];
+                let front = [0.5, 0.0, 0.5];
+                let top = [0.5, 13.5 / 16.0, 0.5];
+                for (block, held, at, want) in [
+                    (BURNER, coal, top, true),
+                    (BURNER, stone, top, false),
+                    (SEETHING, coal, top, false),
+                    (DEPLOYER, stone, front, true),
+                    (DEPLOYER, "create:wrench", front, false),
+                    (DEPLOYER, stone, top, false),
+                    (CRATE, stone, top, true),
+                    (CRATE, "create:wrench", top, false),
+                    (CRATE, stone, front, false),
+                ] {
+                    client.server.place(pos, block);
+                    let stack = client.server.stack_of(held, 2);
+                    let click = crate::platform::__private::parts_installation::block_click(
+                        LogicalSide::Client,
+                        LevelDimension::Overworld,
+                        pos,
+                        BlockHit::new([1.0 + at[0], 64.0 + at[1], 1.0 + at[2]], [0, 1, 0], false),
+                        Hand::Main,
+                        Some(&stack),
+                        (1, 0),
+                    );
+                    let state = client.server.state(block);
+                    let taken = if block == CRATE {
+                        crate::glue::decor::predict_item_on(&mut client, state, &click)
+                            == Some(InteractionResult::Success)
+                    } else {
+                        let (block, info) = crate::glue::client_state(&client, state).unwrap();
+                        predict_machine(&client, block, &info, &click).is_some()
+                    };
+                    assert_eq!(taken, want, "{block} {held} {at:?}");
+                }
             },
         );
     }

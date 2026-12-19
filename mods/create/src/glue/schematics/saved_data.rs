@@ -3,8 +3,13 @@
 use crate::glue::items::filters;
 use crate::glue::names::Named as _;
 use crate::glue::server::ServerLevel;
-use crate::glue::{block_in_tag, copycat, display::clipboard, entity_data, kinetics, sequencer};
-use crate::platform::{BlockKey, BlockState, Compound, Host, Identifier, ItemStack, Tag, Text};
+use crate::glue::trains::saved::{curves_of, curves_to_nbt};
+use crate::glue::{
+    block_in_tag, copycat, display::clipboard, entity_data, kinetics, sequencer, states,
+};
+use crate::platform::{
+    BlockKey, BlockState, Compound, Host, Identifier, ItemStack, NbtDataType, Tag, Text,
+};
 use create_engine::Block;
 use create_engine::schematic::{Mirror, Nbt, Packed, PaletteState, Rotation};
 use create_engine::schematicannon::{Held, Like};
@@ -70,7 +75,14 @@ pub(super) fn prepare_block(
     kind: &str,
     data: Compound,
 ) -> Option<Compound> {
-    let data = if block_in_tag(host.tags(), block, "create:safe_nbt") == Some(true) {
+    let tagged = block_in_tag(host.tags(), block, "create:safe_nbt") == Some(true);
+    let own = || {
+        Block::ALL
+            .iter()
+            .copied()
+            .find(|b| states::key(*b) == block)
+    };
+    let data = if tagged || own().is_some_and(partly_safe) {
         data
     } else {
         copycat::schematic_safe_data(block, data)?
@@ -83,6 +95,63 @@ pub(super) fn prepare_block(
     })
 }
 
+/// Blocks not tagged whose settings print all the same (`SmartBlockEntity.writeSafe`: a filter; a
+/// track's curves and a gauge's panels too): what else their data holds [`keep_printed`] takes out.
+pub(super) fn partly_safe(block: Block) -> bool {
+    matches!(block, Block::Track | Block::FactoryGauge) || filter_keys(block).next().is_some()
+}
+
+/// The keys a `FilteringBehaviour` is saved under here, whichever block has it.
+const FILTER_KEYS: [&str; 7] = [
+    FILTER,
+    "FilterAmount",
+    "UpTo",
+    SIDE_FILTERS,
+    SUPPLY,
+    HATCH_FILTER,
+    SMART_PIPE,
+];
+
+/// The keys `block` saves its filter under, which every print keeps
+/// (`FilteringBehaviour.isSafeNBT`).
+fn filter_keys(block: Block) -> impl Iterator<Item = &'static str> {
+    // A plain chute keeps them for older saves; Create's has no filter.
+    let systems = crate::glue::SUBSYSTEMS
+        .iter()
+        .filter(move |_| block != Block::Chute);
+    systems
+        .flat_map(move |s| s.saved_keys(block))
+        .copied()
+        .filter(|k| FILTER_KEYS.contains(k))
+}
+
+/// The filters `block` has in `data`, each as a stack.
+fn filters_in(host: &dyn Host, block: Block, data: &Compound) -> Vec<ItemStack> {
+    let stack = |tag: &Tag| match tag {
+        Tag::Compound(c) => ItemStack::from_nbt(host, c),
+        Tag::String(id) => {
+            let id = Identifier::parse(&id.to_string_lossy()).ok()?;
+            Some(ItemStack::of(host.item_key(&id)?))
+        }
+        _ => None,
+    };
+    let mut found = Vec::new();
+    for key in filter_keys(block) {
+        let Some(tag) = data.get(&key.into()) else {
+            continue;
+        };
+        match (key, tag) {
+            (SIDE_FILTERS, _) => {
+                let sides = list(Some(tag)).iter().filter_map(|t| compound(Some(t)));
+                found.extend(sides.filter_map(|c| c.get(&FILTER.into())));
+            }
+            (SMART_PIPE, Tag::Compound(c)) => found.extend(c.get(&"Item".into())),
+            _ => found.push(tag),
+        }
+    }
+    found.into_iter().filter_map(stack).collect()
+}
+
 const OWNER: &str = "Owner";
 const PLACARD: &str = "PlacardItem";
 const CLIPBOARD: &str = "ClipboardItem";
@@ -90,8 +159,16 @@ const COPYCAT: &str = "CopycatItem";
 const COPYCAT_MATERIAL: &str = "CopycatMaterial";
 const CREATIVE_TANK: &str = "CreativeTank";
 const FILTER: &str = "Filter";
+const CONNECTIONS: &str = "Connections";
+const SIDE_FILTERS: &str = "Filters";
+const SUPPLY: &str = "Supply";
+const HATCH_FILTER: &str = "HatchFilter";
+const SMART_PIPE: &str = "SmartPipe";
+const BRASS_TUNNEL: &str = "BrassTunnel";
+const DEPLOYER: &str = "DeployerState";
+const PANELS: &str = "GaugePanels";
 
-/// The fields a print gives `block`, besides its [`OWNER`]: what Create's `read` takes from a
+/// The fields a print gives `block`, besides its [`OWNER`] and its filter ([`filter_keys`]): what Create's `read` takes from a
 /// block entity saved elsewhere. A file may hold any key, so nothing else of Create's is read: no
 /// structure a block held, no network's state, and no `Transmit`, which a link at a new position
 /// doesn't take (`newPosition`).
@@ -107,9 +184,13 @@ fn printed_keys(block: Block) -> &'static [&'static str] {
             "PrevPowered",
         ],
         Block::AndesiteFunnel | Block::AndesiteBeltFunnel => &["TransferCooldown"],
-        Block::BrassFunnel | Block::BrassBeltFunnel => {
-            &["TransferCooldown", FILTER, "FilterAmount", "UpTo"]
-        }
+        Block::BrassFunnel | Block::BrassBeltFunnel => &["TransferCooldown"],
+        Block::MechanicalRoller => &["ScrollValue"],
+        Block::BrassTunnel => &[BRASS_TUNNEL],
+        Block::Deployer => &[DEPLOYER],
+        Block::StockpileSwitch => &["OnAboveAmount", "OffBelowAmount", "Inverted"],
+        Block::FactoryGauge => &[PANELS],
+        Block::Track => &[CONNECTIONS],
         Block::RedstoneLink => &["FrequencyFirst", "FrequencyLast"],
         Block::AnalogLever => &["State", "ChangeTimer"],
         Block::PulseRepeater | Block::PulseExtender | Block::PulseTimer => {
@@ -133,6 +214,37 @@ fn printed_keys(block: Block) -> &'static [&'static str] {
     }
 }
 
+/// Leaves the settings alone in the fields of `block` that hold its contents or state too: what
+/// its `writeSafe` writes.
+fn trim(block: Block, data: &mut Compound) {
+    let mut keep = |key: &str, printed: &dyn Fn(&Compound) -> Compound| {
+        if let Some(tag) = data.get_mut(&key.into()) {
+            *tag = Tag::Compound(compound(Some(tag)).map(printed).unwrap_or_default());
+        }
+    };
+    match block {
+        Block::BrassTunnel => keep(BRASS_TUNNEL, &crate::glue::logistics::printed_tunnel),
+        Block::Deployer => keep(
+            DEPLOYER,
+            &crate::glue::processing::persist::printed_deployer,
+        ),
+        Block::SmartFluidPipe => keep(SMART_PIPE, &crate::glue::fluids::saved::printed_pipe),
+        Block::FactoryGauge => {
+            if let Some(tag) = data.get_mut(&PANELS.into()) {
+                *tag = Tag::List(crate::glue::stock::printed_panels(tag));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The gauges a printed factory gauge costs, one for each panel
+/// (`FactoryPanelBehaviour.getRequiredItems`; `FactoryPanelBlock`'s own are none).
+pub(super) fn panels(data: &Compound) -> usize {
+    let panels = data.get(&PANELS.into());
+    panels.map_or(0, |p| crate::glue::stock::printed_panels(p).len())
+}
+
 /// What a client holds of the settings a schematic keeps for the `block` at `pos` (`write` with
 /// `clientPacket`). None when they encode to more than `limit` bytes.
 pub(super) fn client_settings(
@@ -141,16 +253,18 @@ pub(super) fn client_settings(
     block: Block,
     limit: usize,
 ) -> Option<Compound> {
-    let wanted = [&[OWNER], printed_keys(block)].concat();
+    let mut wanted = [&[OWNER], printed_keys(block)].concat();
+    wanted.extend(filter_keys(block));
     let mut data = entity_data::read_keys(lv.level, pos, block, &wanted, limit)?;
     if block == Block::SequencedGearshift {
         data.extend(sequencer::written(lv.dim, pos));
     }
+    trim(block, &mut data);
     Some(data)
 }
 
 pub(super) fn has_settings(block: Block) -> bool {
-    !printed_keys(block).is_empty()
+    !printed_keys(block).is_empty() || filter_keys(block).next().is_some()
 }
 
 /// A template's `data` for a `block` of `state` printed at `pos`, as both the charge and the
@@ -165,6 +279,12 @@ pub(super) fn adopt(
     data: &mut Nbt,
 ) {
     create_engine::schematic_java::adopt(block, data);
+    if block == Block::Track {
+        return turn_curves(pos, (mirror, rotation), data);
+    }
+    if block == Block::BrassTunnel {
+        return open_sides(state, data);
+    }
     if !matches!(block, Block::CopycatPanel | Block::CopycatStep) {
         return;
     }
@@ -195,6 +315,44 @@ pub(super) fn adopt(
     }
 }
 
+/// `SidedFilteringBehaviour.read`: the filters of a tunnel's open sides, one to a side.
+fn open_sides(state: BlockState, data: &mut Nbt) {
+    let info = states::id(state)
+        .and_then(|id| crate::glue::world::with_world(|w| w.table.get(id).map(|(_, i)| *i))?);
+    let open = info
+        .and_then(|i| Some(create_engine::tunnel::sides(i.axis?, i.tunnel?)))
+        .unwrap_or_default();
+    let Nbt::Compound(c) = data else { return };
+    if let Some(Nbt::List(filters)) = c.get_mut(SIDE_FILTERS) {
+        let mut seen = Vec::new();
+        filters.retain(|f| {
+            let Some(Nbt::Int(side)) = f.get("Side") else {
+                return false;
+            };
+            let mine = open.iter().any(|d| d.index() == *side) && !seen.contains(side);
+            seen.push(*side);
+            mine
+        });
+    }
+}
+
+/// `TrackBlockEntity.transform` as a print loads: the curves a track printed at `pos` draws,
+/// there and turned with the template.
+fn turn_curves(pos: [i32; 3], (mirror, rotation): (Mirror, Rotation), data: &mut Nbt) {
+    let Nbt::Compound(c) = data else { return };
+    let Some(list) = c.get(CONNECTIONS) else {
+        return;
+    };
+    let curves: Vec<_> = curves_of(Some(&super::body::to_game(list)))
+        .into_iter()
+        .map(|s| s.read_at(pos).transformed(mirror, rotation))
+        .collect();
+    c.insert(
+        CONNECTIONS.into(),
+        super::body::to_engine(&curves_to_nbt(&curves)),
+    );
+}
+
 /// Leaves in `data` what a print gives a Create block; one of another mod's acting as it
 /// (`alias`) keeps that mod's own keys too. `fluid` says whether the game has a fluid id.
 pub(super) fn keep_printed(
@@ -207,8 +365,10 @@ pub(super) fn keep_printed(
         let key = &*key.to_string_lossy();
         key == OWNER
             || printed_keys(block).contains(&key)
+            || filter_keys(block).any(|k| k == key)
             || (alias && !entity_data::owned_key(block, key) && !kinetics::network_key(key))
     });
+    trim(block, data);
     if block == Block::Clipboard {
         let item = clipboard::printed(data.get(&CLIPBOARD.into()));
         data.insert(CLIPBOARD.into(), item);
@@ -235,8 +395,34 @@ fn fluid_exists(key: &str, registered: impl Fn(&str) -> bool) -> bool {
 }
 
 /// What `data` puts in a printed `block` and gives back when it goes: `PlacardBlock`'s,
-/// `CopycatBlockEntity`'s and `FilteringBehaviour`'s `getRequiredItems`.
-pub(super) fn held(host: &dyn Host, block: Block, data: &Compound) -> Option<Held> {
+/// `CopycatBlockEntity`'s and `FilteringBehaviour`'s `getRequiredItems`, the same filter on two
+/// sides as two of it.
+pub(super) fn held(host: &dyn Host, block: Block, data: &Compound) -> Vec<Held> {
+    let mut all: Vec<Held> = Vec::new();
+    for f in filters_in(host, block, data) {
+        let f = filters::filter_of(host, &f);
+        let Some(stack) = filters::filter_stack(host, &f).filter(|_| f.is_filter_item()) else {
+            continue;
+        };
+        let name = stack.item().name(host);
+        if let Some(same) = all
+            .iter_mut()
+            .find(|h| h.item == name && pays(host, &h.like)(&stack))
+        {
+            same.count += stack.count();
+        } else if let Some(saved) = stack.to_nbt(host) {
+            all.push(Held {
+                item: name,
+                count: stack.count(),
+                like: Like::Partial(Packed::new(&super::body::to_engine(&Tag::Compound(saved)))),
+            });
+        }
+    }
+    all.extend(held_item(host, block, data));
+    all
+}
+
+fn held_item(host: &dyn Host, block: Block, data: &Compound) -> Option<Held> {
     let stack = |key: &str| ItemStack::from_nbt(host, compound(data.get(&key.into()))?);
     let nbt = |s: &ItemStack| {
         Some(Packed::new(&super::body::to_engine(&Tag::Compound(
@@ -254,13 +440,6 @@ pub(super) fn held(host: &dyn Host, block: Block, data: &Compound) -> Option<Hel
             item.remove(&"components".into());
             (ItemStack::from_nbt(host, &item)?, Like::Item)
         }
-        Block::BrassFunnel | Block::BrassBeltFunnel => {
-            let f = filters::filter_from_nbt(host, data.get(&FILTER.into())?)
-                .filter(|f| f.is_filter_item())?;
-            let s = filters::filter_stack(host, &f)?;
-            let like = Like::Filter(nbt(&s)?);
-            (s, like)
-        }
         _ => return None,
     };
     Some(Held {
@@ -270,13 +449,126 @@ pub(super) fn held(host: &dyn Host, block: Block, data: &Compound) -> Option<Hel
     })
 }
 
+/// A banner's or clipboard's `data` from a file of `version` as its block has it here, so it costs
+/// what is printed: brought up to this game's, without components this game doesn't know. Whether
+/// it is a banner whose tooltip an older file hid, too.
+pub(super) fn own_data(
+    host: &dyn Host,
+    clipboard: bool,
+    version: Option<i32>,
+    data: &Nbt,
+) -> Option<(Nbt, bool)> {
+    let Tag::Compound(mut data) = super::body::to_game(data) else {
+        return None;
+    };
+    if clipboard {
+        let own = data.get_mut(&CLIPBOARD.into())?;
+        let Tag::Compound(stack) = own else {
+            return None;
+        };
+        stack.insert("id".into(), Tag::String("create:clipboard".into()));
+        let name = |c: &Compound| {
+            compound(c.get(&"components".into()))?
+                .get(&NAME.into())
+                .cloned()
+        };
+        let old = name(stack);
+        *stack = upgraded(host, NbtDataType::ItemStack, version, stack);
+        let new = name(stack);
+        if let Some(Tag::Compound(all)) = stack.get_mut(&"components".into()) {
+            all.retain(|key, _| known(host, &key.to_string_lossy()));
+            if let Some(text) = text(host, new, old) {
+                all.insert(NAME.into(), text);
+            }
+        }
+        return Some((super::body::to_engine(&Tag::Compound(data)), false));
+    }
+    data.insert("id".into(), Tag::String("minecraft:banner".into()));
+    let hidden = compound(data.get(&"components".into()))
+        .is_some_and(|c| c.contains_key(&"minecraft:hide_additional_tooltip".into()));
+    let old = data.get(&"CustomName".into()).cloned();
+    data = upgraded(host, NbtDataType::BlockEntity, version, &data);
+    if let Some(Tag::Compound(all)) = data.get_mut(&"components".into()) {
+        all.retain(|key, _| known(host, &key.to_string_lossy()));
+        // The upgrade hides only what is among the components, which the patterns here aren't.
+        if hidden {
+            let patterns = Tag::List(vec![Tag::String("minecraft:banner_patterns".into())]);
+            all.entry(TOOLTIP.into())
+                .or_insert_with(|| Tag::compound([("hidden_components", patterns)]));
+        }
+    }
+    // The game's banner keeps no name but a string.
+    let new = data.remove(&"CustomName".into());
+    if let Some(text @ Tag::String(_)) = text(host, new, old) {
+        data.insert("CustomName".into(), text);
+    }
+    Some((super::body::to_engine(&Tag::Compound(data)), hidden))
+}
+
+const NAME: &str = "minecraft:custom_name";
+const TOOLTIP: &str = "minecraft:tooltip_display";
+
+fn known(host: &dyn Host, component: &str) -> bool {
+    let component = component.trim_start_matches('!');
+    (host.registry_entry("minecraft:data_component_type", component)).is_some()
+}
+
+fn upgraded(host: &dyn Host, kind: NbtDataType, version: Option<i32>, old: &Compound) -> Compound {
+    version
+        .and_then(|version| host.upgrade_nbt(kind, version, old.clone()).ok())
+        .unwrap_or_else(|| old.clone())
+}
+
+/// A name as the game writes it: `new`, or `old` when its upgrade is no text. A file captured here
+/// says it is Create's game's, whose names were JSON, and has `123` as it is.
+fn text(host: &dyn Host, new: Option<Tag>, old: Option<Tag>) -> Option<Tag> {
+    [new, old].into_iter().flatten().find_map(|tag| {
+        let text = host.text_from_nbt(&tag).ok().flatten()?;
+        host.text_to_nbt(&text).ok()
+    })
+}
+
+/// What the printed banner or clipboard `item` with `data` costs, as it is when it goes
+/// (`ItemRequirement.defaultOf`, `ClipboardBlock.getRequiredItems`); `hidden` as [`own_data`] gives
+/// it. None for components the game doesn't read.
+pub(super) fn own_stack(
+    host: &dyn Host,
+    item: &str,
+    clipboard: bool,
+    hidden: bool,
+    data: Option<&Nbt>,
+) -> Option<Held> {
+    let stack = if clipboard {
+        let data = data.map(super::body::to_game);
+        let data = data.as_ref().and_then(|d| compound(Some(d)));
+        let mut own = clipboard::printed(data.and_then(|d| d.get(&CLIPBOARD.into())));
+        if let Tag::Compound(own) = &mut own {
+            own.insert("id".into(), Tag::String(item.into()));
+        }
+        super::body::to_engine(&own)
+    } else {
+        create_engine::schematicannon::banner_stack(item, data)
+    };
+    let stack = Packed::new(&read_stack(host, &stack)?.nbt);
+    Some(Held {
+        item: item.to_owned(),
+        count: 1,
+        like: match (clipboard, hidden) {
+            (true, _) => Like::Partial(stack),
+            (_, true) => Like::Ominous(stack),
+            _ => Like::Exact(stack),
+        },
+    })
+}
+
 /// Whether a stack of the held item pays for it.
 pub(super) fn pays(host: &dyn Host, like: &Like) -> impl Fn(&ItemStack) -> bool + use<> {
     enum Wanted {
         Any,
         None,
         Exact(ItemStack),
-        Filter((Option<u32>, Compound)),
+        Ominous(ItemStack, Compound),
+        Partial(&'static [&'static str], (Option<u32>, Compound)),
     }
     let stack = |s: &Packed| match super::body::to_game(&s.unpack()) {
         Tag::Compound(s) => ItemStack::from_nbt(host, &s),
@@ -285,7 +577,18 @@ pub(super) fn pays(host: &dyn Host, like: &Like) -> impl Fn(&ItemStack) -> bool 
     let wanted = match like {
         Like::Item => Wanted::Any,
         Like::Exact(s) => stack(s).map_or(Wanted::None, Wanted::Exact),
-        Like::Filter(s) => stack(s).map_or(Wanted::None, |s| Wanted::Filter(without_settings(&s))),
+        Like::Ominous(s) => stack(s).map_or(Wanted::None, |s| {
+            let mut shown = patch(&s).cloned().unwrap_or_default();
+            shown.remove(&TOOLTIP.into());
+            Wanted::Ominous(s, shown)
+        }),
+        Like::Partial(s) => stack(s).map_or(Wanted::None, |s| {
+            let ignored: &[&str] = match s.item().name(host).as_str() {
+                "create:clipboard" => &[clipboard::CONTENT_KEY],
+                _ => &filters::SETTINGS,
+            };
+            Wanted::Partial(ignored, without(&s, ignored))
+        }),
     };
     move |stack| match &wanted {
         Wanted::Any => true,
@@ -293,7 +596,12 @@ pub(super) fn pays(host: &dyn Host, like: &Like) -> impl Fn(&ItemStack) -> bool 
         Wanted::Exact(wanted) => {
             wanted.damage_component() == stack.damage_component() && patch(wanted) == patch(stack)
         }
-        Wanted::Filter(wanted) => *wanted == without_settings(stack),
+        Wanted::Ominous(hidden, shown) => {
+            let own = patch(stack);
+            hidden.damage_component() == stack.damage_component()
+                && (own == patch(hidden) || own == Some(shown))
+        }
+        Wanted::Partial(ignored, wanted) => *wanted == without(stack, ignored),
     }
 }
 
@@ -302,12 +610,12 @@ fn patch(stack: &ItemStack) -> Option<&Compound> {
     (!patch.is_empty()).then_some(patch)
 }
 
-/// A filter's damage and its other components, without how it is set.
-fn without_settings(stack: &ItemStack) -> (Option<u32>, Compound) {
+/// A stack's damage and its other components, without the custom data `ignored`.
+fn without(stack: &ItemStack, ignored: &[&str]) -> (Option<u32>, Compound) {
     let mut all = patch(stack).cloned().unwrap_or_default();
     let custom = "minecraft:custom_data".into();
     if let Some(Tag::Compound(c)) = all.get_mut(&custom) {
-        c.retain(|key, _| !filters::SETTINGS.contains(&&*key.to_string_lossy()));
+        c.retain(|key, _| !ignored.contains(&&*key.to_string_lossy()));
         if c.is_empty() {
             all.remove(&custom);
         }
@@ -455,10 +763,15 @@ mod tests {
             // These have block entity types of their own.
             let own = matches!(
                 block,
-                Block::Placard | Block::Clipboard | Block::CopycatPanel | Block::CopycatStep
+                Block::Placard
+                    | Block::Clipboard
+                    | Block::CopycatPanel
+                    | Block::CopycatStep
+                    | Block::CreativeCrate
+                    | Block::ItemHatch
             );
             assert!(
-                printed_keys(block).is_empty() || own || create_engine::world::keeps_state(block),
+                !has_settings(block) || own || create_engine::world::keeps_state(block),
                 "{block:?}"
             );
         }
@@ -476,6 +789,74 @@ mod tests {
             assert!(saved(&OWNER) && (gearshift || printed_keys(block).iter().all(saved)));
         }
         assert!(!has_settings(Block::Depot) && !has_settings(Block::ItemVault));
+    }
+
+    /// Every block of Create's whose `FilteringBehaviour` is in its block entity's data.
+    const FILTERED: [Block; 15] = [
+        Block::BrassFunnel,
+        Block::BrassBeltFunnel,
+        Block::SmartChute,
+        Block::Deployer,
+        Block::MechanicalSaw,
+        Block::Basin,
+        Block::SmartFluidPipe,
+        Block::BrassTunnel,
+        Block::ContentObserver,
+        Block::StockpileSwitch,
+        Block::ContraptionControls,
+        Block::ItemHatch,
+        Block::CreativeCrate,
+        Block::MechanicalRoller,
+        Block::TrackObserver,
+    ];
+
+    #[test]
+    fn every_filtered_block_prints_its_filter() {
+        for &block in Block::ALL.iter() {
+            let filtered = filter_keys(block).next().is_some();
+            assert_eq!(filtered, FILTERED.contains(&block), "{block:?}");
+            let more = matches!(block, Block::Track | Block::FactoryGauge);
+            assert_eq!(partly_safe(block), filtered || more, "{block:?}");
+        }
+    }
+
+    #[test]
+    fn a_partly_safe_block_prints_its_settings_alone() {
+        let keys: Vec<&str> = Block::ALL
+            .iter()
+            .flat_map(|b| crate::glue::SUBSYSTEMS.iter().map(|s| s.saved_keys(*b)))
+            .flatten()
+            .copied()
+            .chain(["Speed", "TargetTrack", "Curves", "Items", "Tanks"])
+            .collect();
+        let slot = &["Filter", "FilterAmount", "UpTo"][..];
+        let amounts = ["OnAboveAmount", "OffBelowAmount", "Inverted", "Filter"];
+        for (block, kept) in [
+            (Block::MechanicalRoller, &["Filter", "ScrollValue"][..]),
+            (Block::TrackObserver, &["Filter"]),
+            (Block::Track, &["Connections"]),
+            (Block::SmartChute, slot),
+            (Block::Basin, slot),
+            (Block::MechanicalSaw, slot),
+            (
+                Block::Deployer,
+                &["Filter", "FilterAmount", "UpTo", "DeployerState"],
+            ),
+            (Block::ContentObserver, &["Filter"]),
+            (Block::ContraptionControls, &["Filter"]),
+            (Block::StockpileSwitch, &amounts),
+            (Block::ItemHatch, &["HatchFilter"]),
+            (Block::CreativeCrate, &["Supply"]),
+            (Block::SmartFluidPipe, &["SmartPipe"]),
+            (Block::BrassTunnel, &["Filters", "BrassTunnel"]),
+            (Block::FactoryGauge, &["GaugePanels"]),
+        ] {
+            let mut data: Compound = keys.iter().map(|k| ((*k).into(), Tag::Int(1))).collect();
+            data.remove(&OWNER.into());
+            keep_printed(block, false, &mut data, |_| false);
+            assert_eq!(data.len(), kept.len(), "{block:?}");
+            assert!(kept.iter().all(|k| data.contains_key(&(*k).into())));
+        }
     }
 
     fn entity(id: &str, children: Vec<Tag>) -> Compound {

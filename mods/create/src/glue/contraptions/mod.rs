@@ -119,11 +119,14 @@ pub mod footing;
 pub(crate) mod interface;
 mod landed_on;
 pub(super) mod lifts;
+pub(crate) use lifts::hanging_rope;
 pub(crate) mod mounted_menu;
 pub(crate) use mounted_menu::open as open_carried;
 pub(crate) use mounted_menu::opened as container_opened;
 pub(crate) mod moving_seats;
 pub(crate) mod recorded;
+pub(crate) mod ropes;
+mod seated_view;
 pub mod seats;
 pub(crate) mod superglue;
 
@@ -186,6 +189,10 @@ impl Subsystem for Contraptions {
         mounted_menu::register(r);
     }
 
+    fn world_opened(&self, host: &mut dyn crate::platform::ServerHost) {
+        ropes::world_opened(&*host);
+    }
+
     fn world_closed(&self) {
         bearings::forget();
         lifts::forget();
@@ -199,13 +206,18 @@ impl Subsystem for Contraptions {
         bearings::chunk_load(lv, data);
         lifts::chunk_load(lv, data);
         lifts::contacts_load(lv, data);
-        actors::glue_chunk_load(&*lv.host, lv.dim, data);
+        for pos in actors::glue_chunk_load(&*lv.host, lv.dim, data) {
+            super::entity_data::forget_saved(lv.level, pos, actors::settings_keys);
+        }
+        if actors::holds_old_settings(data) {
+            super::persist::mark_unsaved(lv.dim, chunk);
+        }
         actors::show_filters(lv, chunk);
     }
 
     /// Superglue and moving gantries are no block entity's: they stay with the column.
     fn chunk_data_save(&self, lv: &ServerLevel<'_>, chunk: [i32; 2], data: &mut Compound) {
-        actors::glue_chunk_save(&*lv.host, lv.dim, chunk, data);
+        actors::glue_chunk_save(lv.dim, chunk, data);
         bearings::gantries_save(lv, chunk, data);
     }
 
@@ -218,6 +230,7 @@ impl Subsystem for Contraptions {
         chunk: [i32; 2],
         out: &mut super::entity_data::Entities,
     ) {
+        actors::settings_save(&*lv.host, lv.dim, chunk, out);
         let mut data = Compound::new();
         bearings::chunk_save(lv, chunk, &mut data);
         lifts::chunk_save(lv, chunk, &mut data);
@@ -237,11 +250,16 @@ impl Subsystem for Contraptions {
     }
 
     fn load_entity(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &Compound) {
+        actors::settings_load(lv, pos, block, tag);
         if tag.contains_key(&ASSEMBLE.into()) {
             with_world(|w| w.dims[lv.dim].request_assembly(block, pos));
         }
         let mut data = super::entity_data::join(tag, pos, "pos", &STRUCTURES);
         for (list, key) in PACKED {
+            // A cart assembler's option is the carts' (`trains::carts`).
+            if block == Block::CartAssembler {
+                break;
+            }
             if let Some(crate::platform::Tag::Int(v)) = tag.get(&key.into()) {
                 let packed = crate::platform::Tag::IntArray(vec![pos[0], pos[1], pos[2], *v]);
                 data.insert(list.into(), packed);
@@ -285,8 +303,22 @@ impl Subsystem for Contraptions {
         patch(STRUCTURES[2].1, lifts::live_lift);
     }
 
-    fn saved_keys(&self, _block: Block) -> &'static [&'static str] {
-        &SAVED_KEYS
+    fn saved_keys(&self, block: Block) -> &'static [&'static str] {
+        match actors::settings_keys(block) {
+            [] => &SAVED_KEYS,
+            keys => keys,
+        }
+    }
+
+    /// A copy holds no structure: that one is its original's.
+    fn copied(&self, block: Block, fields: &mut Compound) {
+        if !actors::settings_keys(block).is_empty() {
+            return;
+        }
+        fields.remove(&ASSEMBLE.into());
+        for (_, key) in STRUCTURES {
+            fields.remove(&key.into());
+        }
     }
 
     fn synced_keys(&self) -> &'static [&'static str] {
@@ -451,6 +483,10 @@ impl Subsystem for Contraptions {
             contacts::teleported();
             return true;
         }
+        if channel == contacts::SEAT_LEFT {
+            contacts::leaves_seat(data);
+            return true;
+        }
         if channel != superglue::CHANNEL {
             return false;
         }
@@ -461,11 +497,32 @@ impl Subsystem for Contraptions {
     fn client_tick(&self, host: &mut dyn crate::platform::ClientHost) {
         superglue::client_tick(host);
         chassis::client_tick(host);
+        seated_view::tick(host);
+    }
+
+    fn render_frame(&self, host: &mut dyn crate::platform::ClientHost, partial: f32) {
+        seated_view::frame(host, partial);
+    }
+
+    fn camera_distance(&self, event: &mut crate::platform::CameraDistanceEvent<'_>) {
+        seated_view::camera_distance(event);
+    }
+
+    fn register_client_commands(
+        &self,
+        commands: &mut Vec<crate::platform::ClientCommandRegistration>,
+    ) {
+        seated_view::client_commands(commands);
+    }
+
+    fn client_logging_out(&self) {
+        seated_view::logged_out();
     }
 
     fn client_reset(&self) {
         superglue::client_reset();
         chassis::client_reset();
+        seated_view::client_reset();
     }
 
     fn submit_custom_geometry(
@@ -1595,6 +1652,7 @@ pub fn found(lv: &ServerLevel<'_>, p: [i32; 3]) -> Option<Found> {
     if is_passable_name(Some(&name)) {
         return None;
     }
+    let class = class_name(state, &name);
     let facts = server_facts(lv, p, state);
     let sail_facing = sail_facing(&name, &props);
     let sticker = sticker_facing(lv, p, &name, &props);
@@ -1611,31 +1669,30 @@ pub fn found(lv: &ServerLevel<'_>, p: [i32; 3]) -> Option<Found> {
         glued: actors::glued_at(lv.dim, p),
         sticker,
         necessary: movement_checks::necessary(&name, &props, &facts),
-        movable: movement_checks::allowed(&name, &props, &facts),
+        movable: movement_checks::allowed(class, &props, &facts),
         push_only: facts.push_reaction == Some(PushReaction::PushOnly),
         chassis,
-        attached: movement_checks::attached(class_name(state, &name), &props)
+        attached: movement_checks::attached(class, &props)
             | addon::attached(&name, &props)
             | joined_sides(lv.dim, p, &name, state),
-        unsupportive: movement_checks::unsupportive(class_name(state, &name), &props, || {
-            facts.tags.brittle
-        }),
+        unsupportive: movement_checks::unsupportive(class, &props, || facts.tags.brittle),
         belt: create_info(num(state)).and_then(|(_, i)| i.belt),
     })
 }
 
 /// The name `BlockMovementChecks`' class rules read for the block of `state` named `name`.
-/// Another mod's harvester, plough or roller is an `AttachedActorBlock`, and its whistle is a
-/// `WhistleBlock`, as upstream's subclasses are (`instanceof`). The rules that take Create's
-/// block alone (`AllBlocks.MECHANICAL_DRILL.has` in `isNotSupportiveFallback`) read its own
-/// name, so another mod's drill pushes what it faces, as upstream. Only Create's own roller is
-/// exempt (`AllBlocks.MECHANICAL_ROLLER.has`), so another mod's roller reads as a harvester
-/// here.
+/// Another mod's harvester, plough or roller is an `AttachedActorBlock`, its whistle is a
+/// `WhistleBlock` and its rope pulley is a `RopePulleyBlock`, as upstream's subclasses are
+/// (`instanceof`). The rules that take Create's block alone (`AllBlocks.MECHANICAL_DRILL.has` in
+/// `isNotSupportiveFallback`) read its own name, so another mod's drill pushes what it faces, as
+/// upstream. Only Create's own roller is exempt (`AllBlocks.MECHANICAL_ROLLER.has`), so another
+/// mod's roller reads as a harvester here.
 pub(crate) fn class_name(state: BlockState, name: &str) -> &str {
     match states::aliased(state) {
         Some(Block::MechanicalHarvester | Block::MechanicalRoller) => "create:mechanical_harvester",
         Some(Block::MechanicalPlough) => "create:mechanical_plough",
         Some(Block::SteamWhistle) => "create:steam_whistle",
+        Some(Block::RopePulley) => "create:rope_pulley",
         _ => name,
     }
 }
@@ -1913,6 +1970,8 @@ fn in_click_level<R>(
 
 #[cfg(test)]
 mod belt_landing;
+#[cfg(test)]
+mod carried_parts_tests;
 #[cfg(test)]
 mod carried_tests;
 #[cfg(test)]

@@ -28,7 +28,7 @@ pub(crate) mod filters;
 mod nugget;
 // The potato cannon: a subsystem of its own (its projectiles' flight and hits).
 pub(crate) mod potato;
-mod sandpaper;
+pub(crate) mod sandpaper;
 mod sequenced;
 mod spinning;
 mod sword;
@@ -39,10 +39,10 @@ mod tooltip;
 mod worldshaper;
 mod worldshaper_screen;
 pub(crate) mod wrench;
+pub(crate) use wrench::{is_wrench_id, is_wrench_opt, is_wrench_stack};
 
 use super::server::ServerLevel;
 use super::subsystem::Subsystem;
-use crate::glue::names::Named as _;
 use crate::glue::owned::OwnedEquipment as _;
 use crate::glue::owned::OwnedInventory as _;
 use crate::glue::subsystem::CommandCall;
@@ -198,6 +198,16 @@ pub(crate) fn give_back(host: &mut dyn ServerHost, player: PlayerRef, stack: Ite
     }
 }
 
+/// What the item in `player`'s main hand does to the left click on the block at `pos`; whether the
+/// click then goes no further.
+pub(crate) fn left_click(lv: &mut ServerLevel<'_>, player: PlayerRef, pos: [i32; 3]) -> bool {
+    if worldshaper::left_click(lv, player) {
+        return true;
+    }
+    sword::left_click(lv, player, pos);
+    false
+}
+
 /// [`give_back`] of one item, checked: false when they got nothing. It is thrown at a player with
 /// no room, in creative too, where `give_stack` (as `/give`) would delete it.
 pub(crate) fn place_back(host: &mut dyn ServerHost, player: PlayerRef, stack: ItemStack) -> bool {
@@ -307,7 +317,9 @@ pub struct Items;
 
 impl Subsystem for Items {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+        wrench::reset_attached();
         symmetry::register(r);
+        belt_connector::register(r);
         let _ = sandpaper::ITEM_PARTICLE.set(r.particle_key("minecraft:item"));
         resolve_keys(r);
         let Some(k) = KEYS.get() else {
@@ -381,11 +393,20 @@ impl Subsystem for Items {
     }
 
     fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut LeftClickBlockEvent) -> Flow {
-        if worldshaper::left_click(host) {
-            return Flow::Cancel;
+        let Some(player) = host.players().acting_player() else {
+            return Flow::Continue;
+        };
+        let Some(dimension) = player.dimension(&*host).map(|d| d.to_string()) else {
+            return Flow::Continue;
+        };
+        let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+            return Flow::Continue;
+        };
+        if left_click(&mut lv, player, event.pos) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
         }
-        sword::left_click(host, event);
-        Flow::Continue
     }
 
     /// `CardboardSwordItem.cardboardSwordsCannotHurtYou`, and
@@ -451,6 +472,7 @@ impl Subsystem for Items {
     }
 
     fn client_tick(&self, host: &mut dyn ClientHost) {
+        belt_connector::client_tick(host);
         symmetry::tick(host);
         symmetry_screen::tick(host);
         worldshaper::tick(&*host);
@@ -732,7 +754,7 @@ fn wrench_hits_minecart(host: &mut dyn ServerHost, event: &AttackEntityEvent<'_>
     let wrench = host
         .living(player.entity())
         .and_then(|l| l.hand_item(&*host, Hand::Main))
-        .is_some_and(|s| s.item().name(&*host) == "create:wrench");
+        .is_some_and(|s| wrench::is_wrench_stack(&*host, Some(&s)));
     if !wrench {
         return;
     }

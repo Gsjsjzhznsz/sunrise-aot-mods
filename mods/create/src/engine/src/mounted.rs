@@ -228,21 +228,47 @@ impl Orientation {
     }
 }
 
+/// How a client has a contraption turned: `yaw` and `pitch` at its last tick and at this one.
+/// Create's own entity turns in the client's tick; here the server's word may come between two
+/// frames of one tick, and counts from the next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClientTurn {
+    pub yaw: [f32; 2],
+    pub pitch: [f32; 2],
+}
+
+impl ClientTurn {
+    pub fn at(yaw: f32, pitch: f32) -> ClientTurn {
+        ClientTurn {
+            yaw: [yaw; 2],
+            pitch: [pitch; 2],
+        }
+    }
+
+    /// A client tick, with the turn last heard of.
+    pub fn tick(&mut self, yaw: f32, pitch: f32) {
+        self.yaw = [self.yaw[1], yaw];
+        self.pitch = [self.pitch[1], pitch];
+    }
+}
+
 /// `OrientedContraptionEntity.updateOrientation` for a contraption on one cart (not on a
-/// coupling, not stalled): unless its rotation is locked, it turns toward the cart's motion
+/// coupling): one its actors held still last tick (`wasStalled`) keeps the way it faces;
+/// otherwise, unless its rotation is locked, it turns toward the cart's motion
 /// (`deltaMovement`, along the rail it is on), at most `12 × |motion| / max(1, xSize / 6)`
 /// degrees a tick, a half turn going the way the cart moved (`moved`). Whether it is still
 /// turning.
 pub fn orient(
     o: &mut Orientation,
     mode: Mode,
+    was_stalled: bool,
     motion: [f64; 3],
     moved: [f64; 3],
     rail: Option<RailShape>,
     x_size: f64,
 ) -> bool {
     o.prev_yaw = o.yaw;
-    if mode == Mode::RotationLocked {
+    if was_stalled || mode == Mode::RotationLocked {
         return false;
     }
     let mut m = normalize(motion);
@@ -496,6 +522,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_turn_heard_of_late_in_a_tick_does_not_jump() {
+        let mut turn = ClientTurn::at(350.0, 4.0);
+        let mut last = 350.0;
+        for tick in 1..=20 {
+            turn.tick(350.0 + 12.0 * tick as f32, 4.0);
+            for partial in [0.0, 0.5, 1.0] {
+                let [(_, yaw), (_, pitch), _] = view_turns(turn.yaw, turn.pitch, 0.0, partial);
+                assert_eq!(pitch, 4.0);
+                assert!((-yaw - last - 12.0 * 0.5 * f32::from(partial > 0.0)).abs() < 1.0e-3);
+                last = -yaw;
+            }
+        }
+    }
+
+    #[test]
     fn yaw_counts_as_directions_do() {
         assert_eq!(yaw_from_vector([1.0, 0.0, 0.0]), 270.0);
         assert!((yaw_from_vector([0.0, 0.0, 1.0]) - 360.0).abs() < 1e-4);
@@ -522,6 +563,7 @@ mod tests {
         assert!(orient(
             &mut o,
             Mode::Rotate,
+            false,
             [0.4, 0.0, 0.0],
             [0.4, 0.0, 0.0],
             rail,
@@ -536,6 +578,7 @@ mod tests {
         while orient(
             &mut o,
             Mode::Rotate,
+            false,
             [0.4, 0.0, 0.0],
             [0.4, 0.0, 0.0],
             rail,
@@ -551,6 +594,7 @@ mod tests {
         assert!(!orient(
             &mut locked,
             Mode::RotationLocked,
+            false,
             [0.4, 0.0, 0.0],
             [0.4, 0.0, 0.0],
             rail,
@@ -562,12 +606,25 @@ mod tests {
         assert!(!orient(
             &mut still,
             Mode::Rotate,
+            false,
             [0.0; 3],
             [0.0; 3],
             rail,
             3.0
         ));
         assert_eq!(still.yaw, 90.0);
+        // Held still by its actors last tick, it keeps the way it faces whatever the cart does.
+        let mut held = Orientation::at(90.0);
+        assert!(!orient(
+            &mut held,
+            Mode::Rotate,
+            true,
+            [0.4, 0.0, 0.0],
+            [0.4, 0.0, 0.0],
+            rail,
+            3.0
+        ));
+        assert_eq!((held.yaw, held.prev_yaw), (90.0, 90.0));
     }
 
     #[test]

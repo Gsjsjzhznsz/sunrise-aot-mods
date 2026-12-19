@@ -222,21 +222,10 @@
    "fetched_at": "2026-12-18T17:31:58.025968+00:00"
   },
   "ironfurnaces": {
-   "site": "sunrise",
-   "mod_id": "ironfurnaces",
-   "state": "gen-failed",
-   "version": "v4.4.20",
-   "source_url": "https://github.com/Joeypc6/IronFurnaces-Sunrise/releases/download/v4.4.20/ironfurnaces-4.4.20.smod",
-   "repository": "Joeypc6/IronFurnaces-Sunrise",
-   "repo_path": ".",
-   "files": 755,
-   "sha256": "5619081bc251c4a7699fd67932322ec934175b05e29b4ef91f647045b437d462",
-   "bytes": 5519942,
-   "fetched_at": "2026-12-08T11:42:52.752968+00:00",
-   "crate_name": "mod-ironfurnaces",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "error": "package.name 与 iron-furnaces-arismoko（build-failed 占位） 重复（两站同模组，保留优先站点）"
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:58.086103+00:00"
   },
   "sooty-chimneys": {
    "site": "sunrise",
@@ -298,7 +287,7 @@
    "files": 10,
    "sha256": "3510ff788b5dcfd44ee782b7d3f969d4ab68285a223d83eeb9797e556a14056a",
    "bytes": 101955,
-   "fetched_at": "2026-12-19T12:56:41.350361+00:00"
+   "fetched_at": "2026-12-19T22:40:58.577660+00:00"
   },
   "storagedrawers": {
    "site": "horizon",
@@ -311,7 +300,7 @@
    "files": 1483,
    "sha256": "5b48e3cdfd07dc3e65a512c2b73b1ee909c6c7ba30b417d57e470bdd5e02f3fc",
    "bytes": 720579,
-   "fetched_at": "2026-12-19T12:56:41.867565+00:00"
+   "fetched_at": "2026-12-19T22:40:58.699142+00:00"
   },
   "safe-spawn": {
    "site": "sunrise",
@@ -528,7 +517,7 @@
    "files": 197,
    "sha256": "f17dcbc7f3f4df8aec1392fef3cb40af93bff7d4ba1e80df8317ea3a7048de0e",
    "bytes": 139378,
-   "fetched_at": "2026-12-19T12:56:41.229570+00:00"
+   "fetched_at": "2026-12-19T22:40:58.109185+00:00"
   },
   "jade": {
    "site": "sunrise",
@@ -571,21 +560,10 @@
    "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
   },
   "spelunkery": {
-   "site": "sunrise",
-   "mod_id": "spelunkery",
-   "state": "build-failed",
-   "version": "spelunkery/v0.1.3",
-   "source_url": "https://github.com/arismoko/sunrise-ports/releases/download/spelunkery/v0.1.3/spelunkery-0.1.3.smod",
-   "repository": "arismoko/sunrise-ports",
-   "repo_path": "spelunkery",
-   "files": 2538,
-   "sha256": "2bfa5f41ea42d7d64fd05c30477c633b99c102e56606961816c6da03dd348fad",
-   "bytes": 2346494,
-   "fetched_at": "2026-12-08T11:42:56.154956+00:00",
-   "crate_name": "mod-spelunkery",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "build_error": "error[E0599]: no method named `velocity` found for struct `EntityRef` in the current scope | --> extras/mods/spelunkery/src/lib.rs:1694:69 | | | error[E0599]: no method named `set_velocity` found for struct `EntityRef` in the current scope | --> extras/mods/spelunkery/src/lib.rs:1714:19 | | | error[E0599]: no method named `velocity` found for struct `EntityRef` in the current scope | --> extras/mods/spelunkery/src/lib.rs:1723:18 | | | error: could not compile `mod-spelunkery` (lib) due to 3 previous errors"
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:58.290776+00:00"
   },
   "curios": {
    "site": "sunrise",
@@ -677,7 +655,7 @@
    "files": 8,
    "sha256": "4a38d9526789de56bb6ac113c0c5e452eebf8d2bed424da4064bc57d287b2290",
    "bytes": 33613,
-   "fetched_at": "2026-12-19T12:56:41.075797+00:00"
+   "fetched_at": "2026-12-19T22:40:57.735526+00:00"
   },
   "badwithernocookie": {
    "site": "sunrise",
@@ -808,7 +786,7 @@
    "files": 21,
    "sha256": "1bec3751abbdd259ada3e9cc10f1f02b1618209cd971e50b6c5a9e9293196bb9",
    "bytes": 39557,
-   "fetched_at": "2026-12-19T12:56:41.144973+00:00"
+   "fetched_at": "2026-12-19T22:40:57.801895+00:00"
   },
   "mythic-upgrades": {
    "site": "sunrise",
@@ -1129,7 +1107,7 @@
    "files": 54,
    "sha256": "8843ad1134f20f53917ad45fc873348b1cdf65cc4a260442ca09d65ee603c432",
    "bytes": 64607,
-   "fetched_at": "2026-12-19T12:56:41.277566+00:00"
+   "fetched_at": "2026-12-19T22:40:58.052921+00:00"
   },
   "storm_spirits": {
    "site": "sunrise",
@@ -1416,29 +1394,10 @@
    "error": "源码未导出 hooks()/mod_hooks()（SDK 宏缺失或版本不匹配）"
   },
   "tconstruct": {
-   "site": "sunrise",
-   "mod_id": "tconstruct",
-   "state": "build-failed",
-   "version": "v3.12.3",
-   "source_url": "https://github.com/Joeypc6/TinkersConstruct-Sunrise/releases/download/v3.12.3/tconstruct-3.12.3.smod",
-   "repository": "Joeypc6/TinkersConstruct-Sunrise",
-   "repo_path": ".",
-   "files": 43629,
-   "sha256": "bc8ce026883d68de6cc9edb6da2073164b28d3bc250abcdc165f884f3e2a6318",
-   "bytes": 25780546,
-   "fetched_at": "2026-12-08T11:43:06.256927+00:00",
-   "crate_name": "mod-tconstruct",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "intermod_deps": [
-    "g",
-    "j"
-   ],
-   "intermod_dep_dirs": [
-    "i",
-    "d"
-   ],
-   "build_error": "--> extras/mods/guideme/src/lib.rs:266:47 | | | error[E0053]: method `screen_mouse_scrolled_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:273:48 | | | error[E0053]: method `screen_char_typed_pre` has an incompatible type for trait | --> extras/mods/guideme/src/lib.rs:280:44 | | | error[E0061]: this function takes 3 arguments but 2 arguments were supplied | --> extras/mods/guideme/src/view.rs:873:10 | | | error: could not compile `mod-guideme` (lib) due to 7 previous errors"
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:58.327741+00:00"
   },
   "owo": {
    "site": "sunrise",
@@ -1467,7 +1426,7 @@
    "files": 72,
    "sha256": "d936bfc5627f5030d659d221310fe1bb9b555356a10239ab2b055ba77a5df8f0",
    "bytes": 34008,
-   "fetched_at": "2026-12-19T12:56:41.436131+00:00"
+   "fetched_at": "2026-12-19T22:40:58.491097+00:00"
   },
   "botania": {
    "site": "horizon",
@@ -1480,7 +1439,7 @@
    "files": 43,
    "sha256": "55a86bcfdab8b04a188664e42302db4e29c2a0bfe3882bb616eeef2e839b73b5",
    "bytes": 40928,
-   "fetched_at": "2026-12-19T12:56:41.084645+00:00"
+   "fetched_at": "2026-12-19T22:40:57.854288+00:00"
   },
   "block-runner": {
    "site": "sunrise",
@@ -1576,7 +1535,7 @@
    "files": 105,
    "sha256": "79e7f018569a0a94b61049eaf95a9ad7a4bfbe52aa5cdf09d4840a8fc226ec74",
    "bytes": 468517,
-   "fetched_at": "2026-12-19T12:56:41.400404+00:00"
+   "fetched_at": "2026-12-19T22:40:58.068451+00:00"
   },
   "jellyfish": {
    "site": "sunrise",
@@ -1824,7 +1783,7 @@
    "files": 6,
    "sha256": "43af825f42673998c648483b5d8b74984f60c7f0b84f4df23b332aafe09f7929",
    "bytes": 2905828,
-   "fetched_at": "2026-12-19T12:56:40.990836+00:00"
+   "fetched_at": "2026-12-19T22:40:58.044838+00:00"
   },
   "preferred-gamerules": {
    "site": "sunrise",
@@ -1903,7 +1862,7 @@
    "files": 8,
    "sha256": "46955524fe0488719bdca5edab5b7e2345b1d83ed246e13b27a850b31d7902cb",
    "bytes": 119368,
-   "fetched_at": "2026-12-19T12:56:41.075367+00:00"
+   "fetched_at": "2026-12-19T22:40:57.744947+00:00"
   },
   "ladybugs": {
    "site": "sunrise",
@@ -1955,7 +1914,7 @@
    "files": 165,
    "sha256": "bc86c31e60c7f540329ed01dbf3bf03c2a920b822084ba3763e59780e9fc6f06",
    "bytes": 59244,
-   "fetched_at": "2026-12-19T12:56:41.110539+00:00"
+   "fetched_at": "2026-12-19T22:40:57.988467+00:00"
   },
   "sunrise_zoom": {
    "site": "sunrise",
@@ -2143,7 +2102,7 @@
    "files": 7,
    "sha256": "f5c54cd4aeb5e41de7812b78b045857d51ce4317c73e0818ac290ce9fdbb4173",
    "bytes": 2916996,
-   "fetched_at": "2026-12-19T12:56:41.163964+00:00"
+   "fetched_at": "2026-12-19T22:40:58.013035+00:00"
   },
   "silents-gems": {
    "site": "sunrise",
@@ -2229,30 +2188,13 @@
    "files": 279,
    "sha256": "b817a10f7c01473cbd3a236e6e3e4ed8c4d72271f551ab723b7003999817eb69",
    "bytes": 300207,
-   "fetched_at": "2026-12-19T12:56:41.480148+00:00"
+   "fetched_at": "2026-12-19T22:40:58.592241+00:00"
   },
   "pipes": {
-   "site": "sunrise",
-   "mod_id": "pipes",
-   "state": "build-failed",
-   "version": "pipes/v1.0.0",
-   "source_url": "https://github.com/sofia-gros/horizon-mods/releases/download/pipes/v1.0.0/pipes-1.0.0.smod",
-   "repository": "sofia-gros/horizon-mods",
-   "repo_path": "pipes-sunrise/mod",
-   "files": 59,
-   "sha256": "e285bf45eef5e2c661880e79d75d0ced12741da2b82a6bcdc518b355f91b31b6",
-   "bytes": 42921,
-   "fetched_at": "2026-12-08T11:43:08.498179+00:00",
-   "crate_name": "mod-pipes",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "intermod_deps": [
-    "p"
-   ],
-   "intermod_dep_dirs": [
-    "u"
-   ],
-   "build_error": "--> extras/mods/plutolib/src/hooks.rs:2195:9 | | | error[E0599]: no method named `velocity` found for struct `EntityRef` in the current scope | --> extras/mods/plutolib/src/hooks.rs:2299:58 | | | error[E0599]: no method named `set_velocity` found for struct `EntityRef` in the current scope | --> extras/mods/plutolib/src/hooks.rs:2337:28 | | | error[E0063]: missing fields `armor_x`, `armor_y`, `offhand_x` and 1 other field in initializer of `MenuScreenLayout` | --> extras/mods/plutolib/src/parts.rs:622:47 | | | error: could not compile `mod-pluto_lib` (lib) due to 14 previous errors; 30 warnings emitted"
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:58.269010+00:00"
   },
   "overflowing-bars": {
    "site": "sunrise",
@@ -2304,7 +2246,7 @@
    "files": 12280,
    "sha256": "0e19834ba685dbd26b191414b931d5e392f887a827f0e7b4b8c508a3174bea23",
    "bytes": 5351694,
-   "fetched_at": "2026-12-19T12:56:44.106156+00:00"
+   "fetched_at": "2026-12-19T22:41:00.188962+00:00"
   },
   "yungs-extras": {
    "site": "sunrise",
@@ -2350,7 +2292,7 @@
    "files": 7,
    "sha256": "fa7e6a0fec531f1afed4bc187c6f2495ee41f847775536660b263e302460e17e",
    "bytes": 7843,
-   "fetched_at": "2026-12-19T12:56:40.955446+00:00"
+   "fetched_at": "2026-12-19T22:40:57.800654+00:00"
   },
   "easy-anvils": {
    "site": "sunrise",
@@ -2569,27 +2511,10 @@
    "manifest_source": "sunrise-mod.toml"
   },
   "stellarsky": {
-   "site": "sunrise",
-   "mod_id": "stellarsky",
-   "state": "build-failed",
-   "version": "stellarsky/v1.0.0",
-   "source_url": "https://github.com/sofia-gros/horizon-mods/releases/download/stellarsky/v1.0.0/stellarsky-1.0.0.smod",
-   "repository": "sofia-gros/horizon-mods",
-   "repo_path": "stellarsky-sunrise/mod",
-   "files": 12,
-   "sha256": "818822aef69d1b602e920cc87c6ed854f4d845e464bdf49a70f320508362de6d",
-   "bytes": 8740599,
-   "fetched_at": "2026-12-08T11:43:11.433978+00:00",
-   "crate_name": "mod-stellarsky",
-   "hooks_export": "hooks",
-   "manifest_source": "sunrise-mod.toml",
-   "intermod_deps": [
-    "p"
-   ],
-   "intermod_dep_dirs": [
-    "u"
-   ],
-   "build_error": "--> extras/mods/plutolib/src/hooks.rs:2195:9 | | | error[E0599]: no method named `velocity` found for struct `EntityRef` in the current scope | --> extras/mods/plutolib/src/hooks.rs:2299:58 | | | error[E0599]: no method named `set_velocity` found for struct `EntityRef` in the current scope | --> extras/mods/plutolib/src/hooks.rs:2337:28 | | | error[E0063]: missing fields `armor_x`, `armor_y`, `offhand_x` and 1 other field in initializer of `MenuScreenLayout` | --> extras/mods/plutolib/src/parts.rs:622:47 | | | error: could not compile `mod-pluto_lib` (lib) due to 14 previous errors; 30 warnings emitted"
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:58.305518+00:00"
   },
   "accel_torch": {
    "site": "horizon",
@@ -3146,7 +3071,7 @@
    "files": 22,
    "sha256": "88bf321c3f88e46df8a2d8b93227ef572140a9a0744360c1078a0e9ae0de3013",
    "bytes": 49921,
-   "fetched_at": "2026-12-19T12:56:41.069612+00:00"
+   "fetched_at": "2026-12-19T22:40:57.720971+00:00"
   },
   "centered_crosshair": {
    "site": "horizon",
@@ -5223,7 +5148,7 @@
    "files": 181,
    "sha256": "637258ae3f0844c849e4d182b9a24075f03e3a66edafc95a30906924820c7217",
    "bytes": 92210,
-   "fetched_at": "2026-12-19T12:56:41.424555+00:00"
+   "fetched_at": "2026-12-19T22:40:58.240612+00:00"
   },
   "mysticalagriculture": {
    "site": "horizon",
@@ -5236,7 +5161,7 @@
    "files": 49,
    "sha256": "bdb1fb31d9b6d5db40e8057626cfdd0541b01418ef7345be33badbce432e38d1",
    "bytes": 30400,
-   "fetched_at": "2026-12-19T12:56:41.314819+00:00"
+   "fetched_at": "2026-12-19T22:40:58.244599+00:00"
   },
   "mythicupgrades": {
    "site": "horizon",
@@ -7078,14 +7003,14 @@
    "site": "sunrise",
    "mod_id": "create",
    "state": "fetched",
-   "version": "create/v6.0.11-0.2.3",
-   "source_url": "https://github.com/OlaHulleberg/create-sunrise/releases/download/create/v6.0.11-0.2.3/create-6.0.11-0.2.3.smod",
+   "version": "create/v6.0.11-0.2.4",
+   "source_url": "https://github.com/OlaHulleberg/create-sunrise/releases/download/create/v6.0.11-0.2.4/create-6.0.11-0.2.4.smod",
    "repository": "OlaHulleberg/create-sunrise",
    "repo_path": "create",
-   "files": 6861,
-   "sha256": "0c6c3a5745968a348879930d1701ae1b6b1d3bc68b0bdef33a5bddbfacfa469d",
-   "bytes": 6036307,
-   "fetched_at": "2026-12-18T17:31:55.954206+00:00"
+   "files": 6884,
+   "sha256": "e8c32251674451dd3ffa1769da3fce7d9a6af9cfc8d78c57f05c5b2b3f842d32",
+   "bytes": 6363490,
+   "fetched_at": "2026-12-19T22:40:54.483266+00:00"
   },
   "daybreak": {
    "site": "sunrise",
@@ -7104,19 +7029,19 @@
    "site": "sunrise",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-19T12:56:35.968398+00:00"
+   "at": "2026-12-19T22:40:51.270144+00:00"
   },
   "gunworks": {
    "site": "sunrise",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-19T12:56:35.967649+00:00"
+   "at": "2026-12-19T22:40:51.246155+00:00"
   },
   "helicopters": {
    "site": "sunrise",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-19T12:56:35.942804+00:00"
+   "at": "2026-12-19T22:40:51.252025+00:00"
   },
   "no_way": {
    "site": "sunrise",
@@ -7143,6 +7068,387 @@
    "sha256": "3633ea701070078d5170b413cf9d217f768345b04bec3af4808166e8ce78b2bf",
    "bytes": 1856764,
    "fetched_at": "2026-12-18T17:31:52.730985+00:00"
+  },
+  "durability_ping": {
+   "site": "sunrise",
+   "mod_id": "durability_ping",
+   "state": "fetched",
+   "version": "v1.0.0",
+   "source_url": "https://github.com/SkyeSlav/durability-ping/releases/download/v1.0.0/durability_ping-1.0.0.smod",
+   "repository": "SkyeSlav/durability-ping",
+   "repo_path": ".",
+   "files": 11,
+   "sha256": "015b3e227acef8f910956f300129462736061a05e2df0e0b719e33e14f6d9cd6",
+   "bytes": 602737,
+   "fetched_at": "2026-12-19T22:40:51.701233+00:00"
+  },
+  "allthearcanistgear": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.071006+00:00"
+  },
+  "appleskin_plus": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.073220+00:00"
+  },
+  "ars_nouveau": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.102683+00:00"
+  },
+  "betteradvancedtooltips": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.095323+00:00"
+  },
+  "bobby_horizon": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.075108+00:00"
+  },
+  "bodymotion": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.110472+00:00"
+  },
+  "calc_is_short_for_calculator": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.076584+00:00"
+  },
+  "chunkmap": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.084635+00:00"
+  },
+  "cobblemon": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.339465+00:00"
+  },
+  "craftorio_idols": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.321121+00:00"
+  },
+  "crystal_visuals": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.320929+00:00"
+  },
+  "deeperdarker": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.304218+00:00"
+  },
+  "durabilityviewer": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.314942+00:00"
+  },
+  "effortless": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.336817+00:00"
+  },
+  "elitex": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.381323+00:00"
+  },
+  "ench_desc": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.348314+00:00"
+  },
+  "enemy_target_lock": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.535692+00:00"
+  },
+  "galaxy_physics": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.551154+00:00"
+  },
+  "gearbox_veinminer": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.566785+00:00"
+  },
+  "gearbox_waila": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.552991+00:00"
+  },
+  "gui_tween": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.567017+00:00"
+  },
+  "hp_bar": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.570468+00:00"
+  },
+  "ironfurnaces_foundry": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.608303+00:00"
+  },
+  "jei_hzn": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.642132+00:00"
+  },
+  "keybindbundles": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.789372+00:00"
+  },
+  "keybindspurger": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.795363+00:00"
+  },
+  "login_guard": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.775932+00:00"
+  },
+  "lootr": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.821189+00:00"
+  },
+  "mns": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.804683+00:00"
+  },
+  "mocreatures_horizon": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.826900+00:00"
+  },
+  "momawds_optimization": {
+   "site": "horizon",
+   "mod_id": "momawds_optimization",
+   "state": "fetched",
+   "version": "1.0.0",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/momawds_optimization-1.0.0/momawds_optimization-1.0.0.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 21,
+   "sha256": "0801390cd888c89cf0f0f392f881ac96cd500c7d5dc3d8dcd4fb3dd49a13e90a",
+   "bytes": 3737644,
+   "fetched_at": "2026-12-19T22:40:56.909942+00:00"
+  },
+  "moreoverlays": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:56.850707+00:00"
+  },
+  "mss": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.004044+00:00"
+  },
+  "musica": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.014410+00:00"
+  },
+  "navis_camera": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.014929+00:00"
+  },
+  "navis_hotbar_keys": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.061052+00:00"
+  },
+  "navis_shulker_tooltips": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.065105+00:00"
+  },
+  "navis_voice_chat": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.052692+00:00"
+  },
+  "nismos_better_double_doors": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.063562+00:00"
+  },
+  "nismos_creative_flight": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.140796+00:00"
+  },
+  "nismos_night_vision": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.241486+00:00"
+  },
+  "nofog": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.252220+00:00"
+  },
+  "pluto_lib": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.245622+00:00"
+  },
+  "pluto_lib_pack": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.269783+00:00"
+  },
+  "refined_storage_horizon": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.305024+00:00"
+  },
+  "smithingtemplateviewer": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.302153+00:00"
+  },
+  "smooth_scrolling": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.287649+00:00"
+  },
+  "spatial_gui": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.366103+00:00"
+  },
+  "tectonic": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.487885+00:00"
+  },
+  "the_bumblezone": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.473882+00:00"
+  },
+  "the_lost_cities": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.500389+00:00"
+  },
+  "third_person_camera": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.496267+00:00"
+  },
+  "toastcontrol": {
+   "site": "horizon",
+   "mod_id": "toastcontrol",
+   "state": "fetched",
+   "version": "0.1.0",
+   "source_url": "https://dl.playhorizon.dev/mods/releases/toastcontrol-0.1.0/toastcontrol-0.1.0.hmod",
+   "repository": null,
+   "repo_path": ".",
+   "files": 8,
+   "sha256": "64bd7536f0be8d2893091fdd6b5b363062c6b2e77c6c5aab1de7c2a49a821c68",
+   "bytes": 2948251,
+   "fetched_at": "2026-12-19T22:40:57.657473+00:00"
+  },
+  "totemcounter": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.507885+00:00"
+  },
+  "underground_villages": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.527974+00:00"
+  },
+  "useful_armory": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.592760+00:00"
+  },
+  "utilityvest": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.696249+00:00"
+  },
+  "vanish": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.729287+00:00"
+  },
+  "visuality": {
+   "site": "horizon",
+   "state": "fetch-failed",
+   "error": "HTTP Error 404: Not Found",
+   "at": "2026-12-19T22:40:57.713266+00:00"
   }
  }
 }

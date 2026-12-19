@@ -6,14 +6,18 @@
 //! [`VERSION`]; a change that breaks a caller raises it.
 
 pub mod arms;
+pub mod basin;
 pub mod blocks;
 pub mod boiler;
 pub mod contraptions;
 pub mod fan;
 pub mod goggles;
 pub mod kinetics;
+pub mod links;
 pub mod processing;
+pub mod spouting;
 pub mod trains;
+pub mod wrench;
 
 /// The version of this API.
 pub const VERSION: u32 = 1;

@@ -64,6 +64,8 @@
 //! sync_movement_capture`).
 
 pub mod actors;
+mod aloud;
+mod arrival;
 pub mod assembly;
 pub(in crate::glue) mod bogey;
 mod cargo;
@@ -82,7 +84,7 @@ pub(super) mod railway;
 pub(super) mod railway_data;
 mod relocate;
 pub(crate) mod riding;
-mod saved;
+pub(crate) mod saved;
 mod schedule_screen;
 mod signal;
 mod station_draw;
@@ -100,18 +102,20 @@ pub(in crate::glue) mod tracks;
 pub(crate) use cargo::{carriage_of, key as cargo_key};
 pub(crate) use railway_data::mark_unsaved as mark_railway_unsaved;
 
-pub(crate) use carts::rider_logged_out;
 pub use carts::{CONTRAPTION, Carts, assembler_mode, assembler_turn, set_assembler_mode};
 pub(crate) use carts::{
     cart_blocks, cart_key_of, cart_lent, cart_rider, cart_states, cart_structure, cart_tanks,
     is_cart_key, put_cart_carried, set_cart_states, set_cart_storage, set_cart_tanks,
     take_cart_carried, with_cart_held, with_cart_storage,
 };
+pub(crate) use carts::{held_move, hold_stalled, rider_logged_out};
 pub(crate) use client::standing as carriage_standing;
 pub use controls::TrainControls;
 pub(crate) use controls::drivers;
 pub use railway::Trains;
+pub use riding::seats_of;
 pub(crate) use structure::turned_state;
+pub(crate) use structure_renderer::cart_facing;
 pub(crate) use tracks::{player_logged_out, signal_state_of};
 
 use super::states;
@@ -177,6 +181,16 @@ pub(crate) fn observed_train_name(
         })
     })
     .flatten()
+}
+
+/// How carriage `car` of train `train` stands on a client at `partial` into the frames after its
+/// last tick.
+pub(crate) fn carriage_frame(
+    train: u32,
+    car: usize,
+    partial: f32,
+) -> Option<create_engine::train_controls::Frame> {
+    Some(client::carriage_now(train, car, partial)?.frame)
 }
 
 /// The block states carriages and cart contraptions carry, as the engine numbers them: Create's
@@ -341,10 +355,37 @@ pub fn action_bar(host: &mut dyn ServerHost, player: PlayerRef, line: Text) {
     let _ = player.action_bar(host, line);
 }
 
+/// A fresh random salt for durable train keys, independent of the world's seed (the engine
+/// itself draws no randomness).
+pub(crate) fn fresh_train_key_salt() -> u64 {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = RandomState::new().build_hasher();
+    h.write_u32(std::process::id());
+    let salt = h.finish();
+    if salt == 0 {
+        0x9E37_79B9_7F4A_7C15
+    } else {
+        salt
+    }
+}
+
 /// Whether they are a spectator or in creative.
 pub fn player_mode(host: &dyn Host, player: PlayerRef) -> (bool, bool) {
     (
         player.is_spectator(host).unwrap_or(false),
         player.is_creative(host).unwrap_or(false),
     )
+}
+
+#[cfg(test)]
+mod key_salt_tests {
+    #[test]
+    fn train_key_salts_are_fresh_and_nonzero() {
+        let a = super::fresh_train_key_salt();
+        let b = super::fresh_train_key_salt();
+        assert_ne!(a, 0);
+        assert_ne!(b, 0);
+        assert_ne!(a, b);
+    }
 }

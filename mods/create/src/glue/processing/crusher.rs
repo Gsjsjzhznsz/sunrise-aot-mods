@@ -5,7 +5,7 @@ use super::{recipes, stacks};
 use crate::glue::kinetics::dir_name;
 use crate::glue::logistics::{insert_into_from, items, random_angle, upright};
 use crate::glue::names::Named as _;
-use crate::glue::owned::{LevelLists as _, OwnedStack as _};
+use crate::glue::owned::OwnedStack as _;
 use crate::glue::server::{ServerLevel, update_all};
 use crate::glue::states;
 use crate::glue::world::{known_level_index, level_index, try_with_world, with_world};
@@ -22,7 +22,7 @@ use std::sync::{OnceLock, RwLock};
 
 /// `CrushingWheelBlock.updateControllers` of the wheels whose controllers must be looked at:
 /// placed or removed since, or whose speed changed (`CrushingWheelBlockEntity.onSpeedChanged`,
-/// `fixControllers`) in a base tick before the next turn.
+/// `fixControllers`) in a base tick before the next turn, or due for their `lazyTick`.
 pub fn fix_pending(lv: &mut ServerLevel<'_>) {
     let dim = lv.dim;
     let mut checks = with_world(|w| {
@@ -47,15 +47,81 @@ pub(crate) fn crusher_turn(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     if recipes::ready() {
         tick_crusher(lv, pos);
     }
+    tell_heard(lv, pos);
+}
+
+/// A controller's block entity key its clients hear its grinding from: `S`, its crushing
+/// speed, and `O`, whether it holds an entity or its input (`tickAudio`); and `I`, the input it
+/// crushes with no entity in it, which they throw crumbs of (`spawnParticles`).
+pub const HEARD_KEY: &str = "Crush";
+
+/// A controller's told speed bits, whether it is heard and what it crushes.
+type Told = (u32, bool, Option<String>);
+
+thread_local! {
+    /// What each controller's clients were last told, by dimension and controller.
+    static HEARD: RefCell<HashMap<(usize, [i32; 3]), Told>> = RefCell::new(HashMap::new());
+}
+
+/// Forgets the controllers' told state (the world closed).
+pub fn clear_heard() {
+    HEARD.with_borrow_mut(HashMap::clear);
+}
+
+/// Tells the controller at `pos`'s clients its speed and whether it is heard, when they changed: the
+/// background sound of `SoundScapes` needs both.
+fn tell_heard(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let dim = lv.dim;
+    let Some((audible, speed, input)) = with_world(|w| {
+        w.dims[dim].crushers.get(&pos).map(|(c, speed)| {
+            let input = c
+                .entity
+                .is_none()
+                .then(|| c.slots.first().map(|s| s.0.clone()));
+            (c.audible(), *speed, input.flatten())
+        })
+    })
+    .flatten() else {
+        HEARD.with_borrow_mut(|h| h.remove(&(dim, pos)));
+        return;
+    };
+    let value = (speed.to_bits(), audible, input);
+    if HEARD.with_borrow(|h| h.get(&(dim, pos)) == Some(&value)) {
+        return;
+    }
+    if lv.host.block_entity(lv.level, pos).is_none() {
+        return;
+    }
+    let mut told = Compound::from([
+        ("S".into(), Tag::Float(speed.to_bits())),
+        ("O".into(), Tag::Byte(i8::from(audible))),
+    ]);
+    if let Some(i) = &value.2 {
+        told.insert("I".into(), Tag::String(i.as_str().into()));
+    }
+    // Not merged, which would leave an old `I` in it.
+    super::basin::set_shown(lv, pos, &[(HEARD_KEY, Some(Tag::Compound(told)))]);
+    HEARD.with_borrow_mut(|h| h.insert((dim, pos), value));
+}
+
+/// A removed controller's clients stop hearing it, and who moved into it is forgotten.
+pub fn heard_gone(dim: usize, pos: [i32; 3]) {
+    HEARD.with_borrow_mut(|h| h.remove(&(dim, pos)));
+    TOUCHING.with_borrow_mut(|t| t.remove(&(dim, pos)));
 }
 
 /// `BypassCrushingWheel` in an item's persistent data: the controller that let it out, which
 /// neither catches it again nor stops it.
 static BYPASS: RwLock<Option<AttachmentKey<Option<[i32; 3]>>>> = RwLock::new(None);
 
+/// Entities by the level and place of the controller they moved into.
+type Touching = HashMap<(usize, [i32; 3]), Vec<u32>>;
+
 thread_local! {
     /// [`BYPASS`] of the loaded items that have one, by entity id, for the collision rule.
     static BYPASSING: RefCell<HashMap<u32, [i32; 3]>> = RefCell::new(HashMap::new());
+    /// The entities that moved into a free, running controller since its last turn, in order.
+    static TOUCHING: RefCell<Touching> = RefCell::new(HashMap::new());
 }
 
 static VALID_FACINGS: OnceLock<HashMap<BlockState, Dir>> = OnceLock::new();
@@ -113,6 +179,7 @@ pub(super) fn world_opened(host: &dyn crate::platform::Host) {
 
 pub(super) fn clear() {
     BYPASSING.with_borrow_mut(HashMap::clear);
+    TOUCHING.with_borrow_mut(HashMap::clear);
 }
 
 fn bypassing(entity: u32) -> Option<[i32; 3]> {
@@ -183,7 +250,8 @@ impl BlockPart for Passage {
         }
     }
 
-    /// `CrushingWheelControllerBlock.entityInside`.
+    /// `CrushingWheelControllerBlock.entityInside`. The game doesn't call it for an item it is
+    /// pushing out of a block, so those pass the controller.
     fn entity_inside(&self, _level: &mut dyn LevelRandomHost, event: &mut EntityInsideEvent<'_>) {
         let Some(&facing) = VALID_FACINGS.get().and_then(|f| f.get(&event.state)) else {
             return;
@@ -192,12 +260,27 @@ impl BlockPart for Passage {
             return;
         };
         let pos = [event.pos.x, event.pos.y, event.pos.z];
+        touched(dim, pos, event.entity as u32);
         if holds_entity(dim, pos, event.entity as u32) == Some(true) {
             let multiplier = crusher::stuck_multiplier(facing);
             event.run_before(InsideEffect::Freeze, move |view| {
                 view.make_stuck_in_block(multiplier);
             });
         }
+    }
+}
+
+/// `checkEntityForProcessing`, for the controller's turn: the rest of the entity can't be read
+/// inside its move.
+fn touched(dim: usize, pos: [i32; 3], entity: u32) {
+    let free = try_with_world(|w| {
+        w.dims[dim]
+            .crushers
+            .get(&pos)
+            .is_some_and(|(c, speed)| *speed != 0.0 && !c.occupied())
+    });
+    if free == Some(true) {
+        TOUCHING.with_borrow_mut(|t| t.entry((dim, pos)).or_default().push(entity));
     }
 }
 
@@ -220,13 +303,20 @@ fn fix_controllers(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
         .map(|(_, i)| i.axis);
     for side in Dir::ALL {
         let cpos = super::step(pos, side, 1);
-        let existing = lv
+        let opos = super::step(pos, side, 2);
+        // Create's game loads the other wheel's chunk to look; until it is loaded here, the
+        // controller stays as it is.
+        if wheel.is_some() && !lv.is_loaded(opos) {
+            continue;
+        }
+        let found = lv
             .info(cpos)
-            .is_some_and(|(b, _)| b == Block::CrushingWheelController);
+            .filter(|(b, _)| *b == Block::CrushingWheelController)
+            .and_then(|(_, i)| i.facing);
+        let existing = found.is_some();
         let want = wheel.and_then(|axis| {
             let axis = axis?;
             let speed = lv.speed(pos);
-            let opos = super::step(pos, side, 2);
             let other = lv
                 .info(opos)
                 .filter(|(b, _)| *b == Block::CrushingWheel)
@@ -245,14 +335,23 @@ fn fix_controllers(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
                 if !existing && !lv.replaceable(cpos) {
                     continue;
                 }
-                let Some(state) = lv.host.block_state_id(&format!(
-                    "create:crushing_wheel_controller[facing={},valid={valid}]",
-                    dir_name(facing)
-                )) else {
-                    continue;
-                };
-                if lv.block_state(cpos) != Some(state) {
-                    lv.set_state(cpos, state, update_all());
+                let stands = found == Some(facing)
+                    && lv
+                        .block_state(cpos)
+                        .zip(VALID_FACINGS.get())
+                        .is_some_and(|(s, valid_ones)| valid_ones.contains_key(&s) == valid);
+                if !stands {
+                    let Some(state) = lv.host.block_state_id(&format!(
+                        "create:crushing_wheel_controller[facing={},valid={valid}]",
+                        dir_name(facing)
+                    )) else {
+                        continue;
+                    };
+                    // The engine takes the controller as it is written: `updateSpeed` below
+                    // reads its block entity, which Create has by now.
+                    crate::glue::kinetics::write_now(lv, cpos, |lv| {
+                        lv.set_state(cpos, state, update_all())
+                    });
                 }
                 let crushing = if valid {
                     crate::glue::advancements::crushing(lv, pos, side);
@@ -261,6 +360,9 @@ fn fix_controllers(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
                     0.0
                 };
                 with_world(|w| w.set_crusher_speed(dim, cpos, crushing));
+                // The controller's clients hear its grinding from its speed: one that stops or
+                // starts is told here, where its turn no longer runs (`running_crushers`).
+                tell_heard(lv, cpos);
             }
         }
     }
@@ -269,6 +371,7 @@ fn fix_controllers(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
 /// `CrushingWheelControllerBlockEntity.tick` (and the controller block's `entityInside`).
 fn tick_crusher(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     let dim = lv.dim;
+    let touching = TOUCHING.with_borrow_mut(|t| t.remove(&(dim, pos)));
     let Some(facing) = lv.facing_of(pos, Block::CrushingWheelController) else {
         return;
     };
@@ -283,7 +386,7 @@ fn tick_crusher(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     if let Some(id) = c.entity {
         tick_entity(lv, pos, facing, speed, &mut c, id);
     } else if !c.occupied() {
-        c.entity = crushable_in(lv, pos);
+        c.entity = crushable(lv, pos, &touching.unwrap_or_default());
     } else {
         match crusher::tick_inventory(&mut c, speed) {
             crusher::Step::Wait => {}
@@ -508,13 +611,15 @@ const CRUSHING_DAMAGE: f32 = 4.0;
 const CRUSH: &str = "create:crush";
 
 /// `CrushingWheelControllerBlock.checkEntityForProcessing`.
-fn crushable_in(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> Option<u32> {
-    let lo = pos.map(f64::from);
-    let hi = lo.map(|v| v + 1.0);
+fn crushable(lv: &mut ServerLevel<'_>, pos: [i32; 3], touching: &[u32]) -> Option<u32> {
+    if touching.is_empty() {
+        return None;
+    }
     let peaceful = lv.level.difficulty(&*lv.host) == Some("peaceful");
-    lv.level
-        .entities_in(&*lv.host, lo, hi)
-        .unwrap_or_default()
+    touching
+        .iter()
+        .filter_map(|&id| lv.host.entity(id))
+        .collect::<Vec<_>>()
         .into_iter()
         .find(|&entity| {
             if bypassing(entity.id()) == Some(pos)
@@ -588,13 +693,12 @@ fn tick_entity(
 }
 
 fn crush_entity(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir, entity: EntityRef) {
-    let (out, _) = crusher::output(pos, facing);
-    let o = facing.offset();
-    let out = [0, 1, 2].map(|i| out[i] + 0.5 * f64::from(o[i]));
+    let out = crusher::entity_output(pos, facing);
+    let cooldown = entity.damage_cooldown_time(&*lv.host).unwrap_or(0);
     let living = lv.host.living(entity);
     if living
         .and_then(|l| l.health(&*lv.host))
-        .is_some_and(|h| h - CRUSHING_DAMAGE <= 0.0)
+        .is_some_and(|h| crusher::moves_out(h, CRUSHING_DAMAGE, cooldown))
     {
         entity.teleport_to(&mut *lv.host, out, None);
     }
@@ -607,7 +711,275 @@ fn crush_entity(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir, entity: En
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glue::trains::test_server::{AIR, STONE, TestServer, isolated_assembly};
+    use crate::glue::world::with_test_world;
     use create_engine::world::{CreateWorld, StateTable};
+
+    /// A pair of wheels on axis x, side by side along z, at 64 rpm against each other: wheels
+    /// turn at these speeds (`-16` and `16`), the controller between them faces down.
+    const WHEEL: &str = "create:crushing_wheel[axis=x,waterlogged=false]";
+    const CONTROLLER: &str = "create:crushing_wheel_controller[facing=down,valid=false]";
+    const CONTROLLER_VALID: &str = "create:crushing_wheel_controller[facing=down,valid=true]";
+
+    const A: [i32; 3] = [10, 64, 20];
+    const B: [i32; 3] = [10, 64, 22];
+    const C: [i32; 3] = [10, 64, 21];
+
+    fn pair() -> (TestServer, CreateWorld) {
+        TestServer::with_create(&[(WHEEL, 0), (CONTROLLER, 0), (CONTROLLER_VALID, 1)], &[])
+    }
+
+    /// The pair in the fake level and the engine, its wheels turning at `speeds` (`None`: as
+    /// a pair placed while the level is frozen, its speeds not yet solved).
+    fn place_pair(s: &mut TestServer, world: &mut CreateWorld, speeds: Option<[f32; 2]>) {
+        let state = states::id(s.state(WHEEL)).unwrap();
+        for pos in [A, B] {
+            s.place(pos, WHEEL);
+            world.block_loaded(0, pos, state);
+            if let Some(speeds) = speeds {
+                let mut saved = world.dims[0].kinetics.saved_state(pos).unwrap();
+                saved.speed = if pos == A { speeds[0] } else { speeds[1] };
+                assert!(world.dims[0].kinetics.restore_state(pos, saved));
+            }
+        }
+    }
+
+    /// The controller's crushing speed in the engine, if it has the controller at all.
+    fn speed_at(world: &CreateWorld, pos: [i32; 3]) -> Option<f32> {
+        world.dims[0].crushers.get(&pos).map(|(_, speed)| *speed)
+    }
+
+    /// A wheel taken and put back: the engine loses the controller with it (`onRemove`), and
+    /// `updateControllers` writes a new one between the wheels.
+    fn a_replaced_wheel_takes_its_controller_speed_before_the_notice(wheel: [i32; 3]) {
+        let (mut s, mut world) = pair();
+        place_pair(&mut s, &mut world, Some([16.0, -16.0]));
+        with_test_world(world, || {
+            let wheel_state = states::id(s.state(WHEEL)).unwrap();
+            let controller = states::id(s.state(CONTROLLER_VALID)).unwrap();
+            let change = |pos, old, new| {
+                with_world(|w| w.apply_block_change(0, pos, old, new, false));
+            };
+            // A working pair, its controller's notice out.
+            s.held_notices = Some(Vec::new());
+            {
+                let mut lv = s.level();
+                fix_controllers(&mut lv, wheel);
+            }
+            s.release_notices();
+            assert_eq!(
+                try_with_world(|w| speed_at(w, C)).unwrap(),
+                Some(crusher::crushing_speed(16.0))
+            );
+            // The wheel is taken and put back; its controller went with it.
+            s.place(wheel, AIR);
+            change(wheel, wheel_state, 0);
+            s.place(C, AIR);
+            change(C, controller, 0);
+            s.place(wheel, WHEEL);
+            change(wheel, 0, wheel_state);
+            // The controller is written again inside the tick, its notice still to come; the
+            // wheel's speed only solves after that first look.
+            s.held_notices = Some(Vec::new());
+            {
+                let mut lv = s.level();
+                fix_controllers(&mut lv, wheel);
+            }
+            with_world(|w| {
+                let mut saved = w.dims[0].kinetics.saved_state(wheel).unwrap();
+                saved.speed = if wheel == A { 16.0 } else { -16.0 };
+                w.dims[0].kinetics.restore_state(wheel, saved);
+            });
+            {
+                let mut lv = s.level();
+                fix_controllers(&mut lv, wheel);
+                assert_eq!(
+                    try_with_world(|w| speed_at(w, C)).unwrap(),
+                    Some(crusher::crushing_speed(16.0)),
+                    "wheel {wheel:?}"
+                );
+            }
+            s.release_notices();
+            assert_eq!(
+                try_with_world(|w| speed_at(w, C)).unwrap(),
+                Some(crusher::crushing_speed(16.0))
+            );
+        });
+    }
+
+    #[test]
+    fn a_replaced_north_wheel_takes_its_controller_speed_before_the_notice() {
+        isolated_assembly(
+            "glue::processing::crusher::tests::a_replaced_north_wheel_takes_its_controller_speed_before_the_notice",
+            || a_replaced_wheel_takes_its_controller_speed_before_the_notice(A),
+        );
+    }
+
+    #[test]
+    fn a_replaced_south_wheel_takes_its_controller_speed_before_the_notice() {
+        isolated_assembly(
+            "glue::processing::crusher::tests::a_replaced_south_wheel_takes_its_controller_speed_before_the_notice",
+            || a_replaced_wheel_takes_its_controller_speed_before_the_notice(B),
+        );
+    }
+
+    /// Both wheels go and come back while the level is frozen: their speeds only solve after
+    /// the controller's first writes, all inside one tick before its notice.
+    #[test]
+    fn a_pair_placed_while_frozen_starts_when_its_wheels_turn() {
+        isolated_assembly(
+            "glue::processing::crusher::tests::a_pair_placed_while_frozen_starts_when_its_wheels_turn",
+            || {
+                let (mut s, mut world) = pair();
+                place_pair(&mut s, &mut world, None);
+                with_test_world(world, || {
+                    s.held_notices = Some(Vec::new());
+                    {
+                        let mut lv = s.level();
+                        // Placed while frozen: no wheel has a speed yet.
+                        fix_controllers(&mut lv, A);
+                        fix_controllers(&mut lv, B);
+                    }
+                    with_world(|w| {
+                        for (pos, speed) in [(A, 16.0), (B, -16.0)] {
+                            let mut saved = w.dims[0].kinetics.saved_state(pos).unwrap();
+                            saved.speed = speed;
+                            w.dims[0].kinetics.restore_state(pos, saved);
+                        }
+                    });
+                    {
+                        let mut lv = s.level();
+                        fix_controllers(&mut lv, A);
+                        fix_controllers(&mut lv, B);
+                    }
+                    // Still inside the tick: the controller's notice has not gone out.
+                    assert_eq!(
+                        try_with_world(|w| speed_at(w, C)).unwrap(),
+                        Some(crusher::crushing_speed(16.0))
+                    );
+                    s.release_notices();
+                    assert_eq!(s.blocks.get(&C), Some(&s.state(CONTROLLER_VALID)));
+                });
+            },
+        );
+    }
+
+    /// `CrushingWheelControllerBlockEntity.spawnParticles`: its clients are told the input it
+    /// crushes, and none while it holds an entity or nothing.
+    #[test]
+    fn a_controller_tells_its_clients_what_it_crushes() {
+        isolated_assembly(
+            "glue::processing::crusher::tests::a_controller_tells_its_clients_what_it_crushes",
+            || {
+                let (mut s, mut world) = pair();
+                place_pair(&mut s, &mut world, Some([16.0, -16.0]));
+                with_test_world(world, || {
+                    let kind = crate::glue::kinetics::kind().unwrap();
+                    s.with_entity(C, CONTROLLER_VALID, kind, Compound::new());
+                    let mut told = |slots: Vec<(String, u8)>, entity| {
+                        let c = crusher::Crusher {
+                            slots,
+                            entity,
+                            ..Default::default()
+                        };
+                        with_world(|w| w.dims[0].crushers.insert(C, (c, 16.0)));
+                        tell_heard(&mut s.level(), C);
+                        match &s.entity_data[&C][&HEARD_KEY.into()] {
+                            Tag::Compound(c) => c.get(&"I".into()).cloned(),
+                            _ => None,
+                        }
+                    };
+                    let gravel = || vec![("minecraft:gravel".to_owned(), 3)];
+                    assert_eq!(told(vec![], None), None);
+                    assert_eq!(
+                        told(gravel(), None),
+                        Some(Tag::String("minecraft:gravel".into()))
+                    );
+                    assert_eq!(told(gravel(), Some(7)), None);
+                    assert!(told(gravel(), None).is_some());
+                    assert_eq!(told(vec![], None), None);
+                });
+            },
+        );
+    }
+
+    /// Level ticks until the pair's controller crushes, at most `limit`.
+    fn ticks_until_it_crushes(s: &mut TestServer, limit: usize) -> Option<usize> {
+        use crate::glue::subsystem::Subsystem as _;
+        (1..=limit).find(|_| {
+            s.held_notices = Some(Vec::new());
+            crate::glue::kinetics::Kinetics.level_tick(&mut s.level());
+            crate::glue::logistics::Logistics.level_tick(&mut s.level());
+            crate::glue::kinetics::Solve.level_tick(&mut s.level());
+            s.release_notices();
+            s.blocks.get(&C) == Some(&s.state(CONTROLLER_VALID))
+                && try_with_world(|w| speed_at(w, C)).unwrap()
+                    == Some(crusher::crushing_speed(16.0))
+        })
+    }
+
+    /// `CrushingWheelBlockEntity.lazyTick`: what stood between the wheels is dug out, or a
+    /// command takes their controller. No wheel hears of either.
+    #[test]
+    fn a_pair_gets_its_controller_back_by_itself() {
+        const EAST: &str = "create:creative_motor[facing=east]";
+        const WEST: &str = "create:creative_motor[facing=west]";
+        isolated_assembly(
+            "glue::processing::crusher::tests::a_pair_gets_its_controller_back_by_itself",
+            || {
+                let (mut s, world) = TestServer::with_create(
+                    &[
+                        (WHEEL, 0),
+                        (CONTROLLER, 0),
+                        (CONTROLLER_VALID, 1),
+                        (EAST, 0),
+                        (WEST, 1),
+                    ],
+                    &[],
+                );
+                with_test_world(world, || {
+                    s.place(C, STONE);
+                    for (pos, block) in [
+                        (A, WHEEL),
+                        (B, WHEEL),
+                        ([A[0] - 1, A[1], A[2]], EAST),
+                        ([B[0] + 1, B[1], B[2]], WEST),
+                    ] {
+                        let state = s.state(block);
+                        assert!(s.level().set_state(pos, state, update_all()));
+                    }
+                    assert_eq!(ticks_until_it_crushes(&mut s, 30), None);
+                    assert_eq!(s.blocks.get(&C), Some(&s.state(STONE)));
+                    s.place(C, AIR);
+                    assert!(ticks_until_it_crushes(&mut s, 21).is_some(), "dug out");
+                    let controller = states::id(s.state(CONTROLLER_VALID)).unwrap();
+                    s.place(C, AIR);
+                    with_world(|w| w.apply_block_change(0, C, controller, 0, false));
+                    assert!(ticks_until_it_crushes(&mut s, 21).is_some(), "taken");
+                });
+            },
+        );
+    }
+
+    /// A wheel whose partner's chunk is not loaded leaves the controller alone.
+    #[test]
+    fn a_controller_stays_while_the_other_wheel_s_chunk_is_away() {
+        isolated_assembly(
+            "glue::processing::crusher::tests::a_controller_stays_while_the_other_wheel_s_chunk_is_away",
+            || {
+                let (mut s, world) = pair();
+                let (wheel, controller, other) = ([10, 64, 14], [10, 64, 15], [10, 64, 16]);
+                s.place(wheel, WHEEL);
+                s.place(controller, CONTROLLER_VALID);
+                with_test_world(world, || {
+                    s.unloaded.insert([other[0] >> 4, other[2] >> 4]);
+                    fix_controllers(&mut s.level(), wheel);
+                    let valid = s.state(CONTROLLER_VALID);
+                    assert_eq!(s.blocks.get(&controller), Some(&valid));
+                });
+            },
+        );
+    }
 
     fn empty_world() -> CreateWorld {
         CreateWorld::new(StateTable::new(
@@ -618,6 +990,34 @@ mod tests {
             )]
             .into_iter(),
         ))
+    }
+
+    /// `checkEntityForProcessing`: only a running controller that holds nothing notes who came in.
+    #[test]
+    fn a_running_free_controller_notes_who_moves_into_it() {
+        let [free, still, busy, full, none] = [0, 1, 2, 3, 4].map(|x| [x, 64, 0]);
+        let mut world = empty_world();
+        let crushers = &mut world.dims[0].crushers;
+        crushers.insert(free, (crusher::Crusher::default(), 1.28));
+        crushers.insert(still, (crusher::Crusher::default(), 0.0));
+        let holding = crusher::Crusher {
+            entity: Some(7),
+            ..crusher::Crusher::default()
+        };
+        crushers.insert(busy, (holding, 1.28));
+        let mut crushing = crusher::Crusher::default();
+        crusher::intake(&mut crushing, "minecraft:stone", 1, None);
+        crushers.insert(full, (crushing, 1.28));
+        with_test_world(world, || {
+            for pos in [free, still, busy, full, none] {
+                touched(0, pos, 1);
+                touched(0, pos, 2);
+            }
+            let noted = TOUCHING.with_borrow(Clone::clone);
+            assert_eq!(noted, HashMap::from([((0, free), vec![1, 2])]));
+            heard_gone(0, free);
+            assert!(TOUCHING.with_borrow(HashMap::is_empty));
+        });
     }
 
     /// One position exists in every level: a controller holds only the entity of its own level.

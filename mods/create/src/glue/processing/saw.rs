@@ -23,6 +23,8 @@ thread_local! {
     static SAW_INDEX: RefCell<HashMap<(usize, [i32; 3]), usize>> = RefCell::new(HashMap::new());
     /// Each cutting saw's `recipeDuration`, which its clients are told.
     static SAW_DURATION: RefCell<HashMap<(usize, [i32; 3]), f32>> = RefCell::new(HashMap::new());
+    /// The speed each saw holding items had when its clients were last told of them.
+    static SAW_SPEED: RefCell<HashMap<(usize, [i32; 3]), f32>> = RefCell::new(HashMap::new());
 }
 
 /// Forgets what was kept for the world.
@@ -30,6 +32,7 @@ pub fn clear() {
     BLADES.with_borrow_mut(Vec::clear);
     SAW_INDEX.with_borrow_mut(HashMap::clear);
     SAW_DURATION.with_borrow_mut(HashMap::clear);
+    SAW_SPEED.with_borrow_mut(HashMap::clear);
 }
 
 /// The cracks of the breakers that went since the last tick (`invalidate`).
@@ -444,11 +447,27 @@ pub fn saw_turn(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     if !recipes::ready() || with_world(|w| w.dims[lv.dim].saws.contains_key(&pos)) != Some(true) {
         return;
     }
-    if tick_saw(lv, pos).is_some_and(|s| s != Step::Wait) {
-        let dim = lv.dim;
+    let Some(step) = tick_saw(lv, pos) else {
+        return;
+    };
+    let dim = lv.dim;
+    // Its clients run its time on at its speed, so they are told again when that changes; an
+    // empty one has nothing to tell.
+    let told = SAW_SPEED.with_borrow(|m| m.get(&(dim, pos)).copied());
+    let holds = || {
+        with_world(|w| {
+            w.dims[dim]
+                .saws
+                .get(&pos)
+                .is_some_and(|s| !s.slots.is_empty())
+        })
+    };
+    if step != Step::Wait {
         with_world(|w| w.mark_unsaved(dim, pos));
-        show_saw(lv, pos);
+    } else if told == Some(lv.speed(pos)) || (told.is_none() && holds() != Some(true)) {
+        return;
     }
+    show_saw(lv, pos);
 }
 
 /// One saw's `tick` (what it did; None when it is gone).
@@ -668,6 +687,20 @@ fn passes(
 /// (`SawRenderer.renderItems`): `Items` (`id`, `count`), `R` its remaining time and `D` its
 /// duration when told, `A` whether it has cut them, `S` the game time it was told at.
 pub const SAW_KEY: &str = "SawItems";
+/// In it, the item of the cut just made (`PlayEvent`), told once for its sound.
+pub const CUT: &str = "Cut";
+/// With it, the saw that made it: data copied to another tells of no cut there.
+pub const CUT_AT: &str = "CutAt";
+
+/// The item the saw at `pos` just cut, of what its [`SAW_KEY`] tells.
+pub fn cut_at(shown: &Compound, pos: [i32; 3]) -> Option<String> {
+    match (shown.get(&CUT.into()), shown.get(&CUT_AT.into())) {
+        (Some(Tag::String(id)), Some(Tag::IntArray(at))) if *at == pos => {
+            Some(id.to_string_lossy())
+        }
+        _ => None,
+    }
+}
 
 /// Tells the clients of the saw at `pos` what it holds and how far it is (`sendData`).
 fn show_saw(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
@@ -691,13 +724,23 @@ fn show_saw(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
                 ]))
             })
             .collect();
-        Tag::Compound(Compound::from([
+        let mut shown = Compound::from([
             ("Items".into(), Tag::List(items)),
             ("R".into(), Tag::Float(s.remaining.to_bits())),
             ("D".into(), Tag::Float(duration.to_bits())),
             ("A".into(), Tag::Byte(i8::from(s.applied))),
             ("S".into(), Tag::Long(lv.game_time())),
-        ]))
+        ]);
+        if let Some(cut) = &s.cut {
+            shown.insert(CUT.into(), Tag::String(cut.as_str().into()));
+            shown.insert(CUT_AT.into(), Tag::IntArray(pos.to_vec()));
+        }
+        Tag::Compound(shown)
+    });
+    let speed = lv.speed(pos);
+    SAW_SPEED.with_borrow_mut(|m| match value {
+        Some(_) => m.insert((dim, pos), speed),
+        None => m.remove(&(dim, pos)),
     });
     // An empty saw's is taken away (its clients see it absent: `kinetics::synced`).
     super::basin::set_shown(lv, pos, &[(SAW_KEY, value)]);
@@ -889,6 +932,7 @@ pub(super) fn saw_from(
         applied,
         index: recipe_index(index),
         progress,
+        cut: None,
     }
 }
 
@@ -1021,6 +1065,87 @@ pub fn hurt_inside(lv: &mut ServerLevel<'_>) {
 mod tests {
     use super::*;
 
+    /// Its clients run a cut on from what they were told: a saw that stops or turns at another
+    /// speed midway tells them again.
+    #[test]
+    fn a_saw_s_clients_are_told_its_time_when_its_speed_changes() {
+        use crate::glue::subsystem::Subsystem as _;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use crate::glue::world::with_test_world;
+        isolated_assembly(
+            "glue::processing::saw::tests::a_saw_s_clients_are_told_its_time_when_its_speed_changes",
+            || {
+                const SAW: &str =
+                    "create:mechanical_saw[axis_along_first=false,facing=up,flipped=false]";
+                const LOG: &str = "minecraft:oak_log";
+                let pos = [2, 64, 1];
+                let (mut s, mut world) = TestServer::with_create(&[(SAW, 0)], &[LOG]);
+                let state = crate::glue::states::id(s.state(SAW)).unwrap();
+                world.block_loaded(0, pos, state);
+                with_test_world(world, || {
+                    s.set_recipes(
+                        "create:milling",
+                        &[(
+                            "create:milling/oak_log",
+                            crate::platform::serde_json::json!({"ingredients": [{"item": LOG}], "results": [{"id": LOG}], "processing_time": 50}),
+                        )],
+                    );
+                    crate::glue::processing::Processing.tags_updated(&s);
+                    let kind = crate::glue::kinetics::kind().unwrap();
+                    s.with_entity(pos, SAW, kind, Compound::new());
+                    with_world(|w| {
+                        let saw = saw::Saw {
+                            slots: vec![(LOG.into(), 1)],
+                            remaining: 200.0,
+                            ..Default::default()
+                        };
+                        w.dims[0].saws.insert(pos, saw);
+                    });
+                    for speed in [48.0, 0.0, 96.0] {
+                        with_world(|w| {
+                            let mut saved = w.dims[0].kinetics.saved_state(pos).unwrap();
+                            saved.speed = speed;
+                            assert!(w.dims[0].kinetics.restore_state(pos, saved));
+                        });
+                        for _ in 0..20 {
+                            s.game_time += 1;
+                            saw_turn(&mut s.level(), pos);
+                            let Tag::Compound(c) = &s.entity_data[&pos][&SAW_KEY.into()] else {
+                                unreachable!()
+                            };
+                            let (Tag::Float(r), Tag::Long(at)) = (&c[&"R".into()], &c[&"S".into()])
+                            else {
+                                unreachable!()
+                            };
+                            let shown = create_engine::machine_fx::saw_remaining(
+                                f32::from_bits(*r),
+                                speed,
+                                s.game_time - at,
+                            );
+                            let kept = with_world(|w| w.dims[0].saws[&pos].remaining);
+                            assert_eq!(Some(shown), kept, "{speed}");
+                        }
+                    }
+                });
+            },
+        );
+    }
+
+    /// A saw is heard cutting what it cut itself: `/clone` copies what the other told of its cut.
+    #[test]
+    fn a_cut_copied_to_another_saw_is_not_its_own() {
+        let shown = Compound::from([
+            (CUT.into(), Tag::String("minecraft:oak_log".into())),
+            (CUT_AT.into(), Tag::IntArray(vec![3, 64, -5])),
+        ]);
+        assert_eq!(
+            cut_at(&shown, [3, 64, -5]).as_deref(),
+            Some("minecraft:oak_log")
+        );
+        assert_eq!(cut_at(&shown, [7, 64, -5]), None);
+        assert_eq!(cut_at(&Compound::new(), [3, 64, -5]), None);
+    }
+
     /// `SawBlockEntity.write` then `read`: a saw part way through cutting, and one that has cut
     /// its input into results (slots from 1), come back as they were.
     #[test]
@@ -1034,6 +1159,7 @@ mod tests {
                 id: "create:precision_mechanism".into(),
                 step: 3,
             }),
+            cut: None,
         };
         let cut = saw::Saw {
             slots: vec![
@@ -1044,6 +1170,7 @@ mod tests {
             applied: true,
             index: 1,
             progress: None,
+            cut: None,
         };
         for (s, duration) in [(cutting, 50.0), (cut, 20.0)] {
             let tag = Compound::from([

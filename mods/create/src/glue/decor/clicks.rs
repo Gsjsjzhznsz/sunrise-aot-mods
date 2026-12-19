@@ -79,7 +79,9 @@ impl crate::platform::BlockPart for DecorBlock {
     ) -> Option<InteractionResult> {
         let host = match host {
             crate::platform::HostSide::Server(host) => host,
-            crate::platform::HostSide::Client(host) => return predict_item_on(host, event),
+            crate::platform::HostSide::Client(host) => {
+                return predict_item_on(host, event.state, event.click);
+            }
         };
         use_item(host, event.state, event.click)
     }
@@ -146,7 +148,7 @@ pub(super) fn use_empty(
 }
 
 /// `DecorBlock`'s `useItemOn` on the server.
-pub(super) fn use_item(
+pub(crate) fn use_item(
     host: &mut dyn crate::platform::ServerHost,
     state: crate::platform::BlockState,
     click: &crate::platform::BlockClick<'_>,
@@ -167,10 +169,9 @@ pub(super) fn use_item(
         // otherwise (the clipboard port's). A fake player's click does neither
         // (`breakAndCollect`, `DeployerFakePlayer`).
         Block::Clipboard => {
-            if crate::glue::is_fake(&*lv.host, player) {
-            } else if back {
+            if back {
                 collect_clipboard(&mut lv, player, click.pos);
-            } else if click.hand == Hand::Main {
+            } else if click.hand == Hand::Main && !crate::glue::is_fake(&*lv.host, player) {
                 // `useWithoutItem`: its pages' screen (the clipboard port's).
                 let stack = with(lv.dim, |d| d.clipboards.get(&click.pos).cloned())
                     .or_else(|| stack_of(&*lv.host, "create:clipboard", 1));
@@ -182,21 +183,25 @@ pub(super) fn use_item(
         }
         Block::CreativeCrate => use_crate(&mut lv, player, click),
         Block::ItemHatch => use_hatch(&mut lv, player, click, info.facing?, back),
-        // `GirderBlock.useItemOn` with a shaft: an encased shaft.
+        // `GirderBlock.useItemOn` with a shaft: an encased shaft of the girder's family.
         Block::MetalGirder => {
             let stack = click.stack?;
-            // The placement helper (`GirderPlacementHelper`).
-            if stack.item().name(&*lv.host) == "create:metal_girder" {
+            // The placement helper (`GirderPlacementHelper`): the girder's own family's item.
+            if girders::helps(&stack.item().name(&*lv.host), state) {
                 return girders::helper(&mut lv, player, click);
             }
             if stack.item().name(&*lv.host) != "create:shaft" {
                 return None;
             }
             let clicked = Dir::from_offset(click.hit.face).unwrap_or(Dir::Up);
+            let Some(next) = girders::encased_state(&lv, state, clicked) else {
+                // A girder of a family that is off handles the shaft as a no-op, taking none.
+                return Some(InteractionResult::Success);
+            };
             if !use_one(&mut *lv.host, player, click.hand) {
                 return None;
             }
-            girders::encase(&mut lv, click.pos, state, clicked);
+            girders::encase(&mut lv, click.pos, next);
             Some(InteractionResult::Success)
         }
         _ => None,
@@ -206,15 +211,16 @@ pub(super) fn use_item(
 /// The client's answer to a click on one of `DecorBlock`'s blocks, where Create's `useItemOn`
 /// does not wait for the server: a placard's (`PlacardBlock.useItemOn`: not sneaking), an item
 /// hatch's (`ItemHatchBlock.useItemOn`) and a girder's shaft (`GirderBlock.useItemOn`)
-/// are `SUCCESS`, a clipboard has none (`ClipboardBlock.useWithoutItem` follows). The girder's
-/// wrench and placement helper (`GirderWrenchBehavior`, Catnip's `PlacementOffset.placeInWorld`)
-/// and the crate are left to the template.
-fn predict_item_on(
+/// are `SUCCESS`, as is a click on a creative crate's filter slot; a clipboard has none
+/// (`ClipboardBlock.useWithoutItem` follows). The girder's wrench and placement helper
+/// (`GirderWrenchBehavior`, Catnip's `PlacementOffset.placeInWorld`) are left to the template.
+pub(crate) fn predict_item_on(
     host: &mut dyn crate::platform::ClientHost,
-    event: &UseItemOnEvent<'_>,
+    state: crate::platform::BlockState,
+    click: &BlockClick<'_>,
 ) -> Option<InteractionResult> {
-    let click = event.click;
-    match super::create_block(&*host, event.state)? {
+    let block = super::create_block(&*host, state).or_else(|| states::aliased(state));
+    match block? {
         Block::Placard => {
             let player = host.player(click.player)?;
             Some(if sneaking(&*host, player) {
@@ -225,6 +231,16 @@ fn predict_item_on(
         }
         Block::Clipboard => Some(InteractionResult::TryWithEmptyHand),
         Block::ItemHatch => Some(InteractionResult::Success),
+        Block::CreativeCrate => {
+            let player = host.player(click.player)?;
+            let held = click.stack.map(|s| s.item().name(&*host));
+            (may_use_value_box(&*host, player, click)
+                && !held
+                    .as_deref()
+                    .is_some_and(crate::glue::items::is_wrench_id)
+                && create_engine::board::reaches(Some(decor::CRATE_SLOT), Some(local(click))))
+            .then_some(InteractionResult::Success)
+        }
         Block::MetalGirder => (click.stack?.item().name(&*host) == "create:shaft")
             .then_some(InteractionResult::Success),
         _ => None,
@@ -371,18 +387,22 @@ fn ring_desk_bell(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
 
 /// `ValueSettingsInputHandler` may use a value box: a player who may build, not sneaking, not
 /// holding a clipboard.
-fn may_use_value_box(lv: &ServerLevel<'_>, player: PlayerRef, click: &BlockClick<'_>) -> bool {
-    player.may_build(&*lv.host) == Some(true)
-        && !sneaking(&*lv.host, player)
+fn may_use_value_box(
+    host: &dyn crate::platform::Host,
+    player: PlayerRef,
+    click: &BlockClick<'_>,
+) -> bool {
+    player.may_build(host) == Some(true)
+        && !sneaking(host, player)
         && click
             .stack
-            .is_none_or(|s| s.item().name(&*lv.host) != "create:clipboard")
+            .is_none_or(|s| s.item().name(host) != "create:clipboard")
 }
 
 /// `FilteringBehaviour.canShortInteract` refusing what is held: a fake player's click is the
 /// slot's all the same.
 fn keeps_filter(held: Option<&str>) -> bool {
-    matches!(held, Some("create:wrench" | "create:mechanical_arm"))
+    held.is_some_and(|id| id == "create:mechanical_arm" || crate::glue::items::is_wrench_id(id))
 }
 
 /// `FilteringBehaviour` on the creative crate's top: an item sets its supply, an empty hand
@@ -393,7 +413,7 @@ fn use_crate(
     click: &BlockClick<'_>,
 ) -> Option<InteractionResult> {
     let at = crate::glue::aim(&*lv.host, player, click);
-    if !may_use_value_box(lv, player, click)
+    if !may_use_value_box(&*lv.host, player, click)
         || !create_engine::board::reaches(Some(decor::CRATE_SLOT), at)
     {
         return None;
@@ -402,7 +422,10 @@ fn use_crate(
     if at.is_none() && keeps_filter(held.as_deref()) {
         return Some(InteractionResult::Success);
     }
-    if held.as_deref() == Some("create:wrench") {
+    if held
+        .as_deref()
+        .is_some_and(crate::glue::items::is_wrench_id)
+    {
         return None;
     }
     let pos = click.pos;
@@ -427,7 +450,11 @@ fn use_hatch(
     back: bool,
 ) -> Option<InteractionResult> {
     let held = click.stack.map(|s| s.item().name(&*lv.host));
-    if back && held.as_deref() == Some("create:wrench") {
+    if back
+        && held
+            .as_deref()
+            .is_some_and(crate::glue::items::is_wrench_id)
+    {
         return None;
     }
     let fake = crate::glue::is_fake(&*lv.host, player);
@@ -438,7 +465,9 @@ fn use_hatch(
     let dim = lv.dim;
     if !back
         && (fake || decor::hatch_filter_hit(facing, local(click)))
-        && held.as_deref() != Some("create:wrench")
+        && !held
+            .as_deref()
+            .is_some_and(crate::glue::items::is_wrench_id)
     {
         // The slot takes the main hand's click (`ValueSettingsInputHandler` takes the event);
         // the client, not knowing it, also asks for the off hand, which leaves it as it is.
@@ -531,26 +560,32 @@ pub(crate) fn picked_clipboard(
 }
 
 /// `ClipboardBlock.breakAndCollect`: the clipboard leaves the world without drops and goes to
-/// the player's hand (or inventory) with its pages.
+/// the player's hand (or inventory) with its pages. A fake player takes none.
 fn collect_clipboard(lv: &mut ServerLevel<'_>, player: PlayerRef, pos: [i32; 3]) {
     let dim = lv.dim;
+    if crate::glue::is_fake(&*lv.host, player)
+        || block_of(lv.block(pos)).map(|(b, _)| b) != Some(Block::Clipboard)
+    {
+        return;
+    }
     let Some(stack) = picked_clipboard(&*lv.host, dim, pos) else {
         return;
     };
-    let Some(air) = lv.host.block_state_id("minecraft:air") else {
-        return;
-    };
-    if !lv.put(pos, air) {
+    // Out of the store first: what is still there as the block goes drops (`tick::take`).
+    let kept = with(dim, |d| d.clipboards.remove(&pos));
+    if !lv.destroy_block(pos, false) {
+        if let Some(kept) = kept {
+            with(dim, |d| d.clipboards.insert(pos, kept));
+        }
         return;
     }
-    with(dim, |d| d.clipboards.remove(&pos));
     persist::mark_pos_unsaved(dim, pos);
     let empty_hand = held(&*lv.host, player, Hand::Main).is_none();
     if empty_hand && set_held(&mut *lv.host, player, Hand::Main, Some(stack.clone())) {
         return;
     }
-    if let Err(e) = player.give_stack(&mut *lv.host, stack) {
-        crate::create_log!("[create] giving the collected clipboard: {e:?}");
+    if !crate::glue::items::place_back(&mut *lv.host, player, stack.clone()) {
+        lv.drop_at(pos, stack);
     }
 }
 
@@ -576,19 +611,25 @@ pub(super) fn left_click(host: &mut dyn ServerHost, event: &mut LeftClickBlockEv
         return Flow::Continue;
     };
     let pos = event.pos;
-    let dim = lv.dim;
     if block == Block::Clipboard {
         collect_clipboard(&mut lv, player, pos);
         return Flow::Cancel;
     }
+    empty_placard(&mut lv, player, pos);
+    Flow::Continue
+}
+
+/// `PlacardBlock.attack`: the item on the placard at `pos`, if any, goes to `player`.
+pub(crate) fn empty_placard(lv: &mut ServerLevel<'_>, player: PlayerRef, pos: [i32; 3]) {
+    let dim = lv.dim;
     let Some(stack) = with(dim, |d| d.placards.get(&pos).cloned()) else {
-        return Flow::Continue;
+        return;
     };
     // `player.getInventory().placeItemBackInInventory(heldItem)`: the placard lets go of its
     // item only once the player has it.
-    if let Err(e) = player.give_stack(&mut *lv.host, stack) {
-        crate::create_log!("[create] giving the placard's item back: {e:?}");
-        return Flow::Continue;
+    if !crate::glue::items::place_back(&mut *lv.host, player, stack) {
+        crate::create_log!("[create] the placard's item was not given back");
+        return;
     }
     with(dim, |d| {
         d.placards.remove(&pos);
@@ -596,7 +637,6 @@ pub(super) fn left_click(host: &mut dyn ServerHost, event: &mut LeftClickBlockEv
     });
     persist::mark_pos_unsaved(dim, pos);
     lv.block_sound("minecraft:entity.item_frame.remove_item", pos, 1.0, 1.0);
-    Flow::Continue
 }
 
 /// Table cloths: `TableClothBlock.useItemOn`.
@@ -610,7 +650,7 @@ impl crate::platform::BlockPart for TableCloth {
         event: &mut UseItemOnEvent<'_>,
     ) -> Option<InteractionResult> {
         let crate::platform::HostSide::Server(host) = host else {
-            return None;
+            return predict_cloth(event.click);
         };
         if event.click.stack.is_none() {
             return Some(InteractionResult::TryWithEmptyHand);
@@ -624,10 +664,19 @@ impl crate::platform::BlockPart for TableCloth {
         event: &mut UseWithoutItemEvent<'_>,
     ) -> Option<InteractionResult> {
         let crate::platform::HostSide::Server(host) = host else {
-            return None;
+            return Some(InteractionResult::Pass);
         };
         use_cloth(host, event.click, event.state)
     }
+}
+
+/// `TableClothBlock.useItemOn` on the client (`block_use::table_cloth`).
+fn predict_cloth(click: &BlockClick<'_>) -> Option<InteractionResult> {
+    let answer = create_engine::block_use::table_cloth(click.hit.face == [0, -1, 0]);
+    Some(answer.map_or(
+        InteractionResult::TryWithEmptyHand,
+        crate::glue::click_result,
+    ))
 }
 
 /// Not from below, by a player who may build: a cloth item (not sneaking) goes on the nearest
@@ -728,7 +777,7 @@ pub(crate) fn helper_target(
         // `s -> s`: the cloth's own state.
         return cloth_target(lv, pos, point).map(|at| (at, Vec::new()));
     }
-    if is_sail(block) && (item == "create:white_sail" || item == "create:sail_frame") {
+    if is_sail(block) && create_engine::block_use::sail_item(item) {
         let facing = info.facing?;
         return sail_target(lv, pos, point, facing).map(|at| {
             (
@@ -756,11 +805,21 @@ impl crate::platform::BlockPart for Sail {
         host: crate::platform::HostSide,
         event: &mut UseItemOnEvent<'_>,
     ) -> Option<InteractionResult> {
-        let crate::platform::HostSide::Server(host) = host else {
-            return None;
-        };
         let click = event.click;
         let stack = click.stack?;
+        let host = match host {
+            crate::platform::HostSide::Server(host) => host,
+            crate::platform::HostSide::Client(host) => {
+                let player = host.player(click.player)?;
+                return create_engine::block_use::sail(
+                    player.may_build(&*host) == Some(true),
+                    sneaking(&*host, player),
+                    &stack.item().name(&*host),
+                    super::create_block(&*host, event.state)? == Block::SailFrame,
+                )
+                .map(crate::glue::click_result);
+            }
+        };
         let item = stack.item();
         let id = item.name(&*host);
         let mut dimension = String::new();
@@ -772,7 +831,7 @@ impl crate::platform::BlockPart for Sail {
             .and_then(block_of)?;
         let facing = info.facing?;
         let hit = local(click).map(|v| v - 0.5);
-        let helped = id == "create:white_sail" || id == "create:sail_frame";
+        let helped = create_engine::block_use::sail_item(&id);
         if helped && !sneaking(&*lv.host, player) && player.may_build(&*lv.host) == Some(true) {
             let free = sail_target(&lv, pos, click.hit.point, facing);
             let facing_name = super::super::kinetics::dir_name(facing);
@@ -906,7 +965,7 @@ mod deployer_tests {
                         s,
                         (uuid, crate::platform::Hand::Main),
                         (POS, Dir::North.offset()),
-                        false,
+                        decor::BracketBlock::Metal,
                     );
                     assert!(with(0, |d| d.brackets.contains_key(&POS)));
                     assert_eq!(s.carried(uuid), [("create:metal_bracket".to_owned(), 1)]);
@@ -1015,6 +1074,110 @@ mod deployer_tests {
         );
     }
 
+    /// `ClipboardBlock.breakAndCollect`: one clipboard with its name, whatever the hand holds and
+    /// however full the inventory; none when the block stays.
+    #[test]
+    fn a_clipboard_taken_down_is_given_once() {
+        use crate::glue::subsystem::Subsystem as _;
+        use crate::platform::{GameMode, prelude::ServicesServerHost as _};
+        const BOARD: &str = "create:clipboard[face=wall,facing=north,written=true]";
+        run(
+            "glue::decor::clicks::deployer_tests::a_clipboard_taken_down_is_given_once",
+            &[(BOARD, 0)],
+            &[],
+            |s| {
+                let mut board = s.stack("create:clipboard", 1);
+                let name = crate::platform::Tag::String("Plans".into());
+                board
+                    .apply_components(&crate::platform::Compound::from([(
+                        "minecraft:custom_name".into(),
+                        name,
+                    )]))
+                    .unwrap();
+                let coal = s.stack(COAL, 64);
+                s.sneaking = true;
+                s.tells_all = true;
+                let modes = [GameMode::Survival, GameMode::Creative];
+                let cases = modes.into_iter().flat_map(|mode| {
+                    [(true, 0), (true, 1), (true, 36), (false, 0)].map(|(l, n)| (mode, l, n))
+                });
+                for (mode, left, full) in cases {
+                    for refused in [true, false] {
+                        let case = format!("{mode:?}, left {left}, {full} full, refused {refused}");
+                        s.refuse.clear();
+                        with(0, |d| d.clipboards.clear());
+                        clear(s, POS);
+                        place(s, POS, BOARD);
+                        with(0, |d| d.clipboards.insert(POS, board.clone()));
+                        s.empty(PLAYER);
+                        s.set_game_mode(PLAYER, mode);
+                        s.act(PLAYER, None);
+                        let player = s.players().acting_player().unwrap();
+                        for slot in 0..full {
+                            player
+                                .set_inventory_slot(s, slot, Some(coal.clone()))
+                                .unwrap();
+                        }
+                        s.dropped.clear();
+                        if refused {
+                            s.refuse.insert(POS);
+                        }
+                        let hand = (full > 0).then_some(&coal);
+                        if left {
+                            assert!(s.left_click(PLAYER, hand, (POS, Dir::North)), "{case}");
+                        } else {
+                            s.click(PLAYER, hand, middle(Dir::North), USES);
+                        }
+                        crate::glue::decor::Decor.level_tick(&mut s.level());
+                        let carried = player.inventory_slots(&*s).unwrap();
+                        let given = carried.iter().filter(|(_, c)| *c == board).count();
+                        let dropped: u32 = s.dropped.iter().map(|d| d.1).sum();
+                        let want = match (refused, full) {
+                            (true, _) => (0, 0),
+                            (false, 36) => (0, 1),
+                            (false, _) => (1, 0),
+                        };
+                        assert_eq!((given, dropped), want, "{case}");
+                        let kept = with(0, |d| d.clipboards.get(&POS).cloned());
+                        assert_eq!(kept, refused.then(|| board.clone()), "{case}");
+                    }
+                }
+            },
+        );
+    }
+
+    /// `PlacardBlock.attack`: with no room its item lies at the player, in creative too.
+    #[test]
+    fn a_placard_s_item_is_never_lost() {
+        use crate::platform::{GameMode, prelude::ServicesServerHost as _};
+        const PLACARD: &str = "create:placard[face=wall,facing=north,powered=false]";
+        run(
+            "glue::decor::clicks::deployer_tests::a_placard_s_item_is_never_lost",
+            &[(PLACARD, 0)],
+            &["create:shaft"],
+            |s| {
+                let (coal, shown) = (s.stack(COAL, 64), s.stack("create:shaft", 1));
+                place(s, POS, PLACARD);
+                for mode in [GameMode::Survival, GameMode::Creative] {
+                    with(0, |d| d.placards.insert(POS, shown.clone()));
+                    s.act(PLAYER, None);
+                    s.set_game_mode(PLAYER, mode);
+                    let player = s.players().acting_player().unwrap();
+                    for slot in 0..36 {
+                        player
+                            .set_inventory_slot(s, slot, Some(coal.clone()))
+                            .unwrap();
+                    }
+                    s.dropped.clear();
+                    assert!(!s.left_click(PLAYER, Some(&coal), (POS, Dir::North)));
+                    let dropped: Vec<u32> = s.dropped.iter().map(|d| d.1).collect();
+                    assert_eq!(dropped, [1], "{mode:?}");
+                    assert!(with(0, |d| d.placards.is_empty()), "{mode:?}");
+                }
+            },
+        );
+    }
+
     #[test]
     fn a_crate_s_supply_and_a_hatch_s_filter() {
         const CRATE: &str = "create:creative_crate";
@@ -1070,7 +1233,7 @@ mod deployer_tests {
                 let uses: &[BlockUse] = &[|h, _, c| super::super::brackets::unbracket(h, c)];
                 for uuid in [PLAYER, FAKE] {
                     let b = decor::Bracket {
-                        wooden: true,
+                        block: decor::BracketBlock::Wooden,
                         facing: Dir::Up,
                         along_first: true,
                         kind: decor::BracketKind::Shaft,

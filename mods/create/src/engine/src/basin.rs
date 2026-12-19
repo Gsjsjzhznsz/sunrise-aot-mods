@@ -31,6 +31,16 @@ pub struct Tanks {
     pub output: [Option<(Fluid, u32)>; 2],
 }
 
+impl Tanks {
+    /// Whether any of them, input or output, holds fluid.
+    pub fn hold_fluid(&self) -> bool {
+        self.input
+            .iter()
+            .chain(&self.output)
+            .any(|t| t.is_some_and(|(_, n)| n > 0))
+    }
+}
+
 /// Takes up to `amount` from the first non-empty tank: the fluid and how much.
 pub fn drain(tanks: &mut [Option<(Fluid, u32)>; 2], amount: u32) -> Option<(Fluid, u32)> {
     drain_matching(tanks, amount, None)
@@ -183,6 +193,12 @@ pub struct Context<'a> {
     pub spout: bool,
 }
 
+/// `BasinBlockEntity.isEmpty`: whether all item slots and fluid tanks of the basin are empty.
+pub fn is_empty(slots: &[Slot], tanks: &Tanks) -> bool {
+    slots.iter().all(Option::is_none)
+        && tanks.input.iter().chain(&tanks.output).all(Option::is_none)
+}
+
 /// `BasinBlockEntity.fluidCapability`'s tanks in order: the outputs, then the inputs.
 fn tank(tanks: &mut Tanks, i: usize) -> &mut Option<(Fluid, u32)> {
     if i < 2 {
@@ -198,8 +214,9 @@ fn tank(tanks: &mut Tanks, i: usize) -> &mut Option<(Fluid, u32)> {
 /// are rolled in the simulated pass, followed by the taken items' crafting remainders, and each
 /// must fit on its own (`acceptOutputs`). The item results, on success.
 ///
-/// The real pass changes the basin as it goes: when it fails part way (two ingredients counted
-/// on one tank, results that only fit one at a time), what it took stays taken, as in Java.
+/// Simulation reserves the fluid each ingredient takes, so two draws from one tank cannot pass
+/// the test and later lose the items as they can in Java. The real pass still changes the basin
+/// as it goes: if results only fit one at a time, what it already took stays taken, as in Java.
 pub fn apply(
     slots: &mut [Slot],
     tanks: &mut Tanks,
@@ -236,7 +253,14 @@ pub fn apply(
         for &(fluid, amount) in &recipe.fluids {
             let t = (0..4).find(|&t| {
                 tank(tanks, t).is_some_and(|(f, n)| {
-                    !(simulate && n <= drained[t]) && fluid.test(f) && n >= amount
+                    // A simulated pass must leave what earlier ingredients of the same tank
+                    // already took; the real pass has drained the tank itself.
+                    let left = if simulate {
+                        n.saturating_sub(drained[t])
+                    } else {
+                        n
+                    };
+                    fluid.test(f) && left >= amount
                 })
             })?;
             if !simulate {
@@ -398,7 +422,7 @@ enum Abstract {
 /// manager's list, where vanilla's recipes come before mods' (data pack load order): the
 /// recipes are met by namespace (`minecraft` first), then by id, so the order is the same
 /// whichever order the slice has.
-struct RecipeTrie {
+pub struct RecipeTrie {
     trie: IntArrayTrie<usize>,
     /// The ids of the ingredients each variant is one of.
     ingredients: HashMap<Variant, Vec<u32>>,
@@ -408,18 +432,18 @@ struct RecipeTrie {
 const UNIVERSAL: u32 = 0;
 
 impl RecipeTrie {
-    fn new(recipes: &[Recipe]) -> RecipeTrie {
+    pub fn new<'a>(len: usize, recipe_at: impl Fn(usize) -> &'a Recipe) -> RecipeTrie {
         let mut ids: HashMap<Abstract, u32> = HashMap::from([(Abstract::Universal, UNIVERSAL)]);
         let mut ingredients: HashMap<Variant, Vec<u32>> = HashMap::new();
         let mut trie = IntArrayTrie::new();
-        let mut order: Vec<usize> = (0..recipes.len()).collect();
+        let mut order: Vec<usize> = (0..len).collect();
         let met = |i: usize| {
-            let id = recipes[i].id.as_str();
+            let id = recipe_at(i).id.as_str();
             (!id.starts_with("minecraft:"), id)
         };
         order.sort_by(|&a, &b| met(a).cmp(&met(b)));
         for i in order {
-            let recipe = &recipes[i];
+            let recipe = recipe_at(i);
             let from_items = recipe.ingredients.iter().map(|ingredient| {
                 if ingredient.is_empty() {
                     return Abstract::Universal;
@@ -493,29 +517,41 @@ impl RecipeTrie {
         }
         self.trie.lookup(&pool)
     }
+
+    /// Matches against the recipes in the same order used to build this trie.
+    pub fn matching<'a>(
+        &self,
+        recipe_at: impl Fn(usize) -> &'a Recipe,
+        slots: &[Slot],
+        tanks: &Tanks,
+        cx: &Context,
+    ) -> Vec<usize> {
+        let mut out: Vec<usize> = self
+            .lookup(slots, tanks)
+            .into_iter()
+            .filter(|&i| {
+                apply(
+                    &mut slots.to_vec(),
+                    &mut tanks.clone(),
+                    recipe_at(i),
+                    cx,
+                    &mut Rng::new(1),
+                    true,
+                )
+                .is_some()
+            })
+            .collect();
+        out.sort_by_key(|&i| std::cmp::Reverse(recipe_at(i).ingredients.len()));
+        out
+    }
 }
 
 /// `getMatchingRecipes`: the recipes that would apply now, found through `RecipeTrie` and then
 /// sorted stably by descending item-ingredient count (`Recipe.getIngredients().size()`, which
 /// counts item ingredients only, not fluids).
 pub fn matching(recipes: &[Recipe], slots: &[Slot], tanks: &Tanks, cx: &Context) -> Vec<usize> {
-    let mut out: Vec<usize> = RecipeTrie::new(recipes)
-        .lookup(slots, tanks)
-        .into_iter()
-        .filter(|&i| {
-            apply(
-                &mut slots.to_vec(),
-                &mut tanks.clone(),
-                &recipes[i],
-                cx,
-                &mut Rng::new(1),
-                true,
-            )
-            .is_some()
-        })
-        .collect();
-    out.sort_by_key(|&i| std::cmp::Reverse(recipes[i].ingredients.len()));
-    out
+    let recipe_at = |i: usize| &recipes[i];
+    RecipeTrie::new(recipes.len(), recipe_at).matching(recipe_at, slots, tanks, cx)
 }
 
 /// A mechanical mixer's block entity (`MechanicalMixerBlockEntity`): the basin operator it is,
@@ -647,6 +683,33 @@ impl Mixer {
     }
 }
 
+/// `AllSoundEvents.MIXING`'s events, at their relative volumes and pitches.
+pub const MIXING: [(&str, f32, f32); 2] = [
+    ("minecraft:block.gilded_blackstone.break", 0.125, 0.5),
+    ("minecraft:block.netherrack.break", 0.125, 0.5),
+];
+
+/// `MechanicalMixerBlockEntity.tickAudio` at the bottom of a cycle: the mixing noises at `.75`
+/// volume and pitch 1 while the head works the bottom, every other tick below 65 RPM
+/// (`AnimationTickHolder.getTicks() % 2 == 0` returns early).
+pub fn mixing_sound(running_ticks: i32, speed: f32, client_tick: u64) -> Vec<super::sound::Played> {
+    if running_ticks != 20 || (speed.abs() < 65.0 && client_tick.is_multiple_of(2)) {
+        return Vec::new();
+    }
+    super::sound::entry(&MIXING, 0.75, 1.0)
+}
+
+/// `MechanicalMixerBlockEntity.tick` as its processing time is worked out at the bottom: the
+/// whirlpool's sound while the basin holds fluid in its input or output tanks, at `.75` volume and
+/// a pitch of `.75` below 65 RPM or `1.5`.
+pub fn whirlpool_sound(tanks: &Tanks, speed: f32) -> Option<super::sound::Played> {
+    tanks.hold_fluid().then_some((
+        "minecraft:block.bubble_column.whirlpool_ambient",
+        0.75,
+        if speed.abs() < 65.0 { 0.75 } else { 1.5 },
+    ))
+}
+
 /// The mixer's `runningTicks` a client works out `elapsed` ticks after it was told `told`, as
 /// the client's own `tick` runs it on: down to the bottom (20), where it waits for the server,
 /// then up again to 40.
@@ -706,6 +769,54 @@ mod tests {
         assert_eq!(head_offset(false, 0, 0.0), 7.0 / 16.0);
         assert_eq!(head_offset(true, 20, 0.5), 1.0 + 7.0 / 16.0);
         assert!((head_offset(true, 0, 0.0) - 7.0 / 16.0).abs() < 1e-6);
+    }
+
+    /// `MechanicalMixerBlockEntity.tickAudio`: nothing away from the bottom, the mixing noises
+    /// at the bottom at .75 volume and pitch 1, and every other client tick below 65 RPM.
+    #[test]
+    fn a_mixer_sounds_while_it_works_the_bottom() {
+        assert!(mixing_sound(19, 32.0, 0).is_empty());
+        assert!(mixing_sound(21, 32.0, 0).is_empty());
+        assert_eq!(
+            mixing_sound(20, 100.0, 0),
+            vec![
+                ("minecraft:block.gilded_blackstone.break", 0.09375, 0.5),
+                ("minecraft:block.netherrack.break", 0.09375, 0.5),
+            ]
+        );
+        assert!(mixing_sound(20, 32.0, 0).is_empty(), "slow, even tick");
+        assert_eq!(mixing_sound(20, 32.0, 1).len(), 2, "slow, odd tick");
+        assert!(mixing_sound(20, 64.0, 0).is_empty(), "64 RPM is slow too");
+        assert_eq!(mixing_sound(20, 65.0, 0).len(), 2, "65 RPM is not");
+    }
+
+    /// The whirlpool's pitch halves below 65 RPM.
+    #[test]
+    fn a_basins_whirlpool_sounds_deeper_below_65_rpm() {
+        let water = Tanks {
+            input: [Some((Fluid::Water, 250)), None],
+            ..Tanks::default()
+        };
+        let sound = |speed| whirlpool_sound(&water, speed).unwrap();
+        assert_eq!(sound(32.0).2, 0.75);
+        assert_eq!(sound(-32.0).2, 0.75);
+        assert_eq!(sound(65.0).2, 1.5);
+        assert_eq!(
+            sound(128.0),
+            ("minecraft:block.bubble_column.whirlpool_ambient", 0.75, 1.5)
+        );
+    }
+
+    /// `MechanicalMixerBlockEntity.tick` asks both of the basin's tank pairs (`getTanks`).
+    #[test]
+    fn a_basins_whirlpool_sounds_for_fluid_in_either_tank_pair() {
+        let some = Some((Fluid::Water, 1));
+        let heard = |input, output| whirlpool_sound(&Tanks { input, output }, 64.0).is_some();
+        assert!(!heard([None; 2], [None; 2]));
+        assert!(heard([None, some], [None; 2]));
+        assert!(heard([None; 2], [some, None]));
+        assert!(heard([None; 2], [None, some]));
+        assert!(!heard([None; 2], [Some((Fluid::Water, 0)), None]));
     }
 
     #[test]
@@ -899,9 +1010,10 @@ mod tests {
         assert!(run(&mut slots, &mut tanks, &twice, Heat::None, false));
         assert_eq!(tanks.output[0], None);
         assert_eq!(tanks.input[0], Some((Fluid::Water, 400)));
-        // Both counted on the one tank: the simulated pass passes, the real one fails part way.
+        // Both counted on the one tank: neither pass can take 1200 from 1000, so nothing is
+        // consumed.
         tanks.input[0] = Some((Fluid::Water, 1000));
-        assert!(run(
+        assert!(!run(
             &mut slots.clone(),
             &mut tanks.clone(),
             &twice,
@@ -909,8 +1021,8 @@ mod tests {
             true
         ));
         assert!(!run(&mut slots, &mut tanks, &twice, Heat::None, false));
-        assert_eq!(slots[0], None);
-        assert_eq!(tanks.input[0], Some((Fluid::Water, 400)));
+        assert_eq!(slots[0], Some(("minecraft:sugar".into(), 1)));
+        assert_eq!(tanks.input[0], Some((Fluid::Water, 1000)));
     }
 
     #[test]
@@ -1475,5 +1587,27 @@ mod admits_tests {
         ] {
             assert_eq!(Heat::from_name(crate::burner::heat_name(heat)), Some(heat));
         }
+    }
+
+    #[test]
+    fn empty_basin_detects_items_and_fluids_across_inputs_and_outputs() {
+        let empty = vec![None; SLOTS];
+        assert!(is_empty(&empty, &Tanks::default()));
+
+        let mut with_output = empty.clone();
+        with_output[OUTPUTS.start] = Some(("minecraft:iron_ingot".into(), 1));
+        assert!(!is_empty(&with_output, &Tanks::default()));
+
+        let with_input_fluid = Tanks {
+            input: [Some((Fluid::Water, 1)), None],
+            output: [None, None],
+        };
+        assert!(!is_empty(&empty, &with_input_fluid));
+
+        let with_output_fluid = Tanks {
+            input: [None, None],
+            output: [None, Some((Fluid::Lava, 1))],
+        };
+        assert!(!is_empty(&empty, &with_output_fluid));
     }
 }
