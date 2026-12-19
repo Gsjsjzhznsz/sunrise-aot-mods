@@ -1,6 +1,6 @@
 # Sunrise 26.3 WASM AOT 构建报告
 
-- 更新时间：`2026-12-19T10:20:30.294813+00:00`
+- 更新时间：`2026-12-19T10:55:55.359892+00:00`
 - Sunrise 引擎提交：`8be3979f6c5c`
 - Release：`https://github.com/Gsjsjzhznsz/sunrise-aot-mods/releases/tag/wasm-aot-latest`
 - 成功编译：**9** 个 | 失败/跳过：**310** 个
@@ -23,63 +23,63 @@
 
 | Slug | 站点 | 状态 | 原因 |
 | --- | --- | --- | --- |
-| `accel_torch` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-accel-torch` (l |
+| `accel_torch` | `horizon` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find  |
 | `accelerated-decay` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::AttachmentDescriptor`, `mod_api::AttachmentKey` \| error[E0107]: struct takes 0 generic arguments |
-| `accelerateddecay` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `accelerateddecay` ( |
-| `accurate_placement` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-accurate_placem |
-| `actuallyadditions` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `actuallyadditions`  |
+| `accelerateddecay` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `accurate_placement` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `actuallyadditions` | `horizon` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find  |
 | `additional-lights` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::AnimateTickEvent`, `mod_api::DestroyProgressEvent`, `mod_api::SoundEventKey` \| error[E0432]: unr |
 | `advplus` | `sunrise` | `failed` | error[E0599]: no method named `executes_client` found for struct `mod_api::Command` in the current scope \| error: rustc failed: exit status |
 | `ae2` | `sunrise` | `failed` | error: the package 'mod-ae2' does not contain these features: mod-ae2/geckolib, mod-ae2/guideme, mod-ae2/jade, mod-ae2/jei, mod-ae2/machine_ |
-| `ambientsounds` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `horizon-ambientsoun |
+| `ambientsounds` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
 | `apothic_spawners` | `sunrise` | `failed` | error: the package 'mod-apothic_spawners' does not contain these features: mod-apothic_spawners/guideme, mod-apothic_spawners/jade, mod-apot |
 | `appleskin` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::ClientTooltipComponent`, `mod_api::RegisterClientTooltipComponentFactoriesEvent`, `mod_api::Setti |
-| `appleskin_hzn` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-appleskin` (lib |
+| `appleskin_hzn` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
 | `armor-hud` | `sunrise` | `failed` | error[E0432]: unresolved import `mod_api::SettingKey` \| error[E0432]: unresolved import `mod_api::client::widgets::ScreenWidget` \| error[E |
 | `armor-statues` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::MenuScreen`, `mod_api::MenuScreenLayout`, `mod_api::MenuScreenOpen` \| error[E0432]: unresolved i |
-| `armorstatues` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-armorstatues` ( |
-| `artifacts` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `artifacts` (lib) du |
+| `armorstatues` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `artifacts` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0053]: method `livin |
 | `auk` | `sunrise` | `failed` | error: mod-auk: declared mod dependency creature is not a Cargo dependency |
-| `auto_fishing` | `sunrise` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-autofishing` (l |
-| `autologin` | `sunrise` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-autologin` (lib |
+| `auto_fishing` | `sunrise` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `autologin` | `sunrise` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
 | `avaritia` | `sunrise` | `failed` | error: mod-avaritia: declared mod dependency jei is not a Cargo dependency |
 | `backpack` | `sunrise` | `failed` | error: the package 'mod-backpack' does not contain this feature: mod-backpack/guideme \| error: Cargo group build failed |
 | `badwithernocookie` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::ClientCommandRegistration`, `mod_api::CommandRegistration` \| error[E0432]: unresolved imports `m |
-| `bebpm` | `sunrise` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-bebpm` (lib) du |
-| `bellsandwhistles` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `horizon-bellsandwhi |
+| `bebpm` | `sunrise` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `bellsandwhistles` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
 | `better-days` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::ConfigEvent`, `mod_api::ConfigSnapshot`, `mod_api::ConfigSpec`, `mod_api::SleepSkipNightEvent`, ` |
 | `better-ping-display` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::ConfigSpec`, `mod_api::SettingKey` \| error[E0432]: unresolved imports `mod_api::GuiCanvas`, `mod |
 | `better-than-mending` | `sunrise` | `failed` | error[E0599]: no method named `durability_to_repair_from_xp` found for struct `ItemResource` in the current scope \| error: rustc failed: ex |
 | `better_inventory` | `sunrise` | `failed` | error[E0432]: unresolved import `mod_api::SettingKey` \| error[E0053]: method `setting_changed` has an incompatible type for trait \| error[ |
-| `betterdays` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-betterdays` (li |
-| `betterdungeons` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `betterdungeons` (li |
-| `bettermineshafts` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `bettermineshafts` ( |
-| `betterthanmending` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-betterthanmendi |
-| `bhc` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `bhc` (lib) due to 1 |
-| `bibliocraft` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `bibliocraft` (lib)  |
-| `big_nukes_native` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-big_nukes` (lib |
-| `bigreactors` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `bigreactors` (lib)  |
+| `betterdays` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `betterdungeons` | `horizon` | `failed` | error[E0432]: unresolved import `mod_api::StructureRandom` \| error[E0433]: cannot find `horizon_mod` in `mod_api` \| error: rustc failed: e |
+| `bettermineshafts` | `horizon` | `failed` | error[E0432]: unresolved import `mod_api::StructureRandom` \| error[E0433]: cannot find `horizon_mod` in `mod_api` \| error: rustc failed: e |
+| `betterthanmending` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `bhc` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0046]: not all trait |
+| `bibliocraft` | `horizon` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find  |
+| `big_nukes_native` | `horizon` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find  |
+| `bigreactors` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find ` |
 | `blackbirds` | `sunrise` | `failed` | error: mod-blackbirds: declared mod dependency creature is not a Cargo dependency |
-| `blazematica` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: couldn't read `blazematica/src/../assets/blazematica/lang/en_us.json`: No suc |
+| `blazematica` | `horizon` | `failed` | error: couldn't read `blazematica/src/../assets/blazematica/lang/en_us.json`: No such file or directory (os error 2) \| error[E0433]: cannot |
 | `block-runner` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::ReloadContext`, `mod_api::SettingKey` \| error: rustc failed: exit status: 1 \| error: could not  |
-| `blockrunner` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-blockrunner` (l |
+| `blockrunner` | `horizon` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait |
 | `bloodmagic` | `sunrise` | `failed` | error: the package 'mod-bloodmagic' does not contain this feature: mod-bloodmagic/guideme \| error: Cargo group build failed |
-| `botania` | `sunrise` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `botania` (lib) due  |
-| `botanypots` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `botanypots` (lib) d |
+| `botania` | `sunrise` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find  |
+| `botanypots` | `horizon` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find  |
 | `bridging-mod` | `sunrise` | `failed` | error[E0432]: unresolved imports `mod_api::ConfigListener`, `mod_api::ConfigSpec`, `mod_api::SettingKey` \| error[E0432]: unresolved imports |
-| `bridgingmod` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `bridgingmod` (lib)  |
-| `buildinggadgets2` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `buildinggadgets2` ( |
+| `bridgingmod` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error[E0609] |
+| `buildinggadgets2` | `horizon` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find  |
 | `butterflies` | `sunrise` | `failed` | error: mod-butterflies: declared mod dependency creature is not a Cargo dependency |
-| `bwncr` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `bwncr` (lib) due to |
+| `bwncr` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
 | `carry-on` | `sunrise` | `failed` | error[E0432]: unresolved import `mod_api::SettingKey` \| error[E0432]: unresolved imports `mod_api::AttachmentDescriptor`, `mod_api::Attachm |
-| `carryon` | `sunrise` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-carryon` (lib)  |
-| `centered_crosshair` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-centered_crossh |
-| `charginggadgets` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `charginggadgets` (l |
-| `chathighlight` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-chathighlight`  |
-| `chattimestamps` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-chattimestamps` |
+| `carryon` | `sunrise` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error[E0061] |
+| `centered_crosshair` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `charginggadgets` | `horizon` | `failed` | error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find `horizon_part` in `mod_api` \| error[E0433]: cannot find  |
+| `chathighlight` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `chattimestamps` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
 | `chatty` | `sunrise` | `failed` | error[E0432]: unresolved import `mod_api::SettingKey` \| error[E0053]: method `setting_changed` has an incompatible type for trait \| error[ |
-| `chisel` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `horizon-chisel` (li |
+| `chisel` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
 | `chunksmith_bridge` | `sunrise` | `failed` | error[E0407]: method `prepare_render_buffers` is not a member of trait `Hooks` \| error[E0425]: cannot find type `VertexFormat` in this scop |
-| `clickthrough` | `sunrise` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-clickthrough` ( |
-| `client_seed_loader` | `horizon` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `client-seed-loader` |
-| `cloudglass` | `sunrise` | `failed` | error[E0463]: can't find crate for `sunrise_mod_api` \| error: rustc failed: exit status: 1 \| error: could not compile `mod-cloudglass` (li |
+| `clickthrough` | `sunrise` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `client_seed_loader` | `horizon` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |
+| `cloudglass` | `sunrise` | `failed` | error[E0433]: cannot find `horizon_mod` in `mod_api` \| error[E0046]: not all trait items implemented, missing: `subscribed` \| error: rustc |

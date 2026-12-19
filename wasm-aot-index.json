@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-19T10:20:30.293264+00:00",
+  "updated_at": "2026-12-19T10:55:55.358474+00:00",
   "engine_commit": "8be3979f6c5c",
   "engine_commit_full": "8be3979f6c5c92a273eb7b6b0a25fedb93bf4db7",
   "release_tag": "wasm-aot-latest",
