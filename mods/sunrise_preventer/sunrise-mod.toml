@@ -1,0 +1,15 @@
+id = "sunrise_preventer"
+name = "Preventer"
+version = "0.1.0-alpha.2"
+description = "Stops accidental block breaks, tool use and mob hits (alpha)."
+authors = ["brysmax"]
+license = "MIT"
+homepage = "https://github.com/brysmax/sunrise-preventer"
+side = "both"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "94256510f74e6843754e0a93fd9e4da7e45b1056"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

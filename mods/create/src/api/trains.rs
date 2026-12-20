@@ -200,7 +200,7 @@ pub fn trains() -> Option<Vec<Train>> {
     Some(out)
 }
 
-fn station(place: Place, name: &str) -> Option<Station> {
+pub(crate) fn station(place: Place, name: &str) -> Option<Station> {
     Some(Station {
         dimension: level_id(place.dim)?,
         pos: place.pos,
@@ -215,14 +215,17 @@ fn schedule(sc: &s::Schedule, rt: &s::Runtime) -> Schedule {
         .iter()
         .enumerate()
         .map(|(i, e)| {
-            let stop = e.instruction.supports_conditions() && e.runnable();
+            let stop = e.instruction.supports_conditions()
+                && e.runnable_with(schedule::condition_registered);
             Entry {
                 instruction: instruction(&e.instruction),
                 transit: stop
                     .then(|| rt.predictions.get(i).copied())
                     .flatten()
                     .and_then(known),
-                dwell: stop.then(|| s::stay_duration(sc, i)).and_then(known),
+                dwell: stop
+                    .then(|| s::stay_duration_with(sc, i, schedule::condition_registered))
+                    .and_then(known),
             }
         })
         .collect();
@@ -230,7 +233,7 @@ fn schedule(sc: &s::Schedule, rt: &s::Runtime) -> Schedule {
     let waited = entries
         .get(rt.current)
         .and_then(|e| e.dwell)
-        .zip(s::stayed(sc, rt))
+        .zip(s::stayed_with(sc, rt, schedule::condition_registered))
         .map(|(dwell, waited)| waited.clamp(0, dwell));
     Schedule {
         entries,
@@ -258,10 +261,351 @@ fn instruction(i: &s::Instruction) -> Instruction {
     }
 }
 
+/// Another mod's railway edge points: blocks that stand on Create's track as track observers do
+/// (`TrackEdgePoint`, `TrackObserver`, `TrackTargetingBehaviour`) and make the trains' route
+/// searches pay a cost for crossing them, as Create's own searches pay for stations, signals and
+/// other trains (`Navigation.search`, `Train.Penalties`). Such a cost goes beyond Create, which
+/// charges only for those. Server thread only, but for [`register_point`]. See
+/// `docs/addon-edge-points.md`.
+pub mod points {
+    use crate::platform::{
+        BlockEntityTypeKey, BlockState, Compound, LevelRef, Registrar, ServerHost,
+    };
+
+    /// Why [`register_point`] refused a block.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum RegisterError {
+        /// Not a `namespace:path` block id.
+        InvalidId { id: String },
+        /// In `create:` or `minecraft:`, which addons can't register edge points in.
+        ReservedNamespace { id: String },
+        /// Already registered as an edge point; the first registration stands.
+        Duplicate { id: String },
+        /// The block can't be an edge point: it, or its block entity type, acts as one of
+        /// Create's blocks (`create::api::blocks::acts_as`), is Create's own kinetic type, or is
+        /// already registered for another addon role (a kinetic part or forwarder, a Redstone
+        /// Link, a processing block, a spout target, a rope pulley or its parts, a pole); or
+        /// Create's part can't be attached to the block entity type (one the game declares, or
+        /// not issued by this registration).
+        InvalidBlock { id: String },
+    }
+
+    impl std::fmt::Display for RegisterError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::InvalidId { id } => write!(f, "`{id}` is not a namespaced block id"),
+                Self::ReservedNamespace { id } => write!(
+                    f,
+                    "`{id}` is in a namespace another mod can't register edge points in"
+                ),
+                Self::Duplicate { id } => write!(f, "`{id}` is already an edge point"),
+                Self::InvalidBlock { id } => write!(
+                    f,
+                    "`{id}` or its block entity type can't be an edge point: it acts as one of \
+                     Create's blocks, has another addon role, or takes no part"
+                ),
+            }
+        }
+    }
+
+    impl std::error::Error for RegisterError {}
+
+    /// Why [`refresh`] could not bring an edge point up to date.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum RefreshError {
+        /// The railway can't be read or written now: no world is open, the railway isn't loaded
+        /// yet (before the overworld's first tick), the call came from inside one of Create's
+        /// own callbacks, or the level or its block at the position can't be read.
+        Unavailable,
+        /// The block at the position is not a registered edge point.
+        NotRegistered,
+        /// The callback made the block an edge point, but it stands on no track: none is picked
+        /// or beside it, its pick lies off the graph or on a junction, or another station,
+        /// signal, track observer or edge point stands within 0.75 of it. Its cost is kept and
+        /// charged once it binds.
+        InvalidTarget,
+    }
+
+    impl std::fmt::Display for RefreshError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::Unavailable => write!(f, "the railway or the block can't be read now"),
+                Self::NotRegistered => write!(f, "the block is not a registered edge point"),
+                Self::InvalidTarget => write!(f, "the edge point stands on no track"),
+            }
+        }
+    }
+
+    impl std::error::Error for RefreshError {}
+
+    /// What an edge point costs a route search that crosses it. A cost on an edge point goes
+    /// beyond Create, whose searches charge only for stations, signals and other trains: this API
+    /// adds addon points' costs to them.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub struct PointSpec {
+        /// Added to the route's penalty each time a search runs over the point, as Create adds a
+        /// station's 50 or a red signal's 25. Penalties add up saturating at `i32::MAX`, so
+        /// anything from `i32::MAX` up costs the most a route can. 0 costs nothing: a point that
+        /// switches often should answer 0 rather than `None` (see [`refresh`]).
+        pub penalty: u32,
+        /// `true`: only routes running the way the point's target faces pay (the way the player
+        /// looked when picking it, as a signal's); `false`: routes either way pay.
+        pub directional: bool,
+    }
+
+    impl PointSpec {
+        /// A cost of `penalty`, paid one way (`directional`) or both.
+        pub const fn new(penalty: u32, directional: bool) -> Self {
+            Self {
+                penalty,
+                directional,
+            }
+        }
+    }
+
+    /// What an edge point's callback is asked from: its block state, the state's properties and
+    /// its block entity's data.
+    #[non_exhaustive]
+    pub struct PointQuery<'a> {
+        pub state: BlockState,
+        /// The state's properties, as `("enabled", "true")`.
+        pub properties: &'a [(&'a str, &'a str)],
+        /// The block entity's data, empty when there is none yet (the first ask after a
+        /// placement may come before the block entity holds its data).
+        pub data: &'a Compound,
+    }
+
+    impl<'a> PointQuery<'a> {
+        pub(crate) fn new(
+            state: BlockState,
+            properties: &'a [(&'a str, &'a str)],
+            data: &'a Compound,
+        ) -> Self {
+            Self {
+                state,
+                properties,
+                data,
+            }
+        }
+
+        /// The value of property `name` (`"true"` for `enabled`), `None` for a property the
+        /// state doesn't have.
+        pub fn property(&self, name: &str) -> Option<&'a str> {
+            self.properties
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| *v)
+        }
+    }
+
+    /// What the block's state and its block entity's data ([`PointQuery`]) make it: an edge point
+    /// with its cost, or `None` for no edge point now (no mark, no cost). Asked on the server
+    /// thread when the block entity loads, when the block is placed or its state changes, when a
+    /// structure puts its data back, and on [`refresh`]; never by a route search. The first ask
+    /// after a placement may come with empty data. It must be pure, quick, and must not panic,
+    /// change the world or call Create's API.
+    pub type PointFn = fn(&PointQuery<'_>) -> Option<PointSpec>;
+
+    /// Registers `block`, whose block entity type is `kind`, as an edge point whose cost `point`
+    /// gives. Call it at registration, on both sides, after declaring the block and `kind`.
+    ///
+    /// The block stands on the track as a track observer does: on the track picked in its block
+    /// entity data (Create's `TargetTrack`, `TargetDirection` and, on a curve, `Bezier`, as a
+    /// targeting item writes them) or, with none, on the straight track beside it. It binds only
+    /// where a track observer could be picked: not on a junction, nor within 0.75 of a station,
+    /// signal, track observer or other edge point (one bound before keeps its place; of the new,
+    /// the first in order of position wins).
+    ///
+    /// Like Create's edge points, a point stays on the railway's graph while its chunk is
+    /// unloaded and is saved with the railway (its block's id, its cost, and whether it was
+    /// bound); a world read back without the block registered leaves its point out. A point bound
+    /// keeps its place: one placed later within 0.75 of it is refused, as in Create the first
+    /// point there stays. A structure (a bearing, a train) turns its pick with it.
+    ///
+    /// Blocks sharing one block entity type may each register, with their own callback; Create's
+    /// part is attached to the type once. A block already registered is refused
+    /// ([`RegisterError::Duplicate`]): the first callback stays. [`RegisterError`] says what else
+    /// is refused; nothing panics.
+    ///
+    /// ```ignore
+    /// fn anchor(q: &PointQuery<'_>) -> Option<PointSpec> {
+    ///     // Off: free, but kept on the track (`None` and back would build the graph again).
+    ///     let penalty = if q.property("enabled") == Some("false") { 0 } else { 400 };
+    ///     Some(PointSpec::new(penalty, false))
+    /// }
+    /// let kind = r
+    ///     .block_entity_type("mymod:penalty_anchor")
+    ///     .blocks(&["mymod:penalty_anchor"])
+    ///     .build();
+    /// create::api::trains::points::register_point(r, "mymod:penalty_anchor", &kind, anchor)?;
+    /// ```
+    pub fn register_point(
+        r: &mut dyn Registrar,
+        block: &str,
+        kind: &BlockEntityTypeKey,
+        point: PointFn,
+    ) -> Result<(), RegisterError> {
+        crate::glue::trains::points::register(r, block, kind, point)
+    }
+
+    /// Asks the registered block at `pos` of `level` for its cost again, after something other
+    /// than its state changed it (its block entity's data). A new cost changes the bound point
+    /// in place: trains already on their way keep their path, and the next route search pays the
+    /// new cost. A new pick in its data, or a block newly made an edge point, binds before this
+    /// returns (the graph is built again, and trains on their way look for their path again, as
+    /// for any change of track). `None` from the callback takes the point off at once. A state
+    /// change needs no call.
+    ///
+    /// A new cost alone is cheap (microseconds, nothing built again), but a point coming or going
+    /// (`None` to `Some` or back) builds the whole railway graph again (some 12 to 17 ms with
+    /// about 8000 tracks on one machine): a point that switches often should answer
+    /// `PointSpec::new(0, ..)` when off rather than `None`.
+    ///
+    /// `Ok` when the callback's answer is in place: a bound point with its cost, or none. Errors
+    /// as [`RefreshError`] says.
+    pub fn refresh(
+        host: &dyn ServerHost,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> Result<(), RefreshError> {
+        crate::glue::trains::points::refresh(host, level, pos)
+    }
+
+    /// Whether the edge point at `pos` of `level` stands on the track, as the railway's graph was
+    /// last built (Create builds it again at the railway's next tick after a change, with or
+    /// without trains, and in [`refresh`]): `Some(true)` for a bound point, `Some(false)` for no registered block there,
+    /// a callback that answered `None`, or a point on no track. `None` while the railway can't be
+    /// read (as [`RefreshError::Unavailable`]) or the level isn't open. Asks no callback.
+    pub fn bound(level: LevelRef, pos: [i32; 3]) -> Option<bool> {
+        crate::glue::trains::points::bound(level, pos)
+    }
+}
+
 /// Detailed read-only views of a train's schedule entries (`Schedule`, `ScheduleEntry`,
 /// `ScheduleInstruction`, `ScheduleWaitCondition`).
 pub mod schedule {
     use super::*;
+    use std::sync::RwLock;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Why [`register_condition`] refused a condition id.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum RegisterError {
+        /// Not a `namespace:path` resource location.
+        InvalidId { id: String },
+        /// In `create:` or `minecraft:`, which addons can't register conditions in.
+        ReservedNamespace { id: String },
+    }
+
+    impl std::fmt::Display for RegisterError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::InvalidId { id } => write!(f, "`{id}` is not a namespaced condition id"),
+                Self::ReservedNamespace { id } => write!(
+                    f,
+                    "`{id}` is in a namespace another mod can't register schedule conditions in"
+                ),
+            }
+        }
+    }
+
+    impl std::error::Error for RegisterError {}
+
+    /// What a registered wait condition answers for one tick
+    /// (`ScheduleWaitCondition.tickCompletion`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum Wait {
+        /// Not met yet (`false`): the train stays, and the condition's elapsed ticks grow by one,
+        /// saturating.
+        Pending,
+        /// Met (`true`): its column moves on to the next condition, whose timer starts at zero.
+        Complete,
+    }
+
+    /// What a registered [`ConditionFn`] is told of the train waiting on it (the `Level` and
+    /// `Train` given to `ScheduleWaitCondition.tickCompletion`). A copy: nothing in it reaches
+    /// back into the railway.
+    #[non_exhaustive]
+    pub struct ConditionContext<'a> {
+        /// The train's live id, as [`Train::id`] (reassigned on reload).
+        pub train_id: u32,
+        /// The train's durable key, as [`Train::key`]: key saved addon state by it.
+        pub key: TrainKey,
+        /// Index of the schedule entry being waited at (`ScheduleRuntime.currentEntry`).
+        pub entry: usize,
+        /// The station the train stands at (`Train.getCurrentStation`), if any.
+        pub station: Option<&'a Station>,
+        /// The overworld's day time (`Level.getDayTime`, the level the railway ticks with).
+        pub day_time: i64,
+        /// Ticks this condition has answered [`Wait::Pending`] since its column reached it,
+        /// before this evaluation; kept across a pause and a reload.
+        pub elapsed_ticks: u32,
+        /// Whether the station's position ticks entities in its own level
+        /// (`isPositionEntityTicking`), read as Create's `StationUnloadedCondition` reads it,
+        /// without loading the chunk. `Some(false)` when the chunk is unloaded or doesn't tick
+        /// entities; `None` only when the train stands at no station.
+        pub station_entity_ticking: Option<bool>,
+    }
+
+    /// Evaluates a registered wait condition with the condition's saved `Data` compound.
+    pub type ConditionFn = fn(&ConditionContext<'_>, &Compound) -> Wait;
+
+    static CONDITIONS: RwLock<Vec<(String, ConditionFn)>> = RwLock::new(Vec::new());
+    static ANY_CONDITION: AtomicBool = AtomicBool::new(false);
+
+    /// Registers a wait condition callback under `id` (`Schedule.CONDITION_TYPES`), so saved
+    /// conditions with that `Id` run instead of pausing their train.
+    ///
+    /// The callback is asked on the server only, once a tick for each train waiting on it at the
+    /// head of a column, while the railway evaluates conditions (`ScheduleRuntime.tickConditions`):
+    /// never while the train is paused, travelling, cooling down or on an entry holding an
+    /// unregistered part. It must be pure: it is asked while the railway is held, so reads of
+    /// this module answer `None`, and it may not change the world. It must not panic: a panic
+    /// switches Create's level tick off for the rest of the session, and every train stops.
+    ///
+    /// Re-registering `id` replaces the previous callback. Ids in `create:` or `minecraft:` and
+    /// malformed ids are refused.
+    pub fn register_condition(id: &str, callback: ConditionFn) -> Result<(), RegisterError> {
+        if !crate::api::is_id(id) {
+            return Err(RegisterError::InvalidId { id: id.to_owned() });
+        }
+        if id.starts_with("create:") || id.starts_with("minecraft:") {
+            return Err(RegisterError::ReservedNamespace { id: id.to_owned() });
+        }
+        let mut list = CONDITIONS.write().unwrap_or_else(|e| e.into_inner());
+        list.retain(|(existing, _)| existing != id);
+        list.push((id.to_owned(), callback));
+        ANY_CONDITION.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    pub(crate) fn condition_registered(id: &str) -> bool {
+        if !ANY_CONDITION.load(Ordering::Relaxed) {
+            return false;
+        }
+        CONDITIONS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|(existing, _)| existing == id)
+    }
+
+    pub(crate) fn condition_fn(id: &str) -> Option<ConditionFn> {
+        if !ANY_CONDITION.load(Ordering::Relaxed) {
+            return None;
+        }
+        CONDITIONS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(existing, _)| existing == id)
+            .map(|(_, f)| *f)
+    }
 
     /// Owned definition view of one schedule instruction or wait condition.
     ///
@@ -316,8 +660,9 @@ pub mod schedule {
                         .map(|col| {
                             col.iter()
                                 .map(|c| {
-                                    let (id, data, available) =
+                                    let (id, data, builtin) =
                                         crate::glue::trains::saved::condition_view(c);
+                                    let available = builtin || condition_registered(&id);
                                     PartView {
                                         id,
                                         data,
@@ -782,6 +1127,115 @@ mod tests {
             // Absent train or train without a schedule -> None.
             assert_eq!(schedule::entries(99), None);
             assert_eq!(schedule::entries(12345), None);
+        });
+    }
+
+    fn context() -> schedule::ConditionContext<'static> {
+        schedule::ConditionContext {
+            train_id: 1,
+            key: TrainKey(7),
+            entry: 0,
+            station: None,
+            day_time: 0,
+            elapsed_ticks: 0,
+            station_entity_ticking: None,
+        }
+    }
+
+    #[test]
+    fn register_condition_refuses_malformed_and_reserved_ids_and_replaces_a_callback() {
+        use schedule::{RegisterError, Wait, register_condition};
+        fn pending(_: &schedule::ConditionContext<'_>, _: &Compound) -> Wait {
+            Wait::Pending
+        }
+        fn complete(_: &schedule::ConditionContext<'_>, _: &Compound) -> Wait {
+            Wait::Complete
+        }
+        for id in [
+            "",
+            "ready",
+            "api_test:",
+            ":ready",
+            "Api_Test:ready",
+            "api test:ready",
+        ] {
+            assert_eq!(
+                register_condition(id, pending),
+                Err(RegisterError::InvalidId { id: id.into() }),
+                "{id:?}"
+            );
+            assert!(!schedule::condition_registered(id));
+        }
+        for id in ["create:ready", "minecraft:ready"] {
+            assert_eq!(
+                register_condition(id, pending),
+                Err(RegisterError::ReservedNamespace { id: id.into() })
+            );
+            assert!(schedule::condition_fn(id).is_none(), "{id}");
+        }
+        let id = "api_test_register:ready";
+        assert!(!schedule::condition_registered(id));
+        assert_eq!(register_condition(id, pending), Ok(()));
+        assert!(schedule::condition_registered(id));
+        let ask = || schedule::condition_fn(id).map(|f| f(&context(), &Compound::new()));
+        assert_eq!(ask(), Some(Wait::Pending));
+        // Registering the id again replaces its callback.
+        assert_eq!(register_condition(id, complete), Ok(()));
+        assert_eq!(ask(), Some(Wait::Complete));
+        assert!(schedule::condition_fn("api_test_register:other").is_none());
+    }
+
+    #[test]
+    fn a_registered_addon_condition_is_available_and_keeps_its_train_s_estimates() {
+        use crate::glue::trains::saved::compound_to_bytes;
+        use crate::platform::Tag;
+        use schedule::{Wait, register_condition};
+        fn complete(_: &schedule::ConditionContext<'_>, _: &Compound) -> Wait {
+            Wait::Complete
+        }
+        let registered = "api_test_available:registered";
+        let unregistered = "api_test_available:unregistered";
+        register_condition(registered, complete).unwrap();
+        let mut data = Compound::new();
+        data.insert("Count".into(), Tag::Int(3));
+        let addon = |id| Condition::Addon(s::Part::new(id, compound_to_bytes(&data)));
+        let delay = |value| Condition::Delay {
+            value,
+            unit: TimeUnit::Ticks,
+        };
+        with_test_world(world(), || {
+            crate::glue::trains::mark_railway_loaded();
+            with_world(|w| {
+                let mut t = train(5, Some(ALPHA), None);
+                t.schedule = Some(s::Schedule {
+                    entries: vec![
+                        s::Entry::station("Alpha", vec![vec![delay(20)], vec![addon(registered)]]),
+                        s::Entry::station("Beta", vec![vec![delay(30)], vec![addon(unregistered)]]),
+                    ],
+                    cyclic: true,
+                    saved_progress: 0,
+                });
+                t.runtime.state = s::State::PostTransit;
+                t.runtime.progress = vec![(0, 6), (0, 6)];
+                w.railway.trains.push(t);
+            });
+            let views = schedule::entries(5).unwrap();
+            let col = |e: usize, g: usize| &views[e].conditions[g][0];
+            assert!(col(0, 0).available, "built in");
+            assert_eq!(col(0, 1).id, registered);
+            assert!(col(0, 1).available, "registered");
+            assert_eq!(col(0, 1).data.get(&"Count".into()), Some(&Tag::Int(3)));
+            assert_eq!(col(1, 1).id, unregistered);
+            assert!(!col(1, 1).available, "not registered");
+            assert_eq!(col(1, 1).data.get(&"Count".into()), Some(&Tag::Int(3)));
+
+            // The entry with a registered condition still has its delay stay and wait; the one
+            // with an unregistered condition has none.
+            let list = trains().unwrap();
+            let sc = list[0].schedule.as_ref().unwrap();
+            assert_eq!(sc.entries[0].dwell, Some(20));
+            assert_eq!(sc.waited, Some(6));
+            assert_eq!(sc.entries[1].dwell, None);
         });
     }
 }

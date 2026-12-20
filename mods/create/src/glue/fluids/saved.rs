@@ -5,12 +5,14 @@
 
 use super::connections;
 use crate::glue::entity_data::Entities;
+use crate::glue::items::filters;
+use crate::glue::logistics::names;
 use crate::glue::server::ServerLevel;
 use crate::glue::unit_f32;
 use crate::glue::world::with_world;
-use crate::platform::{Compound, Tag};
+use crate::platform::{Compound, Host, Tag};
 use create_engine::Block;
-use create_engine::fluids::SmartFilter;
+use create_engine::filter::Filter;
 use create_engine::journal::Store;
 use create_engine::tank::{Fluid, MAX_HEIGHT, MAX_WIDTH, Multi, Tank};
 
@@ -61,15 +63,12 @@ pub(super) fn saved_keys(block: Block) -> &'static [&'static str] {
 
 fn put_fluid(c: &mut Compound, fluid: Option<Fluid>) {
     if let Some(f) = fluid {
-        c.insert("FluidName".into(), Tag::String(f.key().as_str().into()));
+        c.insert("FluidName".into(), names::saved(&f.key()));
     }
 }
 
 fn fluid_of(c: &Compound) -> Option<Fluid> {
-    match c.get(&"FluidName".into()) {
-        Some(Tag::String(s)) => Fluid::of_key(&s.to_string_lossy()),
-        _ => None,
-    }
+    Fluid::of_key(&names::read(c.get(&"FluidName".into()))?)
 }
 
 fn int(c: &Compound, k: &str) -> i32 {
@@ -144,13 +143,7 @@ pub(super) const MAX_HELD_COUNT: i32 = 99;
 /// loader and a carried drain): none without an item; `Count` is `1..=`[`MAX_HELD_COUNT`] and
 /// `BeltPosition` runs 0 to 1 (0 when not a finite number).
 pub(super) fn held_of(h: &Compound) -> Option<create_engine::drain::Held> {
-    let Some(Tag::String(item)) = h.get(&"Item".into()) else {
-        return None;
-    };
-    let item = item.to_string_lossy();
-    if item.is_empty() {
-        return None;
-    }
+    let item = names::read(h.get(&"Item".into()))?;
     let position = unit_f32(float(h, "BeltPosition"));
     Some(create_engine::drain::Held {
         item,
@@ -159,6 +152,16 @@ pub(super) fn held_of(h: &Compound) -> Option<create_engine::drain::Held> {
         prev: position,
         from: create_engine::kinetics::Dir::from_index(int(h, "From").clamp(0, 5))?,
     })
+}
+
+/// What [`held_of`] reads.
+pub(super) fn held_to_tag(h: &create_engine::drain::Held) -> Compound {
+    Compound::from([
+        ("Item".into(), names::saved(&h.item)),
+        ("Count".into(), Tag::Int(i32::from(h.count))),
+        ("BeltPosition".into(), Tag::Float(h.position.to_bits())),
+        ("From".into(), Tag::Int(h.from.index())),
+    ])
 }
 
 /// A drain's `ProcessingTicks` in `c`: they count down from zero, so never negative.
@@ -243,8 +246,10 @@ pub(super) fn save(lv: &ServerLevel<'_>, chunk: [i32; 2], out: &mut Entities) {
         }
         let plumbing = &w.dims[dim].plumbing;
         for (p, f) in plumbing.filters.iter().filter(|(p, _)| here(p)) {
-            let mut c = Compound::from([("Item".into(), Tag::String(f.item.as_str().into()))]);
-            put_fluid(&mut c, f.fluid);
+            let Some(item) = filters::filter_to_nbt(&*lv.host, f) else {
+                continue;
+            };
+            let c = Compound::from([("Item".into(), item)]);
             out.entry(*p)
                 .or_default()
                 .insert(SMART_PIPE.into(), Tag::Compound(c));
@@ -298,35 +303,47 @@ pub(super) fn save(lv: &ServerLevel<'_>, chunk: [i32; 2], out: &mut Entities) {
             let held = w.committed_fluid(dim, Store::Drain, *p, dr.fluid);
             let mut c = fluid_tank(held, Some(dr.processing));
             if let Some(h) = &dr.held {
-                c.insert(
-                    "HeldItem".into(),
-                    Tag::Compound(Compound::from([
-                        ("Item".into(), Tag::String(h.item.as_str().into())),
-                        ("Count".into(), Tag::Int(i32::from(h.count))),
-                        ("BeltPosition".into(), Tag::Float(h.position.to_bits())),
-                        ("From".into(), Tag::Int(h.from.index())),
-                    ])),
-                );
+                c.insert("HeldItem".into(), Tag::Compound(held_to_tag(h)));
             }
             out.entry(*p)
                 .or_default()
                 .insert(DRAIN.into(), Tag::Compound(c));
         }
         for (p, b) in d.fluid_transport.pipes.iter().filter(|(p, _)| here(p)) {
-            out.entry(*p).or_default().extend(connections::encode(b));
+            out.entry(*p)
+                .or_default()
+                .extend(connections::encode(b, super::saved_keys));
         }
     });
 }
 
-/// A smart pipe's saved filter as a print gives it: the item, and the fluid it holds here.
+/// A smart pipe's saved filter as a print gives it.
 pub(crate) fn printed_pipe(saved: &Compound) -> Compound {
-    let Some(Tag::String(item)) = saved.get(&"Item".into()) else {
-        return Compound::new();
-    };
-    let mut c = Compound::from([("Item".into(), Tag::String(item.clone()))]);
-    let held = super::clicks::emptying(&item.to_string_lossy());
-    put_fluid(&mut c, held.map(|e| e.fluid));
-    c
+    let item = saved.get(&"Item".into()).cloned();
+    Compound::from_iter(item.map(|item| ("Item".into(), item)))
+}
+
+/// A smart pipe's filter as [`save`] wrote it, or as an older version did (its item's name).
+fn pipe_filter_of(host: &dyn Host, c: &Compound) -> Option<Filter> {
+    match c.get(&"Item".into())? {
+        Tag::String(item) => filters::filter_named(host, &item.to_string_lossy()),
+        item => filters::filter_from_nbt(host, item),
+    }
+}
+
+/// The `read` of a drain's fields in `tag`.
+pub(super) fn read_drain(dim: usize, pos: [i32; 3], tag: &Compound) {
+    if let Some(Tag::Compound(c)) = tag.get(&DRAIN.into()) {
+        with_world(|w| w.dims[dim].drains.insert(pos, drain_of(c)));
+    }
+}
+
+/// Drops the filter of a smart pipe gone from `pos` before its data `tag` was read.
+pub(super) fn drop_pipe_filter(lv: &mut ServerLevel<'_>, pos: [i32; 3], tag: &Compound) {
+    if let Some(Tag::Compound(c)) = tag.get(&SMART_PIPE.into()) {
+        let filter = pipe_filter_of(&*lv.host, c);
+        filters::drop_filter(lv.dim, pos, filter);
+    }
 }
 
 /// The `read`s of the fields [`save`] writes.
@@ -337,6 +354,8 @@ pub(super) fn load(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &
         _ => None,
     };
     let transport = connections::decode(tag);
+    let filter = compound(SMART_PIPE).and_then(|c| pipe_filter_of(&*lv.host, c));
+    read_drain(dim, pos, tag);
     with_world(|w| {
         if let Some(c) = compound(TANK) {
             let part = create_engine::tank::Part {
@@ -375,18 +394,8 @@ pub(super) fn load(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &
             w.read_creative_tank(dim, pos, fluid_of(c), multi);
         }
         let p = &mut w.dims[dim].plumbing;
-        if let Some(c) = compound(SMART_PIPE) {
-            let item = match c.get(&"Item".into()) {
-                Some(Tag::String(s)) => s.to_string_lossy(),
-                _ => String::new(),
-            };
-            p.filters.insert(
-                pos,
-                SmartFilter {
-                    item,
-                    fluid: fluid_of(c),
-                },
-            );
+        if let Some(f) = filter {
+            p.filters.insert(pos, f);
             p.filter_changes.push(pos);
         }
         if let Some(c) = compound(HOSE) {
@@ -397,9 +406,6 @@ pub(super) fn load(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &
         if let Some(c) = compound(SPOUT) {
             d.spouts.insert(pos, spout_of(c));
         }
-        if let Some(c) = compound(DRAIN) {
-            d.drains.insert(pos, drain_of(c));
-        }
         if let Some(b) = transport {
             d.fluid_transport.pipes.insert(pos, b);
         }
@@ -409,6 +415,7 @@ pub(super) fn load(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use create_engine::tank::Codes;
 
     fn drain_with(position: Tag, ticks: i32) -> Compound {
         Compound::from([
@@ -478,6 +485,37 @@ mod tests {
         assert_eq!(from(-1), Dir::Down);
         assert_eq!(from(3), Dir::South);
         assert_eq!(from(6), Dir::East);
+    }
+
+    #[test]
+    fn a_long_item_on_a_drain_is_saved_whole() {
+        use crate::glue::logistics::names::testing::{book, written};
+        let held = create_engine::drain::Held {
+            item: book(),
+            ..drain_of(&drain_with(Tag::Float(0), 0)).held.unwrap()
+        };
+        assert_eq!(held_of(&written(&held_to_tag(&held))), Some(held));
+    }
+
+    /// In a machine's own tank, and beside the numbers of tanks, basins and pipes.
+    #[test]
+    fn a_long_potion_fluid_is_saved_whole_and_sent_short() {
+        use crate::glue::logistics::names;
+        let potion = Fluid::of_key(&names::testing::potion()).unwrap();
+        let mut c = Compound::new();
+        put_fluid(&mut c, Some(potion));
+        assert_eq!(fluid_of(&names::testing::written(&c)), Some(potion));
+
+        let mut codes = Codes::default();
+        let code = codes.code(Some(potion));
+        let mut c = Compound::new();
+        crate::glue::fluids::put_fluid_keys(&mut c, "Tank", codes.clone());
+        let keys = crate::glue::fluids::fluid_keys(&names::testing::written(&c), "Tank");
+        assert_eq!(Codes::fluid(&keys, code), Some(potion));
+
+        let shown = Compound::from([("Tank".into(), crate::glue::fluids::shown_keys(&codes))]);
+        let bytes = Tag::Compound(shown).to_network_bytes().unwrap();
+        assert!(bytes.len() <= names::SHOWN_MAX + 100, "{}", bytes.len());
     }
 
     #[test]

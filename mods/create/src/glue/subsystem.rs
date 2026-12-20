@@ -227,6 +227,37 @@ pub trait Subsystem: Sync {
         self.load_entity(lv, pos, block, tag);
     }
 
+    /// The `block` at `pos` goes in the tick it was placed in, its data not read yet: what it
+    /// holds by `tag` is read now, to go with it as it would a tick later. There is no level at
+    /// hand: what takes one to read waits for [`drop_unread`](Self::drop_unread).
+    fn read_leaving(
+        &self,
+        _dim: usize,
+        _pos: [i32; 3],
+        _block: create_engine::Block,
+        _tag: &Compound,
+    ) {
+    }
+
+    /// The rest of what such a `block` held by `tag` drops. It went from `pos` since the last
+    /// pass, where another block may stand by now. `cleared`: a command emptied it first
+    /// (`Clearable.tryClear`).
+    fn drop_unread(
+        &self,
+        _lv: &mut ServerLevel<'_>,
+        _pos: [i32; 3],
+        _block: create_engine::Block,
+        _tag: &Compound,
+        _cleared: bool,
+    ) {
+    }
+
+    /// Whether [`load_entity`](Self::load_entity) itself sees to a block gone before its data
+    /// was read.
+    fn reads_gone(&self) -> bool {
+        false
+    }
+
     /// `SmartBlockEntity.write` as the block entity's data is saved (`saveAdditional`): the
     /// fields of `block` at `pos` in level `dim` that count down without a change of their own
     /// (a cooldown, a timer) are written over `fields` from the live state at game time `now`,
@@ -535,24 +566,6 @@ pub trait Subsystem: Sync {
     /// `Hooks::break_block`: a player breaks a block.
     fn break_block(&self, _host: &mut dyn ServerHost, _event: &mut BreakBlockEvent<'_>) -> Flow {
         Flow::Continue
-    }
-
-    /// `Hooks::block_drops`: a broken block's drops, before they are in the world.
-    fn block_drops(
-        &self,
-        _level: &dyn crate::platform::LevelHost,
-        _event: &mut crate::platform::BlockDropsEvent<'_>,
-    ) -> Flow {
-        Flow::Continue
-    }
-
-    /// `Hooks::loot_drops`: what a block a player, a mob or an explosion breaks drops (the only
-    /// word of an explosion's: [`block_drops`](Self::block_drops) doesn't hear it).
-    fn loot_drops(
-        &self,
-        _host: &dyn crate::platform::Host,
-        _event: &mut crate::platform::LootDropsEvent<'_, '_>,
-    ) {
     }
 
     /// `Hooks::entity_interact`: a player right-clicks an entity. The first `Some` wins.

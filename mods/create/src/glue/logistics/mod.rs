@@ -56,6 +56,7 @@ pub(crate) mod flaps;
 pub(crate) mod funnel;
 mod handlers;
 pub(crate) mod items;
+pub(crate) mod names;
 pub(crate) mod placement;
 mod slicer;
 pub(crate) mod tunnel;
@@ -71,7 +72,7 @@ pub(crate) use belt::{
 };
 pub(crate) use casing::{Taken as CasingTaken, add as add_casing};
 // `BeltBlock.getDrops`, wherever a segment drops.
-pub(crate) use belt::{pulley_drop, register_drops as register_belt_drops};
+pub(crate) use belt::{register_drops as register_belt_drops, shaft_item};
 pub(crate) use funnel::{export_up, funnel_at, funnel_passes};
 pub(crate) use items::{random_angle, upright};
 pub(crate) use tunnel::set_brass_mode;
@@ -196,25 +197,6 @@ impl Subsystem for Logistics {
         carried::carry_out(lv, pos, block, out);
     }
 
-    /// A belt segment broken with its block entity drops its pulley's shaft too
-    /// (`BeltBlock.getDrops`).
-    fn block_drops(
-        &self,
-        _level: &dyn crate::platform::LevelHost,
-        event: &mut crate::platform::BlockDropsEvent<'_>,
-    ) -> Flow {
-        if event.block_entity.is_none() && event.block_entity_data.is_none() {
-            return Flow::Continue;
-        }
-        let pos = [event.pos.x, event.pos.y, event.pos.z];
-        if let Some(drop) = pulley_drop(event.state, pos)
-            && let Err(error) = event.drops.push(drop)
-        {
-            crate::create_log!("[create] the belt's shaft drop was refused: {error:?}");
-        }
-        Flow::Continue
-    }
-
     fn carry_in(
         &self,
         lv: &mut ServerLevel<'_>,
@@ -301,6 +283,40 @@ impl Subsystem for Logistics {
         load_entity(lv, pos, block, tag);
     }
 
+    fn read_leaving(&self, dim: usize, pos: [i32; 3], block: Block, tag: &Compound) {
+        if block == Block::Belt {
+            read_belt(dim, pos, tag);
+        }
+    }
+
+    /// Every filter kept under these keys drops alike (`FilteringBehaviour.destroy`): the
+    /// tunnels', and those of the blocks of other subsystems.
+    fn drop_unread(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        pos: [i32; 3],
+        block: Block,
+        tag: &Compound,
+        cleared: bool,
+    ) {
+        // `DeployerBlockEntity.clearContent` clears its filter alone.
+        if cleared && block == Block::Deployer {
+            return;
+        }
+        let sides = match tag.get(&SIDE_FILTERS.into()) {
+            Some(Tag::List(sides)) => sides.as_slice(),
+            _ => &[],
+        };
+        let sides = sides.iter().filter_map(|t| match t {
+            Tag::Compound(side) => side.get(&FILTER.into()),
+            _ => None,
+        });
+        for saved in tag.get(&FILTER.into()).into_iter().chain(sides) {
+            let filter = filters::filter_from_nbt(&*lv.host, saved);
+            filters::drop_filter(lv.dim, pos, filter);
+        }
+    }
+
     fn saved_keys(&self, block: Block) -> &'static [&'static str] {
         saved_keys(block)
     }
@@ -341,6 +357,11 @@ impl Subsystem for Logistics {
         block: Block,
         fields: &mut Compound,
     ) {
+        if block == Block::Belt
+            && let Some(Tag::Compound(inventory)) = fields.get_mut(&INVENTORY.into())
+        {
+            belt::live_places(dim, pos, inventory);
+        }
         if !matches!(
             block,
             Block::AndesiteFunnel
@@ -692,13 +713,15 @@ pub(crate) fn show_filter(
 /// holds: [`show_held_filter`]).
 pub(crate) fn saved_filter(block: create_engine::Block, fields: &Compound) -> Option<String> {
     use create_engine::Block;
-    let id = match block {
-        Block::CreativeCrate => fields.get(&"Supply".into()),
-        Block::ContentObserver | Block::StockpileSwitch => match fields.get(&FILTER.into()) {
-            Some(Tag::Compound(c)) => c.get(&"id".into()),
-            _ => None,
-        },
+    let key = match block {
+        Block::CreativeCrate => "Supply",
+        Block::ContentObserver | Block::StockpileSwitch => FILTER,
         _ => return None,
+    };
+    // An older version's crate had its supply's name alone.
+    let id = match fields.get(&key.into()) {
+        Some(Tag::Compound(c)) => c.get(&"id".into()),
+        name => name,
     };
     Some(match id {
         Some(Tag::String(s)) => s.to_string_lossy().to_string(),
@@ -735,19 +758,16 @@ pub(crate) fn show_held_filter(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
         return;
     };
     let dim = lv.dim;
-    let id = match block {
-        Block::MechanicalRoller => with_world(|w| w.dims[dim].rollers.get(&pos)?.0.clone()),
-        Block::ContraptionControls => {
-            with_world(|w| w.dims[dim].controls.get(&pos)?.filter.clone())
+    let filter = with_world(|w| {
+        let d = &w.dims[dim];
+        match block {
+            Block::MechanicalRoller => d.rollers.get(&pos)?.0.clone(),
+            Block::ContraptionControls => d.controls.get(&pos)?.filter.clone(),
+            _ => d.observer_filters.get(&pos).cloned(),
         }
-        Block::TrackObserver => with_world(|w| w.dims[dim].observer_filters.get(&pos).cloned())
-            .map(|f| {
-                let stack = filters::filter_stack(&*lv.host, &f?)?;
-                Some(items::id_of(&*lv.host, &stack))
-            }),
-        _ => return,
-    };
-    show_changed_filter(lv, pos, &id.flatten().unwrap_or_default());
+    });
+    let id = filter.flatten().map(|f| f.id().to_owned());
+    show_changed_filter(lv, pos, &id.unwrap_or_default());
 }
 
 /// Shows the filter the world holds in the filter slot of the `block` at `pos` (a brass funnel's,
@@ -1513,6 +1533,15 @@ pub(crate) fn printed_tunnel(saved: &Compound) -> Compound {
 
 const SELECTION_MODE: &str = "SelectionMode";
 
+/// The `read` of a belt's fields in `tag`.
+fn read_belt(dim: usize, pos: [i32; 3], tag: &Compound) {
+    if let Some(Tag::Compound(c)) = tag.get(&INVENTORY.into())
+        && let Some(inv) = belt_from_tag(c)
+    {
+        with_world(|w| w.read_belt_items(dim, pos, inv));
+    }
+}
+
 /// The `read`s of the fields [`save_entities`] writes.
 fn load_entity(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &Compound) {
     let dim = lv.dim;
@@ -1541,13 +1570,7 @@ fn load_entity(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &Comp
         });
     }
     match block {
-        Block::Belt => {
-            if let Some(Tag::Compound(c)) = tag.get(&INVENTORY.into())
-                && let Some(inv) = belt_from_tag(c)
-            {
-                with_world(|w| w.read_belt_items(dim, pos, inv));
-            }
-        }
+        Block::Belt => read_belt(dim, pos, tag),
         Block::BrassTunnel => {
             let sides: Vec<(Dir, create_engine::filter::Filter)> =
                 match tag.get(&SIDE_FILTERS.into()) {
@@ -1742,10 +1765,11 @@ fn belt_to_tag(inv: &create_engine::belt::Inventory) -> Compound {
         .items
         .iter()
         .flat_map(|i| {
+            let [position, side_offset, angle] = belt::places(i);
             [
-                i.position.to_bits() as i32,
-                i.side_offset.to_bits() as i32,
-                i.angle,
+                position,
+                side_offset,
+                angle,
                 i32::from(i.count),
                 i32::from(i.locked),
             ]
@@ -1763,7 +1787,7 @@ fn belt_to_tag(inv: &create_engine::belt::Inventory) -> Compound {
                     } else {
                         i.item.as_str()
                     };
-                    Tag::String(id.into())
+                    names::saved(id)
                 })
                 .collect(),
         ),
@@ -1856,9 +1880,8 @@ fn belt_from_tag(b: &Compound) -> Option<create_engine::belt::Inventory> {
         .iter()
         .zip(ids)
         .map(|(n, id)| {
-            let Tag::String(id) = id else { return None };
             let mut item = create_engine::belt::Item::from_saved(
-                id.to_string_lossy(),
+                names::read(Some(id))?,
                 n[3],
                 n[2],
                 false,
@@ -1981,7 +2004,7 @@ fn brass_entry_to_tag(b: &create_engine::tunnel::SavedBrass) -> Compound {
         }
     }
     if let Some((item, n)) = &b.stack {
-        c.insert("Item".into(), Tag::String(item.as_str().into()));
+        c.insert("Item".into(), names::saved(item));
         c.insert("Count".into(), Tag::Int(i32::from(*n)));
     }
     c
@@ -2022,10 +2045,7 @@ fn brass_entry_from_tag(c: &Compound) -> create_engine::tunnel::SavedBrass {
         _ => default,
     };
     let flag = |k: &str| matches!(c.get(&k.into()), Some(Tag::Byte(v)) if *v != 0);
-    let item = match c.get(&"Item".into()) {
-        Some(Tag::String(s)) => s.to_string_lossy(),
-        _ => String::new(),
-    };
+    let item = names::read(c.get(&"Item".into())).unwrap_or_default();
     let n = int("Count", 0).clamp(0, 64) as u8;
     let entered_from = match c.get(&"StackEnteredFrom".into()) {
         Some(Tag::Int(v)) => Dir::from_index(*v),
@@ -2182,6 +2202,23 @@ mod belt_save_tests {
             ]),
         );
         assert_eq!(belt_from_tag(&tag), Some(inv));
+    }
+
+    #[test]
+    fn a_long_item_on_a_belt_or_in_a_tunnel_is_saved_whole() {
+        use crate::glue::logistics::names::testing::{book, written};
+        let items = vec![
+            Item::new(book(), 1, 0, false),
+            Item::new("minecraft:iron_ingot", 3, 90, false),
+        ];
+        let inv = Inventory::from_saved(items, true);
+        assert_eq!(belt_from_tag(&written(&belt_to_tag(&inv))), Some(inv));
+        let brass = create_engine::tunnel::SavedBrass {
+            stack: Some((book(), 1)),
+            ..brass_entry_from_tag(&Compound::new())
+        };
+        let back = brass_entry_from_tag(&written(&brass_entry_to_tag(&brass)));
+        assert_eq!(back.stack, brass.stack);
     }
 
     #[test]

@@ -6,12 +6,13 @@ use super::super::world::with_world;
 use super::colliders::{self, Owner};
 use super::{
     actors, add, clicker, dir_name, dir_of, draw, flag, found, in_click_level, prop,
-    put_back_blocks, state_of_text, state_text, state_with, take_blocks, turned_state,
+    put_back_blocks, put_back_over, state_of_text, state_text, state_with, take_blocks,
+    turned_state,
 };
 use crate::glue::names::Named as _;
 use crate::platform::{
-    BlockClick, BlockPart, BlockUpdateFlags, ClientHost, Compound, InteractionResult, Registrar,
-    Tag, UseItemOnEvent,
+    BlockClick, BlockPart, BlockUpdateFlags, ClientHost, Compound, InteractionResult,
+    OnDestroyedByPlayerEvent, Registrar, ServerHost, Tag, UseItemOnEvent,
 };
 use create_engine::Block;
 use create_engine::actors::Carried;
@@ -57,7 +58,12 @@ pub(super) fn register(r: &mut dyn Registrar) {
     super::super::states::block_part(r, Block::WindmillBearing, WindmillPart);
     super::super::states::block_part(r, Block::MechanicalBearing, MechanicalBearingPart);
     super::super::states::block_part(r, Block::GantryCarriage, CarriagePart);
-    for b in [Block::MechanicalPiston, Block::StickyMechanicalPiston] {
+    for b in [
+        Block::MechanicalPiston,
+        Block::StickyMechanicalPiston,
+        Block::MechanicalPistonHead,
+        Block::PistonExtensionPole,
+    ] {
         super::super::states::block_part(r, b, PistonPart);
     }
     let _ = ITEM_SLIME.set(r.particle_key("minecraft:item_slime"));
@@ -234,7 +240,11 @@ fn glued_props(
 /// `MechanicalPistonBlock.useItemOn`: an empty hand assembles the piston at its next turn
 /// (`assembleNextTick`), and a slime ball on the front of a retracted piston makes it sticky,
 /// with the slime's sound and one ball used outside creative. A deployer's click is the same.
-struct PistonPart;
+///
+/// Also attached to Create's piston heads and extension poles and to other mods' registered
+/// encased poles for their `playerWillDestroy` break rules, run through
+/// `BlockPart::on_destroyed_by_player` once the break is allowed.
+pub(super) struct PistonPart;
 
 #[crate::platform::sunrise_part]
 impl BlockPart for PistonPart {
@@ -251,6 +261,18 @@ impl BlockPart for PistonPart {
                 in_click_level(host, click, |lv| use_piston(lv, &c, click))?
             }
         }
+    }
+
+    /// `MechanicalPistonBlock.playerWillDestroy`, `MechanicalPistonHeadBlock.playerWillDestroy`
+    /// and `PistonExtensionPoleBlock.playerWillDestroy`: a broken piston, head or extension pole
+    /// takes the rest of its piston line with it and retracts the base left standing.
+    fn on_destroyed_by_player(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut OnDestroyedByPlayerEvent<'_>,
+    ) -> Option<bool> {
+        broken(host, event.player, event.pos);
+        None
     }
 }
 
@@ -510,14 +532,42 @@ fn take_apart(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir) -> bool {
     let Some(w) = disassemble_bearing(lv, pos) else {
         return false;
     };
-    match w.kind {
-        BearingKind::Windmill => put_back(lv, pos, w),
-        BearingKind::Mechanical => {
-            let quarter = contraption::quarter(w.turn.angle);
-            put_back_turned(lv, pos, facing, quarter, w);
-        }
-    }
+    land(lv, pos, Some(facing), w, &HashSet::new());
     true
+}
+
+/// `MechanicalBearingBlockEntity.remove` of a bearing that went while it turned.
+pub(super) fn land_removed(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    facing: Option<Dir>,
+    w: create_engine::world::Windmill,
+    written: &HashSet<[i32; 3]>,
+) {
+    // Its actors stop first, and go with it.
+    cancel_bearing_actors(lv, pos);
+    land(lv, pos, facing, w, written);
+    draw::hide(lv, pos);
+}
+
+/// What the bearing at `pos` turned goes back, its cells `written` since the bearing went left as
+/// they are. A mechanical bearing leaves its structure where it had turned to (the entity keeps
+/// its angle, as its bearing's last tick left it). A windmill zeroes its angle first
+/// (`disassemble`'s `applyRotation`), so its sails go back where they were taken from.
+fn land(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    facing: Option<Dir>,
+    w: create_engine::world::Windmill,
+    written: &HashSet<[i32; 3]>,
+) {
+    match (w.kind, facing) {
+        (BearingKind::Mechanical, Some(facing)) => {
+            let quarter = contraption::quarter(w.turn.angle);
+            put_back_turned(lv, pos, facing, quarter, w, written);
+        }
+        _ => put_back(lv, pos, w, written),
+    }
 }
 
 /// `BearingBlock.onWrenched` and `ClockworkBearingBlock.onWrenched` after the turn, which may
@@ -535,7 +585,12 @@ pub(crate) fn bearing_wrenched(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: B
 
 /// `ControlledContraptionEntity.disassemble` at angle 0 (a windmill turns back first): each
 /// block where it was, or dropped where something else took its place.
-fn put_back(lv: &mut ServerLevel<'_>, bearing: [i32; 3], mut w: create_engine::world::Windmill) {
+fn put_back(
+    lv: &mut ServerLevel<'_>,
+    bearing: [i32; 3],
+    mut w: create_engine::world::Windmill,
+    written: &HashSet<[i32; 3]>,
+) {
     super::contraption_sound(lv, bearing, false);
     let blocks: Vec<([i32; 3], u32)> = w
         .blocks
@@ -545,11 +600,11 @@ fn put_back(lv: &mut ServerLevel<'_>, bearing: [i32; 3], mut w: create_engine::w
     let place = |o| add(bearing, o);
     let planned: HashSet<[i32; 3]> = blocks.iter().map(|(p, _)| *p).collect();
     actors::expect_back(lv, bearing, place, |p| planned.contains(&p));
-    let written = put_back_blocks(lv, &blocks);
+    let landed = put_back_over(lv, &blocks, written);
     let placed = Pose::translated(bearing.map(f64::from));
     colliders::lift_riders(lv, Owner::Anchor(bearing, 0), placed);
-    actors::release_storage(lv, bearing, |o| add(bearing, o), |p| written.contains(&p));
-    actors::release_extras(lv, &mut w.extras, place, |p| written.contains(&p));
+    actors::release_storage(lv, bearing, |o| add(bearing, o), |p| landed.contains(&p));
+    actors::release_extras(lv, &mut w.extras, place, |p| landed.contains(&p));
 }
 
 /// The facing of the Create block `block` at `pos`.
@@ -579,64 +634,82 @@ fn theoretical(dim: usize, pos: [i32; 3]) -> f32 {
 /// the block's id.
 pub const LAST_EXCEPTION: &str = "LastException";
 
-/// `lastException`: what the last assembly of the bearing or piston at `pos` refused, or none
-/// for one that worked; nothing changes for a structure that wasn't there to assemble
+/// An `AssemblyException`: its message's key (`create.gui.assembly.exception.<key>`) and
+/// arguments, the last of them the name of `block` when it has one, and its position.
+pub(crate) struct Exception {
+    pub key: &'static str,
+    pub args: Vec<String>,
+    pub block: Option<String>,
+    pub position: Option<[i32; 3]>,
+}
+
+/// What `refused` tells the player, none for a structure that wasn't there to assemble
 /// (`assemble` returning false).
-pub(super) fn set_exception(
+pub(crate) fn exception(lv: &ServerLevel<'_>, refused: &contraption::Refused) -> Option<Exception> {
+    use contraption::Refused;
+    let coords = |p: &[i32; 3]| p.iter().map(i32::to_string).collect::<Vec<_>>();
+    let (key, args, position) = match refused {
+        Refused::Unmovable(p) => ("unmovableBlock", coords(p), Some(*p)),
+        Refused::Unloaded(p) => ("chunkNotLoaded", coords(p), Some(*p)),
+        Refused::TooLarge => (
+            "structureTooLarge",
+            vec![contraption::MAX_BLOCKS.to_string()],
+            None,
+        ),
+        Refused::NotEnoughSails(n) => (
+            "not_enough_sails",
+            vec![n.to_string(), contraption::MIN_SAILS.to_string()],
+            None,
+        ),
+        Refused::Empty | Refused::PistonMoving => return None,
+        Refused::NoPistonPoles => ("noPistonPoles", Vec::new(), None),
+        Refused::TooManyPistonPoles => (
+            "tooManyPistonPoles",
+            vec![create_engine::piston::MAX_POLES.to_string()],
+            None,
+        ),
+        Refused::NoContacts => ("no_contacts", Vec::new(), None),
+        Refused::TooManyContacts => ("too_many_contacts", Vec::new(), None),
+        Refused::ColumnConflict => ("column_conflict", Vec::new(), None),
+    };
+    let block = match refused {
+        Refused::Unmovable(p) => lv.name_props(*p).map(|(n, _)| n),
+        _ => None,
+    };
+    Some(Exception {
+        key,
+        args,
+        block,
+        position,
+    })
+}
+
+/// `lastException`: what the last assembly of the bearing, piston or cart assembler at `pos`
+/// refused, or none for one that worked; nothing changes for a structure that wasn't there to
+/// assemble.
+pub(crate) fn set_exception(
     lv: &mut ServerLevel<'_>,
     pos: [i32; 3],
     refused: Option<&contraption::Refused>,
 ) {
-    use contraption::Refused;
-    let coords = |p: &[i32; 3]| p.iter().map(i32::to_string).collect::<Vec<_>>();
-    let c = match refused {
-        Some(r) => {
-            let (key, args, block, position) = match r {
-                Refused::Unmovable(p) => (
-                    "unmovableBlock",
-                    coords(p),
-                    lv.name_props(*p).map(|(n, _)| n),
-                    Some(*p),
-                ),
-                Refused::Unloaded(p) => ("chunkNotLoaded", coords(p), None, Some(*p)),
-                Refused::TooLarge => (
-                    "structureTooLarge",
-                    vec![contraption::MAX_BLOCKS.to_string()],
-                    None,
-                    None,
-                ),
-                Refused::NotEnoughSails(n) => (
-                    "not_enough_sails",
-                    vec![n.to_string(), contraption::MIN_SAILS.to_string()],
-                    None,
-                    None,
-                ),
-                Refused::Empty => return,
-                Refused::NoPistonPoles => ("noPistonPoles", Vec::new(), None, None),
-                Refused::TooManyPistonPoles => (
-                    "tooManyPistonPoles",
-                    vec![create_engine::piston::MAX_POLES.to_string()],
-                    None,
-                    None,
-                ),
-                Refused::NoContacts => ("no_contacts", Vec::new(), None, None),
-                Refused::TooManyContacts => ("too_many_contacts", Vec::new(), None, None),
-                Refused::ColumnConflict => ("column_conflict", Vec::new(), None, None),
-            };
+    let c = match refused.map(|r| exception(lv, r)) {
+        Some(None) => return,
+        Some(Some(e)) => {
             let mut c = Compound::new();
-            c.insert("Key".into(), Tag::String(key.into()));
+            c.insert("Key".into(), Tag::String(e.key.into()));
             c.insert(
                 "Args".into(),
                 Tag::List(
-                    args.into_iter()
-                        .map(|a: String| Tag::String(a.as_str().into()))
+                    e.args
+                        .into_iter()
+                        .map(|a| Tag::String(a.as_str().into()))
                         .collect(),
                 ),
             );
-            if let Some(b) = block {
+            if let Some(b) = e.block {
                 c.insert("Block".into(), Tag::String(b.as_str().into()));
             }
-            if let Some(p) = position {
+            if let Some(p) = e.position {
                 // `AssemblyException.write`'s `Position` (`BlockPos.asLong`), for `/create
                 // highlight`.
                 c.insert("Position".into(), Tag::Long(pos_long(p)));
@@ -676,33 +749,9 @@ fn sequence_limit(dim: usize, pos: [i32; 3], distance: bool) -> Option<f32> {
     with_world(|w| w.dims[dim].kinetics.sequence_limit(pos, distance)).flatten()
 }
 
-/// Windmills: structures whose bearing broke go back; clients see the changes. Right-clicked
-/// bearings assemble at their own turns ([`windmill_turn`]).
-pub(super) fn tick_windmills(lv: &mut ServerLevel<'_>) {
-    let dim = lv.dim;
-    let orphans =
-        with_world(|w| std::mem::take(&mut w.dims[dim].windmill_orphans)).unwrap_or_default();
-    for (pos, facing, w) in orphans {
-        // Its actors stop first, and go with it.
-        cancel_bearing_actors(lv, pos);
-        // A mechanical bearing broken mid-turn leaves its structure where it had turned to
-        // (`remove` → `disassemble`: the entity keeps its angle, as its bearing's last tick left
-        // it). A windmill zeroes its angle first (`disassemble`'s `applyRotation`), so its sails
-        // go back where they were taken from.
-        match (w.kind, facing) {
-            (BearingKind::Mechanical, Some(facing)) => {
-                let quarter = contraption::quarter(w.turn.angle);
-                put_back_turned(lv, pos, facing, quarter, w);
-            }
-            _ => put_back(lv, pos, w),
-        }
-    }
-    show_windmill_changes(lv);
-}
-
 /// The bearings whose structure changed (assembled, turning anew, stopped, taken apart), to
 /// their clients and saved: `MechanicalBearingBlockEntity.write` saves its angle.
-fn show_windmill_changes(lv: &mut ServerLevel<'_>) {
+pub(super) fn show_windmill_changes(lv: &mut ServerLevel<'_>) {
     let dim = lv.dim;
     let changed = with_world(|w| {
         let mut v = std::mem::take(&mut w.dims[dim].windmill_changes);
@@ -851,7 +900,7 @@ pub(super) fn tick_bearing_actors(lv: &mut ServerLevel<'_>) {
         let was = carried.stalled;
         let stalled = actors::tick_turning_actors(lv, pos, &mut carried, pos, facing.axis(), deg);
         carried.stalled = stalled;
-        super::actor_draw::show_actors(lv, pos, pos, &carried);
+        super::actor_draw::show_actors(lv, pos, &carried);
         if stalled != was {
             // Held while an actor stalls it, and turning on at its speed after (`isStalled`).
             with_world(|w| {
@@ -944,10 +993,7 @@ pub(super) fn bearing_turn(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     let mode = bearing::RotationMode::from_index(super::option_at(dim, pos) as u8);
     match bearing::assemble_next_tick(running.is_some(), theoretical(dim, pos), mode, angle) {
         bearing::Assembly::Disassemble => {
-            let quarter = contraption::quarter(angle);
-            if let Some(w) = disassemble_bearing(lv, pos) {
-                put_back_turned(lv, pos, facing, quarter, w);
-            }
+            take_apart(lv, pos, facing);
         }
         bearing::Assembly::Assemble => assemble_bearing(lv, pos, facing, rpm, now),
         bearing::Assembly::Keep => {}
@@ -1025,6 +1071,7 @@ fn put_back_turned(
     facing: Dir,
     quarter: i32,
     mut w: create_engine::world::Windmill,
+    written: &HashSet<[i32; 3]>,
 ) {
     super::contraption_sound(lv, bearing, false);
     let axis = facing.axis();
@@ -1043,11 +1090,14 @@ fn put_back_turned(
         .collect();
     let planned: HashSet<[i32; 3]> = turned.iter().map(|(p, _)| *p).collect();
     actors::expect_back(lv, bearing, turn, |p| planned.contains(&p));
-    let written = put_back_blocks(lv, &turned);
+    let landed = put_back_over(lv, &turned, written);
+    if axis != Axis::Y && contraption::clockwise_turns(quarter) != 0 {
+        super::ropes::tipped(lv, &turned);
+    }
     let placed = Pose::turned(bearing, axis, f64::from(quarter));
     colliders::lift_riders(lv, Owner::Anchor(bearing, 0), placed);
-    actors::release_storage(lv, bearing, turn, |p| written.contains(&p));
-    actors::release_extras(lv, &mut w.extras, turn, |p| written.contains(&p));
+    actors::release_storage(lv, bearing, turn, |p| landed.contains(&p));
+    actors::release_extras(lv, &mut w.extras, turn, |p| landed.contains(&p));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1204,36 +1254,63 @@ pub(super) fn tick_gantries(lv: &mut ServerLevel<'_>) {
     if checks.is_empty() && !moving {
         return;
     }
+    // Those across a column's border: they may have been told as this column wasn't loaded.
+    for pos in checks.clone() {
+        if let Some((facing, ..)) = gantry_shaft(lv, pos) {
+            let next = [facing, facing.opposite()].map(|d| add(pos, d.offset()));
+            checks.extend(
+                next.into_iter()
+                    .filter(|n| [n[0] >> 4, n[2] >> 4] != [pos[0] >> 4, pos[2] >> 4]),
+            );
+        }
+    }
     checks.sort();
     checks.dedup();
     for pos in checks {
         let Some((facing, part, _)) = gantry_shaft(lv, pos) else {
             continue;
         };
-        let along =
-            |d: Dir| gantry_shaft(lv, add(pos, d.offset())).is_some_and(|(f, ..)| f == facing);
-        let now = gantry::Part::of(along(facing), along(facing.opposite()));
+        // A side in a column that isn't loaded stays as it was: nothing changed there.
+        let along = |d: Dir, was: bool| {
+            let next = add(pos, d.offset());
+            if lv.is_loaded(next) {
+                gantry_shaft(lv, next).is_some_and(|(f, ..)| f == facing)
+            } else {
+                was
+            }
+        };
+        let (ahead, behind) = part.sides();
+        let now = gantry::Part::of(along(facing, ahead), along(facing.opposite(), behind));
         if now != part && !lv.set_property(pos, "part", now.name(), update_all()) {
             // The shaft keeps its old part until a neighbour update asks again.
             crate::create_log!("[create] gantry shaft {pos:?}: the write of its part was refused");
         }
     }
-    let list = with_world(|w| std::mem::take(&mut w.dims[dim].gantries)).unwrap_or_default();
+    let list = with_world(|w| w.dims[dim].take_gantries()).unwrap_or_default();
     let mut keep = Vec::new();
     for mut g in list {
+        // An entity doesn't tick in a column that isn't loaded.
+        if !lv.is_loaded(g.carriage()) {
+            keep.push(g);
+            continue;
+        }
+        if g.per_tick.is_none() {
+            g.per_tick = Some(0.0);
+            show_gantry(lv, &g);
+        }
+        let key = g.key();
         // Its actors first; while one stalls, the gantry holds (`isStalled`).
         if !g.carried.actors.is_empty() {
             let o = g.shaft_facing.offset();
             let at =
                 [0, 1, 2].map(|a| f64::from(g.start[a]) + f64::from(o[a]) * f64::from(g.offset));
-            let stalled = actors::tick_actors(lv, g.start, &mut g.carried, at);
+            let stalled = actors::tick_actors(lv, key, &mut g.carried, at);
             g.carried.stalled = stalled;
-            let shaft = add(g.start, g.carriage_facing.opposite().offset());
-            super::actor_draw::show_actors(lv, shaft, g.start, &g.carried);
+            super::actor_draw::show_actors(lv, gantry_anchor(&g), &g.carried);
             if stalled {
-                if g.per_tick != 0.0 {
-                    g.per_tick = 0.0;
-                    show_gantry(lv, &g, false);
+                if g.per_tick != Some(0.0) {
+                    g.per_tick = Some(0.0);
+                    show_gantry(lv, &g);
                 }
                 keep.push(g);
                 continue;
@@ -1251,16 +1328,27 @@ pub(super) fn tick_gantries(lv: &mut ServerLevel<'_>) {
             powered,
             speed: speed(dim, sp),
         });
+        let step = g.step(shaft);
+        // Nor does it come apart at a column that isn't loaded: it waits for it.
+        if matches!(step, Step::Move(v) if gantry_enters(&g, v).1.iter().any(|&(p, _)| !lv.is_loaded(p)))
+        {
+            if g.per_tick != Some(0.0) {
+                g.per_tick = Some(0.0);
+                show_gantry(lv, &g);
+            }
+            keep.push(g);
+            continue;
+        }
         // `ContraptionCollider.collideBlocks`: run into the world, it comes apart.
-        let step = match g.step(shaft) {
+        let step = match step {
             Step::Move(v) if gantry_collides(lv, &g, v) => Step::Stop,
             step => step,
         };
         match step {
             Step::Move(v) => {
-                if v != g.per_tick {
-                    g.per_tick = v;
-                    show_gantry(lv, &g, false);
+                if g.per_tick != Some(v) {
+                    g.per_tick = Some(v);
+                    show_gantry(lv, &g);
                 }
                 g.moved(v);
                 // Saved with the column it started from as it starts, now and then while it
@@ -1271,6 +1359,9 @@ pub(super) fn tick_gantries(lv: &mut ServerLevel<'_>) {
                 keep.push(g);
             }
             Step::Stop => {
+                // Its start's column, gone since, still holds it as saved: read now, not once it
+                // has landed.
+                load_start(lv, g.start);
                 // `disassemble` at `BlockPos.containing(anchor + .5)`.
                 let at = g.carriage();
                 super::contraption_sound(lv, at, false);
@@ -1282,21 +1373,40 @@ pub(super) fn tick_gantries(lv: &mut ServerLevel<'_>) {
                     .collect();
                 let place = |o| add(at, o);
                 let planned: HashSet<[i32; 3]> = blocks.iter().map(|(p, _)| *p).collect();
-                actors::expect_back(lv, g.start, place, |p| planned.contains(&p));
-                let written = put_back_blocks(lv, &blocks);
+                actors::expect_back(lv, key, place, |p| planned.contains(&p));
+                let written = put_back_over(lv, &blocks, &HashSet::new());
                 let placed = Pose::translated(at.map(f64::from));
-                colliders::lift_riders(lv, Owner::Gantry(g.start), placed);
-                actors::release(lv, g.start, at, &mut g.carried, |p| written.contains(&p));
-                show_gantry(lv, &g, true);
+                colliders::lift_riders(lv, Owner::Gantry(key), placed);
+                actors::release(lv, key, at, &mut g.carried, |p| written.contains(&p));
+                draw::hide(lv, gantry_anchor(&g));
                 super::super::persist::mark_pos_unsaved(dim, g.start);
             }
         }
     }
-    with_world(|w| {
-        let d = &mut w.dims[dim];
-        keep.extend(std::mem::take(&mut d.gantries));
-        d.gantries = keep;
+    with_world(|w| w.dims[dim].return_gantries(keep));
+}
+
+/// The column a gantry started from, which keeps it, loaded and read.
+fn load_start(lv: &mut ServerLevel<'_>, start: [i32; 3]) {
+    if !lv.is_loaded(start) {
+        super::load_columns(lv, &[(start, 0)]);
+        // Refused once the server stops: what isn't there isn't read as empty.
+        if lv.is_loaded(start) {
+            crate::glue::ensure_column_in(lv, [start[0] >> 4, start[2] >> 4]);
+        }
+    }
+}
+
+/// Has the moving gantries written as they are now, with the columns they started from.
+pub(super) fn keep_gantries(lv: &mut ServerLevel<'_>) {
+    let starts = with_world(|w| {
+        let all = w.dims[lv.dim].gantries.iter();
+        all.map(|g| g.start).collect::<Vec<_>>()
     });
+    for start in starts.unwrap_or_default() {
+        load_start(lv, start);
+        super::super::persist::mark_pos_unsaved(lv.dim, start);
+    }
 }
 
 /// `GantryCarriageBlockEntity.tick` with `assembleNextTick` set, at the carriage's turn: on a
@@ -1344,6 +1454,8 @@ pub(super) fn gantry_turn(lv: &mut ServerLevel<'_>, c: [i32; 3]) {
     let Some(air) = super::preflight_cells(lv, blocks.iter().map(|(o, _)| add(c, *o))) else {
         return;
     };
+    let nth = with_world(|w| w.dims[dim].next_gantry(c)).unwrap_or(1);
+    let key = gantry::key(c, nth);
     // The carriage is one of its own blocks: `carry` takes its owner with it.
     let placer = crate::glue::advancements::owner(dim, c);
     let (
@@ -1353,11 +1465,19 @@ pub(super) fn gantry_turn(lv: &mut ServerLevel<'_>, c: [i32; 3]) {
             failed_storage,
             original_glue,
         },
-    ) = actors::carry(lv, c, c, &blocks, |p| p == shaft);
+    ) = actors::carry(lv, key, c, &blocks, |p| p == shaft);
     let refused = take_blocks(lv, c, &blocks, air, &failed_storage);
-    super::drop_refused_for(lv, c, c, &refused, &taken_parts, &mut blocks, &mut carried);
+    super::drop_refused_for(
+        lv,
+        key,
+        c,
+        &refused,
+        &taken_parts,
+        &mut blocks,
+        &mut carried,
+    );
     if blocks.is_empty() {
-        actors::release_storage(lv, c, |o| add(c, o), |_| false);
+        actors::release_storage(lv, key, |o| add(c, o), |_| false);
         actors::return_original_glue(lv, &mut carried, original_glue);
         return;
     }
@@ -1366,22 +1486,25 @@ pub(super) fn gantry_turn(lv: &mut ServerLevel<'_>, c: [i32; 3]) {
     let limit = sequence_limit(dim, shaft, true);
     let g = Moving {
         start: c,
+        nth,
         carriage_facing: cf,
         shaft_facing: sf,
         offset: 0.0,
-        per_tick: 0.0,
+        per_tick: Some(0.0),
         blocks,
         carried,
         limit,
     };
-    show_gantry(lv, &g, false);
+    show_gantry(lv, &g);
     super::super::persist::mark_pos_unsaved(dim, c);
     with_world(|w| w.dims[dim].gantries.push(g));
 }
 
-/// Whether gantry `g`, moving `v` a tick along its shaft, meets the world where it is
-/// (`isCollidingWithWorld`, as a piston's structure does).
-fn gantry_collides(lv: &ServerLevel<'_>, g: &create_engine::gantry::Moving, v: f32) -> bool {
+/// A cell of the world and the block of a structure, as its offset, that enters it.
+type Entered = ([i32; 3], [i32; 3]);
+
+/// The way gantry `g` goes moving `v` a tick along its shaft, and the cells its leading blocks enter.
+fn gantry_enters(g: &create_engine::gantry::Moving, v: f32) -> (Dir, Vec<Entered>) {
     use create_engine::piston::{colliders, entered_cells};
     let dir = if v > 0.0 {
         g.shaft_facing
@@ -1389,32 +1512,58 @@ fn gantry_collides(lv: &ServerLevel<'_>, g: &create_engine::gantry::Moving, v: f
         g.shaft_facing.opposite()
     };
     let leading = colliders(&g.blocks, dir);
-    entered_cells(g.start, g.shaft_facing, g.offset, dir, &leading)
-        .into_iter()
-        .any(|(cell, local)| {
-            !lv.moved_through(cell) && !actors::breaker_clears(lv, g.start, &g.carried, local, cell)
-        })
+    let cells = entered_cells(g.start, g.shaft_facing, g.offset, dir, &leading);
+    (dir, cells)
 }
 
-/// A moving gantry to its clients, through the shaft its carriage started on: gliding along the
-/// shaft line from its offset at its speed; `gone` clears it.
-fn show_gantry(lv: &mut ServerLevel<'_>, g: &create_engine::gantry::Moving, gone: bool) {
-    let shaft = add(g.start, g.carriage_facing.opposite().offset());
-    if gone {
-        draw::hide(lv, shaft);
-        return;
+/// Whether gantry `g`, moving `v` a tick along its shaft, meets the world where it is
+/// (`isCollidingWithWorld`, as a piston's structure does).
+pub(super) fn gantry_collides(
+    lv: &ServerLevel<'_>,
+    g: &create_engine::gantry::Moving,
+    v: f32,
+) -> bool {
+    let (dir, cells) = gantry_enters(g, v);
+    cells.into_iter().any(|(cell, local)| {
+        let breaks = || actors::breaker_clears(lv, g.key(), &g.carried, local, cell);
+        create_engine::piston::stopped(lv, (cell, local), dir, breaks)
+    })
+}
+
+/// What tells clients of a moving gantry: the shaft its carriage started on.
+fn gantry_anchor(g: &create_engine::gantry::Moving) -> draw::Anchor {
+    draw::Anchor {
+        at: g.start_shaft(),
+        key: g.key(),
     }
+}
+
+/// The moving gantries that started on the shaft at `pos`, whose column came back, to their
+/// clients as they are now.
+pub(super) fn show_gantries_on(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    let on = with_world(|w| {
+        let all = w.dims[lv.dim].gantries.iter();
+        all.filter(|g| g.start_shaft() == pos)
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    for g in on.unwrap_or_default() {
+        show_gantry(lv, &g);
+    }
+}
+
+/// A moving gantry to its clients, gliding along the shaft line from its offset at its speed.
+fn show_gantry(lv: &mut ServerLevel<'_>, g: &create_engine::gantry::Moving) {
     let origin = g.carriage_facing.offset();
     draw::show_glide(
         lv,
-        shaft,
+        gantry_anchor(g),
         draw::Glide {
-            key: g.start,
             origin,
             blocks: &g.blocks,
             dir: g.shaft_facing.offset(),
             offset: g.offset,
-            per_tick: g.per_tick,
+            per_tick: g.per_tick.unwrap_or(0.0),
             clamp: None,
             rope: false,
         },
@@ -1439,21 +1588,94 @@ pub(super) fn piston_world(
     add(add(anchor, local), slide(facing, offset))
 }
 
-/// Pistons whose block broke put their structures back, and the moving ones' actors tick, as the
-/// contraption entity does before the piston's block entity. The piston moves, and answers a
-/// speed change, at its own turn ([`piston_turn`]).
+/// `MechanicalPistonBlock.playerWillDestroy`, `MechanicalPistonHeadBlock.playerWillDestroy` and
+/// `PistonExtensionPoleBlock.playerWillDestroy` for the block at `pos` when `player` breaks it
+/// ([`create_engine::piston::breaks`]).
+pub(super) fn broken(host: &mut dyn ServerHost, player: u128, pos: [i32; 3]) {
+    // A deployer's fake player is only known as the one acting.
+    let acting = || host.players().acting_player();
+    let Some(player) = host.player(player).or_else(acting) else {
+        return;
+    };
+    let Some(dimension) = player.dimension(&*host).map(|d| d.to_string()) else {
+        return;
+    };
+    let drops = !crate::glue::items::creative(&*host, player);
+    let Some(mut lv) = ServerLevel::new(host, &dimension) else {
+        return;
+    };
+    let lv = &mut lv;
+    let broken = create_engine::piston::breaks(pos, |p| super::poles::pole_cell(lv, p));
+    for p in broken.cells {
+        lv.destroy_block(p, drops);
+    }
+    let Some(base) = broken.retracts else {
+        return;
+    };
+    lv.set_property(base, "state", "retracted", update_all());
+    let moved = broken.resets
+        && with_world(|w| {
+            let m = w.dims[lv.dim].pistons.get_mut(&base);
+            m.map(|m| m.offset = 0.0).is_some()
+        }) == Some(true);
+    if moved {
+        show_piston(lv, base);
+    }
+}
+
+/// `LinearActuatorBlockEntity.remove` of a piston that went while it moved: the structure goes
+/// back and the piston's line breaks, always with drops
+/// (`MechanicalPistonBlockEntity.disassemble`).
+pub(super) fn land_removed_piston(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    moving: create_engine::world::Moving,
+    written: &HashSet<[i32; 3]>,
+) {
+    use create_engine::piston::PoleCell;
+    let Some(facing) = moving.facing else {
+        return;
+    };
+    let structure = piston_cells(pos, &moving, facing);
+    let landed = put_back_piston(lv, pos, moving, Some(written));
+    let line = create_engine::piston::piston_breaks(pos, facing, |p| {
+        if landed.contains(&p) || !written.contains(&p) {
+            return super::poles::pole_cell(lv, p);
+        }
+        // Written over: what it was written over still counts.
+        let under = structure.iter().find(|(q, _)| *q == p);
+        under.map_or(PoleCell::Other, |(_, s)| super::poles::line_cell(*s))
+    });
+    for p in line {
+        if landed.contains(&p) || !written.contains(&p) {
+            lv.destroy_block(p, true);
+        }
+    }
+}
+
+/// The blocks of piston `pos`'s structure and the cells they go back to, but for the one in the
+/// piston's own.
+fn piston_cells(
+    pos: [i32; 3],
+    m: &create_engine::world::Moving,
+    facing: Dir,
+) -> Vec<([i32; 3], u32)> {
+    let grid = m.offset.round() as i32;
+    m.blocks
+        .iter()
+        .map(|(l, s)| (piston_world(m.anchor, *l, facing, grid), *s))
+        .filter(|(p, _)| *p != pos)
+        .collect()
+}
+
+/// The moving pistons' actors tick, as the contraption entity does before the piston's block
+/// entity. The piston moves, and answers a speed change, at its own turn ([`piston_turn`]).
 pub(super) fn tick_pistons(lv: &mut ServerLevel<'_>) {
     let dim = lv.dim;
     let clears = with_world(|w| std::mem::take(&mut w.dims[dim].piston_exception_clears))
         .unwrap_or_default();
     for pos in clears {
         set_exception(lv, pos, None);
-    }
-    let orphans =
-        with_world(|w| std::mem::take(&mut w.dims[dim].piston_orphans)).unwrap_or_default();
-    for (pos, m) in orphans {
-        put_back_piston(lv, pos, m, false);
-        draw::hide(lv, pos);
     }
     let moving: Vec<[i32; 3]> =
         with_world(|w| w.dims[dim].pistons.keys().copied().collect()).unwrap_or_default();
@@ -1552,8 +1774,8 @@ fn move_piston(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
 /// Whether piston `pos`'s structure, moved on a tick at `rpm`, meets the world
 /// (`ContraptionCollider.isCollidingWithWorld`): a cell its leading blocks enter holds a block
 /// with a collision shape that can't be replaced, and that no breaker there can break.
-fn piston_collides(lv: &ServerLevel<'_>, pos: [i32; 3], facing: Dir, rpm: f32) -> bool {
-    use create_engine::piston::{colliders, entered_cells};
+pub(super) fn piston_collides(lv: &ServerLevel<'_>, pos: [i32; 3], facing: Dir, rpm: f32) -> bool {
+    use create_engine::piston::{Line, entered_cells, stopped};
     let dim = lv.dim;
     let Some(m) = with_world(|w| w.dims[dim].pistons.get(&pos).cloned()).flatten() else {
         return false;
@@ -1564,11 +1786,18 @@ fn piston_collides(lv: &ServerLevel<'_>, pos: [i32; 3], facing: Dir, rpm: f32) -
     }
     let dir = if v > 0.0 { facing } else { facing.opposite() };
     let to = m.offset + v;
-    let leading = colliders(&m.blocks, dir);
+    let line = Line {
+        facing,
+        range: m.range,
+        initial: m.initial,
+    };
+    let leading = line.colliders(&m.blocks, dir);
     entered_cells(m.anchor, facing, to, dir, &leading)
         .into_iter()
         .any(|(cell, local)| {
-            !lv.moved_through(cell) && !actors::breaker_clears(lv, pos, &m.carried, local, cell)
+            let breaks = || actors::breaker_clears(lv, pos, &m.carried, local, cell);
+            let blocked = || stopped(lv, (cell, local), dir, breaks);
+            line.stops(dir, local, || super::poles::pole_cell(lv, cell), blocked)
         })
 }
 
@@ -1613,7 +1842,7 @@ fn tick_piston_actors(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir) {
     let stalled = actors::tick_actors(lv, pos, &mut carried, at);
     let changed = stalled != carried.stalled;
     carried.stalled = stalled;
-    super::actor_draw::show_actors(lv, pos, pos, &carried);
+    super::actor_draw::show_actors(lv, pos, &carried);
     with_world(|w| {
         let d = &mut w.dims[dim];
         if let Some(m) = d.pistons.get_mut(&pos) {
@@ -1639,7 +1868,7 @@ fn piston_stopped() -> BlockUpdateFlags {
 
 /// `MechanicalPistonBlockEntity.assemble`: the head, poles and structure leave the world.
 fn assemble_piston(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
-    use create_engine::piston::{self, PoleCell};
+    use create_engine::piston;
     let dim = lv.dim;
     let Some((block, Some(facing))) = super::create_info(lv.block(pos)).map(|(b, i)| (b, i.facing))
     else {
@@ -1648,11 +1877,7 @@ fn assemble_piston(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
     let extended = lv
         .name_props(pos)
         .is_some_and(|(_, p)| prop(&p, "state") == Some("extended"));
-    let cell = |p: [i32; 3]| match super::create_info(lv.block(p)).map(|(b, i)| (b, i.facing)) {
-        Some((Block::PistonExtensionPole, Some(f))) => PoleCell::Pole(f.axis()),
-        Some((Block::MechanicalPistonHead, Some(f))) => PoleCell::Head(f),
-        _ => PoleCell::Other,
-    };
+    let cell = |p: [i32; 3]| super::poles::pole_cell(lv, p);
     let c = match piston::collect(pos, facing, extended, cell) {
         Ok(c) => c,
         Err(r) => {
@@ -1726,7 +1951,19 @@ fn assemble_piston(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
     let origin = piston_world(c.anchor, [0; 3], facing, c.progress);
     // `assemble`: a structure that would run into the world a block on doesn't start.
     let dir = if m > 0.0 { facing } else { facing.opposite() };
-    if super::collides_at_start(lv, origin, dir, &blocks) {
+    let line = piston::Line {
+        facing,
+        range: c.range,
+        initial: c.progress,
+    };
+    let leading = line.colliders(&blocks, dir);
+    let collides = piston::start_cells(origin, dir, &leading)
+        .into_iter()
+        .any(|(cell, local)| {
+            let blocked = || super::blocked_at_start(lv, origin, &blocks, (cell, local), dir);
+            line.stops(dir, local, || super::poles::pole_cell(lv, cell), blocked)
+        });
+    if collides {
         return;
     }
     let (local, cells): (Vec<_>, Vec<_>) = blocks
@@ -1747,7 +1984,13 @@ fn assemble_piston(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
             original_glue,
         },
     ) = actors::carry(lv, pos, origin, &local, |p| p == pos);
-    let refused = super::remove_cells(lv, &cells, air, &failed_storage);
+    // An encased pole's sleeve stays where its pole leaves it.
+    let refused = super::remove_cells_leaving(lv, &cells, &failed_storage, |lv, p, state| {
+        super::poles::is_stock_pole_aligned(state, facing.axis())
+            .then(|| super::poles::empty_sleeve_state(lv, p, facing.axis()))
+            .flatten()
+            .unwrap_or_else(|| super::emptied(lv, p, air))
+    });
     super::drop_refused_for(
         lv,
         pos,
@@ -1792,28 +2035,26 @@ fn disassemble_piston(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     let Some(m) = with_world(|w| w.dims[dim].pistons.remove(&pos)).flatten() else {
         return;
     };
-    put_back_piston(lv, pos, m, true);
+    put_back_piston(lv, pos, m, None);
 }
 
 /// The structure of piston `pos` back in the world at its nearest whole offset, and the piston
-/// (when `own`: still there) extended or retracted.
+/// extended or retracted; or, with the piston gone, the cells `written` since: a block that would
+/// land on what was written there drops. The cells its blocks went back to.
 fn put_back_piston(
     lv: &mut ServerLevel<'_>,
     pos: [i32; 3],
     mut m: create_engine::world::Moving,
-    own: bool,
-) {
+    written: Option<&HashSet<[i32; 3]>>,
+) -> HashSet<[i32; 3]> {
     super::contraption_sound(lv, pos, false);
     let Some(facing) = m.facing else {
-        return;
+        return HashSet::new();
     };
+    let own = written.is_none();
     let grid = m.offset.round() as i32;
-    let cells: Vec<([i32; 3], u32)> = m
-        .blocks
-        .iter()
-        .map(|(l, s)| (piston_world(m.anchor, *l, facing, grid), *s))
-        .filter(|(p, _)| *p != pos)
-        .collect();
+    let cells = piston_cells(pos, &m, facing);
+    super::load_columns(lv, &cells);
     let origin = piston_world(m.anchor, [0; 3], facing, grid);
     let place = |l| add(origin, l);
     let planned: HashSet<[i32; 3]> = cells.iter().map(|(p, _)| *p).collect();
@@ -1821,7 +2062,25 @@ fn put_back_piston(
     // `MechanicalPistonBlockEntity.disassemble`: extended before the structure lands; the head
     // landing in the piston's own cell retracts it instead (`customBlockPlacement`).
     let stopped = own && lv.set_property(pos, "state", "extended", piston_stopped());
-    let written = put_back_blocks(lv, &cells);
+    let mut rest = Vec::with_capacity(cells.len());
+    let mut refilled = HashSet::new();
+    let refill_flags = super::super::server::update_all() | BlockUpdateFlags::MOVE_BY_PISTON;
+    let cells = match written {
+        Some(written) => super::not_written_over(lv, &cells, written),
+        None => cells,
+    };
+    for &(p, state) in &cells {
+        if super::poles::is_stock_pole_aligned(state, facing.axis())
+            && let Some(filled) = super::poles::refill_sleeve_state(lv, p, facing.axis())
+            && lv.set_state(p, filled, refill_flags)
+        {
+            refilled.insert(p);
+        } else {
+            rest.push((p, state));
+        }
+    }
+    let mut landed = put_back_blocks(lv, &rest);
+    landed.extend(refilled);
     let placed = Pose::translated(origin.map(f64::from));
     colliders::lift_riders(lv, Owner::Anchor(pos, 0), placed);
     if own {
@@ -1832,9 +2091,10 @@ fn put_back_piston(
             crate::create_log!("[create] piston {pos:?}: its state did not change as it stopped");
         }
     }
-    actors::release(lv, pos, origin, &mut m.carried, |p| written.contains(&p));
+    actors::release(lv, pos, origin, &mut m.carried, |p| landed.contains(&p));
     draw::hide(lv, pos);
     super::super::persist::mark_pos_unsaved(lv.dim, pos);
+    landed
 }
 
 /// A moving piston to its clients: its blocks (offset from the anchor at offset 0) gliding
@@ -1868,7 +2128,6 @@ fn show_moving_piston(
         lv,
         pos,
         draw::Glide {
-            key: pos,
             origin,
             blocks: &m.blocks,
             dir: facing.offset(),
@@ -1908,8 +2167,7 @@ pub(super) fn chunk_load(lv: &mut ServerLevel<'_>, data: &Compound) {
         d.chassis_range.extend(ranges);
         d.scroll_options.extend(modes);
         for g in gantries {
-            // A column loaded again while its gantry still runs keeps the running one.
-            if !d.gantries.iter().any(|m| m.start == g.start) {
+            if !d.gantry_moves(g.key()) {
                 d.gantries.push(g);
             }
         }
@@ -2176,9 +2434,12 @@ fn pistons_from_nbt(
             }
             let blocks = structure_from_nbt(lv, c)?;
             let pos = [x, y, z];
+            if super::anchor_moves(lv.dim, pos) {
+                return None;
+            }
             let carried = actors::with_extras(
                 actors::bearing_actors(&*lv.host, &blocks),
-                &actors::extras_from_nbt(c),
+                &actors::extras_from_nbt(&*lv.host, c),
             );
             actors::storage_from_nbt(lv, pos, c.get(&"storage".into()));
             let limit = super::saved_limit(c);
@@ -2203,14 +2464,17 @@ fn pistons_from_nbt(
 /// Moving gantries (`gantries`, in the column their carriage started from), as
 /// `GantryContraptionEntity` saves itself: where it started, its carriage's and shaft line's
 /// facings, how far it went, what is left of its sequenced limit, and the blocks. What they
-/// carry is saved and found again as a piston's is.
+/// carry is saved and found again as a piston's is. `nth` tells those from one block apart; one
+/// saved without it (up to 0.2.4) is as many as were saved from there before it, and of those
+/// only the last has what is under `storage`: they kept it in one place.
 fn gantries_to_nbt(lv: &ServerLevel<'_>, all: &[create_engine::gantry::Moving]) -> Tag {
     Tag::List(
         all.iter()
             .map(|g| {
                 let mut c = Compound::new();
                 c.insert("pos".into(), Tag::IntArray(g.start.to_vec()));
-                if let Some(t) = actors::storage_to_nbt(lv, g.start) {
+                c.insert("nth".into(), Tag::Int(g.nth));
+                if let Some(t) = actors::storage_to_nbt(lv, g.key()) {
                     c.insert("storage".into(), t);
                 }
                 structure_to_nbt(lv, &mut c, &g.blocks);
@@ -2234,8 +2498,16 @@ fn gantries_from_nbt(lv: &ServerLevel<'_>, data: &Compound) -> Vec<create_engine
     let Some(Tag::List(list)) = data.get(&"gantries".into()) else {
         return Vec::new();
     };
+    let unnumbered: Vec<Option<&Tag>> = list
+        .iter()
+        .map(|c| match c {
+            Tag::Compound(c) if !c.contains_key(&"nth".into()) => c.get(&"pos".into()),
+            _ => None,
+        })
+        .collect();
     list.iter()
-        .filter_map(|c| {
+        .enumerate()
+        .filter_map(|(i, c)| {
             let Tag::Compound(c) = c else { return None };
             let Some(Tag::IntArray(p)) = c.get(&"pos".into()) else {
                 return None;
@@ -2252,17 +2524,32 @@ fn gantries_from_nbt(lv: &ServerLevel<'_>, data: &Compound) -> Vec<create_engine
             let shaft_facing = Dir::from_index(shaft)?;
             let blocks = structure_from_nbt(lv, c)?;
             let start = [x, y, z];
-            actors::storage_from_nbt(lv, start, c.get(&"storage".into()));
+            let same = |o: &&Option<&Tag>| **o == unnumbered[i];
+            let (nth, storage) = match c.get(&"nth".into()) {
+                Some(Tag::Int(nth @ 1..)) => (*nth, true),
+                Some(_) => return None,
+                None => (
+                    unnumbered[..=i].iter().filter(same).count() as i32,
+                    unnumbered[i + 1..].iter().find(same).is_none(),
+                ),
+            };
+            let key = create_engine::gantry::key(start, nth);
+            // A column loaded again while its gantry still runs brings nothing of it.
+            if with_world(|w| w.dims[lv.dim].gantry_moves(key)) == Some(true) {
+                return None;
+            }
+            let storage = c.get(&"storage".into()).filter(|_| storage);
+            actors::storage_from_nbt(lv, key, storage);
             Some(create_engine::gantry::Moving {
                 start,
+                nth,
                 carriage_facing,
                 shaft_facing,
                 offset: crate::glue::f32_from_int_bits(offset),
-                // Shown again at the speed of its first tick.
-                per_tick: 0.0,
+                per_tick: None,
                 carried: actors::with_extras(
                     actors::bearing_actors(&*lv.host, &blocks),
-                    &actors::extras_from_nbt(c),
+                    &actors::extras_from_nbt(&*lv.host, c),
                 ),
                 // Its limit is set as it starts only (`limitMovement`), so no speed check resets it.
                 limit: super::saved_limit(c),
@@ -2303,7 +2590,10 @@ fn windmills_from_nbt(
             // Everything is checked before anything is published (storage, loaded limit).
             let blocks = structure_from_nbt(lv, c)?;
             let pos = [x, y, z];
-            actors::storage_from_nbt(lv, pos, c.get(&"storage".into()));
+            // One that turns takes only its turn (`read_windmill`).
+            if !super::anchor_moves(lv.dim, pos) {
+                actors::storage_from_nbt(lv, pos, c.get(&"storage".into()));
+            }
             let limit = super::saved_limit(c);
             // Which bearing it turns on (`isWindmill`). It turns on at the speed it was saved
             // turning at: a windmill's sails' (`getGeneratedSpeed`), a mechanical bearing's the
@@ -2340,7 +2630,7 @@ fn windmills_from_nbt(
                     kind,
                     turn,
                     stalled: false,
-                    extras: actors::extras_from_nbt(c),
+                    extras: actors::extras_from_nbt(&*lv.host, c),
                 },
             ))
         })
@@ -2428,6 +2718,92 @@ mod gantry_tests {
                         s.criteria,
                         [(PLAYER, "create:contraption_actors_builtin".to_owned())],
                     );
+                });
+            },
+        );
+    }
+
+    /// A shaft at a column's border keeps its place in the line while the next column is away, and
+    /// one that an older save has wrong there is right once that column is back.
+    #[test]
+    fn a_shaft_keeps_its_part_beside_a_column_that_is_away() {
+        isolated_assembly(
+            "glue::contraptions::bearings::gantry_tests::a_shaft_keeps_its_part_beside_a_column_that_is_away",
+            || {
+                let (last, first) = ([15, 64, 20], [16, 64, 20]);
+                let (mut s, world) = TestServer::with_carts(&[], |_| {});
+                with_test_world(world, || {
+                    s.place([14, 64, 20], GANTRY_START);
+                    s.place([17, 64, 20], GANTRY_END);
+                    let checked = |s: &mut TestServer, pos| {
+                        with_world(|w| w.dims[0].gantry_checks.push(pos));
+                        super::tick_gantries(&mut s.level());
+                        let part =
+                            |s: &mut TestServer, p| super::gantry_shaft(&s.level(), p).map(|g| g.1);
+                        (part(s, last), part(s, first))
+                    };
+                    let middle = Some(create_engine::gantry::Part::Middle);
+                    s.place(last, GANTRY_MIDDLE);
+                    s.place(first, GANTRY_MIDDLE);
+                    s.unloaded.insert([1, 1]);
+                    assert_eq!(checked(&mut s, last).0, middle);
+                    s.unloaded.clear();
+                    s.place(last, GANTRY_END);
+                    assert_eq!(checked(&mut s, first), (middle, middle));
+                    s.place(first, crate::glue::trains::test_server::AIR);
+                    let end = Some(create_engine::gantry::Part::End);
+                    assert_eq!(checked(&mut s, last), (end, None));
+                });
+            },
+        );
+    }
+
+    /// A gantry waits in front of a column that isn't loaded, and goes on once it is.
+    #[test]
+    fn a_gantry_waits_for_the_column_ahead() {
+        isolated_assembly(
+            "glue::contraptions::bearings::gantry_tests::a_gantry_waits_for_the_column_ahead",
+            || {
+                let (carriage, shaft) = ([8, 65, 20], [8, 64, 20]);
+                let mut cells = vec![([-9, 64, 20], MOTOR), ([-8, 64, 20], GANTRY_START)];
+                cells.extend((-7..24).map(|x| ([x, 64, 20], GANTRY_MIDDLE)));
+                cells.extend([([24, 64, 20], GANTRY_END), (carriage, GANTRY_CARRIAGE)]);
+                let (mut s, world) = TestServer::with_carts(&[], |_| {});
+                for &(pos, name) in &cells {
+                    s.place(pos, name);
+                }
+                let placed: Vec<_> = cells
+                    .iter()
+                    .map(|&(pos, name)| (pos, num(s.state(name))))
+                    .collect();
+                with_test_world(world, || {
+                    with_world(|w| {
+                        for (pos, id) in placed {
+                            w.apply_block_change(0, pos, 0, id, false);
+                        }
+                        w.tick(0, &mut Vec::new());
+                    });
+                    let mut lv = s.level();
+                    gantry_carriages_on(&lv, shaft);
+                    crate::glue::contraptions::anchor_turn(&mut lv, carriage);
+                    // Whichever way the motor turns it, the next column is away.
+                    s.unloaded.extend([[-1, 1], [1, 1]]);
+                    let run = |s: &mut TestServer| {
+                        for _ in 0..400 {
+                            super::tick_gantries(&mut s.level());
+                        }
+                        with_world(|w| w.dims[0].gantries.first().map(|g| (g.offset, g.per_tick)))
+                            .flatten()
+                    };
+                    let (offset, per_tick) = run(&mut s).expect("it still moves");
+                    assert!((7.0..9.0).contains(&offset.abs()), "{offset}");
+                    assert_eq!(per_tick, Some(0.0));
+                    s.unloaded.clear();
+                    assert_eq!(run(&mut s), None, "it went on to the end of its line");
+                    let mut there =
+                        |x| s.level().block_state([x, 65, 20]) == Some(s.state(GANTRY_CARRIAGE));
+                    assert!(!there(0) && !there(15));
+                    assert!(there(-8) || there(24));
                 });
             },
         );
@@ -2845,8 +3221,9 @@ mod nbt_tests {
 
 #[cfg(test)]
 mod stop_tests {
-    use super::{chunk_load, chunk_save, tick_windmills};
+    use super::{chunk_load, chunk_save};
     use crate::glue::contraptions::num;
+    use crate::glue::contraptions::put_back_removed;
     use crate::glue::server::ServerLevel;
     use crate::glue::trains::test_server::{
         AIR, BEARING_UP, COG_Y, MOTOR_UP, SLIME, STONE, TestServer, isolated_assembly,
@@ -3355,7 +3732,7 @@ mod stop_tests {
                         };
                         w.apply_block_change(0, BEARING, bearing, air, false);
                     });
-                    tick_windmills(&mut s.level());
+                    put_back_removed(&mut s.level());
                     let (slime, stone, air) = (s.state(SLIME), s.state(STONE), s.state(AIR));
                     assert_eq!(
                         (

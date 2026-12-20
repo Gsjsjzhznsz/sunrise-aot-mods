@@ -14,6 +14,7 @@ use super::super::persist::{mark_pos_unsaved, mark_unsaved};
 use super::super::server::{ServerLevel, UPDATE_CLIENTS, update_all};
 use super::super::states;
 use super::super::world::with_world;
+use super::draw::Anchor;
 use super::{add, center, create_info, dir_of, flag, found, prop};
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
@@ -28,6 +29,7 @@ use create_engine::Block;
 use create_engine::actors::{self, Actor, Carried, Effect, Kind};
 use create_engine::block_use;
 use create_engine::deployer::Carrier;
+use create_engine::filter::Filter;
 use create_engine::glue::{self, Glue};
 use create_engine::kinetics::Dir;
 use create_engine::pos::{checked_add, saturating_sub};
@@ -109,7 +111,7 @@ thread_local! {
     /// `BlockBreakingKineticBlockEntity.NEXT_BREAKER_ID`.
     static NEXT_BREAKER: Cell<i32> = const { Cell::new(0) };
     /// Rollers placed this tick (`setPlacedBy` → `searchForSharedValues`).
-    static ROLLERS_PLACED: RefCell<Vec<(usize, [i32; 3])>> = const { RefCell::new(Vec::new()) };
+    pub(super) static ROLLERS_PLACED: RefCell<Vec<(usize, [i32; 3])>> = const { RefCell::new(Vec::new()) };
     /// What the other block entities of moving contraptions held, by dimension and
     /// contraption, as `STORAGE`: each block's offset and its data.
     static HELD: RefCell<HashMap<Home, Carrying>> = RefCell::new(HashMap::new());
@@ -137,7 +139,8 @@ struct BlockData<T = ItemStack> {
     deployer: Option<create_engine::deployer::Deployer>,
     tank: Option<create_engine::tank::Multi>,
     /// The Create block it was, its block entity's data (but what the kinetics and the
-    /// structure's drawing write again), and what the subsystems keep for it.
+    /// structure's drawing write again), and what the subsystems keep for it (for another mod's
+    /// edge point, whose data is `data`, which way its pick pointed).
     block: Option<Block>,
     own: Option<Compound>,
     engine: Option<Compound>,
@@ -209,6 +212,7 @@ fn derived_key(block: Option<Block>, k: &str, items_as_slots: bool) -> bool {
         || [
             kinetics::BRACKET,
             super::draw::KEY,
+            super::draw::GANTRIES,
             super::super::interaction::values::LOOKS,
             crate::glue::kinetics::BELT_STATE,
             crate::glue::logistics::flaps::KEY,
@@ -299,6 +303,20 @@ pub(crate) fn lent_back(dim: usize, key: [i32; 3]) -> Mounted {
 /// The storage blocks' items contraption `key` carries in level `dim`.
 pub(crate) fn carried_storage(dim: usize, key: [i32; 3]) -> Option<Mounted> {
     STORAGE.with_borrow(|m| m.get(&home(dim, key)).cloned())
+}
+
+/// `f` changes the items contraption `key` carries as its actors work, and returns whether it
+/// did: the structure is saved with them then. None when it carries none.
+fn change_storage<R>(
+    dim: usize,
+    key: [i32; 3],
+    f: impl FnOnce(&mut Mounted) -> (R, bool),
+) -> Option<R> {
+    let (r, changed) = with_carried_storage(dim, key, f)?;
+    if changed {
+        contents_changed(dim, key);
+    }
+    Some(r)
 }
 
 /// `f` on the storage blocks' items contraption `key` carries, if it carries any.
@@ -792,19 +810,10 @@ fn debug_glue(lv: &mut ServerLevel<'_>, from: [i32; 3], to: [i32; 3]) -> String 
     }
 }
 
-/// A saved filter: the item's name, "" for none.
-fn filter_tag(filter: &Option<String>) -> Tag {
-    Tag::String(filter.as_deref().unwrap_or("").into())
-}
-
-/// A saved filter back: none for "" or anything but a string.
-fn filter_text(t: &Tag) -> Option<String> {
-    match t {
-        Tag::String(s) => Some(s.to_string_lossy()).filter(|s| !s.is_empty()),
-        // A stack, in a schematic of Create's.
-        Tag::Compound(c) => filter_text(c.get(&"id".into())?),
-        _ => None,
-    }
+/// `ItemStack.saveOptional` of a filter: an empty compound for none. An older version saved the
+/// item's name, "" for none, which [`filters::filter_from_nbt`] reads too.
+fn filter_tag(filter: &actors::Filter) -> Tag {
+    Tag::Compound(filter.as_ref().map(filters::filter_nbt).unwrap_or_default())
 }
 
 /// Contraption controls (`Filter`, `Disabled`, `Powered`) as saves keep them: x, y, z and the two
@@ -839,12 +848,16 @@ fn int_list<'a>(c: &'a Compound, ints: &str, list: &str) -> Option<(&'a [i32], &
 }
 
 /// Contraption controls as [`controls_to_nbt`] wrote them; none for a damaged record.
-fn controls_from_nbt(nums: &[i32], filters: &[Tag]) -> Option<Vec<([i32; 3], actors::Controls)>> {
+fn controls_from_nbt(
+    host: &dyn Host,
+    nums: &[i32],
+    filters: &[Tag],
+) -> Option<Vec<([i32; 3], actors::Controls)>> {
     Some(
         crate::glue::paired::<4>(nums, filters)?
             .map(|(n, f)| {
                 let c = actors::Controls {
-                    filter: filter_text(f),
+                    filter: filters::filter_from_nbt(host, f),
                     disabled: n[3] & 1 != 0,
                     powered: n[3] & 2 != 0,
                 };
@@ -917,12 +930,13 @@ pub(super) fn settings_save(
 /// The `read`s of the fields [`settings_save`] writes.
 pub(super) fn settings_load(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &Compound) {
     let dim = lv.dim;
-    let filter = tag.get(&FILTER.into());
+    let saved = tag.get(&FILTER.into());
+    let filter = saved.and_then(|t| filters::filter_from_nbt(&*lv.host, t));
     let flag = |k: &str| matches!(tag.get(&k.into()), Some(Tag::Byte(b)) if *b != 0);
     match block {
-        Block::ContraptionControls if filter.is_some() || tag.contains_key(&DISABLED.into()) => {
+        Block::ContraptionControls if saved.is_some() || tag.contains_key(&DISABLED.into()) => {
             let controls = actors::Controls {
-                filter: filter.and_then(filter_text),
+                filter,
                 disabled: flag(DISABLED),
                 powered: flag(POWERED),
             };
@@ -930,14 +944,16 @@ pub(super) fn settings_load(lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Bloc
             super::actor_draw::sync_controls(lv, pos);
         }
         Block::MechanicalRoller => {
-            if let Some(Tag::Int(mode)) = tag.get(&ROLLING_MODE.into()) {
-                let mode = actors::RollingMode::ALL[(*mode).clamp(0, 2) as usize];
-                let settings = (filter.and_then(filter_text), mode);
-                with_world(|w| w.dims[dim].rollers.insert(pos, settings));
+            let mode = match tag.get(&ROLLING_MODE.into()) {
+                Some(Tag::Int(mode)) => Some((*mode).clamp(0, 2) as usize),
+                _ => saved.map(|_| 0),
+            };
+            if let Some(mode) = mode.map(|m| actors::RollingMode::ALL[m]) {
+                with_world(|w| w.dims[dim].rollers.insert(pos, (filter, mode)));
             }
         }
         Block::TrackObserver => {
-            if let Some(f) = filter.and_then(|t| filters::filter_from_nbt(&*lv.host, t)) {
+            if let Some(f) = filter {
                 with_world(|w| {
                     let at = create_engine::network::Place { dim, pos };
                     w.railway.set_observer_filtered(at, true);
@@ -1008,9 +1024,11 @@ pub(super) fn glue_chunk_load(
     };
     let controls: Vec<([i32; 3], actors::Controls)> = section("controls")
         .and_then(|c| int_list(c, "nums", "filters"))
-        .and_then(|(nums, filters)| controls_from_nbt(nums, filters))
+        .and_then(|(nums, filters)| controls_from_nbt(host, nums, filters))
         .unwrap_or_default();
-    let rollers = section("rollers").map(rollers_from_nbt).unwrap_or_default();
+    let rollers = section("rollers")
+        .map(|c| rollers_from_nbt(host, c))
+        .unwrap_or_default();
     let areas: Vec<Glue> = match saved.get(&"areas".into()) {
         Some(Tag::IntArray(v)) => glue_from_nbt(v).unwrap_or_default(),
         _ => Vec::new(),
@@ -1056,7 +1074,7 @@ pub(super) fn glue_chunk_load(
 }
 
 /// Rollers' settings (`Filter`, `ScrollValue`) as saves keep them: `nums` (x, y, z and the mode's
-/// place in `RollingMode::ALL`) and `filters` (the pave material's item, "" for none).
+/// place in `RollingMode::ALL`) and `filters` ([`filter_tag`]).
 fn rollers_to_nbt(rollers: &[([i32; 3], RollerSettings)]) -> Compound {
     let nums = rollers
         .iter()
@@ -1068,10 +1086,7 @@ fn rollers_to_nbt(rollers: &[([i32; 3], RollerSettings)]) -> Compound {
             [p[0], p[1], p[2], mode as i32]
         })
         .collect();
-    let filters = rollers
-        .iter()
-        .map(|(_, (f, _))| Tag::String(f.as_deref().unwrap_or("").into()))
-        .collect();
+    let filters = rollers.iter().map(|(_, (f, _))| filter_tag(f)).collect();
     Compound::from([
         ("nums".into(), Tag::IntArray(nums)),
         ("filters".into(), Tag::List(filters)),
@@ -1079,7 +1094,7 @@ fn rollers_to_nbt(rollers: &[([i32; 3], RollerSettings)]) -> Compound {
 }
 
 /// What [`rollers_to_nbt`] wrote; nothing from a damaged record.
-fn rollers_from_nbt(c: &Compound) -> Vec<([i32; 3], RollerSettings)> {
+fn rollers_from_nbt(host: &dyn Host, c: &Compound) -> Vec<([i32; 3], RollerSettings)> {
     let Some((nums, filters)) = int_list(c, "nums", "filters") else {
         return Vec::new();
     };
@@ -1091,7 +1106,10 @@ fn rollers_from_nbt(c: &Compound) -> Vec<([i32; 3], RollerSettings)> {
             .get(n[3].clamp(0, 2) as usize)
             .copied()
             .unwrap_or_default();
-        ([n[0], n[1], n[2]], (filter_text(f), mode))
+        (
+            [n[0], n[1], n[2]],
+            (filters::filter_from_nbt(host, f), mode),
+        )
     })
     .collect()
 }
@@ -1336,6 +1354,13 @@ fn put_roller(lv: &mut ServerLevel<'_>, pos: [i32; 3], settings: RollerSettings)
     mark_pos_unsaved(lv.dim, pos);
 }
 
+/// The filter item of a block that could not go back at `pos` falls there.
+fn drop_filter(dim: usize, pos: [i32; 3], filter: actors::Filter) {
+    if let Some(f) = filter.filter(Filter::is_filter_item) {
+        with_world(|w| w.dims[dim].dropped_filters.push((pos, f)));
+    }
+}
+
 /// What a structure carried besides its blocks goes back where its blocks go, each offset `o`
 /// at `place(o)` (`addBlocksToWorld`): its rollers' settings, only into a cell written back as a
 /// roller (`placed`), its contraption controls, only into a cell written back
@@ -1354,6 +1379,8 @@ pub(crate) fn release_extras(
         let p = place(o);
         if placed(p) && lv.create_block(p) == Some(Block::MechanicalRoller) {
             put_roller(lv, p, settings);
+        } else {
+            drop_filter(dim, p, settings.0);
         }
     }
     for (o, mut c) in std::mem::take(&mut carried.controls) {
@@ -1361,6 +1388,8 @@ pub(crate) fn release_extras(
         if placed(p) && lv.create_block(p) == Some(Block::ContraptionControls) {
             c.disabled = actors::stays_disabled(&carried.disabled, &c.filter);
             put_controls(lv, p, c);
+        } else {
+            drop_filter(dim, p, c.filter);
         }
     }
     let glued: Vec<Glue> = carried
@@ -1400,7 +1429,8 @@ pub(crate) fn put_glue(dim: usize, glued: impl IntoIterator<Item = (usize, Glue)
 /// (`Contraption.writeNBT`'s `Superglue`, `DisabledActors`, and the controls' `Filter`,
 /// `Disabled` and `Powered`): `Glue` corners, `Controls` (x, y, z and the flags, with `Filters`),
 /// `Rollers` (the rollers' settings, [`rollers_to_nbt`]; absent in saves from before they were
-/// kept, which load with the rollers' defaults) and `Off` (the kinds turned off, "*" for all).
+/// kept, which load with the rollers' defaults) and `Off` (the kinds turned off, an empty stack for
+/// all; an older version's items by name, "*" for all).
 pub(crate) fn extras_to_nbt(c: &mut Compound, carried: &Carried) {
     if !carried.glue.is_empty() {
         let v = carried
@@ -1422,36 +1452,30 @@ pub(crate) fn extras_to_nbt(c: &mut Compound, carried: &Carried) {
         );
     }
     if !carried.disabled.is_empty() {
-        let off = carried
-            .disabled
-            .iter()
-            .map(|f| Tag::String(f.as_deref().unwrap_or("*").into()))
-            .collect();
+        let off = carried.disabled.iter().map(filter_tag).collect();
         c.insert("Off".into(), Tag::List(off));
     }
 }
 
 /// What [`extras_to_nbt`] wrote; a damaged `Glue` or `Controls` record reads as nothing.
-pub(crate) fn extras_from_nbt(c: &Compound) -> Carried {
+pub(crate) fn extras_from_nbt(host: &dyn Host, c: &Compound) -> Carried {
     let mut carried = Carried::default();
     if let Some(Tag::IntArray(v)) = c.get(&"Glue".into()) {
         carried.glue = glue_from_nbt(v).unwrap_or_default();
     }
     if let Some((nums, filters)) = int_list(c, "Controls", "Filters") {
-        carried.controls = controls_from_nbt(nums, filters).unwrap_or_default();
+        carried.controls = controls_from_nbt(host, nums, filters).unwrap_or_default();
     }
     if let Some(Tag::Compound(r)) = c.get(&"Rollers".into()) {
-        carried.rollers = rollers_from_nbt(r);
+        carried.rollers = rollers_from_nbt(host, r);
     }
     if let Some(Tag::List(off)) = c.get(&"Off".into()) {
         carried.disabled = off
             .iter()
             .filter_map(|t| match t {
-                Tag::String(s) => {
-                    let s = s.to_string_lossy();
-                    Some((s != "*").then_some(s))
-                }
-                _ => None,
+                Tag::String(s) if s.to_string_lossy() == "*" => Some(None),
+                Tag::Compound(c) if c.is_empty() => Some(None),
+                t => filters::filter_from_nbt(host, t).map(Some),
             })
             .collect();
     }
@@ -1550,6 +1574,14 @@ pub(crate) fn shown_entities(lv: &ServerLevel<'_>, key: [i32; 3]) -> HashMap<[i3
 /// what the engine kept for it (`Carried`); another's whole saved data and the type its renderer
 /// is found by (`id`).
 fn shown_data(host: &dyn crate::platform::Host, d: &BlockData) -> Compound {
+    let mut c = held_data(host, d);
+    // Not `c` itself: another mod's or vanilla block has an `id` and `components` as an item has.
+    c.for_each_mut(|_, tag| crate::glue::logistics::names::cut_items(tag));
+    c
+}
+
+/// [`shown_data`] with its items whole.
+fn held_data(host: &dyn crate::platform::Host, d: &BlockData) -> Compound {
     if d.block.is_none() {
         let mut c = d.data.clone().unwrap_or_default();
         if let Some(kind) = &d.entity_kind {
@@ -1864,7 +1896,20 @@ fn take_block_data(
             let _ = e.replace_data(&mut *lv.host, Compound::new());
             out.data = Some(data);
             out.entity_kind = entity_kind(lv, e);
+            // Another mod's edge point: which way its pick points, as for Create's observers.
+            if lv
+                .block_state(pos)
+                .is_some_and(|s| crate::glue::trains::points::is_point_state(&*lv.host, s))
+            {
+                let mut engine = Compound::new();
+                crate::glue::trains::tracks::carry_pick(dim, pos, &mut engine);
+                out.engine = (!engine.is_empty()).then_some(engine);
+            }
         }
+    }
+    // Its rest is read anew where it lands, so it goes along even with nothing saved.
+    if block == Some(Block::RopePulley) {
+        out.own.get_or_insert_default();
     }
     (!out.is_empty()).then_some(out)
 }
@@ -2112,9 +2157,11 @@ impl HeldRelease<ItemStack> for ServerHeld<'_, '_> {
             saved.retain(|k, _| !crate::glue::kinetics::network_key(&k.to_string_lossy()));
         }
         let done = entity.replace_data(&mut *self.0.host, saved) == Ok(true);
-        // Another mod's part, placed before its data came back, is asked again with it.
+        // Another mod's part or edge point, placed before its data came back, is asked again
+        // with it.
         if done && let Some(pos) = entity.position(&*self.0.host) {
             crate::glue::addon_parts::data_replaced(&*self.0.host, self.0.level, pos);
+            crate::glue::trains::points::data_replaced(&*self.0.host, self.0.level, pos);
         }
         done
     }
@@ -2158,6 +2205,11 @@ impl HeldRelease<ItemStack> for ServerHeld<'_, '_> {
         if block == Block::SequencedGearshift {
             super::super::sequencer::loaded(&*lv.host, lv.dim, p, entity);
         }
+        // One turned over lost its rope; one an older version picked up left it where it was.
+        if block == Block::RopePulley {
+            let hangs = super::lifts::hanging_rope(lv, p);
+            super::draw::set_pulley_rest(lv, p, hangs);
+        }
     }
 
     fn restore_slots(
@@ -2189,11 +2241,19 @@ fn held_list_drops(
 ) -> Vec<([i32; 3], ItemStack)> {
     let turn = create_engine::contraption::Transform::from_place(&place);
     if turn.turns() {
-        for (_, d) in &mut list {
+        for (o, d) in &mut list {
             if let (Some(Block::TrackSignal | Block::TrackObserver), Some(own)) =
                 (d.block, &mut d.own)
             {
                 crate::glue::trains::tracks::turn_pick(own, d.engine.as_ref(), turn);
+            } else if let (None, Some(data)) = (d.block, &mut d.data)
+                && lv
+                    .block_state(place(*o))
+                    .is_some_and(|s| crate::glue::trains::points::is_point_state(&*lv.host, s))
+            {
+                // Another mod's edge point landed: Create turns its pick, which the addon has
+                // no hook for.
+                crate::glue::trains::tracks::turn_pick(data, d.engine.as_ref(), turn);
             }
         }
     }
@@ -2654,6 +2714,15 @@ pub(crate) fn mark_dirty(dim: usize, key: [i32; 3]) {
 /// `mark_dirty`, and the structure is saved with what its tanks hold now.
 fn tanks_changed(dim: usize, key: [i32; 3]) {
     mark_dirty(dim, key);
+    contents_changed(dim, key);
+}
+
+/// Contraption `key` is saved with what it carries now. A cart's is lent by its rider, which
+/// takes it back and saves it.
+fn contents_changed(dim: usize, key: [i32; 3]) {
+    if crate::glue::trains::is_cart_key(key) {
+        return;
+    }
     if let Some(source) = super::carried::Source::of(dim, key) {
         super::carried::mark_unsaved(source);
     }
@@ -2904,9 +2973,9 @@ pub(super) fn release(
 // What actors read of the world
 
 /// What an actor reads of the world (`canBreak`, `FallingBlock`), and the contraption's storage.
-struct Reader<'a, 'b> {
-    lv: &'a ServerLevel<'b>,
-    key: [i32; 3],
+pub(super) struct Reader<'a, 'b> {
+    pub(super) lv: &'a ServerLevel<'b>,
+    pub(super) key: [i32; 3],
 }
 
 impl ServerLevel<'_> {
@@ -2990,7 +3059,7 @@ fn pave_slab(lv: &ServerLevel<'_>, item: &str) -> Option<String> {
 }
 
 /// `RollerBlockEntity.isValidMaterial`: a block item whose block has no block entity, is no
-/// stair, and has a full block's collision.
+/// stair, and has a full block's collision. No filter item is one.
 fn valid_pave_material(lv: &ServerLevel<'_>, item: &str) -> bool {
     let Some((id, name)) = pave_entry(lv, item) else {
         return false;
@@ -2998,11 +3067,6 @@ fn valid_pave_material(lv: &ServerLevel<'_>, item: &str) -> bool {
     let Some(state) = super::unnum(id) else {
         return false;
     };
-    let block_entity = lv
-        .host
-        .block_states()
-        .has_block_entity(state)
-        .unwrap_or(true);
     let shape = crate::glue::block_shape(
         lv.level,
         &*lv.host,
@@ -3012,7 +3076,7 @@ fn valid_pave_material(lv: &ServerLevel<'_>, item: &str) -> bool {
     )
     .unwrap_or_default();
     let full = shape == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
-    !block_entity && full && !name.ends_with("_stairs")
+    !crate::glue::decor::has_block_entity(&*lv.host, state) && full && !name.ends_with("_stairs")
 }
 
 /// The vanilla blocks that are a `FallingBlock` (suspicious sand and gravel, scaffolding and
@@ -3037,7 +3101,7 @@ impl actors::Probe for Reader<'_, '_> {
     fn conductor(&self, pos: [i32; 3]) -> bool {
         self.lv.level.is_redstone_conductor(&*self.lv.host, pos) == Some(true)
     }
-    fn material(&self, filter: Option<&str>) -> u32 {
+    fn material(&self, filter: Option<&Filter>) -> u32 {
         STORAGE.with_borrow(|m| {
             let Some(list) = m.get(&home(self.lv.dim, self.key)) else {
                 return 0;
@@ -3045,12 +3109,16 @@ impl actors::Probe for Reader<'_, '_> {
             list.iter()
                 .filter(|(_, s)| s.exposed())
                 .flat_map(|(_, s)| s.iter().flatten())
-                .filter(|stack| filter.is_none_or(|f| item_id(self.lv, stack) == f))
+                .filter(|stack| filters::passes(&*self.lv.host, filter, stack))
                 .fold(0u32, |n, stack| n.saturating_add(stack.count()))
         })
     }
 
-    fn fill(&self, pos: [i32; 3], filter: Option<&str>) -> actors::Fill {
+    fn paves(&self, item: &str) -> bool {
+        pave_entry(self.lv, item).is_some()
+    }
+
+    fn fill(&self, pos: [i32; 3], item: Option<&str>) -> actors::Fill {
         let lv = self.lv;
         if !lv.is_loaded(pos) {
             return actors::Fill::Blocked;
@@ -3059,7 +3127,7 @@ impl actors::Probe for Reader<'_, '_> {
             return actors::Fill::Blocked;
         };
         let name = lv.state_name(state).unwrap_or_default();
-        let same = match filter {
+        let same = match item {
             None => crate::glue::is_air(&name),
             Some(item) => match pave_name(lv, item) {
                 Some(p) => p == name,
@@ -3253,44 +3321,43 @@ fn break_block(lv: &mut ServerLevel<'_>, at: [i32; 3], tool: Option<&ItemStack>)
 fn collect(lv: &mut ServerLevel<'_>, key: [i32; 3], actor: &Actor, stack: ItemStack) {
     let limit = slot_limit(lv, &stack);
     let dim = lv.dim;
-    let left = STORAGE.with_borrow_mut(|m| {
-        let Some(list) = m.get_mut(&home(dim, key)) else {
-            return Some(stack);
-        };
+    let count = stack.count();
+    let left = change_storage(dim, key, |list| {
         // `ItemHandlerHelper.insertItem`: slot by slot, onto the same items or into an empty
         // slot. A stack can't hold none, so what is left is counted beside it.
-        let mut left = stack.count();
-        for (_, s) in list.iter_mut().filter(|(_, s)| takes_any(s)) {
-            for slot in s.iter_mut() {
-                if left == 0 {
-                    return None;
+        let mut left = count;
+        for slot in list
+            .iter_mut()
+            .filter(|(_, s)| takes_any(s))
+            .flat_map(|(_, s)| s.iter_mut())
+        {
+            if left == 0 {
+                break;
+            }
+            match slot {
+                None => {
+                    let put = left.min(limit);
+                    let mut s = stack.clone();
+                    let _ = s.set_count(put);
+                    *slot = Some(s);
+                    left -= put;
                 }
-                match slot {
-                    None => {
-                        let put = left.min(limit);
-                        let mut s = stack.clone();
-                        let _ = s.set_count(put);
-                        *slot = Some(s);
-                        left -= put;
-                    }
-                    Some(s) if same_stack(s, &stack) => {
-                        let put = left.min(limit.saturating_sub(s.count()));
-                        let _ = s.set_count(s.count() + put);
-                        left -= put;
-                    }
-                    _ => {}
+                Some(s) if same_stack(s, &stack) => {
+                    let put = left.min(limit.saturating_sub(s.count()));
+                    let _ = s.set_count(s.count() + put);
+                    left -= put;
                 }
+                _ => {}
             }
         }
-        (left > 0).then(|| {
-            let mut s = stack;
-            let _ = s.set_count(left);
-            s
-        })
-    });
-    let Some(stack) = left else {
+        (left, left != count)
+    })
+    .unwrap_or(count);
+    if left == 0 {
         return;
-    };
+    }
+    let mut stack = stack;
+    let _ = stack.set_count(left);
     let Some(at) = actor.position else {
         return;
     };
@@ -3442,30 +3509,26 @@ pub fn tick_posed_actors(
     })
 }
 
-/// `ContraptionCollider.isCollidingWithWorld` for an actor: the contraption's block at `local`
-/// doesn't stop the contraption at `cell` when it is a breaker (drill, saw, plough, roller) that
-/// can break the block there (`canBreak`), or a harvester that can harvest it (`isValidCrop`,
-/// `isValidOther`); cocoa never stops it (`continue`).
+/// `ContraptionCollider.isCollidingWithWorld` for an actor: whether the contraption's block at
+/// `local`, a breaker (drill, saw, plough, roller), can break the block at `cell` (`canBreak`),
+/// or a harvester harvest it (`isValidCrop`, `isValidOther`); none for any other block.
 pub(super) fn breaker_clears(
     lv: &ServerLevel<'_>,
     key: [i32; 3],
     carried: &Carried,
     local: [i32; 3],
     cell: [i32; 3],
-) -> bool {
+) -> Option<bool> {
     use actors::Probe;
-    if lv.block_name(cell).as_deref() == Some("minecraft:cocoa") {
-        return true;
-    }
     let reader = Reader { lv, key };
     carried
         .actors
         .iter()
         .find(|a| a.local == local)
-        .is_some_and(|a| match a.kind {
-            Kind::Harvester => harvestable(lv, cell),
-            k if k.breaks() => reader.breakable(k, cell).is_some(),
-            _ => false,
+        .and_then(|a| match a.kind {
+            Kind::Harvester => Some(harvestable(lv, cell)),
+            k if k.breaks() => Some(reader.breakable(k, cell).is_some()),
+            _ => None,
         })
 }
 
@@ -3870,24 +3933,22 @@ fn extract_one(
     key: [i32; 3],
     accepts: impl Fn(&ItemStack) -> bool,
 ) -> Option<ItemStack> {
-    STORAGE.with_borrow_mut(|m| {
-        let list = m.get_mut(&home(dim, key))?;
-        for (_, s) in list.iter_mut().filter(|(_, s)| s.exposed()) {
-            for slot in s.iter_mut() {
-                let Some(stack) = slot.as_ref() else {
-                    continue;
-                };
-                if !accepts(stack) {
-                    continue;
-                }
-                let mut one = stack.clone();
+    change_storage(dim, key, |list| {
+        let one = list
+            .iter_mut()
+            .filter(|(_, s)| s.exposed())
+            .flat_map(|(_, s)| s.iter_mut())
+            .find(|slot| slot.as_ref().is_some_and(&accepts))
+            .and_then(|slot| {
+                let mut one = slot.clone()?;
                 let _ = one.set_count(1);
                 *slot = slot.take().and_then(|s| s.shrink(1));
-                return Some(one);
-            }
-        }
-        None
+                Some(one)
+            });
+        let taken = one.is_some();
+        (one, taken)
     })
+    .flatten()
 }
 
 /// `f` on the held data of the block at offset `local` of contraption `key`, if it holds any.
@@ -3921,8 +3982,16 @@ fn deploy(lv: &mut ServerLevel<'_>, key: [i32; 3], a: &Actor, at: Option<[i32; 3
     let Some(mut d) = with_held(dim, key, a.local, |data| data.deployer.take()).flatten() else {
         return false;
     };
+    let hand = |d: &create_engine::deployer::Deployer| {
+        (d.held.clone(), d.held_damage, d.held_components.clone())
+    };
+    let was = hand(&d);
     let put_back = |d| {
+        let changed = hand(&d) != was;
         with_held(dim, key, a.local, |data| data.deployer = Some(d));
+        if changed {
+            contents_changed(dim, key);
+        }
     };
     let Some(pos) = at.or(d.breaking.map(|b| b.0)) else {
         put_back(d);
@@ -4095,18 +4164,16 @@ fn harvest(lv: &mut ServerLevel<'_>, key: [i32; 3], a: &Actor, p: [i32; 3]) {
 /// A roller's `tryFill` placing: one item its filter passes out of the contraption's storage
 /// (`ItemHelper.extract(..., 1, false)`), its block set (`setBlockAndUpdate`; air with no
 /// filter or one that is no block item, `getStateToPaveWith`).
-fn pave(lv: &mut ServerLevel<'_>, key: [i32; 3], a: &Actor, p: [i32; 3]) {
-    let filter = a.filter.as_deref();
+pub(super) fn pave(lv: &mut ServerLevel<'_>, key: [i32; 3], a: &Actor, p: [i32; 3]) {
+    let filter = a.filter.as_ref();
     let state = filter
-        .and_then(|item| pave_state(lv, item))
+        .and_then(|f| pave_state(lv, f.id()))
         .or_else(|| super::state_with(&*lv.host, "minecraft:air", &[]));
     let Some(state) = state else {
         return;
     };
     let host = &*lv.host;
-    let taken = extract_one(lv.dim, key, |stack| {
-        filter.is_none_or(|f| stack.item().name(host) == f)
-    });
+    let taken = extract_one(lv.dim, key, |stack| filters::passes(host, filter, stack));
     if taken.is_some() {
         lv.set_num(p, state, update_all());
     }
@@ -4409,8 +4476,8 @@ fn roller_at(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<(u32, Dir)> {
     }
 }
 
-/// The item in the filter slot of the contraption controls or roller at `pos`.
-pub(crate) fn mounted_filter(dim: usize, pos: [i32; 3], roller: bool) -> Option<String> {
+/// The filter of the contraption controls or roller at `pos`.
+pub(crate) fn mounted_filter(dim: usize, pos: [i32; 3], roller: bool) -> actors::Filter {
     with_world(|w| {
         let d = &w.dims[dim];
         if roller {
@@ -4455,30 +4522,32 @@ pub(crate) fn reset_controlled() {
         .clear();
 }
 
-/// `FilteringBehaviour.setFilter` on the contraption controls or roller at `pos`: refused when
-/// the item fails its predicate (`create:contraption_controlled`, `isValidMaterial`); a roller's is
-/// shared with the rollers in line. Whether it was set.
+/// Whether the filter slot of contraption controls or a `roller` takes `item`
+/// (`FilteringBehaviour.setFilter`'s predicate: `create:contraption_controlled`,
+/// `isValidMaterial`); an empty hand always empties it.
+pub(crate) fn mounted_takes(lv: &ServerLevel<'_>, roller: bool, item: Option<&str>) -> bool {
+    match item {
+        None => true,
+        Some(i) if roller => valid_pave_material(lv, i),
+        Some(i) => controls_take(&*lv.host, i),
+    }
+}
+
+/// `FilteringBehaviour.setFilter` on the contraption controls or roller at `pos`, with a filter it
+/// takes ([`mounted_takes`]); a roller's is shared with the rollers in line.
 pub(crate) fn set_mounted_filter(
     lv: &mut ServerLevel<'_>,
     pos: [i32; 3],
     roller: bool,
-    item: Option<String>,
-) -> bool {
-    let fits = match item.as_deref() {
-        None => true,
-        Some(i) if roller => valid_pave_material(lv, i),
-        Some(i) => controls_take(&*lv.host, i),
-    };
-    if !fits {
-        return false;
-    }
+    filter: actors::Filter,
+) {
     let dim = lv.dim;
     with_world(|w| {
         let d = &mut w.dims[dim];
         if roller {
-            d.rollers.entry(pos).or_default().0 = item;
+            d.rollers.entry(pos).or_default().0 = filter;
         } else {
-            d.controls.entry(pos).or_default().filter = item;
+            d.controls.entry(pos).or_default().filter = filter;
         }
     });
     crate::glue::logistics::show_held_filter(lv, pos);
@@ -4490,7 +4559,24 @@ pub(crate) fn set_mounted_filter(
         super::actor_draw::sync_controls(lv, pos);
     }
     mark_pos_unsaved(dim, pos);
-    true
+}
+
+/// `acceptSharedValues`: the roller at `pos` takes another's mode, and its filter if the slot
+/// takes it. A filter item it held falls there, where Create loses it.
+fn accept_shared(lv: &mut ServerLevel<'_>, pos: [i32; 3], (filter, mode): RollerSettings) {
+    let dim = lv.dim;
+    let takes = mounted_takes(lv, true, filter.as_ref().map(Filter::id));
+    let old = with_world(|w| {
+        let held = w.dims[dim].rollers.entry(pos).or_default();
+        held.1 = mode;
+        takes.then(|| std::mem::replace(&mut held.0, filter))
+    })
+    .flatten();
+    if let Some(old) = old {
+        drop_filter(dim, pos, old);
+    }
+    crate::glue::logistics::show_held_filter(lv, pos);
+    mark_pos_unsaved(dim, pos);
 }
 
 /// `shareValuesToAdjacent`: the rollers in line across its facing, of the same state, up to 99
@@ -4507,7 +4593,7 @@ fn share_roller(lv: &mut ServerLevel<'_>, pos: [i32; 3], state: u32, facing: Dir
             if lv.block(p) != state {
                 break;
             }
-            put_roller(lv, p, v.clone());
+            accept_shared(lv, p, v.clone());
         }
     }
     mark_pos_unsaved(dim, pos);
@@ -4557,7 +4643,7 @@ pub(super) fn tick_mounted(lv: &mut ServerLevel<'_>) {
             let Some(v) = with_world(|w| w.dims[dim].rollers.get(&p).cloned()).flatten() else {
                 continue;
             };
-            put_roller(lv, pos, v);
+            accept_shared(lv, pos, v);
             share_roller(lv, pos, state, facing);
             break;
         }
@@ -4717,9 +4803,7 @@ pub(in crate::glue) fn click_mounted(
     click: &crate::platform::BlockClick<'_>,
 ) -> Option<InteractionResult> {
     let c = super::clicker(&*host, click);
-    super::in_click_level(host, click, |lv| {
-        use_mounted(lv, click.pos, click.hit.point, &c)
-    })?
+    super::in_click_level(host, click, |lv| use_mounted(lv, click, &c))?
 }
 
 /// Whether `point` is on the filter slot of the roller or the controls at `pos` facing `facing`.
@@ -4737,10 +4821,10 @@ fn on_mounted_slot(roller: bool, facing: Dir, pos: [i32; 3], point: [f64; 3]) ->
 
 fn use_mounted(
     lv: &mut ServerLevel<'_>,
-    pos: [i32; 3],
-    point: [f64; 3],
+    click: &crate::platform::BlockClick<'_>,
     c: &super::Clicker,
 ) -> Option<InteractionResult> {
+    let (pos, point) = (click.pos, click.hit.point);
     let dim = lv.dim;
     let (block, info) = create_info(lv.block(pos))?;
     let facing = info.facing?;
@@ -4764,19 +4848,7 @@ fn use_mounted(
         c.held.is_none(),
     )?;
     if !c.sneaking && on_slot {
-        // `FilteringBehaviour.onShortInteract`: the predicate, then a ghost copy of the item.
-        if !set_mounted_filter(lv, pos, roller, c.held.clone()) {
-            return Some(InteractionResult::Success);
-        }
-        lv.level.play_sound(
-            &mut *lv.host,
-            "minecraft:entity.item_frame.add_item",
-            center(pos),
-            SoundSource::Blocks,
-            0.25,
-            0.1,
-            None,
-        );
+        set_by_hand(lv, pos, roller, click.hand, c);
         return Some(InteractionResult::Success);
     }
     // ContraptionControlsBlock.useWithoutItem.
@@ -4785,10 +4857,36 @@ fn use_mounted(
         let on = c.click();
         (on, c.filter.clone())
     })?;
-    controls_status(lv, c.player, pos, filter.as_deref(), on);
+    controls_status(lv, c.player, pos, filter.as_ref(), on);
     mark_pos_unsaved(dim, pos);
     super::actor_draw::sync_controls(lv, pos);
     Some(InteractionResult::Success)
+}
+
+/// `FilteringBehaviour.onShortInteract` on contraption controls or a roller. The predicate refuses
+/// every filter item, but a printed one may hold it, which comes back as any other's. A refused
+/// click moves nothing: Create gives the old filter item back before it asks, and keeps it too.
+fn set_by_hand(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    roller: bool,
+    hand: crate::platform::Hand,
+    c: &super::Clicker,
+) {
+    if !mounted_takes(lv, roller, c.held.as_deref()) {
+        if let Some(p) = c.player {
+            crate::glue::items::action_bar(lv.host, p, "create.logistics.filter.invalid_item");
+            filters::deny(lv, p);
+        }
+        return;
+    }
+    let Some(player) = c.player else { return };
+    let old = mounted_filter(lv.dim, pos, roller);
+    let Some(filter) = filters::take_filter(&mut *lv.host, player, hand) else {
+        return;
+    };
+    set_mounted_filter(lv, pos, roller, filter);
+    filters::return_filter(lv, player, pos, old);
 }
 
 /// `ContraptionControlsBlockEntity.sendStatus` and the `controller_click` sound (pitch 1.5 on,
@@ -4797,7 +4895,7 @@ fn controls_status(
     lv: &mut ServerLevel<'_>,
     player: Option<crate::platform::PlayerRef>,
     at: [i32; 3],
-    filter: Option<&str>,
+    filter: Option<&Filter>,
     on: bool,
 ) {
     use crate::platform::Text;
@@ -4809,11 +4907,14 @@ fn controls_status(
         },
         Vec::new(),
     );
-    let line = match filter {
+    let name = filter
+        .and_then(|f| filters::filter_stack(&*lv.host, f))
+        .and_then(|s| lv.host.hover_name(&s).ok());
+    let line = match name {
         None => Text::translate("create.contraption.controls.all_actor_toggle", vec![state]),
-        Some(item) => Text::translate(
+        Some(name) => Text::translate(
             "create.contraption.controls.specific_actor_toggle",
-            vec![Text::literal(item), state],
+            vec![name, state],
         ),
     };
     if let Some(p) = player {
@@ -4856,7 +4957,7 @@ fn debug_roller(lv: &mut ServerLevel<'_>, pos: [i32; 3], mode: &str) -> String {
         pos[1],
         pos[2],
         m.name(),
-        filter.as_deref().unwrap_or("no material")
+        filter.map_or("no material".into(), |f| f.describe())
     )
 }
 
@@ -4871,9 +4972,19 @@ fn debug_controls(
     lv: &mut ServerLevel<'_>,
     player: Option<crate::platform::PlayerRef>,
     key: [i32; 3],
-    filter: Option<Option<String>>,
+    filter: Option<actors::Filter>,
 ) -> String {
-    toggle_controls(lv, player, key, filter, None)
+    toggle_controls(lv, player, key_at(lv.dim, key), filter, None)
+}
+
+/// What the moving structure at `pos` goes by: there, the first of the gantries from it, else
+/// the position.
+fn key_at(dim: usize, pos: [i32; 3]) -> [i32; 3] {
+    let first = with_world(|w| {
+        let mut all = w.dims[dim].gantries.iter();
+        all.find(|g| g.start == pos).map(|g| g.key())
+    });
+    first.flatten().unwrap_or(pos)
 }
 
 /// A moving structure a player clicked: one an anchor keeps and draws (a piston, rope pulley,
@@ -4900,9 +5011,9 @@ impl Clicked {
     }
 }
 
-/// A player's click on the block at offset `local` of the structure the client drew at
-/// `anchor` (`ContraptionInteractionPacket`); on an elevator's controls, the floor its client
-/// chose.
+/// A player's click on the block at offset `local` of the structure the client drew for
+/// `anchor`, a gantry's key or a block (`ContraptionInteractionPacket`); on an elevator's
+/// controls, the floor its client chose.
 pub(super) fn click_moving_controls(
     lv: &mut ServerLevel<'_>,
     player: crate::platform::PlayerRef,
@@ -4912,15 +5023,13 @@ pub(super) fn click_moving_controls(
     target: Option<i32>,
 ) {
     let dim = lv.dim;
+    let key = anchor;
     let gantry = with_world(|w| {
-        w.dims[dim]
-            .gantries
-            .iter()
-            .find(|g| add(g.start, g.carriage_facing.opposite().offset()) == anchor)
-            .map(|g| g.start)
+        let mut all = w.dims[dim].gantries.iter();
+        all.find(|g| g.key() == key).map(|g| g.start_shaft())
     })
     .flatten();
-    let key = gantry.unwrap_or(anchor);
+    let anchor = gantry.unwrap_or(anchor);
     click_moving(
         lv,
         player,
@@ -5033,7 +5142,7 @@ fn click_moving(
     }
 }
 
-/// The blocks of the moving structure keyed at `key` (a piston, a gantry carriage's start, a
+/// The blocks of the moving structure keyed at `key` (a piston, a gantry's key, a
 /// bearing or windmill, a clock's hands, a rope or elevator pulley), each list of them (a
 /// clock's hour hand, then its minute hand) for `f` to read or change.
 fn with_structure_blocks<R>(
@@ -5046,7 +5155,7 @@ fn with_structure_blocks<R>(
         if let Some(m) = d.pistons.get_mut(&key) {
             return Some(f(&mut [&mut m.blocks]));
         }
-        if let Some(g) = d.gantries.iter_mut().find(|g| g.start == key) {
+        if let Some(g) = d.gantries.iter_mut().find(|g| g.key() == key) {
             return Some(f(&mut [&mut g.blocks]));
         }
         if let Some(m) = d.windmills.get_mut(&key) {
@@ -5115,7 +5224,7 @@ fn set_clicked_blocks(
             mark_pos_unsaved(dim, key);
             for (at, s) in changed {
                 if let Some(text) = lv.host.block_state_string(*s) {
-                    super::draw::restate(lv, anchor, *at, &text);
+                    super::draw::restate(lv, Anchor { at: anchor, key }, *at, &text);
                 }
             }
         }
@@ -5135,7 +5244,7 @@ fn with_clicked_held<R>(
         Clicked::Anchored { anchor, key } => {
             let r = f(lv, key);
             mark_pos_unsaved(lv.dim, key);
-            super::draw::reshow_entities(lv, anchor, key);
+            super::draw::reshow_entities(lv, Anchor { at: anchor, key });
             Some(r)
         }
         Clicked::Cart { rider, .. } => crate::glue::trains::with_cart_held(lv, rider, f),
@@ -5407,7 +5516,7 @@ fn take_carried(lv: &mut ServerLevel<'_>, key: [i32; 3]) -> Option<(Holder, Carr
                 super::bearings::piston_world(m.anchor, [0; 3], m.facing?, m.offset.round() as i32);
             return Some((Holder::Piston, std::mem::take(&mut m.carried), origin));
         }
-        let g = d.gantries.iter_mut().find(|g| g.start == key)?;
+        let g = d.gantries.iter_mut().find(|g| g.key() == key)?;
         let origin = g.carriage();
         Some((Holder::Gantry, std::mem::take(&mut g.carried), origin))
     })
@@ -5439,7 +5548,7 @@ fn put_carried(lv: &mut ServerLevel<'_>, key: [i32; 3], holder: Holder, carried:
         }
         Holder::Gantry => {
             with_world(|w| {
-                if let Some(g) = w.dims[dim].gantries.iter_mut().find(|g| g.start == key) {
+                if let Some(g) = w.dims[dim].gantries.iter_mut().find(|g| g.key() == key) {
                     g.carried = carried;
                 }
             });
@@ -5458,7 +5567,7 @@ fn toggle_controls(
     lv: &mut ServerLevel<'_>,
     player: Option<crate::platform::PlayerRef>,
     key: [i32; 3],
-    filter: Option<Option<String>>,
+    filter: Option<actors::Filter>,
     which: Option<[i32; 3]>,
 ) -> String {
     let Some((holder, mut carried, place)) = take_carried(lv, key) else {
@@ -5506,9 +5615,9 @@ fn toggle_controls(
         }
     }
     if let Some(at) = at {
-        controls_status(lv, player, at, filter.as_deref(), !disable);
+        controls_status(lv, player, at, filter.as_ref(), !disable);
     }
-    let what = filter.as_deref().unwrap_or("all actors");
+    let what = filter.map_or("all actors".into(), |f| f.describe());
     format!("{what} {}", if disable { "off" } else { "on" })
 }
 
@@ -5557,7 +5666,7 @@ fn debug_carried(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> String {
         )
     };
     let carried = HELD.with_borrow(|m| {
-        m.get(&home(dim, pos)).map(|list| {
+        m.get(&home(dim, key_at(dim, pos))).map(|list| {
             list.iter()
                 .map(|(o, d)| show(o, d))
                 .collect::<Vec<_>>()
@@ -5664,7 +5773,7 @@ pub(super) fn run_command(host: &mut dyn ServerHost, event: &mut CommandCall<'_>
                     let filter = match f.trim() {
                         "block" => None,
                         "all" => Some(None),
-                        f => Some(Some(f.to_owned())),
+                        f => Some(filters::filter_named(&*lv.host, f)),
                     };
                     debug_controls(&mut lv, player, at, filter)
                 }
@@ -6185,7 +6294,7 @@ mod tests {
                 place(s, POS, ROLLER);
                 s.fake.level.block_entity(POS);
                 s.entity_data.insert(POS, Compound::new());
-                let cobble = Some("minecraft:cobblestone".to_owned());
+                let cobble = Some("minecraft:cobblestone".into());
                 with_world(|w| w.dims[0].rollers.insert(POS, (cobble, Default::default())));
                 use crate::glue::subsystem::Subsystem as _;
                 let load = |s: &mut TestServer, chunk| {
@@ -6249,6 +6358,41 @@ mod tests {
         };
         let data = shown_data(&crate::platform::testing::FakeHost::new(), &d);
         assert_eq!(data.get(&key.into()), None);
+    }
+
+    #[test]
+    fn long_items_in_a_moving_block_are_shown_short() {
+        use crate::glue::logistics::names::{self, testing};
+        let item = || names::saved(&testing::chestplate());
+        let items = |key: &str| Compound::from([(key.into(), Tag::List(vec![item()]))]);
+        let held = BlockData::<crate::platform::ItemStack> {
+            block: Some(Block::MechanicalArm),
+            own: Some(items("Own")),
+            engine: Some(Compound::from([("held".into(), item())])),
+            ..BlockData::default()
+        };
+        // As vanilla saves every block entity: with `components`, mostly empty.
+        let mut data = items("Items");
+        data.insert("components".into(), Tag::Compound(Compound::new()));
+        let shelf = BlockData::<crate::platform::ItemStack> {
+            data: Some(data),
+            entity_kind: Some("minecraft:shelf".into()),
+            ..BlockData::default()
+        };
+        let host = crate::platform::testing::FakeHost::new();
+        let shown = [shown_data(&host, &held), shown_data(&host, &shelf)];
+        assert!(shown[1].contains_key(&"components".into()));
+        for (c, key) in [(&shown[0], "Own"), (&shown[1], "Items")] {
+            let Some(Tag::List(l)) = c.get(&key.into()) else {
+                panic!("a list");
+            };
+            testing::assert_drawn_the_same(&names::read(l.first()).unwrap(), names::SHOWN_MAX);
+        }
+        let Some(Tag::Compound(carried)) = shown[0].get(&SHOWN_CARRIED.into()) else {
+            panic!("what the engine kept");
+        };
+        let name = names::read(carried.get(&"held".into())).unwrap();
+        testing::assert_drawn_the_same(&name, names::SHOWN_MAX);
     }
 
     #[test]
@@ -7413,6 +7557,42 @@ mod tests {
         );
     }
 
+    /// What an actor puts into a structure's storage or takes out of it is saved with the
+    /// structure, not at its next save; one that moves nothing saves nothing.
+    #[test]
+    fn what_actors_move_is_saved_with_the_structure() {
+        use crate::glue::persist;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use crate::glue::trains::{cargo_key, take_railway_unsaved};
+
+        isolated_assembly(
+            "glue::contraptions::actors::tests::what_actors_move_is_saved_with_the_structure",
+            || {
+                let (mut s, _world) = TestServer::with_carts(&[], |_| {});
+                let diamond = s.barrel([0, 64, 0], 1);
+                let harvester = Actor::new([0; 3], Kind::Harvester, Dir::North, -1);
+                let key = [40, 64, 40];
+                let moved = |s: &mut TestServer, key, mark: &dyn Fn() -> bool| {
+                    set_carried_storage(0, key, vec![([0, 1, 0], vec![None].into())]);
+                    persist::clear();
+                    assert_eq!(extract_one(0, key, |_| true), None);
+                    assert!(!mark(), "an empty chest gave nothing");
+                    collect(&mut s.level(), key, &harvester, diamond.clone());
+                    assert!(mark(), "the chest took an item");
+                    let full = s.stack("minecraft:coal", 1);
+                    persist::clear();
+                    collect(&mut s.level(), key, &harvester, full);
+                    assert!(!mark(), "the full chest took nothing");
+                    assert_eq!(extract_one(0, key, |_| true), Some(diamond.clone()));
+                    assert!(mark(), "the chest gave an item");
+                };
+                moved(&mut s, key, &|| persist::marked(0, key));
+                take_railway_unsaved();
+                moved(&mut s, cargo_key(3, 1), &take_railway_unsaved);
+            },
+        );
+    }
+
     #[test]
     fn internal_storage_is_out_of_the_shared_inventory() {
         use crate::glue::trains::test_server::{TestServer, isolated_assembly};
@@ -7489,10 +7669,10 @@ mod tests {
         let (glue, _) = loaded("areas", Tag::IntArray(vec![0, 0, 0, 1, 1, 1, 9]));
         assert!(glue.is_empty());
         assert_eq!(
-            extras_from_nbt(&Compound::from([(
-                "Glue".into(),
-                Tag::IntArray(vec![0, 0, 0, 1, 1, 1, 9]),
-            )]))
+            extras_from_nbt(
+                &crate::platform::testing::FakeHost::new(),
+                &Compound::from([("Glue".into(), Tag::IntArray(vec![0, 0, 0, 1, 1, 1, 9]),)])
+            )
             .glue,
             []
         );
@@ -7503,7 +7683,7 @@ mod tests {
         let whole = controls_record(vec![1, 2, 3, 3, 4, 5, 6, 0], &["create:wrench", ""]);
         let (_, controls) = loaded("controls", Tag::Compound(whole));
         let expected = |filter: Option<&str>, disabled, powered| actors::Controls {
-            filter: filter.map(String::from),
+            filter: filter.map(Filter::from),
             disabled,
             powered,
         };
@@ -7532,7 +7712,7 @@ mod tests {
             for (from, to) in [("nums", "Controls"), ("filters", "Filters")] {
                 c.insert(to.into(), controls.get(&from.into()).unwrap().clone());
             }
-            extras_from_nbt(&c)
+            extras_from_nbt(&crate::platform::testing::FakeHost::new(), &c)
         };
         let ok = with(
             controls_record(vec![1, 2, 3, 2], &["create:saw"]),
@@ -7546,7 +7726,7 @@ mod tests {
             }]
         );
         assert_eq!(ok.controls.len(), 1);
-        assert_eq!(ok.controls[0].1.filter.as_deref(), Some("create:saw"));
+        assert_eq!(ok.controls[0].1.filter, Some("create:saw".into()));
         assert!(ok.controls[0].1.powered);
         let bad = with(controls_record(vec![1, 2, 3, 2, 7], &["a"]), vec![1, 2]);
         assert!(bad.controls.is_empty() && bad.glue.is_empty());

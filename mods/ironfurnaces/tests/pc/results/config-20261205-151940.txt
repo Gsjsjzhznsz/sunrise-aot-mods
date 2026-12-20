@@ -1,0 +1,19 @@
+open {'ok': True}
+> time set day -> {"chat": ["Set minecraft:overworld to time marker minecraft:day"], "ok": true, "result": 1000, "success": true}
+> gamerule advance_time false -> {"chat": ["Game rule advance_time is now set to false"], "ok": true, "result": 0, "success": true}
+> difficulty peaceful -> {"chat": ["The difficulty has been set to Peaceful"], "ok": true, "result": 0, "success": true}
+> weather clear -> {"chat": ["Set the weather to clear"], "ok": true, "result": -1, "success": true}
+> gamerule spawn_mobs false -> {"chat": ["Game rule spawn_mobs is now set to false"], "ok": true, "result": 0, "success": true}
+> effect give @s minecraft:instant_health 1 10 -> {"chat": ["Applied effect Instant Health to Player19819"], "ok": true, "result": 1, "success": true}
+> fill -20 120 -10 20 124 10 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill -20 119 -10 20 119 10 minecraft:smooth_stone -> {"chat": ["Successfully filled 861 block(s)"], "ok": true, "result": 861, "success": true}
+PASS the game keeps the Java-format file it was given (not rewritten)
+at 250 {'iron': 2, 'gold': 2, 'allthemodium': 0, 'vibranium': 0, 'unobtainium': 0, 'million': 0}
+PASS iron_furnace speed = 100 from the file (2 in 250 ticks)
+PASS speed 400 for the modded and Rainbow furnaces: nothing done yet at ~250 ticks: {'iron': 2, 'gold': 2, 'allthemodium': 0, 'vibranium': 0, 'unobtainium': 0, 'million': 0}
+at 512 {'iron': 5, 'gold': 4, 'allthemodium': 16, 'vibranium': 32, 'unobtainium': 64, 'million': 64}
+PASS mult from the file: Allthemodium 16, Vibranium 32, Unobtainium 64 (default), Rainbow 64 after one 400-tick smelt ({'iron': 5, 'gold': 4, 'allthemodium': 16, 'vibranium': 32, 'unobtainium': 64, 'million': 64})
+PASS gold_furnace speed = 1 is out of range (2 ~ 72000): the default 120 stands (4 in 512)
+light ironfurnaces:iron_furnace[facing=south,jovial=0,lit=true,type=0] {'block': '0', 'from': [-10, 120, 0], 'sky': '0', 'to': [-10, 120, 0]}
+PASS misc.lightupdates = true: a lit furnace gives no light: ('ironfurnaces:iron_furnace[facing=south,jovial=0,lit=true,type=0]', {'block': '0', 'from': [-10, 120, 0], 'sky': '0', 'to': [-10, 120, 0]})
+pass 6 fail 0

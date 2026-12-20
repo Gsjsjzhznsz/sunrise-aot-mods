@@ -256,6 +256,8 @@ pub struct Dimension {
     pub belt_changes: Vec<[i32; 3]>,
     /// Controllers whose persisted inventory changed since publication.
     belt_saved_changes: std::collections::HashSet<[i32; 3]>,
+    /// Controllers whose items only moved since publication.
+    belt_moves: std::collections::HashSet<[i32; 3]>,
     /// Committed images of stores a host transaction is writing: what a save writes until the
     /// outermost transaction closes.
     pub(crate) tx_committed: HashMap<(crate::journal::Store, [i32; 3]), crate::journal::Image>,
@@ -338,7 +340,6 @@ pub struct Dimension {
     windmill_saved: HashMap<[i32; 3], Windmill>,
     pub windmill_assemble: Vec<[i32; 3]>,
     pub windmill_changes: Vec<[i32; 3]>,
-    pub windmill_orphans: Vec<([i32; 3], Option<crate::kinetics::Dir>, Windmill)>,
     /// Encased fans, and the ones turning: only those tick.
     pub fans: HashMap<[i32; 3], Fan>,
     pub running_fans: HashSet<[i32; 3]>,
@@ -404,6 +405,9 @@ pub struct Dimension {
     /// Removed deployers, for their block entity's removal to spill their fake player's stacks
     /// with their components and wear (`DeployerBlockEntity.discardPlayer`).
     pub removed_deployers: HashMap<[i32; 3], crate::deployer::Deployer>,
+    /// Deployers a command replaced and the way they faced: what [`Self::removed_deployers`] has of
+    /// them drops at the next tick.
+    pub deployers_left: Vec<([i32; 3], crate::kinetics::Dir)>,
     pub deployer_cracks: Vec<([i32; 3], [i32; 3])>,
     /// Gantry shafts whose place in their line may have changed (`updateShape`), carriages to try
     /// to start (`queueAssembly`), and the moving gantries.
@@ -435,6 +439,8 @@ pub struct Dimension {
     /// (`neighborChanged`).
     pub gantry_survive: Vec<[i32; 3]>,
     pub gantries: Vec<crate::gantry::Moving>,
+    /// The keys of the gantries taken out for their tick ([`Self::take_gantries`]).
+    gantries_out: Vec<[i32; 3]>,
     /// Mechanical bearings with `assembleNextTick` set (`MechanicalBearingBlockEntity.onSpeedChanged`,
     /// or a click on one not running), for their next tick.
     pub bearing_checks: Vec<[i32; 3]>,
@@ -488,8 +494,9 @@ pub struct Dimension {
     /// Anchors whose structure was turned round or stopped (`Contraption.stop` in
     /// `onSpeedChanged`): the host stops its actors before they tick again.
     pub turned_structures: Vec<[i32; 3]>,
-    /// Moving pistons whose block went (`remove` → `disassemble`): their structures go back.
-    pub piston_orphans: Vec<([i32; 3], Moving)>,
+    /// Bearings, pistons, pulleys and elevators whose block went while they moved, in that order:
+    /// their structures go back (`remove` → `disassemble`).
+    pub removed_anchors: Vec<RemovedAnchor>,
     /// Super glue areas (`SuperGlueEntity`), saved with the column holding each.
     pub glue: Vec<crate::glue::Glue>,
     /// Stickers whose neighbour changed: their power is read again after the level's tick.
@@ -615,7 +622,7 @@ pub struct Dimension {
     /// changed; mechanical rollers' filter and mode; track observers' filters.
     pub controls: HashMap<[i32; 3], crate::actors::Controls>,
     pub controls_checks: Vec<[i32; 3]>,
-    pub rollers: HashMap<[i32; 3], (Option<String>, crate::actors::RollingMode)>,
+    pub rollers: HashMap<[i32; 3], crate::actors::RollerSettings>,
     pub observer_filters: HashMap<[i32; 3], crate::filter::Filter>,
     /// Controller rails whose neighbour changed: their power is worked out again.
     pub rail_checks: Vec<[i32; 3]>,
@@ -811,9 +818,82 @@ impl Dimension {
             _ => None,
         }
     }
+
+    fn anchor_removed(&mut self, pos: [i32; 3], structure: Structure) {
+        self.removed_anchors.push(RemovedAnchor {
+            pos,
+            structure,
+            written: HashSet::new(),
+        });
+    }
+
+    /// The moving gantries, out of [`Self::gantries`] for their tick, which
+    /// [`Self::return_gantries`] ends.
+    pub fn take_gantries(&mut self) -> Vec<crate::gantry::Moving> {
+        self.gantries_out = self.gantries.iter().map(|g| g.key()).collect();
+        std::mem::take(&mut self.gantries)
+    }
+
+    /// Those that still move after their tick, before any loaded during it.
+    pub fn return_gantries(&mut self, mut kept: Vec<crate::gantry::Moving>) {
+        self.gantries_out.clear();
+        kept.append(&mut self.gantries);
+        self.gantries = kept;
+    }
+
+    /// Whether the gantry known by `key` moves, or did as this tick of theirs began: an entity
+    /// that is there isn't loaded a second time.
+    pub fn gantry_moves(&self, key: [i32; 3]) -> bool {
+        self.gantries_out.contains(&key) || self.gantries.iter().any(|g| g.key() == key)
+    }
+
+    /// The number of the next gantry to start at `start`: the first that none moving has.
+    pub fn next_gantry(&self, start: [i32; 3]) -> i32 {
+        let free = |n: &i32| !self.gantry_moves(crate::gantry::key(start, *n));
+        (1..).find(free).unwrap_or(1)
+    }
+
+    /// Whether the structure of the bearing, piston, pulley or elevator at `pos` is out of the
+    /// world: data its block entity is given loads no second one.
+    pub fn anchor_moves(&self, pos: [i32; 3]) -> bool {
+        let l = &self.lifts;
+        self.windmills.contains_key(&pos)
+            || self.pistons.contains_key(&pos)
+            || l.clocks.contains_key(&pos)
+            || l.pulleys.contains_key(&pos)
+            || l.elevators.contains_key(&pos)
+    }
+
+    /// The most structures that can go back before any starts again: those whose anchors went,
+    /// and those whose anchors a landing could still break. None while no anchor went.
+    pub fn landings(&self) -> Option<usize> {
+        let l = &self.lifts;
+        let moving = self.pistons.len() + self.windmills.len();
+        let lifts = l.clocks.len() + l.pulleys.len() + l.elevators.len();
+        let removed = self.removed_anchors.len();
+        (removed > 0).then_some(removed + moving + lifts)
+    }
 }
 
 pub use crate::trains::TrainOnTrack;
+
+/// An anchor removed while it moved, its structure not back yet.
+#[derive(Clone, Debug)]
+pub struct RemovedAnchor {
+    pub pos: [i32; 3],
+    pub structure: Structure,
+    /// Cells written since it went ([`CreateWorld::removed_anchor_written`]).
+    pub written: HashSet<[i32; 3]>,
+}
+
+/// What a removed anchor moved.
+#[derive(Clone, Debug)]
+pub enum Structure {
+    Piston(Moving),
+    /// A mechanical or windmill bearing's, and the way the bearing faced.
+    Bearing(Option<crate::kinetics::Dir>, Windmill),
+    Lift(crate::lifts::Held),
+}
 
 /// A piston's moving structure (`ControlledContraptionEntity` of a `PistonContraption`): its
 /// blocks (offset from the anchor at offset 0, state), how far it is out and can go.
@@ -2229,6 +2309,38 @@ impl CreateWorld {
         }
     }
 
+    /// `MechanicalPistonBlock.neighborChanged` and `tick`: an extension pole along `axis` placed at
+    /// `pos`, behind a piston, has it forget the failure it last showed, before it starts again.
+    pub fn pole_placed(&mut self, dim: usize, pos: [i32; 3], axis: crate::kinetics::Axis) {
+        for d in crate::kinetics::Dir::ALL {
+            if d.axis() != axis {
+                continue;
+            }
+            let o = d.offset();
+            let piston_pos = [pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]];
+            let piston = self.dims[dim]
+                .states
+                .get(&piston_pos)
+                .and_then(|state| self.table.get(*state));
+            if piston.is_some_and(|(block, info)| {
+                matches!(
+                    block,
+                    Block::MechanicalPiston | Block::StickyMechanicalPiston
+                ) && info.facing == Some(d)
+            }) {
+                self.dims[dim].piston_exception_clears.push(piston_pos);
+            }
+        }
+    }
+
+    /// A block was written at `pos`. Java puts a removed anchor's structure back inside the write
+    /// that removes it, so what is written before the host does is written over it.
+    pub fn removed_anchor_written(&mut self, dim: usize, pos: [i32; 3]) {
+        for removed in &mut self.dims[dim].removed_anchors {
+            removed.written.insert(pos);
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn block_changed(&mut self, dim: usize, pos: [i32; 3], old: u32, new: u32) {
         self.chain_shapes_due(dim, pos, old, new);
@@ -2250,31 +2362,10 @@ impl CreateWorld {
             self.table.get(old).map(|(b, _)| b),
             self.table.get(new).map(|(b, _)| b),
         );
-        // `MechanicalPistonBlock.neighborChanged` and `tick`: a pole placed behind a piston
-        // forgets the failure it last showed, before it starts again.
         if new_block == Some(Block::PistonExtensionPole)
-            && let Some((_, pole)) = self.table.get(new)
-            && let Some(axis) = pole.facing.map(|f| f.axis())
+            && let Some(facing) = self.table.get(new).and_then(|(_, pole)| pole.facing)
         {
-            for d in crate::kinetics::Dir::ALL {
-                if d.axis() != axis {
-                    continue;
-                }
-                let o = d.offset();
-                let piston_pos = [pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]];
-                let piston = self.dims[dim]
-                    .states
-                    .get(&piston_pos)
-                    .and_then(|state| self.table.get(*state));
-                if piston.is_some_and(|(block, info)| {
-                    matches!(
-                        block,
-                        Block::MechanicalPiston | Block::StickyMechanicalPiston
-                    ) && info.facing == Some(d)
-                }) {
-                    self.dims[dim].piston_exception_clears.push(piston_pos);
-                }
-            }
+            self.pole_placed(dim, pos, facing.axis());
         }
         // `BeltInventory.eject` reads the speed the belt turned at before the segment left.
         let belt_rpm = self
@@ -2400,9 +2491,13 @@ impl CreateWorld {
             let info = *info;
             self.plumbing_removed(dim, pos, Some((gone, info)));
         }
-        self.dims[dim]
+        let d = &mut self.dims[dim];
+        if let Some(held) = d
             .lifts
-            .changed(pos, self.table.get(old), self.table.get(new));
+            .changed(pos, self.table.get(old), self.table.get(new))
+        {
+            d.anchor_removed(pos, Structure::Lift(held));
+        }
         if let Some((gone, _)) = self.table.get(old)
             && Some(gone) != new_block
         {
@@ -2582,24 +2677,31 @@ impl CreateWorld {
             && new_block != Some(gone)
         {
             let d = &mut self.dims[dim];
+            let mut filter = None;
             let had = match gone {
                 Block::PortableStorageInterface | Block::PortableFluidInterface => {
                     d.psis.remove(&pos);
                     false
                 }
-                Block::ContraptionControls => d.controls.remove(&pos).is_some(),
-                Block::MechanicalRoller => d.rollers.remove(&pos).is_some(),
-                Block::TrackObserver => match d.observer_filters.remove(&pos) {
-                    Some(f) => {
-                        if f.is_filter_item() {
-                            d.dropped_filters.push((pos, f));
-                        }
-                        true
-                    }
-                    None => false,
-                },
+                Block::ContraptionControls => {
+                    let controls = d.controls.remove(&pos);
+                    filter = controls.as_ref().and_then(|c| c.filter.clone());
+                    controls.is_some()
+                }
+                Block::MechanicalRoller => {
+                    let roller = d.rollers.remove(&pos);
+                    filter = roller.as_ref().and_then(|r| r.0.clone());
+                    roller.is_some()
+                }
+                Block::TrackObserver => {
+                    filter = d.observer_filters.remove(&pos);
+                    filter.is_some()
+                }
                 _ => false,
             };
+            if let Some(f) = filter.filter(crate::filter::Filter::is_filter_item) {
+                d.dropped_filters.push((pos, f));
+            }
             if had {
                 d.unsaved.push((pos[0] >> 4, pos[2] >> 4));
             }
@@ -2683,11 +2785,44 @@ impl CreateWorld {
         }
     }
 
+    /// The deployer at `pos`, if one stands there, is about to go: what is still in
+    /// [`Dimension::removed_deployers`] of it at the next tick drops then.
+    pub fn deployer_leaves(&mut self, dim: usize, pos: [i32; 3]) {
+        if let Some((Block::Deployer, info)) =
+            self.state_at(dim, pos).and_then(|s| self.table.get(s))
+        {
+            let facing = info.facing.unwrap_or(crate::kinetics::Dir::Down);
+            self.dims[dim].deployers_left.push((pos, facing));
+        }
+    }
+
     /// `Clearable.tryClear` before `/setblock`, `/fill` and `/clone move` replace the block at
     /// `pos`: what its block entity holds is gone, and doesn't drop. What else the change takes
-    /// down (a belt's items at its controller, a curve to another track) is not its own.
-    pub fn clear_content(&mut self, dim: usize, pos: [i32; 3]) {
+    /// down (a belt's items at its controller, a curve to another track) is not its own. Nor does
+    /// it empty every block (`drops::outlives_clearing`): with `drops`, what stays in one then
+    /// drops as it goes. A write that suppresses drops loses that too.
+    pub fn clear_content(&mut self, dim: usize, pos: [i32; 3], drops: bool) {
+        let block = self
+            .state_at(dim, pos)
+            .and_then(|s| self.table.get(s))
+            .map(|(b, _)| b);
+        let stays = drops && block.is_some_and(crate::drops::outlives_clearing);
         let d = &mut self.dims[dim];
+        if !drops {
+            d.deployers_left.retain(|(at, _)| *at != pos);
+        }
+        d.chute_filters.remove(&pos);
+        if d.plumbing.filters.remove(&pos).is_some() {
+            d.plumbing.filter_changes.push(pos);
+            d.fluid_transport
+                .changed
+                .push(crate::fluids::runtime::Change::Pipe(pos));
+        }
+        d.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+        if stays {
+            self.deployer_leaves(dim, pos);
+            return;
+        }
         if let Some(drain) = d.drains.get_mut(&pos) {
             drain.held = None;
         }
@@ -2710,11 +2845,15 @@ impl CreateWorld {
         }
         d.depot_incoming.remove(&pos);
         d.crafter_covers.remove(&pos);
-        d.chute_filters.remove(&pos);
         d.observer_filters.remove(&pos);
+        if let Some(controls) = d.controls.get_mut(&pos) {
+            controls.filter = None;
+        }
+        if let Some(roller) = d.rollers.get_mut(&pos) {
+            roller.0 = None;
+        }
         d.tunnel_filters.retain(|(p, _), _| *p != pos);
         d.detectors.clear_filter(pos);
-        d.unsaved.push((pos[0] >> 4, pos[2] >> 4));
         let station = crate::network::Place { dim, pos };
         self.railway.auto_schedules.remove(&station);
     }
@@ -2762,6 +2901,16 @@ impl CreateWorld {
     /// The block at `pos` went, with the data copied to it.
     pub fn copy_gone(&mut self, dim: usize, pos: [i32; 3]) {
         self.copies.remove(&(dim, pos));
+    }
+
+    /// Whether the block at `pos` is the only copy of one moved away: when it goes, what that one
+    /// held drops as its own ([`Self::settle_moves`]).
+    pub fn is_moved_copy(&self, dim: usize, pos: [i32; 3]) -> bool {
+        let Some(source) = self.copies.get(&(dim, pos)) else {
+            return false;
+        };
+        self.dims.iter().any(|d| d.moved_away.contains_key(source))
+            && self.copies.values().filter(|s| *s == source).count() == 1
     }
 
     /// Takes back the drops of belts and curves that are in a copy now, however many commands moved
@@ -3007,10 +3156,10 @@ impl CreateWorld {
         }
         d.nozzles.remove(&pos);
         if let Some(m) = d.pistons.remove(&pos) {
-            d.piston_orphans.push((pos, m));
+            d.anchor_removed(pos, Structure::Piston(m));
         }
         if let Some(w) = d.windmills.remove(&pos) {
-            d.windmill_orphans.push((pos, facing, w));
+            d.anchor_removed(pos, Structure::Bearing(facing, w));
             d.windmill_changes.push(pos);
             d.unsaved.push(column);
         }
@@ -3373,6 +3522,7 @@ impl CreateWorld {
                 .retain(|p| (p[0] >> 4, p[2] >> 4) != (cx, cz));
             d.bearing_checks
                 .retain(|p| (p[0] >> 4, p[2] >> 4) != (cx, cz));
+            d.pistons.retain(|p, _| out(p));
             d.piston_checks
                 .retain(|p| (p[0] >> 4, p[2] >> 4) != (cx, cz));
             d.piston_changes
@@ -3467,6 +3617,7 @@ impl CreateWorld {
                         }
                     }
                     if (c[0] >> 4, c[2] >> 4) != (cx, cz) {
+                        d.belt_saved_changes.insert(c);
                         d.belt_saved.insert(
                             c,
                             StagedBelt {
@@ -4733,6 +4884,30 @@ impl CreateWorld {
         }
     }
 
+    /// Whether the belt segment at `pos` goes with one broken since the last tick: there
+    /// `BeltBlock.onRemove` has made the belt's pulleys shafts and the rest air already, and the
+    /// port does at the next one.
+    pub fn belt_breaking(&self, dim: usize, pos: [i32; 3]) -> bool {
+        let d = &self.dims[dim];
+        if d.belt_breaks.is_empty() {
+            return false;
+        }
+        let segment = |p| {
+            let state = d.states.get(&p)?;
+            self.table.belt_segment(*state)
+        };
+        [true, false].into_iter().any(|forward| {
+            let mut at = Some(pos);
+            while let Some((p, seg)) = at.and_then(|p| Some((p, segment(p)?))) {
+                if d.belt_breaks.contains(&p) {
+                    return true;
+                }
+                at = seg.next(p, forward);
+            }
+            false
+        })
+    }
+
     /// `BeltBlockEntity.tick` of a segment with `beltLength == 0`: `BeltBlock.initBelt` on its
     /// own turn, after the base ticks of every entity registered before it and before its own
     /// `super.tick()` ([`BlockEntityTicks`]). The cell to break with its drops
@@ -5651,9 +5826,13 @@ impl CreateWorld {
     }
 
     /// Journal a mutation of `BeltInventory.write`'s items or PositiveOrder.
-    /// Unlike client notifications, this includes ordinary transport each tick.
     pub fn belt_inventory_changed(&mut self, dim: usize, controller: [i32; 3]) {
         self.dims[dim].belt_saved_changes.insert(controller);
+    }
+
+    /// Journal ordinary transport, each tick: the items are the same, elsewhere on the belt.
+    pub fn belt_items_moved(&mut self, dim: usize, controller: [i32; 3]) {
+        self.dims[dim].belt_moves.insert(controller);
     }
 
     /// `ItemHandlerBeltSegment.insertItem` inside a host transaction: `item` onto segment
@@ -5735,6 +5914,25 @@ impl CreateWorld {
         std::mem::take(&mut self.dims[dim].belt_saved_changes)
     }
 
+    /// The same of the belts whose items only moved.
+    pub fn take_belt_moves(&mut self, dim: usize) -> std::collections::HashSet<[i32; 3]> {
+        std::mem::take(&mut self.dims[dim].belt_moves)
+    }
+
+    /// The items of the belt whose controller is at `pos`, to save, also while its chain is not
+    /// whole.
+    pub fn belt_to_save(&self, dim: usize, pos: [i32; 3]) -> Option<crate::belt::Inventory> {
+        let d = &self.dims[dim];
+        let Some(belt) = d.belts.get(&pos) else {
+            return Some(d.belt_saved.get(&pos)?.items.to_save());
+        };
+        let items = match self.tx_committed(dim, crate::journal::Store::Belt, pos) {
+            Some(crate::journal::Image::Belt { items, .. }) => items,
+            _ => &belt.items,
+        };
+        Some(items.to_save())
+    }
+
     /// The belts whose controller is in a column, with their items, to save.
     pub fn column_belts(
         &self,
@@ -5746,15 +5944,9 @@ impl CreateWorld {
         let inside = |c: &[i32; 3]| (c[0] >> 4, c[2] >> 4) == (cx, cz);
         let mut out: Vec<_> = d
             .belts
-            .iter()
-            .filter(|(c, _)| inside(c))
-            .map(|(c, b)| {
-                let items = match self.tx_committed(dim, crate::journal::Store::Belt, *c) {
-                    Some(crate::journal::Image::Belt { items, .. }) => items,
-                    _ => &b.items,
-                };
-                (*c, items.to_save())
-            })
+            .keys()
+            .filter(|c| inside(c))
+            .filter_map(|c| Some((*c, self.belt_to_save(dim, *c)?)))
             .collect();
         // A controller whose chain is not whole keeps its inventory (`BeltBlockEntity.write`).
         out.extend(
@@ -7761,7 +7953,7 @@ impl CreateWorld {
     /// pitch again, the extension above may fall.
     fn plumbing_removed(&mut self, dim: usize, pos: [i32; 3], old: Option<(Block, StateInfo)>) {
         let d = &mut self.dims[dim];
-        if d.plumbing.removed(pos) {
+        if d.plumbing.removed(pos, &mut d.dropped_filters) {
             d.unsaved.push((pos[0] >> 4, pos[2] >> 4));
         }
         match old {
@@ -8923,6 +9115,23 @@ mod tests {
         w
     }
 
+    #[test]
+    fn a_belt_broken_anywhere_goes_whole_and_another_does_not() {
+        let mut w = item_belt_world(32.0);
+        let at = |z| [0, 8, z];
+        let (belt, other) = (0..5, -4..0);
+        assert!(belt.clone().all(|z| !w.belt_breaking(0, at(z))));
+        // Both ends blown up before the middle.
+        for (z, state) in [(0, 11), (4, 13)] {
+            w.block_changed(0, at(z), state, 0);
+            assert!((1..4).all(|z| w.belt_breaking(0, at(z))));
+            assert_eq!(w.belt_breaking(0, at(4)), z == 0);
+        }
+        assert!(other.clone().all(|z| !w.belt_breaking(0, at(z))));
+        w.dims[0].belt_breaks.clear();
+        assert!(other.chain(belt).all(|z| !w.belt_breaking(0, at(z))));
+    }
+
     /// An empty world whose states are a creative motor facing east (10) and belt segments
     /// facing south (`BELT_START`, `BELT_MIDDLE`, `BELT_END`).
     fn belt_states_world() -> CreateWorld {
@@ -9389,7 +9598,7 @@ mod tests {
         if moved {
             w.moved_away(0, pos);
         }
-        w.clear_content(0, pos);
+        w.clear_content(0, pos, !moved);
         w.copy_gone(0, pos);
         w.block_changed(0, pos, old, 0);
     }
@@ -10146,6 +10355,22 @@ mod tests {
         assert!(d.belt_saved.is_empty());
     }
 
+    /// The far end's column leaves as the items move: the controller's record is made again with
+    /// them where they are, and so is any save from then on.
+    #[test]
+    fn a_belt_whose_far_column_leaves_is_saved_with_its_items_where_they_are() {
+        let (mut w, item) = split_belt_world();
+        w.take_belt_saved_changes(0);
+        w.column_unloaded(0, 1, 0);
+        assert_eq!(w.take_belt_saved_changes(0), [SPLIT_CONTROLLER].into());
+        let saved = w.belt_to_save(0, SPLIT_CONTROLLER).unwrap();
+        assert_eq!(saved.items, std::slice::from_ref(&item));
+        assert_eq!(w.column_belts(0, 0, 0), [(SPLIT_CONTROLLER, saved)]);
+        // With its own column gone, nothing is left to save.
+        w.column_unloaded(0, 0, 0);
+        assert!(w.belt_to_save(0, SPLIT_CONTROLLER).is_none());
+    }
+
     #[test]
     fn controller_column_unload_leaves_no_staged_inventory() {
         let (mut w, _) = split_belt_world();
@@ -10676,7 +10901,7 @@ mod tests {
     }
 
     #[test]
-    fn broken_bearing_orphan_keeps_old_facing_without_front_block() {
+    fn a_removed_bearing_keeps_its_facing_without_a_front_block() {
         let bearing = 10;
         let names = [("create:mechanical_bearing", vec![("facing", "east")])];
         let mut w = CreateWorld::new(StateTable::new(
@@ -10701,10 +10926,14 @@ mod tests {
             },
         );
         w.apply_block_change(0, pos, bearing, 0, false);
-        assert_eq!(w.dims[0].windmill_orphans.len(), 1);
-        let orphan = &w.dims[0].windmill_orphans[0];
-        assert_eq!(orphan.0, pos);
-        assert_eq!(orphan.1, Some(crate::kinetics::Dir::East));
+        let [removed] = &w.dims[0].removed_anchors[..] else {
+            panic!("{:?}", w.dims[0].removed_anchors);
+        };
+        assert_eq!(removed.pos, pos);
+        assert!(matches!(
+            removed.structure,
+            super::Structure::Bearing(Some(crate::kinetics::Dir::East), _)
+        ));
     }
 
     #[test]
@@ -11879,7 +12108,7 @@ mod tests {
             let side = crate::kinetics::Dir::North;
             assert_eq!(crate::drain::insert(d, &gold.0, gold.1, side, &[]), 9);
             if cleared {
-                w.clear_content(0, pos);
+                w.clear_content(0, pos, true);
             }
             w.block_changed(0, pos, drain, new);
             assert!(!w.dims[0].drains.contains_key(&pos));
@@ -18341,26 +18570,137 @@ mod tests {
         assert_eq!(w.state_at(0, pos), Some(REPLACE_ARM_CEILING));
     }
 
+    /// Neither a brass tunnel's side filters nor a station's schedule are cleared before a command
+    /// sets another block over it. Moved away, both go with it.
     #[test]
-    fn an_ejector_taken_away_without_side_effects_drops_nothing() {
+    fn a_tunnel_s_side_filters_and_a_station_s_schedule_drop_as_it_is_set_over() {
+        let names = [
+            (
+                "create:brass_tunnel",
+                vec![("axis", "z"), ("shape", "straight")],
+            ),
+            ("create:track_station", vec![]),
+        ];
+        let table = StateTable::new(10, names.iter().map(|(n, p)| (*n, p.iter().copied())));
+        let mut w = CreateWorld::new(table);
+        let (tunnel, station) = ([1, 8, 1], [4, 8, 1]);
+        let side = crate::kinetics::Dir::North;
+        for (drops, want) in [(true, 1), (false, 0)] {
+            w.block_changed(0, tunnel, 0, 10);
+            w.block_changed(0, station, 0, 11);
+            w.dims[0].tunnel_filters.insert(
+                (tunnel, side),
+                crate::filter::Filter::compile(&crate::filter::Spec::item("create:filter")),
+            );
+            let place = crate::network::Place {
+                dim: 0,
+                pos: station,
+            };
+            w.railway.auto_schedules.insert(place, Default::default());
+            for (pos, state) in [(tunnel, 10), (station, 11)] {
+                w.clear_content(0, pos, drops);
+                w.block_changed(0, pos, state, 0);
+            }
+            assert_eq!(std::mem::take(&mut w.dims[0].dropped_filters).len(), want);
+            let schedules = std::mem::take(&mut w.railway.dropped_schedules);
+            assert_eq!(schedules.len(), want);
+            assert!(w.dims[0].tunnel_filters.is_empty() && w.railway.auto_schedules.is_empty());
+        }
+    }
+
+    /// A smart pipe and a smart chute are `Clearable`: a command empties their filter slot, where a
+    /// break drops what is in it.
+    #[test]
+    fn a_smart_pipe_s_and_a_smart_chute_s_filters_drop_only_when_broken() {
+        let names = ["create:smart_fluid_pipe", "create:smart_chute"];
+        let table = StateTable::new(10, names.iter().map(|n| (*n, std::iter::empty())));
+        let mut w = CreateWorld::new(table);
         let pos = [1, 8, 1];
-        let mut w = replace_world();
-        w.block_changed(0, pos, 0, REPLACE_EJECTOR);
-        let flying = crate::ejector::Flying {
-            id: 0,
-            time: 2,
-            item: "minecraft:gold_ingot".to_string(),
-            count: 3,
-        };
-        let ejector = w.dims[0].ejectors.get_mut(&pos).unwrap();
-        ejector.flying.push(flying);
-        let earlier = (pos, "minecraft:stick".to_string(), 1);
-        w.dims[0].depot_drops.push(earlier.clone());
-        w.clear_content(0, pos);
-        w.block_changed(0, pos, REPLACE_EJECTOR, 0);
-        assert!(!w.dims[0].ejectors.contains_key(&pos));
-        assert!(w.dims[0].ejector_drops.is_empty());
-        assert_eq!(w.dims[0].depot_drops, [earlier], "another's stays");
+        let filter = || crate::filter::Filter::compile(&crate::filter::Spec::item("create:filter"));
+        for state in [10, 11] {
+            for (cleared, drops) in [(None, 1), (Some(true), 0), (Some(false), 0)] {
+                w.block_changed(0, pos, 0, state);
+                if state == 10 {
+                    w.dims[0].plumbing.filters.insert(pos, filter());
+                } else {
+                    w.dims[0].chute_filters.insert(pos, filter());
+                }
+                if let Some(drops) = cleared {
+                    w.clear_content(0, pos, drops);
+                }
+                w.block_changed(0, pos, state, 0);
+                let dropped = std::mem::take(&mut w.dims[0].dropped_filters);
+                assert_eq!(dropped.len(), drops, "{state} {cleared:?}");
+            }
+        }
+    }
+
+    /// Contraption controls and track observers are `Clearable`, a roller isn't: a command that sets
+    /// another block over it has its filter item drop, as a break does. A plain item never drops.
+    #[test]
+    fn controls_rollers_and_observers_drop_their_filter_item() {
+        let names = [
+            "create:contraption_controls",
+            "create:mechanical_roller",
+            "create:track_observer",
+        ];
+        let table = StateTable::new(10, names.iter().map(|n| (*n, std::iter::empty())));
+        let mut w = CreateWorld::new(table);
+        let pos = [1, 8, 1];
+        for state in [10, 11, 12] {
+            for (cleared, drops) in [
+                (None, 1),
+                (Some(true), usize::from(state == 11)),
+                (Some(false), 0),
+            ] {
+                for (item, drops) in [("create:filter", drops), ("minecraft:stone", 0)] {
+                    w.block_changed(0, pos, 0, state);
+                    let d = &mut w.dims[0];
+                    match state {
+                        10 => d.controls.entry(pos).or_default().filter = Some(item.into()),
+                        11 => d.rollers.entry(pos).or_default().0 = Some(item.into()),
+                        _ => {
+                            d.observer_filters.insert(pos, item.into());
+                        }
+                    }
+                    if let Some(drops) = cleared {
+                        w.clear_content(0, pos, drops);
+                    }
+                    w.block_changed(0, pos, state, 0);
+                    let d = &mut w.dims[0];
+                    let dropped = std::mem::take(&mut d.dropped_filters);
+                    assert_eq!(dropped.len(), drops, "{state} {cleared:?} {item}");
+                    assert!(d.controls.is_empty() && d.rollers.is_empty());
+                }
+            }
+        }
+    }
+
+    /// `EjectorBlockEntity` is no `Clearable`: only a moving structure, which keeps what it takes,
+    /// has it drop nothing.
+    #[test]
+    fn an_ejector_set_over_drops_its_stacks_in_flight_and_a_moved_one_does_not() {
+        let pos = [1, 8, 1];
+        for drops in [true, false] {
+            let mut w = replace_world();
+            w.block_changed(0, pos, 0, REPLACE_EJECTOR);
+            let flying = crate::ejector::Flying {
+                id: 0,
+                time: 2,
+                item: "minecraft:gold_ingot".to_string(),
+                count: 3,
+            };
+            let ejector = w.dims[0].ejectors.get_mut(&pos).unwrap();
+            ejector.flying.push(flying);
+            let earlier = (pos, "minecraft:stick".to_string(), 1);
+            w.dims[0].depot_drops.push(earlier.clone());
+            w.clear_content(0, pos, drops);
+            w.block_changed(0, pos, REPLACE_EJECTOR, 0);
+            assert!(!w.dims[0].ejectors.contains_key(&pos));
+            assert_eq!(w.dims[0].ejector_drops.len(), usize::from(drops));
+            assert_eq!(w.dims[0].depot_drops[0], earlier, "another's stays");
+            assert_eq!(w.dims[0].depot_drops.len(), 1);
+        }
     }
 
     #[test]
@@ -18571,7 +18911,7 @@ mod tests {
     }
 
     /// `/clone move` takes a working chain away crafter by crafter: its copies have the grids, so
-    /// none is thrown out. `/setblock` of one throws out the others' as they break.
+    /// none is thrown out. `/setblock` of one throws out all of theirs: a crafter is no `Clearable`.
     #[test]
     fn a_chain_moved_away_throws_out_nothing() {
         use crate::crafter::{Phase, Stack};
@@ -18579,7 +18919,7 @@ mod tests {
             "create:mechanical_crafter",
             vec![("facing", "south"), ("pointing", "right")],
         )];
-        for (moved, thrown) in [(true, 0), (false, 2)] {
+        for (moved, thrown) in [(true, 0), (false, 3)] {
             let mut w = CreateWorld::new(StateTable::new(
                 10,
                 names.iter().map(|(n, p)| (*n, p.iter().copied())),

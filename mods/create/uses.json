@@ -1343,6 +1343,10 @@
       "hash": "9f4e5a17096f1487c848c6ce563aa8bf"
     },
     {
+      "id": "handle:Compound::for_each_mut",
+      "hash": "4a224fd7ffb1f0766f45043d92d7bb3e"
+    },
+    {
       "id": "handle:Compound::get",
       "hash": "86a5532bc9126a709daf063b51bc8b11"
     },
@@ -1759,6 +1763,10 @@
       "hash": "308e2dc5127e8537adb185ce7cdbbf00"
     },
     {
+      "id": "handle:EntityRef::no_gravity",
+      "hash": "d32e291c34da52a5e9a371b4c1e43cf8"
+    },
+    {
       "id": "handle:EntityRef::no_physics",
       "hash": "2734afaf2629b66e4ec8ce9f793ca48c"
     },
@@ -1865,6 +1873,10 @@
     {
       "id": "handle:EntityRef::set_invulnerable_time",
       "hash": "68d9d655c0549dd7e695bfb8c0a6638d"
+    },
+    {
+      "id": "handle:EntityRef::set_no_gravity",
+      "hash": "8f4a0faf1a9e766da62b9f63051c1b57"
     },
     {
       "id": "handle:EntityRef::set_on_ground",
@@ -2680,6 +2692,10 @@
       "hash": "2c7e3e88182e022072460c068f93f684"
     },
     {
+      "id": "handle:ItemResource::damage_source",
+      "hash": "ca52566c6b977988b839716b9cd2c708"
+    },
+    {
       "id": "handle:ItemResource::damageable",
       "hash": "67154f60f61f405dd9506bd1974c20b5"
     },
@@ -2750,6 +2766,10 @@
     {
       "id": "handle:KeyframeAnimation::apply",
       "hash": "e8de609a69b0641643fd11a257b72219"
+    },
+    {
+      "id": "handle:LegacyRandomSource::new",
+      "hash": "cfae0062c5df6efc5b73d679415e7b88"
     },
     {
       "id": "handle:Legend::cell",
@@ -3322,6 +3342,170 @@
     {
       "id": "handle:LoadedMods::iter",
       "hash": "197be8e375c0ab8bc385831986480652"
+    },
+    {
+      "id": "handle:LootBlockView::id",
+      "hash": "70d24fc8d34083aefd31130173e9330e"
+    },
+    {
+      "id": "handle:LootBlockView::property",
+      "hash": "a683876b42469ffbb032b29c2cee3589"
+    },
+    {
+      "id": "handle:LootDamageView::direct",
+      "hash": "1817bcc2d0f1dbe0cb935b6d9f43a99e"
+    },
+    {
+      "id": "handle:LootDamageView::kind",
+      "hash": "997e9a2e5313a3cd22d81948a2498546"
+    },
+    {
+      "id": "handle:LootDamageView::source",
+      "hash": "eac35c9245b2267e54c93937dc018cc9"
+    },
+    {
+      "id": "handle:LootEntityView::captain",
+      "hash": "cece27d2b9aaf8d4c087d9b31036fb88"
+    },
+    {
+      "id": "handle:LootEntityView::equipment",
+      "hash": "dbf4631c34866c9347ae6a86a5e873d6"
+    },
+    {
+      "id": "handle:LootEntityView::kind",
+      "hash": "3c4975050c6d4498f765d5bf1964dfbb"
+    },
+    {
+      "id": "handle:LootEntityView::living",
+      "hash": "3c02b5d0a99661c4e945692f8064dbe9"
+    },
+    {
+      "id": "handle:LootEntityView::on_fire",
+      "hash": "d32e7e48939cd477ba75a1c13ea920ea"
+    },
+    {
+      "id": "handle:LootEntityView::powered",
+      "hash": "a574e0d868f7e9a93e953327b6fcd5ec"
+    },
+    {
+      "id": "handle:LootEntityView::vehicle",
+      "hash": "317b444960dde888f66ce94117639e8a"
+    },
+    {
+      "id": "handle:LootLevelView::day_time",
+      "hash": "5d70d4cb2be3bd1c97d69c97f93a66fa"
+    },
+    {
+      "id": "handle:LootLevelView::dimension",
+      "hash": "b30d1624a268ddac466f9352e49ae6e8"
+    },
+    {
+      "id": "handle:LootLevelView::game_time",
+      "hash": "36dfcddcd93ce645c02f8a908e700382"
+    },
+    {
+      "id": "handle:LootParamsView::block",
+      "hash": "7f21428ef815207c7f923027394a9e92"
+    },
+    {
+      "id": "handle:LootParamsView::block_entity",
+      "hash": "ea7c93e396d70ade7a5c7456235f273e"
+    },
+    {
+      "id": "handle:LootParamsView::damage",
+      "hash": "1ff2b9aebf401478283dd7d2a6c4c453"
+    },
+    {
+      "id": "handle:LootParamsView::entity",
+      "hash": "82344e13abc37932e4e89c125e4f29cf"
+    },
+    {
+      "id": "handle:LootParamsView::level",
+      "hash": "0de1f6157c078c245d4b8eb7ffc96edb"
+    },
+    {
+      "id": "handle:LootParamsView::origin",
+      "hash": "580c94f9e092ec2de7f5105d3bedcc34"
+    },
+    {
+      "id": "handle:LootParamsView::tool",
+      "hash": "44f324224b433612199c43d0de0634ba"
+    },
+    {
+      "id": "handle:LootStackEditor::replace",
+      "hash": "ddb83ebcedc8487a563222265d262318"
+    },
+    {
+      "id": "handle:LootStackEditor::set_components",
+      "hash": "aa4e2dc0710e37460bf776c8407cbb44"
+    },
+    {
+      "id": "handle:LootStackEditor::set_count",
+      "hash": "eb73e9c3528d848e373de06c904b1470"
+    },
+    {
+      "id": "handle:LootStackEditor::set_damage",
+      "hash": "bea5cf81e51e194b54d5ca2eee35589d"
+    },
+    {
+      "id": "handle:LootStackEditor::set_item",
+      "hash": "3bbdfd734d002521f5dfda95e94844c3"
+    },
+    {
+      "id": "handle:LootStackEditor::to_owned",
+      "hash": "795943d9b6ec3533775d616f771e56a0"
+    },
+    {
+      "id": "handle:LootStackEditor::view",
+      "hash": "c85fd08dde2cac82923666b75edcebf5"
+    },
+    {
+      "id": "handle:LootStackView::components",
+      "hash": "8c3fec85e8adc5f7e209bf1a4622c4ec"
+    },
+    {
+      "id": "handle:LootStackView::count",
+      "hash": "57257a9144cd015e70c6284745300d32"
+    },
+    {
+      "id": "handle:LootStackView::damage",
+      "hash": "574718fc4dac5444a70436e2be7e7ddc"
+    },
+    {
+      "id": "handle:LootStackView::item",
+      "hash": "7fcd3ac38ec148cb11f6711727dec433"
+    },
+    {
+      "id": "handle:LootStackView::item_id",
+      "hash": "885cf024d95c6354d0c9f762b1f0c3c9"
+    },
+    {
+      "id": "handle:LootStackView::map",
+      "hash": "33ec224ae4877f668c6acba74f2fbdc6"
+    },
+    {
+      "id": "handle:LootStackView::name",
+      "hash": "2590813d43973a3c8cd67a91df6b76bc"
+    },
+    {
+      "id": "handle:LootStackView::potion",
+      "hash": "b2f1e049bd81f276a1ece3f271d8502a"
+    },
+    {
+      "id": "handle:LootStackView::stew_effects",
+      "hash": "3031bd57de8ebf6d5e9ba20802d51cdf"
+    },
+    {
+      "id": "handle:LootStackView::to_owned",
+      "hash": "01f85090cf931a1bd3246d2ff623f48d"
+    },
+    {
+      "id": "handle:LootToolView::item",
+      "hash": "3274dcfba7060c19f1dad8042db6fb15"
+    },
+    {
+      "id": "handle:LootToolView::item_id",
+      "hash": "b9d6480db095a3b814cd38d0f80612bc"
     },
     {
       "id": "handle:MenuKey::id",
@@ -3988,6 +4172,10 @@
       "hash": "69f80c5859506f983c62ff3b71a13b83"
     },
     {
+      "id": "handle:PlayerRef::break_canceled",
+      "hash": "ac81ba79a44609608b9d561a0a093d97"
+    },
+    {
       "id": "handle:PlayerRef::can_eat",
       "hash": "1dac1478d975c4aa98c6088733e1fa44"
     },
@@ -4026,6 +4214,10 @@
     {
       "id": "handle:PlayerRef::entity",
       "hash": "bb9da59df3639efa50aec35827ae35b9"
+    },
+    {
+      "id": "handle:PlayerRef::experience",
+      "hash": "1b8ccca302544cab2f5a93567b0d30b4"
     },
     {
       "id": "handle:PlayerRef::feed",
@@ -4264,6 +4456,10 @@
       "hash": "aee8f0890c187d7a4b0eb7f326ac06e8"
     },
     {
+      "id": "handle:PreparedDropMut::no_gravity",
+      "hash": "82b9d0192ce28dee647d9935e434d14e"
+    },
+    {
       "id": "handle:PreparedDropMut::pickup_delay",
       "hash": "8933ab0626f4d7b38bb0c0f4d513ddb6"
     },
@@ -4272,8 +4468,16 @@
       "hash": "53017ca11814c3ac85004f1ba3558a4f"
     },
     {
+      "id": "handle:PreparedDropMut::set_age",
+      "hash": "95e91f223525c572bbd9032007e8f081"
+    },
+    {
       "id": "handle:PreparedDropMut::set_delta_movement",
       "hash": "01a4e235890979ae847da5b314709a0a"
+    },
+    {
+      "id": "handle:PreparedDropMut::set_no_gravity",
+      "hash": "3ed366e9184c445178935a25950d4a84"
     },
     {
       "id": "handle:PreparedDropMut::set_pickup_delay",
@@ -4290,6 +4494,10 @@
     {
       "id": "handle:PreparedDropMut::set_target",
       "hash": "21db83c25812ecac63f716366f432299"
+    },
+    {
+      "id": "handle:PreparedDropMut::set_thrower",
+      "hash": "3c4188a1dc936513b43d163da8d6bab0"
     },
     {
       "id": "handle:PreparedDropMut::stack",
@@ -4310,6 +4518,10 @@
     {
       "id": "handle:PreparedDropView::delta_movement",
       "hash": "8a42e82b71ba0daee510540450afd196"
+    },
+    {
+      "id": "handle:PreparedDropView::no_gravity",
+      "hash": "f7eed6ac80db719ef12b133fc5b6917d"
     },
     {
       "id": "handle:PreparedDropView::pickup_delay",
@@ -4366,6 +4578,10 @@
     {
       "id": "handle:RailShape::name",
       "hash": "037541a857d8010b841a25de7b126ab5"
+    },
+    {
+      "id": "handle:RandomDraw::run",
+      "hash": "4793564d5abcaf8ce9dc77f2bec0850b"
     },
     {
       "id": "handle:Recipe::new",
@@ -4478,6 +4694,10 @@
     {
       "id": "handle:Registrar::register_attachment_type",
       "hash": "d258a3527fa357a6240459b2f038a827"
+    },
+    {
+      "id": "handle:Registrar::register_loot_function_type",
+      "hash": "8509ff39c0f5f2a599c82b0f0a06a848"
     },
     {
       "id": "handle:Registrar::register_particle_type",
@@ -5336,6 +5556,10 @@
       "hash": "ed1310e454030a8e35fcf5c61ea11ba6"
     },
     {
+      "id": "handle:item::item_stack::ItemStack::lore",
+      "hash": "6e86c725f9ae8dc1d01cb1f279c16b2e"
+    },
+    {
       "id": "handle:item::item_stack::ItemStack::new",
       "hash": "d3e67ceecf2011bb3a94fbb85eb382f7"
     },
@@ -5540,6 +5764,14 @@
       "hash": "d741216a22aba4cde8a804f2c8cee61b"
     },
     {
+      "id": "handle:world::snapshots::ExplorationMap::new",
+      "hash": "cb4c5df5c35386e79ec47c00367a7859"
+    },
+    {
+      "id": "handle:world::snapshots::LootStack::new",
+      "hash": "951cdea7a1eb431eb4463a02919aae81"
+    },
+    {
       "id": "handle:world::snapshots::PlacementContext::directional",
       "hash": "2acb551893cfc3569fa3e4e412d1859b"
     },
@@ -5695,6 +5927,10 @@
       "hash": "5bc667e71b12840a6db54d95f9b756dd"
     },
     {
+      "id": "hook:block_drops.breaker_entity",
+      "hash": "1d8ba33a23de15c69811c9629f7e68d3"
+    },
+    {
       "id": "hook:block_drops.cancelled",
       "hash": "921573e4a427710d1f18f143643545e3"
     },
@@ -5705,6 +5941,10 @@
     {
       "id": "hook:block_drops.drops",
       "hash": "eb48739ff3e990aa4eaa4b09ef6ab5a4"
+    },
+    {
+      "id": "hook:block_drops.experience",
+      "hash": "0156f33ed9d2fbd15fa721adc9d4f2c2"
     },
     {
       "id": "hook:block_drops.pos",
@@ -6022,6 +6262,23 @@
     {
       "id": "hook:camera_position.position",
       "hash": "734e0a6e473d46531e3bee80e380cd18"
+    },
+    {
+      "id": "hook:can_drop_from_explosion",
+      "hash": "114bbd306ad0707c68c09f12fcff2cfa",
+      "version": 2
+    },
+    {
+      "id": "hook:can_drop_from_explosion.explosion",
+      "hash": "7b417e75f23380c3dfb71f72872e6655"
+    },
+    {
+      "id": "hook:can_drop_from_explosion.pos",
+      "hash": "93e98acdd92b53fa5906906dd456b058"
+    },
+    {
+      "id": "hook:can_drop_from_explosion.state",
+      "hash": "1cd0c6af3c1fd5d313ee8249c0a9ae32"
     },
     {
       "id": "hook:can_eat",
@@ -7381,6 +7638,10 @@
       "hash": "eb6e8dd38ffcb066a4a725e0b0a1202f"
     },
     {
+      "id": "hook:living_incoming_damage.weapon",
+      "hash": "ced04bf8e3363d74b553d3d2cb110369"
+    },
+    {
       "id": "hook:living_knockback",
       "hash": "1809564d554a8efc15b39c6223841882",
       "version": 3
@@ -7491,6 +7752,19 @@
     {
       "id": "hook:loot_drops.drops",
       "hash": "c197a368644c0f885c97becae357ce03"
+    },
+    {
+      "id": "hook:loot_table_load",
+      "hash": "604701ed45e20ad656c628bf55d7528c",
+      "version": 2
+    },
+    {
+      "id": "hook:loot_table_load.id",
+      "hash": "f912c0318f601c7edaa937c0cc63e91e"
+    },
+    {
+      "id": "hook:loot_table_load.table",
+      "hash": "7f7bd54fe3dda36d9b73d5c6cb1b4dbb"
     },
     {
       "id": "hook:map_decorations",
@@ -7939,6 +8213,27 @@
     {
       "id": "hook:on_chunk_unloaded.pos",
       "hash": "628f494ddf448ca8eb3044b346cb9f84"
+    },
+    {
+      "id": "hook:on_destroyed_by_player",
+      "hash": "114bbd306ad0707c68c09f12fcff2cfa",
+      "version": 2
+    },
+    {
+      "id": "hook:on_destroyed_by_player.player",
+      "hash": "601b91e81f3f75aa69a313a758a673fb"
+    },
+    {
+      "id": "hook:on_destroyed_by_player.pos",
+      "hash": "78e1c4217c98d47d91ad6be3120be0ab"
+    },
+    {
+      "id": "hook:on_destroyed_by_player.state",
+      "hash": "dcf122dba587e4f03d3f5e7a42156213"
+    },
+    {
+      "id": "hook:on_destroyed_by_player.tool",
+      "hash": "3041f12df33d40aebc1a04831cb740a7"
     },
     {
       "id": "hook:on_entity_item_update",
@@ -9497,6 +9792,10 @@
       "hash": "b0ff541e06b12c2e7ffc808eca62f5ce"
     },
     {
+      "id": "method:BlockPart::can_drop_from_explosion",
+      "hash": "cec09843321e923edaad49443a584b96"
+    },
+    {
       "id": "method:BlockPart::can_harvest_block",
       "hash": "968b15bb83be6a7c3e4b3e9f9b4859e4"
     },
@@ -9563,6 +9862,10 @@
     {
       "id": "method:BlockPart::neighbor_changed",
       "hash": "32fd8d574042281405627df14b91dbe0"
+    },
+    {
+      "id": "method:BlockPart::on_destroyed_by_player",
+      "hash": "b68889c89d37dc1b1c53877816038650"
     },
     {
       "id": "method:BlockPart::piston_push_reaction",
@@ -9832,6 +10135,10 @@
     {
       "id": "method:DataLoadContext::fluid_key",
       "hash": "02c6328edc9b8a44582e738e5cf7a206"
+    },
+    {
+      "id": "method:DataLoadContext::fluid_tags",
+      "hash": "06b2ace6abe76585ba9d31e9c2fa4797"
     },
     {
       "id": "method:DataLoadContext::mods",
@@ -10356,6 +10663,10 @@
     {
       "id": "method:Hooks::loot_drops",
       "hash": "937a7219c7001420d3a8425edc513d0d"
+    },
+    {
+      "id": "method:Hooks::loot_table_load",
+      "hash": "d1610dab2111b4dabe45834a42f6d20a"
     },
     {
       "id": "method:Hooks::map_decorations",
@@ -11065,6 +11376,18 @@
       "hash": "f34d2bf88358d6a9c7a6d883975717df"
     },
     {
+      "id": "method:LoadReader::fluid_tags",
+      "hash": "bc2f522d410b7d9ddfe296c2fda938ac"
+    },
+    {
+      "id": "method:LoadReader::registry",
+      "hash": "a92d5ea73f478513320f665361701c16"
+    },
+    {
+      "id": "method:LoadReader::setting",
+      "hash": "2024cc96efbbb3c085880f68ed0efcf0"
+    },
+    {
       "id": "method:LoopContext::is_in_tag",
       "hash": "5728d10474be782808744d05cb6812d7"
     },
@@ -11083,6 +11406,18 @@
     {
       "id": "method:LoopContext::side",
       "hash": "789390244bb4a301b14eb46824cc44e6"
+    },
+    {
+      "id": "method:LootTypeContext::params",
+      "hash": "8a4b11e2b094077b0810a380c751a793"
+    },
+    {
+      "id": "method:LootTypeContext::random",
+      "hash": "05733cd6255babd468598529127117e3"
+    },
+    {
+      "id": "method:LootTypeContext::tags",
+      "hash": "2fcfd4ca33492fa252aa04aaef0988f0"
     },
     {
       "id": "method:MenuPart::menu_button",
@@ -11128,6 +11463,14 @@
       "hash": "8d8cab81314545e490b11d2ed53afea5"
     },
     {
+      "id": "method:ModLootFunction::apply",
+      "hash": "b5269e449e1dc08601cc4c8ead3daa1d"
+    },
+    {
+      "id": "method:ModLootFunctionCodec::decode",
+      "hash": "36183cdfdd15cb3350597db6fbd73f60"
+    },
+    {
       "id": "method:ParticleLevelView::block_state",
       "hash": "159bbbef190d9abaceeb97fef9d02299"
     },
@@ -11150,6 +11493,10 @@
     {
       "id": "method:ParticleTickView::remove",
       "hash": "6308c1e10ecdce2a099780c0a7a5a536"
+    },
+    {
+      "id": "method:ParticleTickView::set_age",
+      "hash": "8938fec3641886ec8c295e9bce125c2d"
     },
     {
       "id": "method:ParticleTickView::set_facing",
@@ -13165,7 +13512,15 @@
       "hash": "f180869612de98e207238ace823c8407"
     },
     {
+      "id": "trait:LoadReader",
+      "hash": "b23382279593f13fb3240f1ae9c56cbf"
+    },
+    {
       "id": "trait:LoopContext",
+      "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:LootTypeContext",
       "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
     },
     {
@@ -13183,6 +13538,14 @@
     {
       "id": "trait:Messages",
       "hash": "f180869612de98e207238ace823c8407"
+    },
+    {
+      "id": "trait:ModLootFunction",
+      "hash": "52ffbaa4deac1f0efc698fefc8ef7a1e"
+    },
+    {
+      "id": "trait:ModLootFunctionCodec",
+      "hash": "e779a91245c3fbe0ecfb06c4ad9c389c"
     },
     {
       "id": "trait:PartStateHolder",
@@ -13671,6 +14034,10 @@
       "built": "none"
     },
     {
+      "id": "type:AdvancementRewards.experience",
+      "hash": "c7c31b78a2339464e15088fcda3454e0"
+    },
+    {
       "id": "type:AdvancementRewards.loot",
       "hash": "1d491d1a010cba51227d2b3290739ee5"
     },
@@ -13920,7 +14287,7 @@
         "encode",
         "decode"
       ],
-      "built_at": "src/glue/contraptions/colliders.rs:142"
+      "built_at": "src/glue/contraptions/colliders.rs:143"
     },
     {
       "id": "type:AttachmentCodec.decode",
@@ -14625,6 +14992,10 @@
       "hash": "3b902e3509d861c6f0c4d6771b838b11"
     },
     {
+      "id": "type:BlockDropsEvent.breaker_entity",
+      "hash": "da57ea744db20a1517a0bf98afd11694"
+    },
+    {
       "id": "type:BlockDropsEvent.cancelled",
       "hash": "0b615018d2b47d3f00222bcae6503615"
     },
@@ -14635,6 +15006,10 @@
     {
       "id": "type:BlockDropsEvent.drops",
       "hash": "8a9c4c8b520221ae223920556e7c4c56"
+    },
+    {
+      "id": "type:BlockDropsEvent.experience",
+      "hash": "ed22f60f4e9b0fefbb11b1d75ea0ccf8"
     },
     {
       "id": "type:BlockDropsEvent.pos",
@@ -15146,6 +15521,29 @@
       "hash": "83d0cfda27d50bd6d8ab323f156dc7bb"
     },
     {
+      "id": "type:BlockInteraction",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:BlockInteraction.Destroy",
+      "hash": "06fe630cc2c243ec15075ba0bc5ee1b4"
+    },
+    {
+      "id": "type:BlockInteraction.DestroyWithDecay",
+      "hash": "06fe630cc2c243ec15075ba0bc5ee1b4"
+    },
+    {
+      "id": "type:BlockInteraction.Keep",
+      "hash": "06fe630cc2c243ec15075ba0bc5ee1b4"
+    },
+    {
       "id": "type:BlockKey",
       "hash": "4ea2ff897957788f427a70b5ebcd6910",
       "impls": [
@@ -15212,7 +15610,7 @@
         "y",
         "z"
       ],
-      "built_at": "src/glue/interaction/hud.rs:1162"
+      "built_at": "src/glue/drops.rs:652"
     },
     {
       "id": "type:BlockPos.x",
@@ -15788,7 +16186,7 @@
         "projection",
         "dimension"
       ],
-      "built_at": "src/glue/contraptions/draw.rs:3083"
+      "built_at": "src/glue/contraptions/draw.rs:3214"
     },
     {
       "id": "type:Camera.dimension",
@@ -15940,6 +16338,23 @@
     {
       "id": "type:CameraType.ThirdPersonFront",
       "hash": "9082bcf46bc4883406eb901e19b0b1cc"
+    },
+    {
+      "id": "type:CanDropFromExplosionEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:CanDropFromExplosionEvent.explosion",
+      "hash": "2821de070742e418905166f647b91115"
+    },
+    {
+      "id": "type:CanDropFromExplosionEvent.pos",
+      "hash": "5dda198716921ee08fd575ad2990e648"
+    },
+    {
+      "id": "type:CanDropFromExplosionEvent.state",
+      "hash": "96ed69335a48993917dd1cbd197c3d43"
     },
     {
       "id": "type:CanEatEvent",
@@ -16308,6 +16723,10 @@
         "Eq",
         "PartialEq"
       ]
+    },
+    {
+      "id": "type:ChunkDiskPhase.Load",
+      "hash": "b1b366d1eb51b1af0270829eba247ae3"
     },
     {
       "id": "type:ChunkLoadError",
@@ -16821,7 +17240,17 @@
         "Debug",
         "PartialEq"
       ],
-      "built": "none"
+      "built": "full",
+      "fields_hash": "4ba1aa472c9424c76de807d3da39b40a",
+      "fields": [
+        "miss",
+        "block",
+        "face",
+        "location",
+        "inside",
+        "world_border"
+      ],
+      "built_at": "src/glue/stock/mod.rs:3342"
     },
     {
       "id": "type:ClipHit.block",
@@ -16885,7 +17314,7 @@
         "game_time",
         "day_time"
       ],
-      "built_at": "src/api/kinetics.rs:827"
+      "built_at": "src/api/kinetics.rs:834"
     },
     {
       "id": "type:Clock.day_time",
@@ -16965,7 +17394,7 @@
         "min",
         "max"
       ],
-      "built_at": "src/glue/contraptions/colliders.rs:796"
+      "built_at": "src/glue/contraptions/colliders.rs:791"
     },
     {
       "id": "type:ColliderBox.max",
@@ -17476,6 +17905,10 @@
         "Eq",
         "PartialEq"
       ]
+    },
+    {
+      "id": "type:DataLoadOrigin.ServerDataLoad",
+      "hash": "45d8db18d2916a364cb672a344e1198c"
     },
     {
       "id": "type:DataMapError",
@@ -18339,7 +18772,7 @@
       "fields": [
         "0"
       ],
-      "built_at": "src/glue/trains/carts.rs:1776"
+      "built_at": "src/glue/trains/carts.rs:1737"
     },
     {
       "id": "type:EntityUuid.0",
@@ -18496,6 +18929,49 @@
       "hash": "9e2d8432805d6d09951e32d5ffbb141f"
     },
     {
+      "id": "type:ExplosionStart",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "From<ExplosionStart<'a>>"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:ExplosionStart.center",
+      "hash": "f1dc6ca347c9fab8022ceeb9a13ec9cc"
+    },
+    {
+      "id": "type:ExplosionStart.damage_type",
+      "hash": "2603ff7b8ef608fe6352a5c32e8e2046"
+    },
+    {
+      "id": "type:ExplosionStart.dimension",
+      "hash": "bfa5aaef2895cf14bfd70d2787fbc699"
+    },
+    {
+      "id": "type:ExplosionStart.fire",
+      "hash": "9f35af4499ee211ba49fc38800f387fa"
+    },
+    {
+      "id": "type:ExplosionStart.interaction",
+      "hash": "f77da92b0a06b80c4592f80c745e0645"
+    },
+    {
+      "id": "type:ExplosionStart.owner",
+      "hash": "36820eb5bafb9f76cda3e8c8d7e17143"
+    },
+    {
+      "id": "type:ExplosionStart.radius",
+      "hash": "1b6946ab2eb65d32978179dd521b76e7"
+    },
+    {
+      "id": "type:ExplosionStart.source",
+      "hash": "36820eb5bafb9f76cda3e8c8d7e17143"
+    },
+    {
       "id": "type:FaceDirections",
       "hash": "7be0e44b6b1c55542cff3374be7d0c55",
       "impls": [
@@ -18589,6 +19065,10 @@
     {
       "id": "type:FaceRule.facts",
       "hash": "b5ba16c039977fb15b5a1f8321cbbd13"
+    },
+    {
+      "id": "type:FaceRule.neighbor",
+      "hash": "4fc5dca04b03fc476237d4d49f763550"
     },
     {
       "id": "type:FaceRule.same",
@@ -18960,7 +19440,14 @@
         "Debug",
         "PartialEq"
       ],
-      "built": "none"
+      "built": "full",
+      "fields_hash": "777b9e2693cac8b6f1103c91ff238e8a",
+      "fields": [
+        "fluid",
+        "amount",
+        "components"
+      ],
+      "built_at": "src/glue/items/filters.rs:2280"
     },
     {
       "id": "type:FluidStack.amount",
@@ -19812,6 +20299,66 @@
       "built": "none"
     },
     {
+      "id": "type:HookId",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy"
+      ]
+    },
+    {
+      "id": "type:HookId.BlockEntity",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.Blocks",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.ContentsChanged",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.Ingredient",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.Items",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.LootDrops",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.Mirror",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.OnDestroyedByPlayer",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.PlacementContext",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.RenderLevelStage",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.Rotate",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.SectionVisibility",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
+      "id": "type:HookId.UseAnimation",
+      "hash": "687600f39e9c73707b34b3407d578114"
+    },
+    {
       "id": "type:HookList",
       "hash": "827e85d621c188ff88b744e3e32ead50",
       "built": "none"
@@ -20447,6 +20994,32 @@
       "hash": "247f49d88753b161f5ba1f5dfe4df249"
     },
     {
+      "id": "type:ItemDamageSource",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:ItemDamageSource.causing",
+      "hash": "a0d847de02f5098e660c6cbaae837642"
+    },
+    {
+      "id": "type:ItemDamageSource.damage_type",
+      "hash": "85cd59605a9099def1734d9c0e7e8e9e"
+    },
+    {
+      "id": "type:ItemDamageSource.direct",
+      "hash": "a0d847de02f5098e660c6cbaae837642"
+    },
+    {
+      "id": "type:ItemDamageSource.position",
+      "hash": "4ecdda94145a81a3f4f2298da351176f"
+    },
+    {
       "id": "type:ItemDisplayContext",
       "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
       "impls": [
@@ -20503,6 +21076,10 @@
     {
       "id": "type:ItemDrop.age",
       "hash": "2f28add5f27b4ba23cd08baa2851eca2"
+    },
+    {
+      "id": "type:ItemDrop.no_gravity",
+      "hash": "41509b454cfefb5849f91b47a8d66b46"
     },
     {
       "id": "type:ItemDrop.pickup_delay",
@@ -20569,6 +21146,10 @@
     },
     {
       "id": "type:ItemFrameRenderState.glow",
+      "hash": "bd2a4b34e66ce93eb07cabe8f2ca8007"
+    },
+    {
+      "id": "type:ItemFrameRenderState.has_item",
       "hash": "bd2a4b34e66ce93eb07cabe8f2ca8007"
     },
     {
@@ -21003,6 +21584,17 @@
     {
       "id": "type:LeftClickBlockEvent.state",
       "hash": "085ca0adea109f6d13b0957e38d4e477"
+    },
+    {
+      "id": "type:LegacyRandomSource",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Debug",
+        "From<(u64, Option<f64>)>",
+        "RandomSource"
+      ],
+      "built": "none"
     },
     {
       "id": "type:Legend",
@@ -21443,6 +22035,10 @@
       "hash": "522854132c3f22f5d8fe8fac7369d88d"
     },
     {
+      "id": "type:LivingIncomingDamageEvent.weapon",
+      "hash": "0face5b94e8fe0fb2f7648cbb540877d"
+    },
+    {
       "id": "type:LivingKnockbackEvent",
       "hash": "b85c928b116ba7e2e6348f4381fa8060",
       "built": "none"
@@ -21658,6 +22254,20 @@
       "hash": "2d3de6d3ea0f2295f1077ff1ed994edb"
     },
     {
+      "id": "type:LootBlockView",
+      "hash": "80c32c9017b048f395e0047e373cd21b",
+      "impls": [
+        "Clone",
+        "Copy"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:LootDamageView",
+      "hash": "80c32c9017b048f395e0047e373cd21b",
+      "built": "none"
+    },
+    {
       "id": "type:LootDrops",
       "hash": "b85c928b116ba7e2e6348f4381fa8060",
       "impls": [
@@ -21673,12 +22283,20 @@
       "hash": "a55148bcaef23d88e66201d7993e174b"
     },
     {
+      "id": "type:LootDrops.damage_source",
+      "hash": "f122769d37032abf0c762e0797f8ab31"
+    },
+    {
       "id": "type:LootDrops.dimension",
       "hash": "6ec6a69e9ce9d2cae20bb1b83182fe09"
     },
     {
       "id": "type:LootDrops.entity",
       "hash": "89d83b82a1b98b51dae11dca652ff534"
+    },
+    {
+      "id": "type:LootDrops.explosion",
+      "hash": "741758c383dfd5bc80c72ef0063ad24d"
     },
     {
       "id": "type:LootDrops.origin",
@@ -21712,6 +22330,61 @@
     {
       "id": "type:LootDropsEvent.drops",
       "hash": "3bd6119a26fde3710a9f8ad01911e15b"
+    },
+    {
+      "id": "type:LootEntityView",
+      "hash": "80c32c9017b048f395e0047e373cd21b",
+      "built": "none"
+    },
+    {
+      "id": "type:LootLevelView",
+      "hash": "80c32c9017b048f395e0047e373cd21b",
+      "built": "none"
+    },
+    {
+      "id": "type:LootParamsView",
+      "hash": "80c32c9017b048f395e0047e373cd21b",
+      "built": "none"
+    },
+    {
+      "id": "type:LootStackEditError",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Display",
+        "Eq",
+        "Error",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:LootStackEditor",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:LootStackView",
+      "hash": "80c32c9017b048f395e0047e373cd21b",
+      "built": "none"
+    },
+    {
+      "id": "type:LootTableLoadEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:LootTableLoadEvent.id",
+      "hash": "50106910765db6973b7edce4a3d147fa"
+    },
+    {
+      "id": "type:LootTableLoadEvent.table",
+      "hash": "d874c2f0474644cccf33c1689c33278c"
+    },
+    {
+      "id": "type:LootToolView",
+      "hash": "80c32c9017b048f395e0047e373cd21b",
+      "built": "none"
     },
     {
       "id": "type:MainHand",
@@ -22690,7 +23363,7 @@
         "insert_rules",
         "menu"
       ],
-      "built_at": "src/glue/logistics/mod.rs:138"
+      "built_at": "src/glue/logistics/mod.rs:139"
     },
     {
       "id": "type:ModContainer.faces",
@@ -22779,6 +23452,10 @@
         "PartialEq",
         "backend::NoBackend"
       ]
+    },
+    {
+      "id": "type:ModKeyRefusal.NotRegistered",
+      "hash": "76f194bcd2fe9a3741c2997053d60bee"
     },
     {
       "id": "type:ModKeyRefusal.Unavailable",
@@ -23507,6 +24184,27 @@
     {
       "id": "type:OnChunkUnloadedEvent.pos",
       "hash": "ae7a0723ec9ebf013332a7750abc246a"
+    },
+    {
+      "id": "type:OnDestroyedByPlayerEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:OnDestroyedByPlayerEvent.player",
+      "hash": "6d4a84d6fa9986a69aa263d850b3e2e9"
+    },
+    {
+      "id": "type:OnDestroyedByPlayerEvent.pos",
+      "hash": "7f25cf141c2eb72a1c5c7bf442bd3043"
+    },
+    {
+      "id": "type:OnDestroyedByPlayerEvent.state",
+      "hash": "dd72df56b2f6bef279299e690d360aa5"
+    },
+    {
+      "id": "type:OnDestroyedByPlayerEvent.tool",
+      "hash": "347e547b6591b35bed3b6d8a8d0e20e9"
     },
     {
       "id": "type:OnEntityItemUpdateEvent",
@@ -24363,6 +25061,10 @@
       ]
     },
     {
+      "id": "type:PayloadWorkStatus.Complete",
+      "hash": "b3cc4cbd3407c7d5f3e9d0271986eb76"
+    },
+    {
       "id": "type:PermissionLevel",
       "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
       "impls": [
@@ -24774,6 +25476,30 @@
     {
       "id": "type:PlayerDataRefusal.Stack",
       "hash": "5961b0fd09266752d77683d78da4797e"
+    },
+    {
+      "id": "type:PlayerExperience",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "From<PlayerExperience>",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:PlayerExperience.level",
+      "hash": "8ea74df1ff97fb32e7c1c3e14601c721"
+    },
+    {
+      "id": "type:PlayerExperience.progress",
+      "hash": "d2a611f48b4a9b33460f8c368758fdf6"
+    },
+    {
+      "id": "type:PlayerExperience.total",
+      "hash": "8ea74df1ff97fb32e7c1c3e14601c721"
     },
     {
       "id": "type:PlayerFood",
@@ -25487,6 +26213,11 @@
       "hash": "e76b08b7c93da61be87cb4f8e39a827e"
     },
     {
+      "id": "type:RandomDraw",
+      "hash": "80c32c9017b048f395e0047e373cd21b",
+      "built": "none"
+    },
+    {
       "id": "type:RandomTickEvent",
       "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
       "built": "none"
@@ -25537,6 +26268,10 @@
         "Debug"
       ],
       "built": "none"
+    },
+    {
+      "id": "type:Recipe.experience",
+      "hash": "93c9ce7764856ea3596d20405d711380"
     },
     {
       "id": "type:Recipe.group",
@@ -25690,6 +26425,10 @@
         "PartialEq"
       ],
       "built": "none"
+    },
+    {
+      "id": "type:RecipeMatch.experience",
+      "hash": "7d37e3dfab215582ed7ca9999f46ffa4"
     },
     {
       "id": "type:RecipeMatch.output",
@@ -27511,6 +28250,10 @@
       "hash": "8cb88b143f13b0e765d5083a41ac5e40"
     },
     {
+      "id": "type:SpawnReason.Load",
+      "hash": "8cb88b143f13b0e765d5083a41ac5e40"
+    },
+    {
       "id": "type:SpawnReason.SpawnItemUse",
       "hash": "8cb88b143f13b0e765d5083a41ac5e40"
     },
@@ -28021,7 +28764,7 @@
         "pos",
         "slot"
       ],
-      "built_at": "src/glue/contraptions/actors.rs:8286"
+      "built_at": "src/glue/contraptions/actors.rs:8466"
     },
     {
       "id": "type:StorageSlot.level",
@@ -29624,6 +30367,10 @@
       "hash": "558b1db1f038709f4f851cec80d44aaf"
     },
     {
+      "id": "type:backend::ActionRefused.InvalidTarget",
+      "hash": "558b1db1f038709f4f851cec80d44aaf"
+    },
+    {
       "id": "type:backend::ActionRefused.OutOfReach",
       "hash": "558b1db1f038709f4f851cec80d44aaf"
     },
@@ -30007,7 +30754,7 @@
         "items",
         "data"
       ],
-      "built_at": "src/glue/processing/toolbelt.rs:2581"
+      "built_at": "src/glue/processing/toolbelt.rs:2636"
     },
     {
       "id": "type:item::containers::ModBlockEntityFields.data",
@@ -30564,6 +31311,71 @@
         "Default"
       ],
       "built": "none"
+    },
+    {
+      "id": "type:world::snapshots::ExplorationMap",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:world::snapshots::ExplorationMap.decoration",
+      "hash": "a172159823226adfe93375a648d1693e"
+    },
+    {
+      "id": "type:world::snapshots::ExplorationMap.destination",
+      "hash": "a172159823226adfe93375a648d1693e"
+    },
+    {
+      "id": "type:world::snapshots::ExplorationMap.zoom",
+      "hash": "990d429e8261ffa89c835afd6da81c94"
+    },
+    {
+      "id": "type:world::snapshots::LootStack",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:world::snapshots::LootStack.components",
+      "hash": "56da17a81a3a09307b2852a56155175f"
+    },
+    {
+      "id": "type:world::snapshots::LootStack.count",
+      "hash": "7d528c160957147f543783d1eee95d8a"
+    },
+    {
+      "id": "type:world::snapshots::LootStack.damage",
+      "hash": "7d528c160957147f543783d1eee95d8a"
+    },
+    {
+      "id": "type:world::snapshots::LootStack.item",
+      "hash": "e93857cf0a90a2d6fc34fcb9bd2b2aa2"
+    },
+    {
+      "id": "type:world::snapshots::LootStack.map",
+      "hash": "20159893b2dee0b062239edd038b3395"
+    },
+    {
+      "id": "type:world::snapshots::LootStack.names",
+      "hash": "440a4188e387e4efc8e1eb1a3c8433c0"
+    },
+    {
+      "id": "type:world::snapshots::LootStack.potion",
+      "hash": "a56e3b821f4335afb027c9119e0d0bf1"
+    },
+    {
+      "id": "type:world::snapshots::LootStack.stew_effects",
+      "hash": "aa0975d157c72d23d870a3bd6d13700a"
     },
     {
       "id": "type:world::snapshots::PlacementContext",

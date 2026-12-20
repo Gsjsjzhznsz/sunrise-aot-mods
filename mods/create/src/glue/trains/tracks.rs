@@ -668,18 +668,10 @@ fn paver(
     }
     let block = host.item_block(stack.item())?;
     let mut state = host.block_state_default(block)?;
-    let facts = host.block_states();
-    if facts.has_block_entity(state) == Some(true) {
+    if crate::glue::decor::has_block_entity(host, state) {
         return None;
     }
     let name = block.name(host);
-    if name
-        .strip_prefix("create:")
-        .and_then(Block::from_name)
-        .is_some_and(Block::has_block_entity)
-    {
-        return None;
-    }
     let collides = crate::glue::block_shape(
         level,
         host,
@@ -1076,7 +1068,7 @@ pub fn sync(lv: &mut ServerLevel<'_>) {
                 let entity = lv.host.block_entity(lv.level, pos);
                 let data = entity.as_ref().and_then(|e| e.data(&*lv.host));
                 let target = data.as_ref().and_then(|d| data_target(pos, d));
-                let turned = data.as_ref().and_then(|d| turned_way(d, ROTATED_AXIS));
+                let turned = data.as_ref().and_then(data_turned);
                 let place = Place { dim, pos };
                 with_world(|w| {
                     w.railway.set_target(place, target);
@@ -1298,9 +1290,15 @@ fn turned_way(data: &Compound, key: &str) -> Option<create_engine::bezier::Vec3>
     way.iter().all(|v| v.is_finite()).then_some(way)
 }
 
-/// Keeps which way the pick of the signal, station or observer at `pos` points as a structure
-/// takes it.
-pub(super) fn carry_pick(dim: usize, pos: [i32; 3], out: &mut Compound) {
+/// The way a structure turned the pick in a block entity's `data` to (`RotatedAxis`), until its
+/// track is there to tell.
+pub fn data_turned(data: &Compound) -> Option<create_engine::bezier::Vec3> {
+    turned_way(data, ROTATED_AXIS)
+}
+
+/// Keeps which way the pick of the signal, station, observer or addon edge point at `pos` points
+/// as a structure takes it.
+pub(in crate::glue) fn carry_pick(dim: usize, pos: [i32; 3], out: &mut Compound) {
     let place = Place { dim, pos };
     if let Some(way) = with_world(|w| w.railway.pick_direction(place)).flatten() {
         out.insert(PREV_AXIS.into(), way_tag(way));
@@ -2543,6 +2541,36 @@ mod tests {
         );
         assert_eq!(curve_cost(curve_cell([0, 0], 64.25, true).unwrap().slab), 2);
         assert_eq!(curve_cost(curve_cell([0, 0], 64.5, true).unwrap().slab), 1);
+    }
+
+    #[test]
+    fn the_off_hand_paves_with_no_block_that_has_a_block_entity() {
+        const CASING: &str = "create:andesite_casing";
+        const SHAFT: &str = "create:shaft";
+        run(
+            "glue::trains::tracks::tests::the_off_hand_paves_with_no_block_that_has_a_block_entity",
+            &[(CASING, 0), (crate::glue::trains::test_server::SHAFT_X, 0)],
+            &[CASING, SHAFT],
+            |s| {
+                s.act(PLAYER, None);
+                for (id, state, paves) in [
+                    (CASING, CASING, true),
+                    (SHAFT, crate::glue::trains::test_server::SHAFT_X, false),
+                ] {
+                    let stack = s.stack(id, 1);
+                    s.block_items.push((s.state(state).block(), stack.item()));
+                    let slots = &mut s.fake.players.get_mut(PLAYER).unwrap().slots;
+                    slots.insert(-106, stack);
+                    let player = s.player(PLAYER).unwrap();
+                    let level = s.level().level;
+                    assert_eq!(
+                        super::paver(&*s, level, player, [0, 64, 0]).is_some(),
+                        paves,
+                        "{id}"
+                    );
+                }
+            },
+        );
     }
 
     #[test]

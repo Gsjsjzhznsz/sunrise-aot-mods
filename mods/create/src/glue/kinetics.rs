@@ -431,10 +431,15 @@ impl Subsystem for Kinetics {
             if !taken {
                 let known_shape = flags.contains(crate::platform::BlockUpdateFlags::KNOWN_SHAPE);
                 if super::keeps_contents(old, new, flags) {
-                    if flags.contains(crate::platform::BlockUpdateFlags::SUPPRESS_DROPS) {
+                    let drops = !flags.contains(crate::platform::BlockUpdateFlags::SUPPRESS_DROPS);
+                    if !drops {
                         w.moved_away(dim, pos);
                     }
-                    w.clear_content(dim, pos);
+                    w.clear_content(dim, pos, drops);
+                } else {
+                    // `/clone` sets its blocks with flags that ask for the removal's side
+                    // effects, and none come. Where they do, they take it (`spill_removed`).
+                    w.deployer_leaves(dim, pos);
                 }
                 apply_change(w, dim, pos, old, new, known_shape);
             }

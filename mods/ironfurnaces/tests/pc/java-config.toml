@@ -1,0 +1,41 @@
+#Settings
+[general]
+
+#Furnace Settings
+[furnaces]
+
+	[furnaces.iron_furnace]
+		# Number of ticks to complete one smelting operation.
+		# 200 ticks is what a regular furnace takes.
+		# Default: 160
+		# Range: 2 ~ 72000
+		speed = 100
+
+	[furnaces.gold_furnace]
+		# Default: 120
+		# Range: 2 ~ 72000
+		speed = 1
+
+	[furnaces.rainbow_furnace]
+		speed = 400
+
+#Modded Furnace Settings
+[modded_furnaces]
+
+	[modded_furnaces.allthemodium_furnace]
+		speed = 400
+		mult = 16
+
+	[modded_furnaces.vibranium_furnace]
+		speed = 400
+		mult = 32
+
+	[modded_furnaces.unobtainium_furnace]
+		speed = 400
+
+#Misc
+[misc]
+
+	[misc.misc]
+		# Enable or disable light-updates, furances will no longer emit light, true = disable
+		lightupdates = true

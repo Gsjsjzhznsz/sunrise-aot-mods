@@ -2,10 +2,11 @@
 //! curves they run on. A column's compound may still hold `trains`, `station_names` and
 //! `track_curves` from before the railway was kept with the level.
 
+use crate::glue::logistics::names;
 use crate::glue::world::{level_id, level_index};
 use crate::platform::{Compound, Host, Tag};
 use create_engine::graph::NodeAt;
-use create_engine::network::{NodeKey, Place, SignalType, Target};
+use create_engine::network::{NodeKey, Place, PointPenalty, SignalType, Target};
 use create_engine::schedule::{
     Condition, Entry, Instruction, Op, Part, RawKind, Runtime, Schedule, Stack, State, TimeUnit,
 };
@@ -261,10 +262,7 @@ fn stack_tag(s: &Stack) -> Tag {
     if s.is_empty() {
         return Tag::Compound(Compound::new());
     }
-    match Tag::from_network_bytes(s, None) {
-        Ok((t @ Tag::Compound(_), _)) => t,
-        _ => Tag::Compound(Compound::new()),
-    }
+    Tag::Compound(names::kept(s).unwrap_or_default())
 }
 
 /// The bytes the engine keeps for a saved stack (empty for an empty compound).
@@ -287,13 +285,7 @@ pub(crate) fn compound_to_bytes(c: &Compound) -> Vec<u8> {
 
 /// Decodes a `Compound` from network NBT bytes; empty or invalid bytes decode as an empty compound.
 pub(crate) fn compound_from_bytes(b: &[u8]) -> Compound {
-    if b.is_empty() {
-        return Compound::new();
-    }
-    match Tag::from_network_bytes(b, None) {
-        Ok((Tag::Compound(c), _)) => c,
-        _ => Compound::new(),
-    }
+    names::kept(b).unwrap_or_default()
 }
 
 fn key_to_ints(key: u128) -> [i32; 4] {
@@ -448,7 +440,7 @@ fn tag_from_bytes(b: &[u8]) -> Option<Tag> {
     if b.is_empty() {
         return None;
     }
-    Tag::from_network_bytes(b, None).ok().map(|(t, _)| t)
+    names::kept_tag(b)
 }
 
 /// The NBT tag written for an opaque part: its original tag verbatim when read from a save, else
@@ -1009,6 +1001,7 @@ pub fn trains_from_nbt(
                 runtime,
                 idle: 0,
                 sent: Default::default(),
+                way: Default::default(),
                 fresh: true,
                 name: match c.get(&"name".into()) {
                     Some(Tag::String(n)) => n.to_string_lossy(),
@@ -1191,8 +1184,9 @@ impl Palette {
     }
 }
 
-/// The track, signals, observers, stations and curves of every level, as the railway keeps them
-/// (`RailGraphs`; the port builds its graph from them). Levels are named once, in `Dimensions`.
+/// The track, signals, observers, other mods' edge points, stations and curves of every level, as
+/// the railway keeps them (`RailGraphs`; the port builds its graph from them). Levels are named
+/// once, in `Dimensions`.
 pub fn structure_to_nbt(w: &CreateWorld) -> Compound {
     let r = &w.railway;
     let mut palette = Palette::default();
@@ -1282,6 +1276,41 @@ pub fn structure_to_nbt(w: &CreateWorld) -> Compound {
         .flatten()
         .collect();
     data.insert("Observers".into(), Tag::IntArray(observers));
+
+    // Other mods' edge points, by the block each is (named once, in `PointBlocks`): its cost, and
+    // whether it stood on the graph, so it binds first again.
+    let mut points: Vec<_> = r.points.iter().collect();
+    points.sort_by_key(|(p, _)| **p);
+    let mut blocks: Vec<&str> = Vec::new();
+    let points = points
+        .into_iter()
+        .filter_map(|(p, e)| {
+            let [d, x, y, z] = palette.place(*p)?;
+            let block = match blocks.iter().position(|b| *b == e.block) {
+                Some(i) => i,
+                None => {
+                    blocks.push(&e.block);
+                    blocks.len() - 1
+                }
+            };
+            Some([
+                d,
+                x,
+                y,
+                z,
+                block as i32,
+                e.cost.penalty as i32,
+                i32::from(e.cost.directional),
+                i32::from(e.held),
+            ])
+        })
+        .flatten()
+        .collect();
+    if !blocks.is_empty() {
+        data.insert("Points".into(), Tag::IntArray(points));
+        let names = blocks.iter().map(|b| Tag::String((*b).into())).collect();
+        data.insert("PointBlocks".into(), Tag::List(names));
+    }
 
     let mut by_level: Vec<(usize, Vec<SavedStation>)> = Vec::new();
     for (dim, station) in r.saved_stations() {
@@ -1421,6 +1450,30 @@ pub fn structure_from_nbt(w: &mut CreateWorld, levels: &[Option<usize>], data: &
             w.railway.set_observer_filtered(at, row[4] != 0);
         }
     }
+    // Other mods' edge points whose block is registered now (a removed addon's are left out);
+    // their block entities correct cost and pick as they load.
+    let blocks: Vec<String> = match data.get(&"PointBlocks".into()) {
+        Some(Tag::List(names)) => names
+            .iter()
+            .map(|t| match t {
+                Tag::String(id) => id.to_string_lossy(),
+                _ => String::new(),
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    for row in int_rows(data, "Points").as_chunks::<8>().0 {
+        let block = usize::try_from(row[4]).ok().and_then(|i| blocks.get(i));
+        if let (Some(at), Some(block)) = (place(&row[..4]), block)
+            && crate::glue::trains::points::is_registered_id(block)
+        {
+            let cost = PointPenalty {
+                penalty: row[5] as u32,
+                directional: row[6] != 0,
+            };
+            w.railway.load_point(at, block, cost, row[7] != 0);
+        }
+    }
     let levelled = |key: &str| -> Vec<(usize, Compound)> {
         let Some(Tag::List(list)) = data.get(&key.into()) else {
             return Vec::new();
@@ -1451,6 +1504,21 @@ mod tests {
     use super::super::test_server::{TestServer, isolated_assembly};
     use super::{curves_of, curves_to_nbt, schedule_from_nbt, schedule_to_nbt};
     use super::{trains_from_nbt, trains_to_nbt};
+
+    /// What an addon's schedule part or a ghost slot holds is kept, whatever its size.
+    #[test]
+    fn big_data_in_a_schedule_is_kept() {
+        use super::{part_from_tag, part_tag, stack_of_tag, stack_tag};
+        use crate::glue::logistics::names::{testing::shulker, to_nbt};
+        let item = Tag::Compound(to_nbt(&shulker()));
+        assert_eq!(stack_tag(&stack_of_tag(Some(&item))), item);
+        let part = Tag::Compound(Compound::from([
+            ("Id".into(), Tag::String("addon:part".into())),
+            ("Data".into(), item),
+            ("Version".into(), Tag::Int(2)),
+        ]));
+        assert_eq!(part_tag(&part_from_tag(&part)), part);
+    }
 
     #[test]
     fn a_printed_curve_s_copy_at_its_other_end_is_read_as_that_end_s_alone() {
@@ -1528,6 +1596,7 @@ mod tests {
             runtime: Runtime::new(),
             idle: 0,
             sent: Default::default(),
+            way: Default::default(),
             fresh: true,
             name: String::new(),
             icon: 0,

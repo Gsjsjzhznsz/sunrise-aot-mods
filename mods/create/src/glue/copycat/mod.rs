@@ -365,6 +365,10 @@ impl Subsystem for Copycats {
         save_entities(lv, chunk, out);
     }
 
+    fn reads_gone(&self) -> bool {
+        true
+    }
+
     fn load_entity(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &Compound) {
         if matches!(block, Block::CopycatPanel | Block::CopycatStep) {
             load_entity(lv, pos, block, tag);
@@ -389,7 +393,10 @@ impl Subsystem for Copycats {
 
     /// `playerWillDestroy`: a creative player breaking a copycat keeps its item from dropping.
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
-        if event.cancelled || copycat_block(event.state.block()).is_none() {
+        if event.cancelled
+            || super::items::wrench::asking()
+            || copycat_block(event.state.block()).is_none()
+        {
             return Flow::Continue;
         }
         let Some(player) = host.players().acting_player() else {
@@ -747,4 +754,43 @@ fn restore(lv: &mut ServerLevel<'_>, pos: [i32; 3], material: &str, item: Option
         d.copycats.insert(pos, c);
         d.shown.push(pos);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::glue::deployer_clicks::{PLAYER, POS, place, run};
+    use crate::platform::{GameMode, prelude::ServicesServerHost as _};
+
+    /// `playerWillDestroy` runs for a creative player's own break, not for the wrench's question,
+    /// after which another mod may keep the block.
+    #[test]
+    fn a_wrench_s_question_leaves_a_copycat_its_item() {
+        const PANEL: &str = "create:copycat_panel[facing=up,waterlogged=false]";
+        run(
+            "glue::copycat::tests::a_wrench_s_question_leaves_a_copycat_its_item",
+            &[(PANEL, 0)],
+            &[],
+            |s| {
+                place(s, POS, PANEL);
+                let copycat = Copycat {
+                    material: None,
+                    item: Some(s.stack("minecraft:stone", 1)),
+                };
+                with(0, |d| d.copycats.insert(POS, copycat));
+                s.act(PLAYER, None);
+                s.set_game_mode(PLAYER, GameMode::Creative);
+                let player = s.players().acting_player().unwrap();
+                let has_item = || with(0, |d| d.copycats[&POS].item.is_some());
+                assert!(!crate::glue::items::wrench::refused(
+                    &mut s.level(),
+                    player,
+                    POS
+                ));
+                assert!(has_item());
+                assert_eq!(player.break_canceled(s, POS), Some(false));
+                assert!(!has_item(), "broken by hand");
+            },
+        );
+    }
 }

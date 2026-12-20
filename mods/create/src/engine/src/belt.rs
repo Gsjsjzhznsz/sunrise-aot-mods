@@ -1397,6 +1397,8 @@ pub struct Ticked {
     pub changed: bool,
     /// Persisted inventory changed, including transport without a client notification.
     pub saved_changed: bool,
+    /// All that changed of it is where the items are ([`Inventory::moved_from`]).
+    pub only_moved: bool,
     /// Items thrown off the end (`eject`).
     pub ejected: Vec<Item>,
     /// Segments that give another stack (`stack_at`) or take one from above again since items
@@ -1501,17 +1503,26 @@ impl Inventory {
     /// removals participate as in Java's `BeltInventory.write`, and so does an item's fan
     /// processing (`FanProcessingType` / `FanProcessingTime`); client caches do not.
     pub fn saved_eq(&self, other: &Self) -> bool {
+        self.eq_but(other, |a, b| {
+            a.position == b.position && a.side_offset == b.side_offset && a.angle == b.angle
+        })
+    }
+
+    /// [`Self::saved_eq`], wherever on the belt the items are.
+    pub fn moved_from(&self, other: &Self) -> bool {
+        self.eq_but(other, |_, _| true)
+    }
+
+    fn eq_but(&self, other: &Self, places: impl Fn(&Item, &Item) -> bool) -> bool {
         let pending = |i: &Self| !i.to_insert.is_empty() || i.items.iter().any(|s| s.removing);
         if pending(self) || pending(other) {
-            return self.to_save().saved_eq(&other.to_save());
+            return self.to_save().eq_but(&other.to_save(), places);
         }
         let (a, b) = (self, other);
         a.positive == b.positive
             && a.items.len() == b.items.len()
             && a.items.iter().zip(&b.items).all(|(a, b)| {
-                a.position == b.position
-                    && a.side_offset == b.side_offset
-                    && a.angle == b.angle
+                places(a, b)
                     && a.item == b.item
                     && a.count == b.count
                     && a.locked == b.locked
@@ -1706,8 +1717,9 @@ impl Inventory {
         let before = (speed != 0.0 && !self.is_empty()).then(|| self.clone());
         let positive = self.positive;
         let mut out = self.tick_items(length, speed, horizontal, world);
-        out.saved_changed =
-            self.positive != positive || before.is_some_and(|before| !self.saved_eq(&before));
+        out.saved_changed = self.positive != positive
+            || before.as_ref().is_some_and(|before| !self.saved_eq(before));
+        out.only_moved = out.saved_changed && before.is_some_and(|before| self.moved_from(&before));
         out
     }
 
@@ -2275,7 +2287,24 @@ pub const NAME_MAX: usize = 8192;
 
 // Mod messages carry at most 30,000 bytes (client.rs:649-652).
 const PAYLOAD_MAX: usize = 30_000;
+const BELT_HEADER: usize = 12 + 5 + 2 + 2;
 const ITEM_HEADER: usize = 4 + 4 + 2 + 1 + 1 + 2;
+
+/// The longest name, of at most [`NAME_MAX`] bytes, with which the items of a belt fit one message,
+/// when those with longer ones are cut to it: `lengths` are their names'.
+pub fn name_room(lengths: impl Iterator<Item = usize>) -> usize {
+    let mut lengths: Vec<usize> = lengths.collect();
+    lengths.sort_unstable();
+    let mut left = PAYLOAD_MAX.saturating_sub(BELT_HEADER + ITEM_HEADER * lengths.len());
+    for (i, &n) in lengths.iter().enumerate() {
+        let share = left / (lengths.len() - i);
+        if n > share {
+            return share.min(NAME_MAX);
+        }
+        left -= n;
+    }
+    NAME_MAX
+}
 
 fn encode_one(c: &Contents, out: &mut Vec<u8>) {
     for v in c.controller {
@@ -2670,11 +2699,11 @@ mod tests {
         assert!(!inv.tick(4, 0.0, true, &mut world).saved_changed);
 
         let moved = inv.tick(4, -0.25, true, &mut world);
-        assert!(moved.saved_changed);
+        assert!(moved.saved_changed && moved.only_moved);
         assert!(!moved.changed);
         assert_eq!(inv.items[0].position, 0.25);
         let ejected = inv.tick(4, -0.5, true, &mut world);
-        assert!(ejected.saved_changed);
+        assert!(ejected.saved_changed && !ejected.only_moved);
         assert_eq!(ejected.ejected.len(), 1);
         assert!(inv.is_empty());
 
@@ -3691,6 +3720,16 @@ mod tests {
         assert_eq!(reloaded.items[0].count, 0);
         reloaded.tick(5, movement_speed(32.0), true, &mut TakeAll);
         assert!(reloaded.items.is_empty());
+    }
+
+    #[test]
+    fn the_room_for_names_leaves_room_for_what_is_written_beside_them() {
+        for n in [4, 40, 400] {
+            let room = name_room(std::iter::repeat_n(NAME_MAX, n));
+            let full = BELT_HEADER + n * (ITEM_HEADER + room);
+            assert!(full <= PAYLOAD_MAX && full + n > PAYLOAD_MAX, "{n}: {room}");
+        }
+        assert_eq!(name_room([5, 5000, 60_000].into_iter()), NAME_MAX);
     }
 
     #[test]

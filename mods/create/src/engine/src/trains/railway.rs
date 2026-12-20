@@ -4,6 +4,7 @@
 use super::collision::Crash;
 use super::motion::Event;
 use super::observers::{OBSERVER_KEEP_ALIVE, ObserverBlock};
+use super::points::EdgePoint;
 use super::signals::{Occupancy, SignalBlock, SignalState};
 use super::train::{Run, TrainOnTrack};
 use crate::network::{Network, Place, SignalType, dot};
@@ -75,6 +76,10 @@ pub struct Railway {
     pub observers: HashMap<Place, ObserverBlock>,
     pub(super) occupied: HashMap<u32, Vec<Place>>,
     pub observer_changes: Vec<(Place, bool)>,
+    /// Addon edge points (`create::api::trains::points`) as the world has them (loaded or not, as
+    /// the save keeps them), with the cost each charges; their picks are in `targets`. Each binds
+    /// as a track observer when the graph is built.
+    pub points: HashMap<Place, EdgePoint>,
     pub(super) observers_active: bool,
     pub(super) dirty: bool,
     pub(super) signals_dirty: bool,
@@ -115,7 +120,7 @@ impl Railway {
         }
     }
 
-    /// A track, station or signal at `pos` is gone.
+    /// A track, station, signal, track observer or addon edge point at `pos` is gone.
     pub fn remove(&mut self, pos: Place) {
         let signal = self.signals.remove(&pos).is_some();
         self.targets.remove(&pos);
@@ -124,6 +129,8 @@ impl Railway {
             self.lights_changed.push((pos, None));
         }
         let observer = self.observers.remove(&pos).is_some();
+        let point = self.points.remove(&pos).is_some();
+        self.net.set_point_penalty(pos, None);
         self.assembling.remove(&pos);
         self.prev_train_names.remove(&pos);
         if let Some(s) = self.auto_schedules.remove(&pos) {
@@ -139,6 +146,7 @@ impl Railway {
             || self.stations.remove(&pos).is_some()
             || signal
             || observer
+            || point
         {
             self.dirty = true;
         }
@@ -201,9 +209,10 @@ impl Railway {
             .filter(move |t| t.level(&self.net) == dim)
     }
 
-    /// Builds the graph again if track, stations, signals or `curves` (each level's, by its
-    /// index) changed (`revision`): trains are found on it again, and those navigating look for
-    /// their path again.
+    /// Builds the graph again if track, stations, signals, observers, addon edge points' places
+    /// or picks, or `curves` (each level's, by its index) changed (`revision`): trains are found
+    /// on it again, and those navigating look for their path again. An edge point's new cost
+    /// alone builds nothing ([`Railway::set_point`]).
     pub fn ensure<'a>(
         &mut self,
         curves: impl Iterator<Item = (usize, &'a Curves)> + Clone,
@@ -213,6 +222,7 @@ impl Railway {
         }
         for t in &mut self.trains {
             t.train.remember(&self.net);
+            t.way.forget();
         }
         let mut stations: Vec<Place> = self.stations.keys().copied().collect();
         stations.sort_unstable();
@@ -234,10 +244,16 @@ impl Railway {
         if self.settle_turned() {
             self.net = build(self);
         }
+        // The points bound on the old graph first (as signals keep their side): a point placed
+        // later never pushes one out of its place.
+        let points = self.points_to_bind();
         let mut observers: Vec<Place> = self.observers.keys().copied().collect();
         observers.sort_unstable();
         self.net
             .bind_observers(&self.tracks, &observers, &self.targets);
+        // Then addon edge points, each with its cost, where no point stands already.
+        self.net.bind_points(&self.tracks, &points, &self.targets);
+        self.hold_points();
         self.dirty = false;
         self.signals_dirty = true;
         for (dim, c) in curves {
@@ -326,7 +342,8 @@ impl Railway {
     }
 
     /// Whether a tick has nothing to do: no trains, no signal changed, and nothing for clients;
-    /// with signals, track or curves changed builds the graph (once) for their states.
+    /// with signals or addon edge points, track or curves changed builds the graph (once) for
+    /// their states and places.
     pub fn idle<'a>(&self, curves: impl Iterator<Item = (usize, &'a Curves)>) -> bool {
         self.trains.is_empty()
             && !self.signals_dirty
@@ -334,13 +351,25 @@ impl Railway {
             && self.lights_changed.is_empty()
             && self.signal_types_changed.is_empty()
             && self.observer_changes.is_empty()
-            && (self.signals.is_empty() || (!self.dirty && !self.curves_changed(curves)))
+            // Signals and edge points stand on the graph as soon as it is built, trains or not.
+            && ((self.signals.is_empty() && self.points.is_empty())
+                || (!self.dirty && !self.curves_changed(curves)))
     }
 
     /// A tick of every train: schedules give orders, navigating trains drive, those whose
     /// controls are held drive by hand, the others coast to a stop; then the signals' states.
     /// Nothing is done without trains unless a signal changed.
     pub fn tick(&mut self, events: &mut Vec<Event>) {
+        self.tick_with_conditions(events, |_| false);
+    }
+
+    /// Like [`Self::tick`], allowing registered addon schedule wait conditions where
+    /// `cond_known(id)` is `true`.
+    pub fn tick_with_conditions(
+        &mut self,
+        events: &mut Vec<Event>,
+        cond_known: impl Fn(&str) -> bool,
+    ) {
         events.clear();
         if self.trains.is_empty() && !self.signals_dirty && !self.observers_active {
             return;
@@ -388,9 +417,13 @@ impl Railway {
                 conductor: t.has_conductor(true) || t.has_conductor(false),
             };
             let probes = std::mem::take(&mut t.probes);
-            let order = t
-                .runtime
-                .tick(&schedule, t.train.nav.is_some(), inputs, &probes);
+            let order = t.runtime.tick_with(
+                &schedule,
+                t.train.nav.is_some(),
+                inputs,
+                &probes,
+                &cond_known,
+            );
             if let Order::Throttle(p) = order {
                 // `ChangeThrottleInstruction`: `train.throttle`.
                 t.train.throttle = f64::from(p.clamp(5, 100) as f32 / 100.0);
@@ -784,7 +817,7 @@ mod tests {
         assemble(&mut r, &[[50, 64, 0]], EAST);
         r.trains[a].train.speed = 1.0;
         let mut events = Vec::new();
-        let mut drawn = Drawn::new(poses(&r, a, 0)[0].unwrap(), 0.0);
+        let mut drawn = Drawn::new(poses(&r, a, 0)[0].unwrap(), 0.0, None);
         let (mut since, mut sends, mut standing) = (0.0, 0, 0);
         for tick in 1..400 {
             r.tick(&mut events);
@@ -793,10 +826,10 @@ mod tests {
             if due {
                 let m = r.trains[a].motion(&r.net, tick, false, 0);
                 r.trains[a].sent(tick, &m);
-                drawn.correct(m.cars[0].unwrap().pose, 0.0);
+                drawn.correct(m.cars[0].unwrap().pose, 0.0, None, None);
                 since = 0.0;
             }
-            drawn.tick(since);
+            drawn.tick(since, None);
             if r.trains[a].train.crashed {
                 sends += i32::from(due);
                 standing += 1;

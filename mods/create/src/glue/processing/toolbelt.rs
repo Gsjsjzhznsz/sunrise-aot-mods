@@ -31,6 +31,7 @@ use super::super::net;
 use super::super::packages::body::with_count;
 use super::super::server::ServerLevel;
 use crate::glue::clients::PerClient;
+use crate::glue::logistics::names;
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::glue::owned::OwnedEquipment as _;
@@ -1248,7 +1249,10 @@ fn put_box(lv: &mut ServerLevel<'_>, out: &mut Vec<u8>, pos: [i32; 3]) {
     for (c, kind) in f.iter().enumerate() {
         let bytes = kind
             .clone()
-            .and_then(|k| Tag::Compound(k).to_network_bytes().ok())
+            .and_then(|mut k| {
+                names::cut(&mut k, names::SHOWN_BYTES);
+                Tag::Compound(k).to_network_bytes().ok()
+            })
             .unwrap_or_default();
         out.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
         out.extend_from_slice(&bytes);
@@ -1449,7 +1453,7 @@ pub(crate) fn left_click(host: &mut dyn ServerHost, pos: [i32; 3]) -> Flow {
     let Some((block, _)) = lv.info(pos) else {
         return Flow::Continue;
     };
-    if !dye::is_toolbox(block) {
+    if !dye::is_toolbox(block) || !crate::glue::items::attacks(&*lv.host, player) {
         return Flow::Continue;
     }
     // `unequipTracked`, for the players of this level.
@@ -1475,12 +1479,9 @@ pub(crate) fn left_click(host: &mut dyn ServerHost, pos: [i32; 3]) -> Flow {
     else {
         return Flow::Continue;
     };
-    let clear: Vec<_> = (0..tb::STORED).map(|i| (i, None)).collect();
-    if !lv.set_slots(pos, &clear) {
-        return Flow::Cancel;
-    }
-    lv.destroy_block(pos, false);
-    if !is_toolbox(&lv, pos) && !crate::glue::items::place_back(&mut *lv.host, player, item) {
+    // What it holds goes with the item and doesn't spill (`containers`' removal effects).
+    if lv.destroy_block(pos, false) && !crate::glue::items::place_back(&mut *lv.host, player, item)
+    {
         crate::create_log!("[create] the toolbox was not given");
     }
     Flow::Cancel
@@ -2366,6 +2367,39 @@ mod tests {
         });
     }
 
+    /// A compartment of big items leaves the ones after it readable.
+    #[test]
+    fn the_wheel_shows_a_toolbox_of_big_items() {
+        equipped_rig(
+            "glue::processing::toolbelt::tests::the_wheel_shows_a_toolbox_of_big_items",
+            1,
+            &[],
+            |s, one| {
+                let big = names::to_nbt(&names::testing::shulker());
+                let kinds = vec![Tag::Compound(big), Tag::Compound(one.to_nbt(s).unwrap())];
+                s.entity_data.insert(
+                    BOX,
+                    Compound::from([("Compartments".into(), Tag::List(kinds))]),
+                );
+                let mut m = Vec::new();
+                put_box(&mut s.level(), &mut m, BOX);
+                let lengths = |mut d: &[u8]| {
+                    d = &d[12..];
+                    d = &d[1 + usize::from(d[0])..];
+                    let mut out = Vec::new();
+                    for _ in 0..COMPARTMENTS {
+                        let n = usize::from(u16::from_le_bytes([d[0], d[1]]));
+                        out.push(names::kept(&d[2..2 + n]).is_some());
+                        d = &d[2 + n + 1..];
+                    }
+                    (out, d.len())
+                };
+                let (kinds, rest) = lengths(&m);
+                assert_eq!((&kinds[..3], rest), (&[true, true, false][..], 0));
+            },
+        );
+    }
+
     fn hold(
         s: &mut crate::glue::trains::test_server::TestServer,
         uuid: u128,
@@ -2410,7 +2444,11 @@ mod tests {
             |s, one| {
                 let full = with_count(&one, 64);
                 let toolbox = s.blocks[&BOX];
-                for mode in [GameMode::Survival, GameMode::Creative] {
+                // `ToolboxBlock.attack`, which a creative player's break does not run.
+                for (mode, flow, want) in [
+                    (GameMode::Survival, Flow::Cancel, vec![1]),
+                    (GameMode::Creative, Flow::Continue, vec![]),
+                ] {
                     s.blocks.insert(BOX, toolbox);
                     s.container(BOX, TOOLBOX, tb::STORED);
                     s.act(1, None);
@@ -2420,10 +2458,27 @@ mod tests {
                         p.set_inventory_slot(s, slot, full.clone()).unwrap();
                     }
                     s.dropped.clear();
-                    assert_eq!(left_click(s, BOX), Flow::Cancel);
+                    assert_eq!(left_click(s, BOX), flow, "{mode:?}");
                     let dropped: Vec<u32> = s.dropped.iter().map(|d| d.1).collect();
-                    assert_eq!(dropped, [1], "{mode:?}");
+                    assert_eq!(dropped, want, "{mode:?}");
                 }
+            },
+        );
+    }
+
+    #[test]
+    fn a_toolbox_the_world_keeps_keeps_what_it_holds() {
+        use crate::platform::GameMode;
+        equipped_rig(
+            "glue::processing::toolbelt::tests::a_toolbox_the_world_keeps_keeps_what_it_holds",
+            3,
+            &[(1, 0)],
+            |s, _| {
+                s.act(1, None);
+                s.set_game_mode(1, GameMode::Survival);
+                s.refuse.insert(BOX);
+                assert_eq!(left_click(s, BOX), Flow::Cancel);
+                assert_eq!((boxed(s), held(s, 1), s.dropped.len()), (3, 0, 0));
             },
         );
     }

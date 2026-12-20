@@ -19,6 +19,7 @@ mod deployer_clicks;
 mod deployer_items;
 pub mod display;
 pub(crate) mod drawn;
+pub(crate) mod drops;
 pub mod entity_data;
 pub mod equipment;
 pub mod fluids;
@@ -322,8 +323,9 @@ pub(crate) fn keeps_contents(old: u32, new: u32, flags: crate::platform::BlockUp
         && block(old) != block(new)
 }
 
-/// As `keeps_contents`, for what the `was` there held besides an inventory: a placard's item and a
-/// bracket drop from the block itself (`onRemove`), unless the write suppresses drops.
+/// As `keeps_contents`, for what the `was` there held besides an inventory: a placard's item, a
+/// lectern's controller and a bracket drop from the block itself (`onRemove`), unless the write
+/// suppresses drops.
 pub(crate) fn empties(
     was: create_engine::Block,
     old: u32,
@@ -365,6 +367,9 @@ fn tell_change(
             && !is.is_some_and(|b| create_engine::world::keeps_block_entity(was, b))
         {
             entity_data::saved_gone(dim, pos, was);
+            let cleared = keeps_contents(old, new, flags);
+            let suppressed = flags.contains(crate::platform::BlockUpdateFlags::SUPPRESS_DROPS);
+            entity_data::leaving(dim, pos, was, cleared, !(cleared && suppressed));
             if empties(was, old, new, flags) {
                 entity_data::emptied(dim, pos, was);
             }
@@ -538,13 +543,16 @@ pub fn loaded_entity<'a>(
 /// Gives the subsystems column `chunk`'s saved data, once while it is loaded: when the column
 /// loads, or earlier when one of its block entities loads first.
 pub fn ensure_column(host: &mut dyn ServerHost, dimension: &str, chunk: [i32; 2]) {
-    let Some(mut lv) = ServerLevel::new(host, dimension) else {
-        return;
-    };
-    if !COLUMNS.with_borrow_mut(|c| c.insert((lv.dim, chunk))) {
-        return;
+    if let Some(mut lv) = ServerLevel::new(host, dimension) {
+        ensure_column_in(&mut lv, chunk);
     }
-    load_column(&mut lv, chunk);
+}
+
+/// [`ensure_column`] of a level at hand.
+pub fn ensure_column_in(lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
+    if COLUMNS.with_borrow_mut(|c| c.insert((lv.dim, chunk))) {
+        load_column(lv, chunk);
+    }
 }
 
 fn load_column(lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
@@ -568,6 +576,7 @@ fn load_column(lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
 /// Has the subsystems read the data block entities of `lv` loaded since they last asked: a
 /// column's when it comes in, then each one `/data` or a placement gives a block entity.
 pub fn load_entities(lv: &mut ServerLevel<'_>) {
+    entity_data::drop_left(lv);
     for chunk in entity_data::pending_columns(lv) {
         if COLUMNS.with_borrow_mut(|c| c.insert((lv.dim, chunk))) {
             load_column(lv, chunk);

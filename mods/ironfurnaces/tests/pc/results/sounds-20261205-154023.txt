@@ -1,0 +1,18 @@
+open {'ok': True}
+> time set day -> {"chat": ["Set minecraft:overworld to time marker minecraft:day"], "ok": true, "result": 1000, "success": true}
+> gamerule advance_time false -> {"chat": ["Game rule advance_time is now set to false"], "ok": true, "result": 0, "success": true}
+> difficulty peaceful -> {"chat": ["The difficulty has been set to Peaceful"], "ok": true, "result": 0, "success": true}
+> weather clear -> {"chat": ["Set the weather to clear"], "ok": true, "result": -1, "success": true}
+> gamerule spawn_mobs false -> {"chat": ["Game rule spawn_mobs is now set to false"], "ok": true, "result": 0, "success": true}
+> gamerule fall_damage false -> {"chat": ["Game rule fall_damage is now set to false"], "ok": true, "result": 0, "success": true}
+> effect give @s minecraft:instant_health 1 10 -> {"chat": ["Applied effect Instant Health to Player19819"], "ok": true, "result": 1, "success": true}
+> fill -20 120 -10 20 124 10 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill -20 119 -10 20 119 10 minecraft:smooth_stone -> {"chat": ["Successfully filled 861 block(s)"], "ok": true, "result": 861, "success": true}
+no vanilla furnaces near: {'block': 'minecraft:furnace', 'count': 0, 'nearest': []}
+states ['ironfurnaces:iron_furnace[facing=south,jovial=0,lit=true,type=0]', 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=true,type=2]', 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=true,type=1]']
+sounds seen (polls holding a channel) {"minecraft:block.trial_spawner.ambient": 240, "minecraft:entity.minecart.riding": 240, "minecraft:music.creative": 240, "minecraft:block.blastfurnace.fire_crackle": 85, "minecraft:block.furnace.fire_crackle": 49, "minecraft:block.smoker.smoke": 92}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/sounds-20261205-154023/shots/sounds-lit.png {'height': 1260, 'ok': True, 'width': 2240}
+PASS a lit furnace crackles (minecraft:block.furnace.fire_crackle, Java animateTick): {'minecraft:block.trial_spawner.ambient': 240, 'minecraft:entity.minecart.riding': 240, 'minecraft:music.creative': 240, 'minecraft:block.blastfurnace.fire_crackle': 85, 'minecraft:block.furnace.fire_crackle': 49, 'minecraft:block.smoker.smoke': 92}
+PASS Blasting augment: the blast furnace crackle (block.blastfurnace.fire_crackle): {'minecraft:block.trial_spawner.ambient': 240, 'minecraft:entity.minecart.riding': 240, 'minecraft:music.creative': 240, 'minecraft:block.blastfurnace.fire_crackle': 85, 'minecraft:block.furnace.fire_crackle': 49, 'minecraft:block.smoker.smoke': 92}
+PASS Smoking augment: the smoker smoke (block.smoker.smoke): {'minecraft:block.trial_spawner.ambient': 240, 'minecraft:entity.minecart.riding': 240, 'minecraft:music.creative': 240, 'minecraft:block.blastfurnace.fire_crackle': 85, 'minecraft:block.furnace.fire_crackle': 49, 'minecraft:block.smoker.smoke': 92}
+pass 3 fail 0

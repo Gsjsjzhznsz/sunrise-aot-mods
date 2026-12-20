@@ -512,7 +512,9 @@ impl Subsystem for Packages {
         host: &mut dyn ServerHost,
         event: &mut crate::platform::BreakBlockEvent<'_>,
     ) -> Flow {
-        if states::id(event.state).and_then(block_of) != Some(Block::ChainConveyor) {
+        if super::items::wrench::asking()
+            || states::id(event.state).and_then(block_of) != Some(Block::ChainConveyor)
+        {
             return Flow::Continue;
         }
         let Some(player) = host.players().acting_player() else {
@@ -632,6 +634,10 @@ impl Subsystem for Packages {
             carried::note_places(&mut own);
             super::entity_data::split(&own, "Pos", &SAVED, out);
         }
+    }
+
+    fn reads_gone(&self) -> bool {
+        true
     }
 
     fn load_entity(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &Compound) {

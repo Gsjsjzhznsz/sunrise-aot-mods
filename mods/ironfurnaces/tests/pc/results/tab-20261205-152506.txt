@@ -1,0 +1,32 @@
+hello {"features": ["game", "station", "blocks", "lan", "friends", "render", "sculk", "agent", "ui", "options", "events", "saves"], "protocol": "0.1.0", "release": "0.1.0"}
+open {'ok': True}
+ready {"block_entities": 205, "border": {"center": [0.0, 0.0], "size": 59999968.0}, "carts": [{"kind": "minecraft:chest_minecart", "position": [-26.5, -45.9375, 47.5], "velocity": [0.0, 0.0, 0.0]}, {"kind":
+> gamemode creative -> {"chat": [], "ok": true, "result": 0, "success": true}
+> time set day -> {"chat": ["Clock minecraft:overworld is already at time marker minecraft:day"], "ok": true, "result": 0, "success": false}
+> gamerule advance_time false -> {"chat": ["Game rule advance_time is already set to false"], "ok": true, "result": 0, "success": false}
+> difficulty peaceful -> {"chat": ["The difficulty did not change; it is already set to Peaceful"], "ok": true, "result": 0, "success": false}
+> weather clear -> {"chat": ["Set the weather to clear"], "ok": true, "result": -1, "success": true}
+> gamerule random_tick_speed 0 -> {"chat": ["Game rule random_tick_speed is already set to 0"], "ok": true, "result": 0, "success": false}
+> gamerule spawn_mobs false -> {"chat": ["Game rule spawn_mobs is already set to false"], "ok": true, "result": 0, "success": false}
+> effect give @s minecraft:instant_health 1 10 -> {"chat": ["Applied effect Instant Health to Player19819"], "ok": true, "result": 1, "success": true}
+> effect give @s minecraft:saturation 60 10 -> {"chat": ["Applied effect Saturation to Player19819"], "ok": true, "result": 1, "success": true}
+> gamerule fall_damage false -> {"chat": ["Game rule fall_damage is already set to false"], "ok": true, "result": 0, "success": false}
+ready at area {"block_entities": 205, "border": {"center": [0.0, 0.0], "size": 59999968.0}, "carts": [{"kind": "minecraft:chest_minecart", "position": [-26.5, -45.9375, 47.5], "velocity": [0.0, 0.0, 0.0]}, {"kind":
+> fill -40 120 -40 -21 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill -40 119 -40 -21 119 30 minecraft:smooth_stone -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill -20 120 -40 -1 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill -20 119 -40 -1 119 30 minecraft:smooth_stone -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 0 120 -40 19 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 0 119 -40 19 119 30 minecraft:smooth_stone -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 20 120 -40 39 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 20 119 -40 39 119 30 minecraft:smooth_stone -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 40 120 -40 40 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 40 119 -40 40 119 30 minecraft:smooth_stone -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+player at {"block_entities": 205, "border": {"center": [0.0, 0.0], "size": 59999968.0}, "carts": [{"kind": "minecraft:chest_minecart", "position": [-26.5, -45.9375, 47.5], "velocity": [0.0, 0.0, 0.0]}, {"kind": "minecraft:chest_minecart", "position": [-15.5, 2.0625, -24.5], "velocity": [0.0, 0.0, 0.0]}, {"kin
+== creative_tab
+creative page {'clicked': '>', 'ok': True, 'screen': 'creative'}
+iron furnaces tab at (502, 235) {"frame": 369, "gui_size": [1120.0, 630.0], "screen": "creative", "widgets": [{"bounds": [462.0, 197.0, 20.0, 20.0], "enabled": true, "id": "button", "kind": "button", "label": "<"}, {"bounds": [637.0, 197.0, 20.0, 20.0], "enabled": false, "id": "button-2", "kind": "button", "label": ">"}, {"bounds": [955.0, 606.0, 143.0, 20.0], "enabled": true, "id": "field-0", "kind": "field"}, {"bounds": [471.0, 265.0, 16.0, 16.0], "enabled": true, "id": "slot-900", "kind": "slot", "stack": {"count": 1, "item": "ironfurnaces:copper_furnace"}}, {"bounds": [489.0, 265.0, 16.0, 16.0], "enabled": true, "id": "slot-901", "kind": "slot", "stack": {"count": 1, "item": "ironfurnaces:iron_furnace"}}, {"bounds": [507.0, 265.0, 16.0, 16.0], "enabled": true, "id": "slot-902", "kind": "slot", "stack": {"count": 1, "item": "ironfurnaces:silver_furnace"}}, {"bounds": [525.0, 265.0, 16.0, 16.0], "enabled": true, "id": "slot-903", "kind": "slot", "stack": {"count": 1, "item": "ironfurnaces:gold_furnace"}}, {"bounds": [543.0, 265.0, 16.0, 16.0], "enabled": true, "id": "slot-904", "kind": "slot", "stack": {"count": 1, "item": "ironfurnaces:diamond_furnace"}}, {"bounds": [561.0, 265.0, 16.0, 16.0], "enabled": true, "id": "slot-905", "kind": "slot", "stack": {"count": 1, "item": "ironfurnaces:emerald_furnace"}}, {"bounds": [579.0, 265.0, 16.0, 16.0], "enabled": true, "id": "slot-906", "kind": "slot", "stack": {"count": 1, "item": "ironfurnaces:crystal_furnace"}}, {"bounds": [597.0, 265.0, 16.0, 16.0], "enabled
+shot Z:/AE2Converter-build/tmp/if-pc/runs/tab-20261205-152506/shots/creative-tab.png {'height': 1260, 'ok': True, 'width': 2240}
+PASS creative inventory has the Iron Furnaces tab (page 2) and it lists the furnaces: (502, 235)
+log tail {"raw": "[15:25:21] [Render thread/INFO]: [CHAT] No blocks were filled\n[15:25:21] [Render thread/INFO]: [CHAT] No blocks were filled\n[15:25:22] [Render thread/INFO]: [CHAT] No items were found on player Player19819\n[15:25:23] [unnamed/INFO]: [symphonia_format_ogg::demuxer] starting new physical stream\n[15:25:23] [unnamed/INFO]: [symphonia_format_ogg::demuxer] selected vorbis mapper for stream 
+pass 1 fail 0

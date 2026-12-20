@@ -41,7 +41,7 @@ use create_engine::kinetics::{Axis, Dir};
 use create_engine::lifts::Held;
 use create_engine::pos::saturating_sub;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// An elevator column's floors.
 type Floors = Vec<create_engine::elevator::Floor>;
@@ -134,24 +134,25 @@ fn theoretical(dim: usize, pos: [i32; 3]) -> f32 {
 }
 
 /// Blocks a structure took go back: each where it was, or dropped where something else took
-/// its place (`Contraption.addBlocksToWorld`). The cells written, the only ones whose carried
-/// contents go back.
+/// its place (`Contraption.addBlocksToWorld`); a cell `written` since its anchor went is left as
+/// it is. The cells its blocks went back to, the only ones whose carried contents go back.
 fn lift_put_back(
     lv: &mut ServerLevel<'_>,
     key: [i32; 3],
     origin: [i32; 3],
     blocks: &[([i32; 3], u32)],
-) -> std::collections::HashSet<[i32; 3]> {
+    written: &HashSet<[i32; 3]>,
+) -> HashSet<[i32; 3]> {
     let place = |o| add(origin, o);
-    let planned: std::collections::HashSet<[i32; 3]> = blocks.iter().map(|(p, _)| *p).collect();
+    let planned: HashSet<[i32; 3]> = blocks.iter().map(|(p, _)| *p).collect();
     actors::expect_back(lv, key, place, |p| planned.contains(&p));
-    let written = super::put_back_blocks(lv, blocks);
+    let landed = super::put_back_over(lv, blocks, written);
     // A clock's hour and minute hands are two structures.
     let placed = Pose::translated(origin.map(f64::from));
     for n in 0..2 {
         colliders::lift_riders(lv, Owner::Anchor(key, n), placed);
     }
-    written
+    landed
 }
 
 /// `Block.UPDATE_CLIENTS | Block.UPDATE_MOVE_BY_PISTON`: how a rope pulley's rope and magnet are
@@ -348,7 +349,7 @@ impl ServerLevel<'_> {
     }
 }
 
-/// Structures whose block broke, rope pulleys' actors, elevators and contacts. Nothing runs while
+/// Rope pulleys' actors, elevators and contacts. Nothing runs while
 /// none of them has anything to do. Clocks and pulleys move at their own turns ([`turn_hands`],
 /// [`move_pulley`]).
 pub(super) fn tick_lifts(lv: &mut ServerLevel<'_>) {
@@ -363,8 +364,7 @@ pub(super) fn tick_lifts(lv: &mut ServerLevel<'_>) {
         } else {
             Vec::new()
         };
-        let busy = !(l.orphans.is_empty()
-            && l.pulleys.is_empty()
+        let busy = !(l.pulleys.is_empty()
             && l.travelling.is_empty()
             && l.elevators.is_empty()
             && l.contact_checks.is_empty()
@@ -381,40 +381,47 @@ pub(super) fn tick_lifts(lv: &mut ServerLevel<'_>) {
     if !busy {
         return;
     }
-    let orphans =
-        with_world(|w| std::mem::take(&mut w.dims[dim].lifts.orphans)).unwrap_or_default();
-    for (pos, held) in orphans {
-        let origin = match &held {
-            Held::Pulley(p) => p.placed_at(create_engine::pulley::grid_offset(p.offset, p.range)),
-            Held::Elevator(e) => e.placed_at(),
-            // A clock's hands go back turned to 0, where they started.
-            Held::Clock(_) => pos,
-        };
-        let sound_at = match &held {
-            Held::Pulley(_) | Held::Elevator(_) => origin,
-            Held::Clock(c) => add(pos, c.facing.offset()),
-        };
-        if !matches!(&held, Held::Pulley(p) if p.blocks.is_empty()) {
-            super::contraption_sound(lv, sound_at, false);
-        }
-        let written = lift_put_back(lv, pos, origin, &held.put_back(pos));
-        // What rode with it (its storage too, kept apart from its actors) goes back.
-        let mut carried = PULLEY_CARRIED
-            .with_borrow_mut(|c| c.remove(&(dim, pos)))
-            .unwrap_or_default();
-        actors::release(lv, pos, origin, &mut carried, |p| written.contains(&p));
-        ELEVATOR_MOVED.with_borrow_mut(|m| m.remove(&(dim, pos)));
-        CLOCK_SHOWN.with_borrow_mut(|m| m.remove(&(dim, pos)));
-        VISITED.with_borrow_mut(|m| m.remove(&(dim, pos)));
-        FLOORS_SENT.with_borrow_mut(|m| m.remove(&(dim, pos)));
-        draw::hide(lv, pos);
-        mark_unsaved(lv, pos);
-    }
     tick_elevators(lv);
     tick_contacts(lv);
     contact_names(lv);
     show_changes(lv);
     tick_pulley_actors(lv);
+}
+
+/// `remove()` of a clockwork bearing, rope pulley or elevator pulley that went while its
+/// structure was out: it goes back where it is (a pulley hangs no rope: `shouldCreateRopes`).
+pub(super) fn land_removed(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    held: &Held,
+    written: &HashSet<[i32; 3]>,
+) {
+    let dim = lv.dim;
+    let origin = match held {
+        Held::Pulley(p) => p.placed_at(create_engine::pulley::grid_offset(p.offset, p.range)),
+        Held::Elevator(e) => e.placed_at(),
+        // A clock's hands go back turned to 0, where they started.
+        Held::Clock(_) => pos,
+    };
+    let sound_at = match held {
+        Held::Pulley(_) | Held::Elevator(_) => origin,
+        Held::Clock(c) => add(pos, c.facing.offset()),
+    };
+    if !matches!(held, Held::Pulley(p) if p.blocks.is_empty()) {
+        super::contraption_sound(lv, sound_at, false);
+    }
+    let landed = lift_put_back(lv, pos, origin, &held.put_back(pos), written);
+    // What rode with it (its storage too, kept apart from its actors) goes back.
+    let mut carried = PULLEY_CARRIED
+        .with_borrow_mut(|c| c.remove(&(dim, pos)))
+        .unwrap_or_default();
+    actors::release(lv, pos, origin, &mut carried, |p| landed.contains(&p));
+    ELEVATOR_MOVED.with_borrow_mut(|m| m.remove(&(dim, pos)));
+    CLOCK_SHOWN.with_borrow_mut(|m| m.remove(&(dim, pos)));
+    VISITED.with_borrow_mut(|m| m.remove(&(dim, pos)));
+    FLOORS_SENT.with_borrow_mut(|m| m.remove(&(dim, pos)));
+    draw::hide(lv, pos);
+    mark_unsaved(lv, pos);
 }
 
 /// The clocks, pulleys and elevators that changed, to their clients; those that move this tick are
@@ -660,7 +667,7 @@ pub(super) fn disassemble_clock(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     // `AbstractContraptionEntity.disassemble` sounds from the hour hand's anchor.
     super::contraption_sound(lv, add(pos, c.facing.offset()), false);
     let held = Held::Clock(c);
-    let written = lift_put_back(lv, pos, pos, &held.put_back(pos));
+    let written = lift_put_back(lv, pos, pos, &held.put_back(pos), &HashSet::new());
     actors::release_storage(lv, pos, |o| add(pos, o), |p| written.contains(&p));
     // The hands turned back to 0: their glue and controls go back where they were.
     if let Some(mut carried) = PULLEY_CARRIED.with_borrow_mut(|c| c.remove(&(dim, pos))) {
@@ -699,7 +706,7 @@ fn tick_pulley_actors(lv: &mut ServerLevel<'_>) {
         if let Some(at) = at {
             carried.stalled = actors::tick_actors(lv, pos, &mut carried, at);
         }
-        super::actor_draw::show_actors(lv, pos, pos, &carried);
+        super::actor_draw::show_actors(lv, pos, &carried);
         let stalled = carried.stalled;
         PULLEY_CARRIED.with_borrow_mut(|c| c.insert((dim, pos), carried));
         with_world(|w| {
@@ -733,12 +740,13 @@ pub(super) fn move_pulley(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
         p.step(
             rpm,
             pos,
-            |c, l| {
-                lv.passable(c)
-                    || PULLEY_CARRIED.with_borrow(|m| {
-                        m.get(&(dim, pos))
-                            .is_some_and(|k| actors::breaker_clears(lv, pos, k, l, c))
+            |c, l, dir| {
+                create_engine::piston::stopped(lv, (c, l), dir, || {
+                    PULLEY_CARRIED.with_borrow(|m| {
+                        let carried = m.get(&(dim, pos))?;
+                        actors::breaker_clears(lv, pos, carried, l, c)
                     })
+                })
             },
             // `visitNewPosition`: a block that needs moving and isn't brittle (ignoring only
             // this pulley's own rope/magnet; a foreign segment stops and is evaluated normally).
@@ -802,6 +810,17 @@ pub(super) fn pulley_turn(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     show_change(lv, pos);
 }
 
+/// What hangs at `anchor` under `offset` blocks of rope.
+fn gather_under(
+    lv: &ServerLevel<'_>,
+    anchor: [i32; 3],
+    offset: i32,
+) -> Result<Vec<([i32; 3], u32)>, create_engine::contraption::Refused> {
+    let brittle = super::brittle_at(lv, anchor);
+    let reach = |p| super::reach(lv, p);
+    create_engine::pulley::gather_loaded(anchor, offset, brittle, reach, |p| found(lv, p))
+}
+
 /// `PulleyBlockEntity.assemble`: the rope and magnet under the pulley set its offset; the
 /// structure under them and the rope leave the world.
 fn assemble_pulley(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
@@ -820,14 +839,13 @@ fn assemble_pulley(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
         return;
     }
     let anchor = below(pos, offset + 1);
-    let blocks =
-        match pulley::gather_loaded(anchor, offset, |p| super::reach(lv, p), |p| found(lv, p)) {
-            Ok(b) => b,
-            Err(r) => {
-                super::set_exception(lv, pos, Some(&r));
-                return;
-            }
-        };
+    let blocks = match gather_under(lv, anchor, offset) {
+        Ok(b) => b,
+        Err(r) => {
+            super::set_exception(lv, pos, Some(&r));
+            return;
+        }
+    };
     let mut p = Pulley::new(anchor, offset, range, blocks);
     p.rpm = rpm;
     p.family = family;
@@ -835,9 +853,7 @@ fn assemble_pulley(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
     // `isCollidingWithWorld` a block further down: it doesn't start.
     if rpm > 0.0
         && !p.blocks.is_empty()
-        && p.collides(offset as f32 + 1.0, true, &|c, l| {
-            lv.passable(c) || super::breaker_at(lv, &p.blocks, anchor, l, c)
-        })
+        && super::collides_at_start(lv, anchor, Dir::Down, &p.blocks)
     {
         return;
     }
@@ -934,7 +950,7 @@ fn stop_pulley(lv: &mut ServerLevel<'_>, pos: [i32; 3], grid: i32) {
         super::contraption_sound(lv, origin, false);
     }
     let held = Held::Pulley(p);
-    let written = lift_put_back(lv, pos, origin, &held.put_back(pos));
+    let written = lift_put_back(lv, pos, origin, &held.put_back(pos), &HashSet::new());
     // What rode with it goes back with its blocks (`disassemble`).
     let mut carried = PULLEY_CARRIED
         .with_borrow_mut(|c| c.remove(&(dim, pos)))
@@ -959,7 +975,6 @@ fn show_pulley(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
         lv,
         pos,
         draw::Glide {
-            key: pos,
             origin,
             blocks: &p.blocks,
             dir: [0, -1, 0],
@@ -1267,7 +1282,7 @@ fn tick_elevators(lv: &mut ServerLevel<'_>) {
             let was = carried.stalled;
             let stalled = at.is_some_and(|at| actors::tick_actors(lv, pos, &mut carried, at));
             carried.stalled = stalled;
-            super::actor_draw::show_actors(lv, pos, pos, &carried);
+            super::actor_draw::show_actors(lv, pos, &carried);
             PULLEY_CARRIED.with_borrow_mut(|c| c.insert((dim, pos), carried));
             if stalled {
                 if !was {
@@ -1598,19 +1613,19 @@ fn assemble_elevator(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     // failure, and the checks below set it again.
     super::set_exception(lv, pos, None);
     let mut i = 1;
-    while i <= MAX_ROPE_LENGTH && lv.passable(below(pos, i)) {
+    let free = |p| lv.replaceable(p) || !lv.blocked(p);
+    while i <= MAX_ROPE_LENGTH && free(below(pos, i)) {
         i += 1;
     }
     let offset = i - 1;
     let anchor = below(pos, offset + 1);
-    let mut blocks =
-        match pulley::gather_loaded(anchor, offset, |p| super::reach(lv, p), |p| found(lv, p)) {
-            Ok(b) => b,
-            Err(r) => {
-                super::set_exception(lv, pos, Some(&r));
-                return;
-            }
-        };
+    let mut blocks = match gather_under(lv, anchor, offset) {
+        Ok(b) => b,
+        Err(r) => {
+            super::set_exception(lv, pos, Some(&r));
+            return;
+        }
+    };
     // `ElevatorContraption.assemble`: no structure is no failed assembly, nothing to say
     // (`blocks.size() <= 0` returns false before the checks).
     if blocks.is_empty() {
@@ -1752,7 +1767,7 @@ fn disassemble_elevator(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     ELEVATOR_MOVED.with_borrow_mut(|m| m.remove(&(dim, pos)));
     VISITED.with_borrow_mut(|m| m.remove(&(dim, pos)));
     let held = Held::Elevator(e);
-    let written = lift_put_back(lv, pos, origin, &held.put_back(pos));
+    let written = lift_put_back(lv, pos, origin, &held.put_back(pos), &HashSet::new());
     // Whatever it carried goes back, even a structure with no actors, controls or glue: its
     // storage and what the engine kept for its blocks always ride (`release`).
     let mut carried = PULLEY_CARRIED
@@ -2484,6 +2499,9 @@ pub(super) fn chunk_load(lv: &mut ServerLevel<'_>, data: &Compound) {
             crate::create_log!("[create] skipped a damaged saved lift in a column");
             continue;
         };
+        if super::anchor_moves(dim, pos) {
+            continue;
+        }
         actors::storage_from_nbt(lv, pos, c.get(&"storage".into()));
         if c.contains_key(&"moved".into()) {
             ELEVATOR_MOVED.with_borrow_mut(|m| m.insert((dim, pos)));
@@ -2492,7 +2510,7 @@ pub(super) fn chunk_load(lv: &mut ServerLevel<'_>, data: &Compound) {
             x.limit = super::saved_limit(c);
         }
         // Its actors found again from its blocks, with what it carried besides.
-        let extras = actors::extras_from_nbt(c);
+        let extras = actors::extras_from_nbt(&*lv.host, c);
         let carried = match &held {
             Held::Pulley(x) => {
                 actors::with_extras(actors::bearing_actors(&*lv.host, &x.blocks), &extras)
@@ -3269,6 +3287,34 @@ mod tests {
         );
     }
 
+    /// An elevator finds its structure past what has no collision shape, which stays.
+    #[test]
+    fn an_elevator_assembles_past_what_has_no_collision_shape() {
+        use crate::glue::trains::test_server::{GRASS, isolated_assembly};
+        use crate::glue::world::with_test_world;
+
+        isolated_assembly(
+            "glue::contraptions::lifts::tests::an_elevator_assembles_past_what_has_no_collision_shape",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(&[], &extra_states(), |_| {});
+                with_test_world(world, || {
+                    let (pulley, motor, anchor) = ([0, 70, 0], [-1, 70, 0], [0, 67, 0]);
+                    let grass = s.state(GRASS);
+                    s.hollow.insert(grass);
+                    s.place([0, 69, 0], GRASS);
+                    elevator(&mut s, pulley, motor, anchor, CONTACT_WEST);
+                    elevator_assembles(&mut s, pulley);
+                    let offset = with_world(|w| {
+                        let e = w.dims[0].lifts.elevators.get(&pulley)?;
+                        Some(e.offset)
+                    });
+                    assert_eq!(offset.flatten(), Some(2.0));
+                    assert_eq!(s.blocks.get(&[0, 69, 0]), Some(&grass));
+                });
+            },
+        );
+    }
+
     /// An elevator arriving at a floor sounds once at the magnet (`.75` and `.8`).
     #[test]
     fn an_elevator_arriving_sounds_once_at_its_magnet() {
@@ -3510,6 +3556,118 @@ mod family_tests {
         (to..=from).rev().map(|y| name_at(s, y)).collect()
     }
 
+    /// What has no collision shape lets a structure through, down and up, and breaks with its
+    /// drops only where the rope or a block comes to stand.
+    #[test]
+    fn a_structure_goes_through_what_has_no_collision_shape() {
+        use crate::glue::trains::test_server::GRASS;
+        isolated_assembly(
+            "glue::contraptions::lifts::family_tests::a_structure_goes_through_what_has_no_collision_shape",
+            || {
+                let (mut s, world) = server();
+                with_test_world(world, || {
+                    let grass = s.state(GRASS);
+                    s.hollow.insert(grass);
+                    place(&mut s, at(69), STONE);
+                    place(&mut s, at(68), GRASS);
+                    place(&mut s, at(66), GRASS);
+                    place(&mut s, at(62), STONE);
+                    place(&mut s, MOTOR, MOTOR_EAST);
+                    place(&mut s, PULLEY, ROPE_PULLEY_X);
+                    with_world(|w| w.read_motor_setting(0, MOTOR, 16));
+                    tick_until(&mut s, true, 20);
+                    s.destroyed.clear();
+                    tick_until(&mut s, false, 400);
+                    assert_eq!(
+                        column(&s, 69, 62),
+                        [ROPE, ROPE, ROPE, ROPE, ROPE, CREATE_MAGNET, STONE, STONE]
+                    );
+                    assert_eq!(s.destroyed, [(at(68), true), (at(66), true)]);
+
+                    with_world(|w| w.read_motor_setting(0, MOTOR, -16));
+                    tick_until(&mut s, true, 20);
+                    place(&mut s, at(66), GRASS);
+                    s.destroyed.clear();
+                    tick_until(&mut s, false, 400);
+                    assert_eq!(column(&s, 69, 65), [STONE, AIR, AIR, GRASS, AIR]);
+                    assert!(s.destroyed.is_empty());
+                });
+            },
+        );
+    }
+
+    /// A structure is never taken from a brittle block (`searchMovedStructure`): a rope that
+    /// starts over one goes on bare.
+    #[test]
+    fn a_rope_starting_over_a_brittle_block_leaves_it() {
+        isolated_assembly(
+            "glue::contraptions::lifts::family_tests::a_rope_starting_over_a_brittle_block_leaves_it",
+            || {
+                let (mut s, world) = server();
+                with_test_world(world, || {
+                    s.tag_block("create:brittle", STONE);
+                    place(&mut s, at(69), STONE);
+                    place(&mut s, MOTOR, MOTOR_EAST);
+                    place(&mut s, PULLEY, ROPE_PULLEY_X);
+                    with_world(|w| w.read_motor_setting(0, MOTOR, 16));
+                    tick_until(&mut s, true, 20);
+                    let bare = with_world(|w| w.dims[0].lifts.pulleys[&PULLEY].blocks.is_empty());
+                    assert_eq!(bare, Some(true));
+                    assert_eq!(name_at(&s, 69), STONE);
+                });
+            },
+        );
+    }
+
+    /// A block on the rope with a solid one right under it doesn't set off.
+    #[test]
+    fn a_structure_does_not_start_into_a_block() {
+        isolated_assembly(
+            "glue::contraptions::lifts::family_tests::a_structure_does_not_start_into_a_block",
+            || {
+                let (mut s, world) = server();
+                with_test_world(world, || {
+                    place(&mut s, at(69), STONE);
+                    place(&mut s, at(68), STONE);
+                    place(&mut s, MOTOR, MOTOR_EAST);
+                    place(&mut s, PULLEY, ROPE_PULLEY_X);
+                    with_world(|w| w.read_motor_setting(0, MOTOR, 16));
+                    for _ in 0..40 {
+                        game_tick(&mut s);
+                        assert!(!running(&s));
+                    }
+                    assert_eq!(
+                        with_world(|w| w.dims[0].lifts.pulleys.is_empty()),
+                        Some(true)
+                    );
+                    assert_eq!(column(&s, 69, 68), [STONE, STONE]);
+                    place(&mut s, at(68), AIR);
+                    with_world(|w| w.read_motor_setting(0, MOTOR, 32));
+                    tick_until(&mut s, true, 40);
+                });
+            },
+        );
+    }
+
+    /// A moving structure stops at a column that isn't loaded, though no shape is read there.
+    #[test]
+    fn a_structure_stops_at_what_is_not_loaded() {
+        use create_engine::kinetics::Dir;
+        use create_engine::piston::stopped;
+        isolated_assembly(
+            "glue::contraptions::lifts::family_tests::a_structure_stops_at_what_is_not_loaded",
+            || {
+                let (mut s, world) = server();
+                with_test_world(world, || {
+                    let met = (at(60), [0; 3]);
+                    assert!(!stopped(&s.level(), met, Dir::Down, || None));
+                    s.unloaded.insert([PULLEY[0] >> 4, PULLEY[2] >> 4]);
+                    assert!(stopped(&s.level(), met, Dir::Down, || None));
+                });
+            },
+        );
+    }
+
     /// Dry lift and retraction: the chain pulley lowers a stone under its own rope and magnet
     /// onto a floor, clears its rope as it starts, and puts back its own pair where it stops;
     /// reversed, it retracts its own rope to the top, leaving no rope and never writing Create's.
@@ -3740,11 +3898,9 @@ mod family_tests {
                         game_tick(&mut s);
                         assert_eq!(column(&s, 69, 65), [rope, rope, wet, magnet, STONE]);
                         let air = s.state(AIR);
-                        for y in [68, 70] {
-                            let moved = update_all() | BlockUpdateFlags::MOVE_BY_PISTON;
-                            assert!(s.level().set_state(at(y), air, moved));
-                            game_tick(&mut s);
-                        }
+                        let moved = update_all() | BlockUpdateFlags::MOVE_BY_PISTON;
+                        assert!(s.level().set_state(at(68), air, moved));
+                        game_tick(&mut s);
                         assert_eq!(column(&s, 69, 65), [rope, AIR, wet, magnet, STONE]);
                         assert_eq!(s.destroyed, []);
 
@@ -3930,6 +4086,118 @@ mod family_tests {
                             assert_eq!(column(&s, 69, 66), left, "{grid} through {loose:?}");
                             assert_eq!(left_at, rest, "{grid} through {loose:?}");
                         }
+                    }
+                });
+            },
+        );
+    }
+
+    /// The pulley at [`PULLEY`] with `cells` under it, its data saying `rest`.
+    fn stand(s: &mut TestServer, pulley: &str, cells: &[&str], rest: i32) {
+        for y in 55..=69 {
+            player_puts(s, y, AIR);
+        }
+        for (y, name) in (0..=69).rev().zip(cells) {
+            player_puts(s, y, name);
+        }
+        player_puts(s, 70, pulley);
+        s.stand_entity(PULLEY);
+        let data = Compound::from([("PulleyRest".into(), Tag::Int(rest))]);
+        s.entity_data.insert(PULLEY, data);
+        game_tick(s);
+        s.destroyed.clear();
+    }
+
+    /// What a search from the pulley finds, as offsets from it.
+    fn gathered(
+        s: &mut TestServer,
+    ) -> Result<Vec<([i32; 3], u32)>, create_engine::contraption::Refused> {
+        let lv = s.level();
+        let found = |p| crate::glue::contraptions::found(&lv, p);
+        create_engine::contraption::gather_from(PULLEY, PULLEY, |_| false, found).map(|g| g.0)
+    }
+
+    /// `Contraption.movePulley` and `removeBlocksFromWorld`: a structure takes a pulley with its
+    /// rope and the block under it, and leaves the water a wet rope hung in. Nothing breaks, of
+    /// Create's brittle ropes nor of an addon's that aren't in the tag.
+    #[test]
+    fn a_structure_takes_a_lowered_pulley_with_its_rope() {
+        isolated_assembly(
+            "glue::contraptions::lifts::family_tests::a_structure_takes_a_lowered_pulley_with_its_rope",
+            || {
+                let (mut s, world) = server();
+                s.tag_block("create:brittle", "create:rope");
+                s.tag_block("create:brittle", "create:pulley_magnet");
+                with_test_world(world, || {
+                    for [pulley, rope, wet, magnet] in HUNG {
+                        stand(&mut s, pulley, &[rope, wet, rope, magnet, STONE], 4);
+                        let blocks = gathered(&mut s).unwrap();
+                        assert_eq!(blocks.len(), 6, "{pulley}");
+                        let air = s.state(AIR);
+                        let refused = super::super::take_blocks(
+                            &mut s.level(),
+                            PULLEY,
+                            &blocks,
+                            air,
+                            &Default::default(),
+                        );
+                        assert!(refused.is_empty());
+                        game_tick(&mut s);
+                        assert_eq!(column(&s, 70, 65), [AIR, AIR, WATER, AIR, AIR, AIR]);
+                        assert_eq!(s.destroyed, []);
+                    }
+                });
+            },
+        );
+    }
+
+    /// `PulleyBlock.onRemove`: a pulley that goes without its rope breaks it, moved or not.
+    #[test]
+    fn a_pulley_taken_without_its_rope_breaks_it() {
+        isolated_assembly(
+            "glue::contraptions::lifts::family_tests::a_pulley_taken_without_its_rope_breaks_it",
+            || {
+                let (mut s, world) = server();
+                with_test_world(world, || {
+                    for [pulley, rope, _, magnet] in HUNG {
+                        stand(&mut s, pulley, &[rope, rope, magnet, STONE], 3);
+                        let block = super::super::num(s.state(pulley));
+                        let air = s.state(AIR);
+                        super::super::take_blocks(
+                            &mut s.level(),
+                            PULLEY,
+                            &[([0; 3], block)],
+                            air,
+                            &Default::default(),
+                        );
+                        game_tick(&mut s);
+                        assert_eq!(column(&s, 70, 66), [AIR, AIR, AIR, AIR, STONE]);
+                    }
+                });
+            },
+        );
+    }
+
+    /// `Contraption.addBlocksToWorld` with a `verticalRotation`: ropes break where they land,
+    /// after breaking what stood there.
+    #[test]
+    fn ropes_tipped_over_break_where_they_land() {
+        isolated_assembly(
+            "glue::contraptions::lifts::family_tests::ropes_tipped_over_break_where_they_land",
+            || {
+                let (mut s, world) = server();
+                with_test_world(world, || {
+                    for [pulley, rope, _, magnet] in HUNG {
+                        stand(&mut s, AIR, &[AIR, STONE], 0);
+                        let [p, r, m] =
+                            [pulley, rope, magnet].map(|n| super::super::num(s.state(n)));
+                        let cells = [(at(68), r), (at(69), m), (PULLEY, p)];
+                        let landed = super::super::put_back_blocks(&mut s.level(), &cells);
+                        assert_eq!(landed.len(), 3);
+                        assert_eq!(column(&s, 70, 68), [pulley, magnet, rope]);
+                        ropes::tipped(&mut s.level(), &cells);
+                        game_tick(&mut s);
+                        assert_eq!(column(&s, 70, 68), [pulley, AIR, AIR]);
                     }
                 });
             },

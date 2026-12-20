@@ -1,0 +1,251 @@
+hello {"features": ["game", "station", "blocks", "lan", "friends", "render", "sculk", "agent", "ui", "options", "events", "saves"], "protocol": "0.1.0", "release": "0.1.0"}
+open {'ok': True}
+ready {"block_entities": 12, "border": {"center": [0.0, 0.0], "size": 59999968.0}, "carts": [], "chunks": 213, "creative": true, "day_time": 27, "debug": {"advanced_tooltips": false, "chunk_borders": false,
+> gamemode creative -> {"chat": [], "ok": true, "result": 0, "success": true}
+> time set day -> {"chat": ["Set minecraft:overworld to time marker minecraft:day"], "ok": true, "result": 1000, "success": true}
+> gamerule advance_time false -> {"chat": ["Game rule advance_time is now set to false"], "ok": true, "result": 0, "success": true}
+> difficulty peaceful -> {"chat": ["The difficulty has been set to Peaceful"], "ok": true, "result": 0, "success": true}
+> weather clear -> {"chat": ["Set the weather to clear"], "ok": true, "result": -1, "success": true}
+> gamerule random_tick_speed 0 -> {"chat": ["Game rule random_tick_speed is now set to 0"], "ok": true, "result": 0, "success": true}
+> gamerule spawn_mobs false -> {"chat": ["Game rule spawn_mobs is now set to false"], "ok": true, "result": 0, "success": true}
+> effect give @s minecraft:instant_health 1 10 -> {"chat": ["Applied effect Instant Health to Player19819"], "ok": true, "result": 1, "success": true}
+> effect give @s minecraft:saturation 60 10 -> {"chat": ["Applied effect Saturation to Player19819"], "ok": true, "result": 1, "success": true}
+> gamerule fall_damage false -> {"chat": ["Game rule fall_damage is now set to false"], "ok": true, "result": 0, "success": true}
+ready at area {"block_entities": 214, "border": {"center": [0.0, 0.0], "size": 59999968.0}, "carts": [{"kind": "minecraft:chest_minecart", "position": [-26.5, -45.9375, 47.5], "velocity": [0.0, 0.0, 0.0]}, {"kind":
+> fill -40 120 -40 -21 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill -40 119 -40 -21 119 30 minecraft:smooth_stone -> {"chat": ["Successfully filled 1420 block(s)"], "ok": true, "result": 1420, "success": true}
+> fill -20 120 -40 -1 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill -20 119 -40 -1 119 30 minecraft:smooth_stone -> {"chat": ["Successfully filled 1420 block(s)"], "ok": true, "result": 1420, "success": true}
+> fill 0 120 -40 19 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 0 119 -40 19 119 30 minecraft:smooth_stone -> {"chat": ["Successfully filled 1420 block(s)"], "ok": true, "result": 1420, "success": true}
+> fill 20 120 -40 39 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 20 119 -40 39 119 30 minecraft:smooth_stone -> {"chat": ["Successfully filled 1420 block(s)"], "ok": true, "result": 1420, "success": true}
+> fill 40 120 -40 40 126 30 air -> {"chat": ["No blocks were filled"], "ok": true, "result": 0, "success": false}
+> fill 40 119 -40 40 119 30 minecraft:smooth_stone -> {"chat": ["Successfully filled 71 block(s)"], "ok": true, "result": 71, "success": true}
+player at {"block_entities": 214, "border": {"center": [0.0, 0.0], "size": 59999968.0}, "carts": [{"kind": "minecraft:chest_minecart", "position": [-26.5, -45.9375, 47.5], "velocity": [0.0, 0.0, 0.0]}, {"kind": "minecraft:chest_minecart", "position": [-15.5, 2.0625, -24.5], "velocity": [0.0, 0.0, 0.0]}, {"kin
+== advancement_and_names
+advancement {'chat': ['Unknown advancement: ironfurnaces:coal'], 'ok': True, 'result': 0, 'success': False}
+PASS ironfurnaces:coal is not loaded, as in Java 4.4.2 (its file is under advancements/, a folder 26.x does not read): {'chat': ['Unknown advancement: ironfurnaces:coal'], 'ok': True, 'result': 0, 'success': False}
+names {'ironfurnaces:iron_furnace': 'Gave 1 [Iron Furnace] to Player19819', 'ironfurnaces:item_xmas': 'Gave 1 [Furnace Wrapping Papers] to Player19819', 'ironfurnaces:item_copy': 'Gave 1 [Furnace Settings Linker] to Player19819', 'ironfurnaces:augment_fuel': 'Gave 1 [Augment: Fuel Efficiency] to Player19819', 'ironfurnaces:upgrade_obsidian2': 'Gave 1 [Crystal to Obsidian Furnace Upgrade] to Player19819', 'ironfurnaces:million_furnace': 'Gave 1 [Rainbow Furnace] to Player19819', 'ironfurnaces:item_heater': 'Gave 1 [Wireless Heat Receiver] to Player19819'}
+PASS items show the Java en_us names: {'ironfurnaces:iron_furnace': 'Gave 1 [Iron Furnace] to Player19819', 'ironfurnaces:item_xmas': 'Gave 1 [Furnace Wrapping Papers] to Player19819', 'ironfurnaces:item_copy': 'Gave 1 [Furnace Settings Linker] to Player19819', 'ironfurnaces:augment_fuel': 'Gave 1 [Augment: Fuel Efficiency] to Player19819', 'ironfurnaces:upgrade_obsidian2': 'Gave 1 [Crystal to Obsidian Furnace Upgrade] to Player19819', 'ironfurnaces:million_furnace': 'Gave 1 [Rainbow Furnace] to Player19819', 'ironfurnaces:item_heat
+== tooltips
+> gamemode survival -> {"chat": ["Set own game mode to Survival Mode"], "ok": true, "result": 1, "success": true}
+> clear @s -> {"chat": ["Removed 7 item(s) from player Player19819"], "ok": true, "result": 7, "success": true}
+inventory screen {"buttons": [], "carried": null, "container": null, "craft_size": 2, "recipe_book": {"filtering": false, "known": 12, "open": false, "targets": [[576.0, 293.0, 20.0, 18.0]]}, "screen": "inventory", "slot_ids": "0-8 hotbar, 9-35 inventory, 100+ crafting grid (row-major), 200 crafting result, 300+ container, 500-503 armor, 504 offhand, 600+ station", "slots": [{"count": 1, "item": "ironfurnaces:iron_furnace", "slot": 0}, {"count": 1, "item": "ironfurnaces:million_furnace", "slot": 1}, {"count": 1, "item": "ironfurnaces:augment_speed", "slot": 2}, {"count": 1, "item": "ironfurnaces:augment_factory", "slot": 3}, {"count": 1, "item": "ironfurnaces:item_heater", "slot": 4}, {"count": 1, "item": "ironfurnaces:item_copy", "slot": 5}, {"count": 1, "item": "ironfurnaces:item_xmas", "slot": 6}, {"count": 1, "item": "ironfurnaces:item_spooky", "slot": 7}, {"count": 1, "item": "ironfurnaces:upgrade_gold", "slot": 8}, {"item": null, "slot": 9}, {"item": null, "slot": 10}, {"item": null, "slot": 11}, {"item": null, "slot": 12}, {"item": null, "slot": 13}, {"item": null, "slot": 14}, {"item": null, "slot": 15}, {"item": null, "slot": 16}, {"item": null, "slot": 17}, {"item": null, "slot": 18}, {"item": null, "slot": 19}, {"item": null, "slot": 20}, {"item": null, "slot": 21}, {"item": null, "slot": 22}, {"item": null, "slot": 23}, {"item": null, "slot": 24}, {"item": null, "slot": 25}, {"item": null, "slot": 26}, {"item": null, "slot": 27}, {"item": null, "slot": 28}, {"item": null, "slot": 
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-iron_furnace.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-million_furnace.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-augment_speed.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-augment_factory.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-item_heater.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-item_copy.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-item_xmas.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-item_spooky.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tooltip-upgrade_gold.png {'height': 1260, 'ok': True, 'width': 2240}
+> gamemode creative -> {"chat": ["Set own game mode to Creative Mode"], "ok": true, "result": 1, "success": true}
+== tiers
+PASS copper_furnace places (state ironfurnaces:copper_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:copper_furnace', 'loaded': True, 'pos': [-26, 120, -6], 'state': 'ironfurnaces:copper_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS iron_furnace places (state ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:iron_furnace', 'loaded': True, 'pos': [-24, 120, -6], 'state': 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS silver_furnace places (state ironfurnaces:silver_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:silver_furnace', 'loaded': True, 'pos': [-22, 120, -6], 'state': 'ironfurnaces:silver_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS gold_furnace places (state ironfurnaces:gold_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:gold_furnace', 'loaded': True, 'pos': [-20, 120, -6], 'state': 'ironfurnaces:gold_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS diamond_furnace places (state ironfurnaces:diamond_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:diamond_furnace', 'loaded': True, 'pos': [-18, 120, -6], 'state': 'ironfurnaces:diamond_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS emerald_furnace places (state ironfurnaces:emerald_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:emerald_furnace', 'loaded': True, 'pos': [-16, 120, -6], 'state': 'ironfurnaces:emerald_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS crystal_furnace places (state ironfurnaces:crystal_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:crystal_furnace', 'loaded': True, 'pos': [-14, 120, -6], 'state': 'ironfurnaces:crystal_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS obsidian_furnace places (state ironfurnaces:obsidian_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:obsidian_furnace', 'loaded': True, 'pos': [-12, 120, -6], 'state': 'ironfurnaces:obsidian_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS netherite_furnace places (state ironfurnaces:netherite_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:netherite_furnace', 'loaded': True, 'pos': [-10, 120, -6], 'state': 'ironfurnaces:netherite_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS million_furnace places (state ironfurnaces:million_furnace[facing=south,jovial=0,lit=false,rainbow=false,type=0]): {'block': 'ironfurnaces:million_furnace', 'loaded': True, 'pos': [-8, 120, -6], 'state': 'ironfurnaces:million_furnace[facing=south,jovial=0,lit=false,rainbow=false,type=0]'}
+PASS allthemodium_furnace places (state ironfurnaces:allthemodium_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:allthemodium_furnace', 'loaded': True, 'pos': [-6, 120, -6], 'state': 'ironfurnaces:allthemodium_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS vibranium_furnace places (state ironfurnaces:vibranium_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:vibranium_furnace', 'loaded': True, 'pos': [-4, 120, -6], 'state': 'ironfurnaces:vibranium_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS unobtainium_furnace places (state ironfurnaces:unobtainium_furnace[facing=south,jovial=0,lit=false,type=0]): {'block': 'ironfurnaces:unobtainium_furnace', 'loaded': True, 'pos': [-2, 120, -6], 'state': 'ironfurnaces:unobtainium_furnace[facing=south,jovial=0,lit=false,type=0]'}
+tiers dt 604 before {'copper': 0, 'iron': 0, 'silver': 0, 'gold': 0, 'diamond': 0, 'emerald': 0, 'crystal': 0, 'obsidian': 0, 'netherite': 0, 'million': 0, 'allthemodium': 16, 'vibranium': 32, 'unobtainium': 64} after {'copper': 3, 'iron': 3, 'silver': 4, 'gold': 5, 'diamond': 7, 'emerald': 15, 'crystal': 15, 'obsidian': 30, 'netherite': 64, 'million': 64, 'allthemodium': 64, 'vibranium': 64, 'unobtainium': 64}
+PASS copper_furnace: 180 ticks a smelt (3 in 604 ticks): 3
+PASS iron_furnace: 160 ticks a smelt (3 in 604 ticks): 3
+PASS silver_furnace: 140 ticks a smelt (4 in 604 ticks): 4
+PASS gold_furnace: 120 ticks a smelt (5 in 604 ticks): 5
+PASS diamond_furnace: 80 ticks a smelt (7 in 604 ticks): 7
+PASS emerald_furnace: 40 ticks a smelt (15 in 604 ticks): 15
+PASS crystal_furnace: 40 ticks a smelt (15 in 604 ticks): 15
+PASS obsidian_furnace: 20 ticks a smelt (30 in 604 ticks): 30
+PASS netherite_furnace smelts all 64 fast (speed 5, x1): (0, 64)
+PASS million_furnace smelts all 64 fast (speed 20, x64): (0, 64)
+PASS allthemodium_furnace smelts all 64 fast (speed 5, x16): (16, 64)
+PASS vibranium_furnace smelts all 64 fast (speed 3, x32): (32, 64)
+PASS unobtainium_furnace smelts all 64 fast (speed 1, x64): (64, 64)
+light ironfurnaces:iron_furnace[facing=south,jovial=0,lit=true,type=0] {'block': 'e', 'from': [-24, 120, -6], 'sky': '0', 'to': [-24, 120, -6]} {'block': 'd', 'from': [-24, 121, -6], 'sky': 'f', 'to': [-24, 121, -6]}
+PASS a lit furnace gives block light 14 (Java getLightEmission): ('ironfurnaces:iron_furnace[facing=south,jovial=0,lit=true,type=0]', {'block': 'e', 'from': [-24, 120, -6], 'sky': '0', 'to': [-24, 120, -6]})
+PASS an unlit furnace gives no light: {'block': '0', 'from': [0, 120, -6], 'sky': '0', 'to': [0, 120, -6]}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tiers-lit-1.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/tiers-lit-2.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/iron-lit-close-1.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/iron-lit-close-2.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/iron-lit-close-3.png {'height': 1260, 'ok': True, 'width': 2240}
+== augments
+augments dt 803 made {'plain': 5, 'speed': 10, 'fuel': 4, 'blast': 5, 'blast_beef': 0, 'smoke': 5, 'smoke_iron': 0, 'plain_sticks': 5, 'fuel_sticks': 4, 'speed_sticks': 10} fuel used {'plain': 0, 'speed': 0, 'fuel': 0, 'blast': 0, 'blast_beef': 0, 'smoke': 0, 'smoke_iron': 0, 'plain_sticks': 10, 'fuel_sticks': 4, 'speed_sticks': 40}
+PASS no augment: 160 ticks a smelt (5 in 803)
+PASS Speed augment halves it to 80 (10 in 803)
+PASS Fuel augment slows it to 200 (x1.25) (4 in 803)
+PASS Fuel augment doubles burn time (sticks used 4 vs 10)
+PASS Speed augment halves burn time (sticks used 40 vs 10)
+PASS Blasting augment uses blasting recipes: raw iron at 160 (26.3 blasting cookingtime 200) (5)
+PASS Blasting augment: beef has no blasting recipe, stays raw
+PASS Smoking augment cooks beef at 160 (5)
+PASS Smoking augment: raw iron has no smoking recipe, stays raw
+blast state {'block': 'ironfurnaces:iron_furnace', 'loaded': True, 'pos': [-20, 120, -10], 'state': 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=true,type=2]'}
+== generators
+recipe amethyst.json {'type': 'ironfurnaces:generator_blasting', 'energy': 40000, 'ingredient': '#c:gems/amethyst'}
+recipe copper_ingot.json {'type': 'ironfurnaces:generator_blasting', 'energy': 10000, 'ingredient': '#c:ingots/copper'}
+recipe diamond.json {'type': 'ironfurnaces:generator_blasting', 'energy': 500000, 'ingredient': '#c:gems/diamond'}
+recipe emerald.json {'type': 'ironfurnaces:generator_blasting', 'energy': 125000, 'ingredient': '#c:gems/emerald'}
+recipe gold_ingot.json {'type': 'ironfurnaces:generator_blasting', 'energy': 40000, 'ingredient': '#c:ingots/gold'}
+recipe iron_ingot.json {'type': 'ironfurnaces:generator_blasting', 'energy': 20000, 'ingredient': '#c:ingots/iron'}
+recipe lapis_lazuli.json {'type': 'ironfurnaces:generator_blasting', 'energy': 40000, 'ingredient': '#c:gems/lapis'}
+recipe netherite_ingot.json {'type': 'ironfurnaces:generator_blasting', 'energy': 750000, 'ingredient': '#c:ingots/netherite'}
+recipe nether_star.json {'type': 'ironfurnaces:generator_blasting', 'energy': 1000000, 'ingredient': '#c:nether_stars'}
+recipe prismarine.json {'type': 'ironfurnaces:generator_blasting', 'energy': 40000, 'ingredient': '#c:dusts/prismarine'}
+recipe quartz.json {'type': 'ironfurnaces:generator_blasting', 'energy': 40000, 'ingredient': '#c:gems/quartz'}
+recipe redstone.json {'type': 'ironfurnaces:generator_blasting', 'energy': 10000, 'ingredient': '#c:dusts/redstone'}
+gen amethyst_shard 0 7840 2000
+PASS generator burns amethyst_shard (recipe energy 2000) into RF: (0, 7840, '2000')
+gen copper_ingot 0 8160 500
+PASS generator burns copper_ingot (recipe energy 500) into RF: (0, 8160, '500')
+gen diamond 0 8320 25000
+PASS generator burns diamond (recipe energy 25000) into RF: (0, 8320, '25000')
+gen emerald 0 8480 6250
+PASS generator burns emerald (recipe energy 6250) into RF: (0, 8480, '6250')
+gen gold_ingot 0 8800 2000
+PASS generator burns gold_ingot (recipe energy 2000) into RF: (0, 8800, '2000')
+gen iron_ingot 0 8960 1000
+PASS generator burns iron_ingot (recipe energy 1000) into RF: (0, 8960, '1000')
+gen lapis_lazuli 0 9120 2000
+PASS generator burns lapis_lazuli (recipe energy 2000) into RF: (0, 9120, '2000')
+gen nether_star 0 9440 50000
+PASS generator burns nether_star (recipe energy 50000) into RF: (0, 9440, '50000')
+gen netherite_ingot 0 9600 37500
+PASS generator burns netherite_ingot (recipe energy 37500) into RF: (0, 9600, '37500')
+gen prismarine_shard 0 9760 2000
+PASS generator burns prismarine_shard (recipe energy 2000) into RF: (0, 9760, '2000')
+gen quartz 0 10080 2000
+PASS generator burns quartz (recipe energy 2000) into RF: (0, 10080, '2000')
+gen redstone 0 10000 500
+PASS generator burns redstone (recipe energy 500) into RF: (0, 10000, '500')
+gen coal 0 10400 1600
+PASS generator burns coal (recipe energy 1600) into RF: (0, 10400, '1600')
+== factory_energy
+generator 0 factory 16320 -26, 120, -18 has the following block data: {hz_placed: 1, CookTime: 0, FactoryTotalCookTime: [I; 0, 0, 0, 0, 0, 0], UsedRF5: 0.0d, Augment: [I; 0, 0, 1], UsedRF1: 0.0d, UsedRF2: 0.0d, UsedRF3: 0.0d, UsedRF4: 0.0d, UsedRF0: 0.0d, hz_mode: 1, BurnTime: 0, x: -26, y: 120, Items: [{count: 1, Slot: 5b, id: "ironfurnaces:augment_factory"}], z: -18, GeneratorBurn: 0.0d, id: "ironfurnaces:furnace", Setti
+PASS a generator pushes RF out of its output side (bottom) into a factory below (16320 RF)
+factory rows [3, 3, 3, 3, 2, 2] [null, null, null, null, null, {"count": 1, "item": "ironfurnaces:augment_factory"}, null, {"count": 5, "item": "minecraft:raw_iron"}, {"count": 5, "item": "minecraft:raw_iron"}, {"count": 5, "item": "minecraft:raw_iron"}, {"count": 5, "item": "minecraft:raw_iron"}, {"count": 6, "item": "minecraft:raw_iron"}, {"count": 6, "item": "minecraft:raw_iron"}, {"count": 3, "item": "minecraft:iron_ingot"}, {"count": 3, "item": "minecraft:iron_ingot"}, {"count": 3, "item": "minecraft:iron_ingot"}, {"count": 3, "item": "minecraft:iron_ingot"}, {"count": 2, "item": "minecraft:iron_ingot"}, {"count": 2, "i
+PASS Diamond factory runs all six rows, as Java tier 2 (outputs [3, 3, 3, 3, 2, 2])
+PASS Gold factory (tier 1) runs the middle four rows ([0, 2, 2, 2, 2, 0])
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/diamond-factory-screen.png {'height': 1260, 'ok': True, 'width': 2240}
+screen {"buttons": [], "carried": null, "container": [-2147483648, 0, 0], "craft_size": 2, "screen": "container", "slot_ids": "0-8 hotbar, 9-35 inventory, 100+ crafting grid (row-major), 200 crafting result, 300+ container, 500-503 armor, 504 offhand, 600+ station", "slots": [{"count": 1, "item": "ironfurnaces:iron_furnace", "slot": 0}, {"count": 1, "item": "ironfurnaces:million_furnace", "slot": 1}, {"count": 1, "item": "ironfurnaces:augment_speed", "slot": 2}, {"count": 1, "item": "ironfurnaces:augme
+== upgrades
+PASS upgrade_iron: minecraft:furnace -> ironfurnaces:iron_furnace: ({'block': {'block': 'ironfurnaces:iron_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'minecraft:furnace[facing=south,lit=false]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:iron_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0]'})
+PASS upgrade_gold: ironfurnaces:iron_furnace -> ironfurnaces:gold_furnace: ({'block': {'block': 'ironfurnaces:gold_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:gold_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:gold_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:gold_furnace[facing=south,jovial=0,lit=false,type=0]'})
+PASS upgrade_diamond: ironfurnaces:gold_furnace -> ironfurnaces:diamond_furnace: ({'block': {'block': 'ironfurnaces:diamond_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:diamond_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:gold_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:diamond_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:diamond_furnace[facing=south,jovial=0,lit=false,type=0]'})
+PASS upgrade_emerald: ironfurnaces:diamond_furnace -> ironfurnaces:emerald_furnace: ({'block': {'block': 'ironfurnaces:emerald_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:emerald_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:diamond_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:emerald_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:emerald_furnace[facing=south,jovial=0,lit=false,type=0]'}
+PASS upgrade_obsidian: ironfurnaces:emerald_furnace -> ironfurnaces:obsidian_furnace: ({'block': {'block': 'ironfurnaces:obsidian_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:obsidian_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:emerald_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:obsidian_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:obsidian_furnace[facing=south,jovial=0,lit=false,type=
+PASS upgrade_netherite: ironfurnaces:obsidian_furnace -> ironfurnaces:netherite_furnace: ({'block': {'block': 'ironfurnaces:netherite_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:netherite_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:obsidian_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:netherite_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:netherite_furnace[facing=south,jovial=0,lit=false,
+PASS upgrade_allthemodium: ironfurnaces:netherite_furnace -> ironfurnaces:allthemodium_furnace: ({'block': {'block': 'ironfurnaces:allthemodium_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:allthemodium_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:netherite_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:allthemodium_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:allthemodium_furnace[facing=south,jovial
+PASS upgrade_vibranium: ironfurnaces:allthemodium_furnace -> ironfurnaces:vibranium_furnace: ({'block': {'block': 'ironfurnaces:vibranium_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:vibranium_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:allthemodium_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:vibranium_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:vibranium_furnace[facing=south,jovial=0,lit=fa
+PASS upgrade_unobtainium: ironfurnaces:vibranium_furnace -> ironfurnaces:unobtainium_furnace: ({'block': {'block': 'ironfurnaces:unobtainium_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:unobtainium_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:vibranium_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:unobtainium_furnace', 'loaded': True, 'pos': [-20, 120, -22], 'state': 'ironfurnaces:unobtainium_furnace[facing=south,jovial=0,l
+before upgrades ironfurnaces:diamond_furnace [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None, None, None]
+PASS upgrade_crystal: ironfurnaces:diamond_furnace -> ironfurnaces:crystal_furnace: ({'block': {'block': 'ironfurnaces:crystal_furnace', 'loaded': True, 'pos': [-16, 120, -22], 'state': 'ironfurnaces:crystal_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:diamond_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:crystal_furnace', 'loaded': True, 'pos': [-16, 120, -22], 'state': 'ironfurnaces:crystal_furnace[facing=south,jovial=0,lit=false,type=0]'}
+after upgrade_crystal [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None, None, None]
+PASS upgrade_obsidian2: ironfurnaces:crystal_furnace -> ironfurnaces:obsidian_furnace: ({'block': {'block': 'ironfurnaces:obsidian_furnace', 'loaded': True, 'pos': [-16, 120, -22], 'state': 'ironfurnaces:obsidian_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:crystal_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:obsidian_furnace', 'loaded': True, 'pos': [-16, 120, -22], 'state': 'ironfurnaces:obsidian_furnace[facing=south,jovial=0,lit=false,type=
+after upgrade_obsidian2 [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None, None, None]
+PASS upgrading keeps the contents and augments (ironfurnaces:diamond_furnace -> ironfurnaces:obsidian_furnace): [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None]
+PASS upgrade_copper: minecraft:furnace -> ironfurnaces:copper_furnace: ({'block': {'block': 'ironfurnaces:copper_furnace', 'loaded': True, 'pos': [-12, 120, -22], 'state': 'ironfurnaces:copper_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'minecraft:furnace[facing=south,lit=false]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:copper_furnace', 'loaded': True, 'pos': [-12, 120, -22], 'state': 'ironfurnaces:copper_furnace[facing=south,jovial=0,lit=false,type=0]'})
+PASS upgrade_silver: ironfurnaces:copper_furnace -> ironfurnaces:silver_furnace: ({'block': {'block': 'ironfurnaces:silver_furnace', 'loaded': True, 'pos': [-12, 120, -22], 'state': 'ironfurnaces:silver_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:copper_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:silver_furnace', 'loaded': True, 'pos': [-12, 120, -22], 'state': 'ironfurnaces:silver_furnace[facing=south,jovial=0,lit=false,type=0]'})
+PASS upgrade_gold2: ironfurnaces:silver_furnace -> ironfurnaces:gold_furnace: ({'block': {'block': 'ironfurnaces:gold_furnace', 'loaded': True, 'pos': [-12, 120, -22], 'state': 'ironfurnaces:gold_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:silver_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:gold_furnace', 'loaded': True, 'pos': [-12, 120, -22], 'state': 'ironfurnaces:gold_furnace[facing=south,jovial=0,lit=false,type=0]'})
+before upgrades ironfurnaces:copper_furnace [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None, None, None]
+PASS upgrade_iron2: ironfurnaces:copper_furnace -> ironfurnaces:iron_furnace: ({'block': {'block': 'ironfurnaces:iron_furnace', 'loaded': True, 'pos': [-8, 120, -22], 'state': 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:copper_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:iron_furnace', 'loaded': True, 'pos': [-8, 120, -22], 'state': 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0]'})
+after upgrade_iron2 [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None, None, None]
+PASS upgrading keeps the contents and augments (ironfurnaces:copper_furnace -> ironfurnaces:iron_furnace): [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None]
+before upgrades ironfurnaces:iron_furnace [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None, None, None]
+PASS upgrade_silver2: ironfurnaces:iron_furnace -> ironfurnaces:silver_furnace: ({'block': {'block': 'ironfurnaces:silver_furnace', 'loaded': True, 'pos': [-4, 120, -22], 'state': 'ironfurnaces:silver_furnace[facing=south,jovial=0,lit=false,type=0]'}, 'block_before': 'ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0]', 'changed': True, 'inventory_change': {}, 'ok': True, 'screen': 'playing'}, {'block': 'ironfurnaces:silver_furnace', 'loaded': True, 'pos': [-4, 120, -22], 'state': 'ironfurnaces:silver_furnace[facing=south,jovial=0,lit=false,type=0]'})
+after upgrade_silver2 [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None, None, None]
+PASS upgrading keeps the contents and augments (ironfurnaces:iron_furnace -> ironfurnaces:silver_furnace): [{'count': 7, 'item': 'minecraft:cobblestone'}, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_speed'}, None]
+blue before [None, None, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_factory'}, None, {'count': 5, 'item': 'minecraft:cobblestone'}, None]
+blue after [None, None, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_factory'}, None, None, None] ['minecraft:cobblestone']
+PASS upgrading with a blue augment fitted drops the contents and keeps the augment (as Java: currentAugment not copied): ([None, None, None, None, None, {'count': 1, 'item': 'ironfurnaces:augment_factory'}, None, None, None], ['minecraft:cobblestone'])
+PASS upgrading a vanilla furnace drops its items and makes an Iron Furnace: {"entities": [{"distance": 4.433502984900679, "id": 221, "item": {"count": 5, "item": "minecraft:cobblestone"}, "kind": "item", "pos": [0.8261127374584759, 120.0, -23.92149287001467], "type": "minecraft:item"}], "loaded_chunks": 213, "radius": 8.0, "tracked": {"items": 1, "mobs": 0, "orbs": 0}, "typ
+== jovial
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/jovial-xmas.png {'height': 1260, 'ok': True, 'width': 2240}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/jovial-spooky.png {'height': 1260, 'ok': True, 'width': 2240}
+jovial states ironfurnaces:iron_furnace[facing=south,jovial=2,lit=false,type=0] ironfurnaces:iron_furnace[facing=south,jovial=2,lit=false,type=0] ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0] ironfurnaces:iron_furnace[facing=south,jovial=1,lit=false,type=0] ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0] sneak with papers screen {"buttons": [], "screen": "playing"}
+PASS Wrapping Papers wrap a furnace (jovial 2, Java ItemXmas) (ironfurnaces:iron_furnace[facing=south,jovial=2,lit=false,type=0])
+PASS sneaking with the papers in hand does not unwrap (Java opens the screen instead) (ironfurnaces:iron_furnace[facing=south,jovial=2,lit=false,type=0])
+PASS sneaking with an empty hand unwraps it (ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0])
+PASS Spooka-lator spookalizes a furnace (jovial 1) (ironfurnaces:iron_furnace[facing=south,jovial=1,lit=false,type=0])
+PASS sneaking with an empty hand cleanses it (ironfurnaces:iron_furnace[facing=south,jovial=0,lit=false,type=0])
+== rainbow
+> summon minecraft:tnt 21 120 10 {fuse:1} -> {"chat": ["Summoned new Primed TNT"], "ok": true, "result": 1, "success": true}
+blast entities {"entities": [{"distance": 9.036256148187126, "id": 270, "item": {"count": 1, "durability_left": 5120, "item": "ironfurnaces:rainbow_coal", "max_damage": 5120}, "kind": "item", "pos": [18.620808101588107, 120.0, 9.661303094652881], "type": "minecraft:item"}], "loaded_chunks": 213, "radius": 16.0, "tracked": {"items": 3, "mobs": 0, "orbs": 0}, "type": "minecraft:item"}
+blast items ['ironfurnaces:rainbow_coal']
+PASS a blast turns the Rainbow Furnace into one Rainbow Coal, not the furnace or its core (['ironfurnaces:rainbow_coal'])
+rainbow coal [{'count': 14, 'item': 'minecraft:raw_iron'}, {'count': 1, 'item': 'ironfurnaces:rainbow_coal'}, {'count': 2, 'item': 'minecraft:iron_ingot'}] 24, 120, 10 has the following block data: {hz_placed: 1, CookTime: 82, Augment: [I; 0, 0, 0], "RecipesUsed.minecraft:iron_ingot_from_smelting_raw_iron": {xp: 0.699999988079071d, n: 2}, hz_mode: 0, BurnTime: 79, x: 24, y: 120, Items: [{count: 14, Slot: 0b, id: "minecraft:raw_iron"}, {components: {"mi
+PASS Rainbow Coal smelts and stays in the fuel slot (a use worn off): [{'count': 14, 'item': 'minecraft:raw_iron'}, {'count': 1, 'item': 'ironfurnaces:rainbow_coal'}, {'count': 2, 'item': 'minecraft:iron_ingot'}]
+== crafting
+PASS recipe augments/augment_blasting.json crafts 1 ironfurnaces:augment_blasting: (['minecraft:stone', 'minecraft:redstone', 'minecraft:stone', 'minecraft:paper', 'minecraft:blast_furnace', 'minecraft:paper', 'minecraft:stone', 'minecraft:redstone', 'minecraft:stone'], {'count': 1, 'item': 'ironfurnaces:augment_blasting'})
+PASS recipe augments/augment_factory.json crafts 1 ironfurnaces:augment_factory: (['minecraft:stone', 'minecraft:redstone', 'minecraft:stone', 'minecraft:paper', 'minecraft:piston', 'minecraft:paper', 'minecraft:stone', 'minecraft:redstone', 'minecraft:stone'], {'count': 1, 'item': 'ironfurnaces:augment_factory'})
+PASS recipe augments/augment_fuel.json crafts 1 ironfurnaces:augment_fuel: (['minecraft:stone', 'minecraft:redstone', 'minecraft:stone', 'minecraft:paper', 'minecraft:coal', 'minecraft:paper', 'minecraft:stone', 'minecraft:redstone', 'minecraft:stone'], {'count': 1, 'item': 'ironfurnaces:augment_fuel'})
+PASS recipe augments/augment_generator.json crafts 1 ironfurnaces:augment_generator: (['minecraft:stone', 'minecraft:redstone', 'minecraft:stone', 'minecraft:paper', 'minecraft:repeater', 'minecraft:paper', 'minecraft:stone', 'minecraft:redstone', 'minecraft:stone'], {'count': 1, 'item': 'ironfurnaces:augment_generator'})
+PASS recipe augments/augment_smoking.json crafts 1 ironfurnaces:augment_smoking: (['minecraft:stone', 'minecraft:redstone', 'minecraft:stone', 'minecraft:paper', 'minecraft:smoker', 'minecraft:paper', 'minecraft:stone', 'minecraft:redstone', 'minecraft:stone'], {'count': 1, 'item': 'ironfurnaces:augment_smoking'})
+PASS recipe augments/augment_speed.json crafts 1 ironfurnaces:augment_speed: (['minecraft:stone', 'minecraft:redstone', 'minecraft:stone', 'minecraft:paper', 'minecraft:sugar', 'minecraft:paper', 'minecraft:stone', 'minecraft:redstone', 'minecraft:stone'], {'count': 1, 'item': 'ironfurnaces:augment_speed'})
+skip (unresolved tag) furnaces/allthemodium_furnace.json
+PASS recipe furnaces/copper_furnace.json: loaded, its tag c:ingots/copper has items (NeoForge and 26.3 both have it), crafts 1 ironfurnaces:copper_furnace: (['minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:furnace', 'minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:copper_ingot'], {'count': 1, 'item': 'ironfurnaces:copper_furnace'})
+PASS recipe furnaces/crystal_furnace.json crafts 1 ironfurnaces:crystal_furnace: (['minecraft:glass', 'minecraft:glass', 'minecraft:glass', 'minecraft:glass', 'ironfurnaces:diamond_furnace', 'minecraft:glass', 'minecraft:glass', 'minecraft:ender_eye', 'minecraft:glass'], {'count': 1, 'item': 'ironfurnaces:crystal_furnace'})
+PASS recipe furnaces/diamond_furnace.json crafts 1 ironfurnaces:diamond_furnace: (['minecraft:diamond', 'minecraft:diamond', 'minecraft:diamond', 'minecraft:glass', 'ironfurnaces:gold_furnace', 'minecraft:glass', 'minecraft:diamond', 'minecraft:diamond', 'minecraft:diamond'], {'count': 1, 'item': 'ironfurnaces:diamond_furnace'})
+PASS recipe furnaces/emerald_furnace.json crafts 1 ironfurnaces:emerald_furnace: (['minecraft:emerald', 'minecraft:emerald', 'minecraft:emerald', 'minecraft:emerald', 'ironfurnaces:diamond_furnace', 'minecraft:emerald', 'minecraft:emerald', 'minecraft:emerald', 'minecraft:emerald'], {'count': 1, 'item': 'ironfurnaces:emerald_furnace'})
+PASS recipe furnaces/gold_furnace.json crafts 1 ironfurnaces:gold_furnace: (['minecraft:gold_ingot', 'minecraft:gold_ingot', 'minecraft:gold_ingot', 'minecraft:gold_ingot', 'ironfurnaces:iron_furnace', 'minecraft:gold_ingot', 'minecraft:gold_ingot', 'minecraft:gold_block', 'minecraft:gold_ingot'], {'count': 1, 'item': 'ironfurnaces:gold_furnace'})
+PASS recipe furnaces/gold_furnace2.json crafts 1 ironfurnaces:gold_furnace: (['minecraft:glass', 'minecraft:glass', 'minecraft:glass', 'minecraft:glass', 'ironfurnaces:silver_furnace', 'minecraft:glass', 'minecraft:glass', 'minecraft:gold_block', 'minecraft:glass'], {'count': 1, 'item': 'ironfurnaces:gold_furnace'})
+PASS recipe furnaces/iron_furnace.json crafts 1 ironfurnaces:iron_furnace: (['minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:furnace', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot'], {'count': 1, 'item': 'ironfurnaces:iron_furnace'})
+PASS recipe furnaces/iron_furnace2.json crafts 1 ironfurnaces:iron_furnace: (['minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:glass', 'ironfurnaces:copper_furnace', 'minecraft:glass', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot'], {'count': 1, 'item': 'ironfurnaces:iron_furnace'})
+PASS recipe furnaces/million_furnace.json crafts 1 ironfurnaces:million_furnace: (['ironfurnaces:rainbow_plating', 'ironfurnaces:rainbow_plating', 'ironfurnaces:rainbow_plating', 'ironfurnaces:rainbow_plating', 'ironfurnaces:rainbow_core', 'ironfurnaces:rainbow_plating', 'ironfurnaces:rainbow_plating', 'ironfurnaces:rainbow_plating', 'ironfurnaces:rainbow_plating'], {'count': 1, 'item': 'ironfurnaces:million_furnace'})
+PASS recipe furnaces/netherite_furnace.json crafts 1 ironfurnaces:netherite_furnace: (['minecraft:netherite_ingot', 'minecraft:magma_cream', 'minecraft:netherite_ingot', 'minecraft:magma_cream', 'ironfurnaces:obsidian_furnace', 'minecraft:magma_cream', 'minecraft:netherite_ingot', 'minecraft:soul_sand', 'minecraft:netherite_ingot'], {'count': 1, 'item': 'ironfurnaces:netherite_furnace'})
+PASS recipe furnaces/obsidian_furnace.json crafts 1 ironfurnaces:obsidian_furnace: (['minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:obsidian', 'minecraft:blaze_rod', 'ironfurnaces:emerald_furnace', 'minecraft:blaze_rod', 'minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:obsidian'], {'count': 1, 'item': 'ironfurnaces:obsidian_furnace'})
+PASS recipe furnaces/obsidian_furnace2.json crafts 1 ironfurnaces:obsidian_furnace: (['minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:obsidian', 'minecraft:blaze_rod', 'ironfurnaces:crystal_furnace', 'minecraft:blaze_rod', 'minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:obsidian'], {'count': 1, 'item': 'ironfurnaces:obsidian_furnace'})
+skip (unresolved tag) furnaces/silver_furnace.json
+skip (unresolved tag) furnaces/silver_furnace2.json
+skip (unresolved tag) furnaces/unobtainium_furnace.json
+skip (unresolved tag) furnaces/vibranium_furnace.json
+PASS recipe heater.json crafts 1 ironfurnaces:heater: (['minecraft:stone', 'minecraft:comparator', 'minecraft:stone', 'minecraft:stone', 'minecraft:redstone_block', 'minecraft:stone', 'minecraft:stone', 'minecraft:furnace', 'minecraft:stone'], {'count': 1, 'item': 'ironfurnaces:heater'})
+PASS recipe item_copy.json crafts 1 ironfurnaces:item_copy: ([None, 'minecraft:paper', None, 'minecraft:paper', 'minecraft:furnace', 'minecraft:paper', None, 'minecraft:paper', None], {'count': 1, 'item': 'ironfurnaces:item_copy'})
+PASS recipe item_heater.json crafts 1 ironfurnaces:item_heater: (['minecraft:stone', 'minecraft:redstone', 'minecraft:stone', 'minecraft:redstone', 'minecraft:comparator', 'minecraft:redstone', 'minecraft:stone', 'minecraft:redstone', 'minecraft:stone'], {'count': 1, 'item': 'ironfurnaces:item_heater'})
+PASS recipe item_spooky.json crafts 1 ironfurnaces:item_spooky: (['minecraft:carved_pumpkin', 'minecraft:furnace', None, None, None, None, None, None, None], {'count': 1, 'item': 'ironfurnaces:item_spooky'})
+PASS recipe item_xmas.json crafts 1 ironfurnaces:item_xmas: (['minecraft:yellow_dye', 'minecraft:red_dye', 'minecraft:paper', 'minecraft:furnace', None, None, None, None, None], {'count': 1, 'item': 'ironfurnaces:item_xmas'})
+PASS recipe rainbow_core.json crafts 1 ironfurnaces:rainbow_core: (['minecraft:red_stained_glass', 'minecraft:orange_stained_glass', 'minecraft:yellow_stained_glass', 'ironfurnaces:netherite_furnace', 'minecraft:green_stained_glass', 'ironfurnaces:netherite_furnace', 'minecraft:blue_stained_glass', 'minecraft:purple_stained_glass', 'minecraft:magenta_stained_glass'], {'count': 1, 'item': 'ironfurnaces:rainbow_core'})
+PASS recipe rainbow_plating.json: not loaded, its tag c:ingots/silver is empty without a mod that adds it, as in Java: None
+skip (unresolved tag) upgrades/upgrade_allthemodium.json
+PASS recipe upgrades/upgrade_copper.json: loaded, its tag c:ingots/copper has items (NeoForge and 26.3 both have it), crafts 1 ironfurnaces:upgrade_copper: (['minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:cobblestone', 'minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:copper_ingot', 'minecraft:copper_ingot'], {'count': 1, 'item': 'ironfurnaces:upgrade_copper'})
+PASS recipe upgrades/upgrade_crystal.json crafts 1 ironfurnaces:upgrade_crystal: (['minecraft:glass', 'minecraft:glass', 'minecraft:glass', 'minecraft:glass', 'minecraft:diamond', 'minecraft:glass', 'minecraft:glass', 'minecraft:ender_eye', 'minecraft:glass'], {'count': 1, 'item': 'ironfurnaces:upgrade_crystal'})
+PASS recipe upgrades/upgrade_diamond.json crafts 1 ironfurnaces:upgrade_diamond: (['minecraft:diamond', 'minecraft:diamond', 'minecraft:diamond', 'minecraft:glass', 'minecraft:gold_ingot', 'minecraft:glass', 'minecraft:diamond', 'minecraft:diamond', 'minecraft:diamond'], {'count': 1, 'item': 'ironfurnaces:upgrade_diamond'})
+PASS recipe upgrades/upgrade_emerald.json crafts 1 ironfurnaces:upgrade_emerald: (['minecraft:emerald', 'minecraft:emerald', 'minecraft:emerald', 'minecraft:emerald', 'minecraft:diamond', 'minecraft:emerald', 'minecraft:emerald', 'minecraft:emerald', 'minecraft:emerald'], {'count': 1, 'item': 'ironfurnaces:upgrade_emerald'})
+PASS recipe upgrades/upgrade_gold.json crafts 1 ironfurnaces:upgrade_gold: (['minecraft:gold_ingot', 'minecraft:gold_ingot', 'minecraft:gold_ingot', 'minecraft:gold_ingot', 'minecraft:iron_ingot', 'minecraft:gold_ingot', 'minecraft:gold_ingot', 'minecraft:gold_block', 'minecraft:gold_ingot'], {'count': 1, 'item': 'ironfurnaces:upgrade_gold'})
+skip (unresolved tag) upgrades/upgrade_gold2.json
+PASS recipe upgrades/upgrade_iron.json crafts 1 ironfurnaces:upgrade_iron: (['minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:cobblestone', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot'], {'count': 1, 'item': 'ironfurnaces:upgrade_iron'})
+PASS recipe upgrades/upgrade_iron2.json: loaded, its tag c:ingots/copper has items (NeoForge and 26.3 both have it), crafts 1 ironfurnaces:upgrade_iron2: (['minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:glass', 'minecraft:copper_ingot', 'minecraft:glass', 'minecraft:iron_ingot', 'minecraft:iron_ingot', 'minecraft:iron_ingot'], {'count': 1, 'item': 'ironfurnaces:upgrade_iron2'})
+PASS recipe upgrades/upgrade_netherite.json crafts 1 ironfurnaces:upgrade_netherite: (['minecraft:netherite_ingot', 'minecraft:magma_cream', 'minecraft:netherite_ingot', 'minecraft:magma_cream', 'minecraft:obsidian', 'minecraft:magma_cream', 'minecraft:netherite_ingot', 'minecraft:soul_sand', 'minecraft:netherite_ingot'], {'count': 1, 'item': 'ironfurnaces:upgrade_netherite'})
+PASS recipe upgrades/upgrade_obsidian.json crafts 1 ironfurnaces:upgrade_obsidian: (['minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:emerald', 'minecraft:blaze_rod', 'minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:obsidian'], {'count': 1, 'item': 'ironfurnaces:upgrade_obsidian'})
+PASS recipe upgrades/upgrade_obsidian2.json crafts 1 ironfurnaces:upgrade_obsidian2: (['minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:glass', 'minecraft:blaze_rod', 'minecraft:obsidian', 'minecraft:blaze_rod', 'minecraft:obsidian'], {'count': 1, 'item': 'ironfurnaces:upgrade_obsidian2'})
+skip (unresolved tag) upgrades/upgrade_silver.json
+skip (unresolved tag) upgrades/upgrade_silver2.json
+skip (unresolved tag) upgrades/upgrade_unobtainium.json
+skip (unresolved tag) upgrades/upgrade_vibranium.json
+== creative_tab
+creative page {'clicked': '>', 'ok': True, 'screen': 'creative'}
+iron furnaces tab at (475, 235) {"frame": 9075, "gui_size": [1120.0, 630.0], "screen": "creative", "widgets": [{"bounds": [462.0, 197.0, 20.0, 20.0], "enabled": true, "id": "button", "kind": "button", "label": "<"}, {"bounds": [637.0, 197.0, 20.0, 20.0], "enabled": false, "id": "button-2", "kind": "button", "label": ">"}, {"bounds": [955.0, 606.0, 143.0, 20.0], "enabled": true, "id": "field-0", "kind": "field"}, {"bounds": [471.0, 265.0, 16.0, 16.0], "enabled": true, "id": "slot-900", "kind": "slot", "stack": {"components": "{\"minecraft:custom_data\":{\"guideme:guide_id\":\"guideme:guide\"},\"minecraft:item_name\":\"GuideME
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/creative-tab.png {'height': 1260, 'ok': True, 'width': 2240}
+PASS creative inventory has the Iron Furnaces tab (page 2) and it lists the furnaces: (475, 235)
+== command
+command {'chat': [], 'ok': True, 'result': 1, 'success': True} {"buttons": [], "screen": "mod"}
+shot Z:/AE2Converter-build/tmp/if-pc/runs/suite-20261205-151355/shots/commands-menu.png {'height': 1260, 'ok': True, 'width': 2240}
+PASS /ironfurnaces opens the commands menu (GuideME): {'buttons': [], 'screen': 'mod'}
+== loot_hoppers
+hoppers chest [{'count': 4, 'item': 'minecraft:iron_ingot'}] furnace [None, {'count': 3, 'item': 'minecraft:coal_block'}, None]
+PASS a hopper on top feeds the input and one below takes the results into a chest: [{'count': 4, 'item': 'minecraft:iron_ingot'}]
+> setblock 4 120 12 air destroy -> {"chat": ["Changed the block at 4, 120, 12"], "ok": true, "result": 1, "success": true}
+break entities {"entities": [{"distance": 2.7476942654270413, "id": 303, "item": {"count": 1, "item": "ironfurnaces:gold_furnace"}, "kind": "item", "pos": [3.842345396582307, 120.0, 12.832170507910192], "type": "minecraft:item"}, {"distance": 3.6261209365984453, "id": 304, "item": {"count": 3, "item": "minecraft:raw_iron"}, "kind": "item", "pos": [4.373097155729855, 120.0, 11.87610034424879], "type": "minecraft:item"}], "loaded_chunks": 224, "radius": 8.0, "tracked": {"items": 5, "mobs": 0, "orbs": 0}, "type": "minecraft:item"}
+broken gold furnace drops [('ironfurnaces:gold_furnace', 1), ('minecraft:raw_iron', 3)]
+PASS a broken furnace drops itself and its contents (loot table): [('ironfurnaces:gold_furnace', 1), ('minecraft:raw_iron', 3)]
+log tail {"raw": "[15:18:51] [Render thread/INFO]: [CHAT] Changed the block at 4, 120, 12\n[15:18:51] [Server thread/INFO]: System chat: [Player19819: Replaced 1 slot(s) at 4, 120, 12 with [Raw Iron]]\n[15:18:51] [Render thread/INFO]: [CHAT] Replaced 1 slot(s) at 4, 120, 12 with [Raw Iron]\n[15:18:52] [Server thread/INFO]: System chat: [Player19819: Changed the block at 4, 120, 12]\n[15:18:52] [Render thre
+pass 122 fail 0

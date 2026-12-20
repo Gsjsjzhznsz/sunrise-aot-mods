@@ -1767,6 +1767,11 @@
    "enabled": true
   },
   {
+   "id": "auto_elytra",
+   "site": "sunrise",
+   "enabled": true
+  },
+  {
    "id": "auto_fishing",
    "site": "sunrise",
    "enabled": true
@@ -2388,6 +2393,11 @@
   },
   {
    "id": "sunrise_creative_editor",
+   "site": "sunrise",
+   "enabled": true
+  },
+  {
+   "id": "sunrise_preventer",
    "site": "sunrise",
    "enabled": true
   },

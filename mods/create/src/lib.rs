@@ -87,6 +87,7 @@ impl Hooks for Create {
         {
             states::block_part(r, block, NoWeakPower);
         }
+        glue::drops::register(r);
         glue::net::register(r, SUBSYSTEMS);
         for s in SUBSYSTEMS {
             s.register(r, cx);
@@ -119,7 +120,9 @@ impl Hooks for Create {
     }
 
     /// The server is going down: its levels' carts will leave without being removed.
-    fn server_stopping(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppingEvent) {
+    fn server_stopping(&self, host: &mut dyn ServerHost, _event: &mut ServerStoppingEvent) {
+        // The last save loads no column any more.
+        glue::contraptions::save_moving(host);
         for s in SUBSYSTEMS {
             s.server_stopping();
         }
@@ -219,7 +222,10 @@ impl Hooks for Create {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         glue::addon_parts::removed(level, dim, pos, event.old, event.new, event.flags);
         glue::redstone::addon_links::removed(level, dim, pos, event.old, event.new, event.flags);
+        glue::trains::points::removed(level, dim, pos, event.old, event.new, event.flags);
         glue::contraptions::ropes::changed(level, dim, pos, event.old, event.new, event.flags);
+        glue::contraptions::poles::changed(level, dim, pos, event.new);
+        world::with_world(|w| w.removed_anchor_written(dim, pos));
         if old == 0 && new == 0 {
             world::with_world(|w| {
                 w.fluid_neighbour_changed(dim, pos);
@@ -232,6 +238,7 @@ impl Hooks for Create {
         }
         glue::addon_parts::placed(level, dim, pos, event.old, event.new, event.flags);
         glue::redstone::addon_links::placed(level, dim, pos, event.old, event.new, event.flags);
+        glue::trains::points::placed(level, dim, pos, event.old, event.new, event.flags);
     }
 
     fn fluid_tick(
@@ -311,6 +318,7 @@ impl Hooks for Create {
         glue::kinetics::show_freeze(&mut lv);
         glue::settle_unheard(&mut lv);
         glue::contraptions::ropes::break_due(&mut lv);
+        glue::contraptions::put_back_removed(&mut lv);
         for s in SUBSYSTEMS {
             if running || s.runs_frozen() {
                 s.level_tick(&mut lv);
@@ -575,7 +583,15 @@ impl Hooks for Create {
         level: &dyn LevelHost,
         event: &mut crate::platform::BlockDropsEvent<'_>,
     ) -> Flow {
-        until_cancel(|s| s.block_drops(level, event))
+        glue::drops::block_drops(level, event)
+    }
+
+    fn loot_table_load(
+        &self,
+        _context: &dyn crate::platform::DataLoadContext,
+        event: &mut crate::platform::LootTableLoadEvent<'_>,
+    ) {
+        glue::drops::loot_table_load(event);
     }
 
     fn loot_drops(
@@ -583,9 +599,7 @@ impl Hooks for Create {
         host: &mut dyn ServerHost,
         event: &mut crate::platform::LootDropsEvent<'_, '_>,
     ) {
-        for s in SUBSYSTEMS {
-            s.loot_drops(&*host, event);
-        }
+        glue::drops::loot_drops(host, event);
     }
 
     fn entity_interact(
@@ -850,6 +864,7 @@ impl Hooks for Create {
     }
 
     fn world_save_start(&self, host: &mut dyn ServerHost, _event: &mut WorldSaveStartEvent) {
+        glue::contraptions::save_moving(host);
         let Some(mut lv) = ServerLevel::new(host, "minecraft:overworld") else {
             return;
         };

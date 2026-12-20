@@ -37,7 +37,7 @@ pub(in crate::glue) const STONE: &str = "minecraft:stone";
 pub(in crate::glue) const SLIME: &str = "minecraft:slime_block";
 pub(in crate::glue) const WOOL: &str = "minecraft:red_wool";
 pub(in crate::glue) const SPAWNER: &str = "minecraft:spawner";
-pub(super) const ASSEMBLER: &str = "create:cart_assembler";
+pub(in crate::glue) const ASSEMBLER: &str = "create:cart_assembler";
 /// Assemblers on a regular rail: along x, along z, and along x pointing the other way.
 pub(super) const ASSEMBLER_EAST_WEST: &str =
     "create:cart_assembler[backwards=false,powered=false,rail_type=regular,shape=east_west]";
@@ -319,6 +319,8 @@ pub(in crate::glue) struct TestServer {
     fill: Option<BlockState>,
     pub(in crate::glue) blocks: HashMap<[i32; 3], BlockState>,
     pub(in crate::glue) unloaded: HashSet<[i32; 2]>,
+    /// Whether columns still load: the last save of a server that stops loads none.
+    pub(in crate::glue) loads: bool,
     pub(in crate::glue) refuse: HashSet<[i32; 3]>,
     /// The block entities whose item slots refuse writes, so a transaction on them aborts.
     pub(in crate::glue) refuse_slots: HashSet<[i32; 3]>,
@@ -377,6 +379,8 @@ pub(in crate::glue) struct TestServer {
     pub(super) unreadable: bool,
     /// The level's game time.
     pub(in crate::glue) game_time: i64,
+    /// The level's day time (`getDayTime`).
+    pub(in crate::glue) day_time: i64,
     pub(in crate::glue) spawned: Vec<String>,
     pub(super) rider: Option<EntityRef>,
     pub(in crate::glue) mounted: Option<(EntityRef, EntityRef)>,
@@ -411,9 +415,17 @@ pub(in crate::glue) struct TestServer {
     /// While held, the mod's `block_changed` notices wait here, as the game holds those of the
     /// mod's own writes until after the block-entity walk ([`TestServer::release_notices`]).
     pub(in crate::glue) held_notices: Option<Vec<Notice>>,
+    /// The fluids a test resolved, which have their names.
+    pub(in crate::glue) fluids: Vec<String>,
     /// Every subsystem is told of a write as it is made, as the game does in a player's action;
     /// otherwise only `Kinetics` is.
     pub(in crate::glue) tells_all: bool,
+    /// What the level's random draws from; nothing without one.
+    pub(in crate::glue) random: Option<crate::platform::LegacyRandomSource>,
+    /// What every entity looks at.
+    pub(in crate::glue) picked: Option<crate::platform::ClipHit>,
+    /// What each player wears on the chest.
+    pub(in crate::glue) chests: HashMap<u128, ItemStack>,
     /// The writes whose neighbours are asked for their shape (`BlockPart::update_shape`) once the
     /// held notices are out: the game asks then of the mod's own writes, not inside them.
     held_shapes: Vec<([i32; 3], BlockState)>,
@@ -464,6 +476,8 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) player_data: Compound,
     /// The action bar messages shown, in order: to whom and the text.
     pub(in crate::glue) action_bars: Vec<(u128, crate::platform::Text)>,
+    /// The chat lines told, each with whom.
+    pub(in crate::glue) told: Vec<(u128, crate::platform::Text)>,
     /// The sounds played in the level, in order.
     pub(in crate::glue) sounds: Vec<String>,
     /// Where each of `sounds` played.
@@ -518,6 +532,7 @@ impl TestServer {
             fill: None,
             blocks: HashMap::new(),
             unloaded: HashSet::new(),
+            loads: true,
             refuse: HashSet::new(),
             refuse_slots: HashSet::new(),
             unavailable: HashSet::new(),
@@ -546,6 +561,7 @@ impl TestServer {
             frozen: false,
             unreadable: false,
             game_time: 0,
+            day_time: 0,
             spawned: Vec::new(),
             rider: None,
             mounted: None,
@@ -564,7 +580,11 @@ impl TestServer {
             keep_entities_of_same_block: false,
             break_effects: Vec::new(),
             held_notices: None,
+            fluids: Vec::new(),
             tells_all: false,
+            random: None,
+            picked: None,
+            chests: HashMap::new(),
             held_shapes: Vec::new(),
             reshaped: 0,
             standing: Vec::new(),
@@ -590,6 +610,7 @@ impl TestServer {
             sent: Vec::new(),
             player_data: Compound::new(),
             action_bars: Vec::new(),
+            told: Vec::new(),
             sounds: Vec::new(),
             sounds_at: Vec::new(),
             sounds_volume: Vec::new(),
@@ -845,6 +866,38 @@ impl TestServer {
     pub(in crate::glue) fn stack_of(&self, id: &str, count: u32) -> ItemStack {
         let key = self.item_key(&Identifier::parse(id).unwrap()).unwrap();
         ItemStack::new(key, count).unwrap()
+    }
+
+    /// A written book of 45 pages whose NBT is over 65,535 bytes, no string of it near that.
+    pub(in crate::glue) fn long_book(&self) -> ItemStack {
+        let page = |n: usize| {
+            let text = format!("{n:02} {}", "a line of a long story ".repeat(70));
+            Tag::Compound(Compound::from([(
+                "raw".into(),
+                Tag::String(text.as_str().into()),
+            )]))
+        };
+        let content = Compound::from([("pages".into(), Tag::List((0..45).map(page).collect()))]);
+        let mut book = self.stack("minecraft:written_book", 1);
+        book.set_components(Compound::from([(
+            "minecraft:written_book_content".into(),
+            Tag::Compound(content),
+        )]))
+        .unwrap();
+        book
+    }
+
+    /// An allow list of `items`.
+    pub(in crate::glue) fn filter_of_items(&self, items: &[ItemStack]) -> ItemStack {
+        let saved = items.iter().enumerate().map(|(slot, item)| {
+            let mut c = item.to_nbt(self).unwrap();
+            c.insert("Slot".into(), Tag::Byte(slot as i8));
+            Tag::Compound(c)
+        });
+        let mut list = self.stack("create:filter", 1);
+        let key = create_engine::filter::ITEMS_KEY;
+        crate::glue::items::set_custom(&mut list, &[(key, Some(Tag::List(saved.collect())))]);
+        list
     }
 
     /// The level a hook is handed: this test's states and tables as the game's level view.
@@ -1367,6 +1420,7 @@ crate::platform::__mod_api_impl_backend_areas!(
         player_fakes,
         player_interaction,
         player_inventory,
+        player_menus,
         player_modes,
         player_session,
         player_world
@@ -1393,10 +1447,12 @@ crate::platform::__mod_api_impl_backend_mut_areas!(
         level_entities,
         level_light,
         level_spawning,
+        level_ticking,
         living,
         payloads,
         player_cooldowns,
         player_fakes,
+        player_interaction,
         player_inventory,
         player_messages,
         player_progress
@@ -1716,6 +1772,13 @@ impl PlayerWorldBackend for TestServer {
     }
 }
 
+/// No player has a menu open.
+impl PlayerMenusBackend for TestServer {
+    fn player_container_menu(&self, _: PlayerRef) -> Option<crate::platform::MenuRef> {
+        None
+    }
+}
+
 /// The fake level runs no action: every one is refused, so a deployer acts on nothing.
 impl PlayerFakesBackendMut for TestServer {
     fn player_perform_action_scoped(
@@ -1759,6 +1822,15 @@ impl PlayerMessagesBackendMut for TestServer {
         text: crate::platform::Text,
     ) -> Result<bool, crate::platform::TextFormError> {
         self.action_bars.push((player.uuid(), text));
+        Ok(true)
+    }
+
+    fn player_tell(
+        &mut self,
+        player: PlayerRef,
+        text: crate::platform::Text,
+    ) -> Result<bool, crate::platform::TextFormError> {
+        self.told.push((player.uuid(), text));
         Ok(true)
     }
 }
@@ -1968,6 +2040,14 @@ impl BlockStatesHost for TestServer {
 }
 
 impl BlockStatesBackend for TestServer {
+    fn bucket_fluid(&self, bucket: ItemKey) -> Result<Option<FluidKey>, LevelReadError> {
+        BlockStatesBackend::bucket_fluid(&self.fake, bucket)
+    }
+
+    fn fluid_bucket(&self, fluid: FluidKey) -> Result<Option<ItemKey>, LevelReadError> {
+        BlockStatesBackend::fluid_bucket(&self.fake, fluid)
+    }
+
     fn block_state_sound(&self, _: BlockState) -> Option<crate::platform::BlockSoundType> {
         None
     }
@@ -1976,9 +2056,25 @@ impl BlockStatesBackend for TestServer {
         Some(0.6)
     }
 
-    /// Only air can be built over in the fake level.
+    /// The game knows of none on a mod's block.
+    fn block_state_has_block_entity(&self, _: BlockState) -> Option<bool> {
+        Some(false)
+    }
+
+    fn block_state_is_solid_render(&self, _: BlockState) -> Option<bool> {
+        Some(false)
+    }
+
+    /// Every state but air and the hollow ones conducts redstone.
+    fn block_state_is_redstone_conductor(&self, state: BlockState) -> Option<bool> {
+        let text = self.block_state_string(state)?;
+        Some(text != AIR && !self.hollow.contains(&state))
+    }
+
+    /// Only air and water can be built over in the fake level.
     fn block_state_replaceable(&self, state: BlockState) -> Option<bool> {
-        Some(self.block_state_string(state)? == AIR)
+        let text = self.block_state_string(state)?;
+        Some(text == AIR || text.starts_with("minecraft:water"))
     }
 
     /// A state a test gave a destroy speed breaks at it; every other as stone does.
@@ -2123,6 +2219,10 @@ impl BlockEntitiesHost for TestServer {
 pub(in crate::glue) struct LevelView<'a>(pub(in crate::glue) &'a TestServer);
 
 impl LevelHost for LevelView<'_> {
+    fn tags(&self) -> &dyn Tags {
+        self.0
+    }
+
     fn block_entity_data(&self, _: BlockEntityRef) -> Option<Compound> {
         None
     }
@@ -2201,6 +2301,21 @@ impl ItemsHost for TestServer {
 
 /// Unstyled text alone.
 impl TextHost for TestServer {
+    fn text_string(&self, text: &Text) -> String {
+        use crate::platform::text::TextContent;
+        let mut out = match &text.content {
+            TextContent::Literal(s) => s.clone(),
+            TextContent::Translatable { key, fallback, .. } => {
+                fallback.clone().unwrap_or_else(|| key.clone())
+            }
+            _ => String::new(),
+        };
+        for child in &text.children {
+            out.push_str(&self.text_string(child));
+        }
+        out
+    }
+
     fn text_from_nbt(&self, tag: &Tag) -> Result<Option<Text>, TextFormError> {
         Ok(match tag {
             Tag::String(text) => Some(Text::literal(text.to_string_lossy())),
@@ -2277,6 +2392,11 @@ impl KeysBackend for TestServer {
 
     fn item_key_id(&self, key: ItemKey) -> Option<&str> {
         self.fake.item_key_id(key)
+    }
+
+    fn fluid_key_id(&self, key: FluidKey) -> Option<&str> {
+        let named = |id: &&String| self.fake.fluid_key(id) == Some(key);
+        self.fluids.iter().find(named).map(String::as_str)
     }
 
     fn entity_type_key_id(&self, key: EntityTypeKey) -> Option<RegistryName> {
@@ -2422,7 +2542,7 @@ impl LevelDatapacksBackend for TestServer {
 }
 
 impl LevelDatapacksBackendMut for TestServer {
-    /// A block's loot table drops that block's item, the belt's its connector.
+    /// A cloth's loot table drops its item, the belt's its connector.
     fn level_roll_loot(
         &mut self,
         _: LevelRef,
@@ -2433,6 +2553,7 @@ impl LevelDatapacksBackendMut for TestServer {
     ) -> Result<Option<Vec<ItemStack>>, StackWriteError> {
         let item = match table {
             "create:blocks/belt" => "create:belt_connector",
+            "create:blocks/red_table_cloth" => "create:red_table_cloth",
             _ => return Ok(None),
         };
         let stack = self
@@ -2601,6 +2722,14 @@ impl LevelTickingBackend for TestServer {
     }
 }
 
+impl crate::platform::prelude::LevelTickingBackendMut for TestServer {
+    fn with_level_random(&mut self, _: LevelRef, draw: crate::platform::RandomDraw<'_>) {
+        if let Some(random) = &mut self.random {
+            draw.run(random);
+        }
+    }
+}
+
 impl LevelDimensionBackend for TestServer {
     fn level_height(&self, _: LevelRef) -> Option<(i32, i32)> {
         Some((MIN_Y, HEIGHT))
@@ -2616,6 +2745,14 @@ impl LevelDimensionBackend for TestServer {
 }
 
 impl LevelChunksBackend for TestServer {
+    fn level_chunk_ref(&self, level: LevelRef, pos: [i32; 2]) -> Option<crate::platform::ChunkRef> {
+        Some(crate::platform::ChunkRef::new(level, pos))
+    }
+
+    fn chunk_loaded(&self, chunk: crate::platform::ChunkRef) -> bool {
+        !self.unloaded.contains(&chunk.pos())
+    }
+
     fn level_is_loaded(&self, _: LevelRef, pos: [i32; 3]) -> bool {
         (MIN_Y..MIN_Y + HEIGHT).contains(&pos[1])
             && !self.unloaded.contains(&[pos[0] >> 4, pos[2] >> 4])
@@ -2688,6 +2825,9 @@ impl LevelChunksBackendMut for TestServer {
         _: LevelRef,
         chunk: [i32; 2],
     ) -> Result<(), crate::platform::ChunkLoadError> {
+        if !self.loads {
+            return Err(crate::platform::ChunkLoadError::Unloaded);
+        }
         self.unloaded.remove(&chunk);
         Ok(())
     }
@@ -2802,6 +2942,51 @@ impl LevelBlocksBackendMut for TestServer {
         Ok(Some(Vec::new()))
     }
 
+    /// `Block.getDrops`: the loot alone, with the pools the mod adds to the table, as no hook hears
+    /// it.
+    fn level_block_drops(
+        &mut self,
+        level: LevelRef,
+        pos: [i32; 3],
+        tool: Option<&ItemStack>,
+        entity: Option<EntityRef>,
+    ) -> Result<Option<Vec<ItemStack>>, StackWriteError> {
+        let Some(name) = self
+            .level_block_state(level, pos)
+            .and_then(|state| self.block_state_string(state))
+        else {
+            return Ok(None);
+        };
+        let (block, props) = states::split(&name);
+        let table = block.replacen(':', ":blocks/", 1);
+        let own = self.level_roll_loot(level, &table, pos.map(f64::from), tool, entity)?;
+        let mut added = crate::platform::serde_json::json!({ "pools": [] });
+        crate::glue::drops::add_pools(&table, &mut added);
+        let items: Vec<ItemStack> = added["pools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|pool| {
+                pool["condition"]["state"].as_object().is_none_or(|state| {
+                    state.iter().all(|(k, v)| {
+                        let has = props.iter().find(|(p, _)| *p == k.as_str());
+                        has.is_some_and(|(_, has)| v.as_str() == Some(&has[..]))
+                    })
+                })
+            })
+            .filter_map(|pool| {
+                let entry = &pool["entries"][0];
+                let item = entry["name"].as_str().or(entry["value"].as_str())?;
+                let item = Identifier::parse(&item.replace(":blocks/", ":")).unwrap();
+                ItemStack::new(self.item_key(&item)?, 1)
+            })
+            .collect();
+        if own.is_none() && items.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(own.into_iter().flatten().chain(items).collect()))
+    }
+
     /// `Block.dropResources`: the block stays, its resources drop as `destroy_block`'s would.
     /// The fake drops the block's own id where it stands, with no break effect.
     fn level_drop_resources(
@@ -2914,7 +3099,7 @@ impl LevelBlocksBackendMut for TestServer {
     }
 }
 
-/// The fake level's shapes: a full cube, none for a `hollow` state's collision.
+/// The fake level's shapes: a full cube, none for air's or a `hollow` state's collision.
 impl LevelCollisionBackend for TestServer {
     fn level_clip(
         &self,
@@ -2975,7 +3160,8 @@ impl LevelCollisionBackend for TestServer {
         kind: BlockShapeKind,
         visit: &mut dyn FnMut([f64; 6]) -> ControlFlow<()>,
     ) -> Option<ControlFlow<()>> {
-        if kind == BlockShapeKind::Collision && self.hollow.contains(&state) {
+        let air = Some(state) == self.block_state_id(AIR);
+        if kind == BlockShapeKind::Collision && (air || self.hollow.contains(&state)) {
             return Some(ControlFlow::Continue(()));
         }
         Some(visit([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]))
@@ -3180,7 +3366,7 @@ impl LevelTimeBackend for TestServer {
     }
 
     fn level_day_time(&self, _: LevelRef) -> Option<i64> {
-        Some(0)
+        Some(self.day_time)
     }
 }
 
@@ -3331,6 +3517,21 @@ impl TestServer {
 /// A placed player's hands are their fake inventory's slots; their attributes are the
 /// defaults.
 impl LivingBackend for TestServer {
+    fn living_equipment(
+        &self,
+        living: crate::platform::LivingRef,
+        slot: crate::platform::EquipmentSlot,
+        read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
+    ) -> Option<()> {
+        let (uuid, _) = self.standing(living.entity())?;
+        if slot == crate::platform::EquipmentSlot::Chest
+            && let Some(stack) = self.chests.get(&uuid)
+        {
+            read(ItemStackView::from_stack(stack));
+        }
+        Some(())
+    }
+
     fn living_alive(&self, _: crate::platform::LivingRef) -> Option<bool> {
         Some(true)
     }
@@ -3357,6 +3558,23 @@ impl LivingBackend for TestServer {
 impl LivingClientBackend for TestServer {}
 
 impl LivingBackendMut for TestServer {
+    fn living_set_equipment(
+        &mut self,
+        living: crate::platform::LivingRef,
+        slot: crate::platform::EquipmentSlot,
+        stack: Option<ItemStack>,
+    ) -> Result<bool, StackWriteError> {
+        let Some((uuid, _)) = self.standing(living.entity()) else {
+            return Ok(false);
+        };
+        assert_eq!(slot, crate::platform::EquipmentSlot::Chest);
+        match stack {
+            Some(stack) => self.chests.insert(uuid, stack),
+            None => self.chests.remove(&uuid),
+        };
+        Ok(true)
+    }
+
     /// Swinging shows nothing in the fake level.
     fn living_swing(&mut self, _: crate::platform::LivingRef, _: Hand, _: bool) -> bool {
         true
@@ -3393,6 +3611,10 @@ impl PlayerCooldownsBackendMut for TestServer {
 impl EntitySightBackend for TestServer {
     fn entity_eye_position(&self, entity: EntityRef) -> Option<[f64; 3]> {
         self.standing_at(entity).map(|[x, y, z]| [x, y + 1.62, z])
+    }
+
+    fn entity_pick(&self, _: EntityRef, _: f64, _: bool) -> Option<crate::platform::ClipHit> {
+        self.picked
     }
 }
 
@@ -3435,6 +3657,16 @@ impl crate::platform::prelude::PlayerInteractionBackend for TestServer {
         };
         let on = [0, 1, 2].map(|i| pos[i] + back[i]);
         Some(PlayerModesBackend::player_may_build(self, player)? || self.places_on.contains(&on))
+    }
+}
+
+impl crate::platform::prelude::PlayerInteractionBackendMut for TestServer {
+    /// The `break_block` listeners say, then the world's own refusal.
+    fn player_break_canceled(&mut self, _: PlayerRef, pos: [i32; 3]) -> Option<bool> {
+        let state = self.blocks.get(&pos).copied()?;
+        let (mut exp, mut cancelled) = (None, false);
+        crate::platform::dispatch_break_block(self, pos, state, &mut exp, &mut cancelled);
+        Some(cancelled || self.refuse.contains(&pos))
     }
 }
 

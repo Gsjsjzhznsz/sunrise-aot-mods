@@ -1,0 +1,15 @@
+id = "auto_elytra"
+name = "Auto Elytra"
+version = "1.0.0"
+description = "Double jump to equip your elytra, chestplate back on landing. Port of Auto Elytra by Anti-Vision (MIT)."
+authors = ["Anti-Vision", "Dasko2"]
+side = "client"
+license = "MIT"
+homepage = "https://github.com/Dasko2/AutoElytraSun"
+api = "0.2"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+sunrise = "814d486a73389a36d02a4e5b1e04e43edd13a439"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

@@ -46,6 +46,8 @@
 //!   in the other level (`TrackBlock.connectToPortal`), and removing one end removes the other
 //!   (`TrackBlockEntity.remove`).
 //! - `signal`: the wrench on a signal.
+//! - `points`: other mods' edge points (`create::api::trains::points`), bound to the track as
+//!   track observers and costing the route searches that cross them.
 //! - `cargo`: what carriages' storage blocks hold, and portable storage interfaces on slow
 //!   carriages connecting to the stationary ones at a station.
 //!
@@ -79,6 +81,7 @@ pub mod curve_pick;
 mod doors;
 pub(crate) mod gui;
 mod horn;
+pub(crate) mod points;
 pub(crate) mod portal;
 pub(super) mod railway;
 pub(super) mod railway_data;
@@ -101,6 +104,8 @@ pub(in crate::glue) mod tracks;
 
 pub(crate) use cargo::{carriage_of, key as cargo_key};
 pub(crate) use railway_data::mark_unsaved as mark_railway_unsaved;
+#[cfg(test)]
+pub(crate) use railway_data::take_unsaved as take_railway_unsaved;
 
 pub use carts::{CONTRAPTION, Carts, assembler_mode, assembler_turn, set_assembler_mode};
 pub(crate) use carts::{
@@ -272,7 +277,7 @@ pub fn state_parts(host: &dyn Host, state: BlockState) -> Option<(String, Vec<(S
 }
 
 /// `Contraption.removeBlocksFromWorld` for carriage or cart cells at world positions: brittle
-/// blocks first, each cleared to `air` with `KNOWN_SHAPE | SUPPRESS_DROPS | MOVE_BY_PISTON` so
+/// blocks first, each cleared to `air` or its water with `KNOWN_SHAPE | SUPPRESS_DROPS | MOVE_BY_PISTON` so
 /// paired blocks (doors, beds) do not cascade-remove their partner before it is cleared; a
 /// tank over a cleared cell reads its boiler's heat again (`markAndNotifyBlock`'s shape update).
 /// The cells in `standing` are left alone and count as refused. Returns the positions whose
@@ -306,7 +311,8 @@ pub(super) fn remove_car_cells(
         &brittle,
         standing,
         |p| {
-            let cleared = lv.set_state(p, air, flags);
+            let left = crate::glue::contraptions::emptied(lv, p, air);
+            let cleared = lv.set_state(p, left, flags);
             if cleared {
                 super::persist::mark_pos_unsaved(dim, p);
             }
