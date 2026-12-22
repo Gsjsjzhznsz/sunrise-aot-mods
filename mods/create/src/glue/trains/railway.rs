@@ -102,6 +102,12 @@ impl Subsystem for Trains {
         });
     }
 
+    /// Checks registered track materials now that the game's registries and block states are
+    /// known: which are active here, and which of their curve model blocks can be drawn.
+    fn world_opened(&self, host: &mut dyn ServerHost) {
+        let _ = super::track_materials::check(&*host);
+    }
+
     fn entity_renderers(&self, renderers: &mut dyn crate::platform::EntityRenderers) {
         super::structure_renderer::renderers(renderers);
     }
@@ -137,6 +143,7 @@ impl Subsystem for Trains {
         super::conductor::forget();
         super::relocate::forget();
         super::station_screen::forget();
+        super::schedule_screen::forget();
         super::station_draw::forget();
         super::tracking::forget();
         super::structure_renderer::forget();
@@ -271,8 +278,28 @@ impl Subsystem for Trains {
         }
     }
 
-    fn reads_gone(&self) -> bool {
-        true
+    fn forget_held(&self, dim: usize, pos: [i32; 3], block: create_engine::Block) {
+        if block == create_engine::Block::Track {
+            with_world(|w| w.dims[dim].track_curves.forget_at(pos));
+        }
+    }
+
+    /// The engine drops them with their track (`removeInboundConnections`): those whose other end
+    /// is a track, or in a column that isn't known yet.
+    fn read_leaving(&self, dim: usize, pos: [i32; 3], block: create_engine::Block, tag: &Compound) {
+        if block != create_engine::Block::Track {
+            return;
+        }
+        with_world(|w| {
+            for c in saved::curves_of(tag.get(&CONNECTIONS.into())) {
+                let c = c.read_at(pos);
+                if w.block_at(dim, c.to) == Some(create_engine::Block::Track)
+                    || !crate::glue::column_told(dim, [c.to[0] >> 4, c.to[2] >> 4])
+                {
+                    w.dims[dim].track_curves.add(c);
+                }
+            }
+        });
     }
 
     /// `TrackBlockEntity.read`.
@@ -392,6 +419,7 @@ impl Subsystem for Trains {
             STATES_CHANNEL => super::client::states_from_server(&*host, data),
             WAY_CHANNEL => super::client::way_from_server(data),
             super::station_screen::CHANNEL => super::station_screen::server_message(host, data),
+            super::schedule_screen::CHANNEL => super::schedule_screen::server_message(data),
             super::relocate::CHANNEL => super::relocate::server_message(data),
             super::station_map::CHANNEL => super::station_map::from_server(data),
             tracks::CURVE_DIG => super::curve_pick::dig_answered(data),
@@ -718,7 +746,7 @@ fn send_trains_to(
     .unwrap_or_default();
     for (m, way, tracking, others) in motions {
         if let Some(cars) = &m.blocks {
-            let names = state_names(&*lv.host, cars);
+            let names = state_names(&*lv.host, cars, &m.kinds);
             if !names.is_empty() {
                 net::send_to_players(lv.host, players, STATES_CHANNEL, &names);
             }
@@ -744,12 +772,18 @@ fn send_ways<'a>(lv: &mut ServerLevel<'_>, ways: impl Iterator<Item = &'a Way>) 
     }
 }
 
-/// The states of `cars` that are not Create's, for `STATES_CHANNEL`.
-fn state_names(host: &dyn Host, cars: &[Vec<([i32; 3], u32)>]) -> Vec<u8> {
+/// The states of `cars` and the bogeys' carried blocks (`kinds`) that are not Create's, for
+/// `STATES_CHANNEL`.
+fn state_names(
+    host: &dyn Host,
+    cars: &[Vec<([i32; 3], u32)>],
+    kinds: &[create_engine::trains::BogeyKind],
+) -> Vec<u8> {
     let mut seen: Vec<u32> = cars
         .iter()
         .flatten()
         .map(|(_, s)| *s)
+        .chain(kinds.iter().filter_map(|k| k.block))
         .filter(|&s| s < MAX_STATES)
         .collect();
     seen.sort_unstable();
@@ -1414,8 +1448,9 @@ fn load_track(
     let mut curves: Vec<_> = saved::curves_of(listed)
         .into_iter()
         .filter_map(|c| {
+            let from = c.from;
             let here = c.read_at(pos);
-            (!placed && c.from == pos || track(here.to)).then_some(here)
+            (!placed && from == pos || track(here.to)).then_some(here)
         })
         .collect();
     // A curve printed from its other end: that track holds it once both are there.

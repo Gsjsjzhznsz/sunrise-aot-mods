@@ -2,6 +2,7 @@
 //! curves they run on. A column's compound may still hold `trains`, `station_names` and
 //! `track_curves` from before the railway was kept with the level.
 
+use crate::api::trains::bogeys::BOGEY_DATA_KEY;
 use crate::glue::logistics::names;
 use crate::glue::world::{level_id, level_index};
 use crate::platform::{Compound, Host, Tag};
@@ -13,8 +14,8 @@ use create_engine::schedule::{
 use create_engine::track::TrackShape;
 use create_engine::track_curves::Saved;
 use create_engine::trains::{
-    Announce, BogeySize, CarriageShape, Dimensional, Nav, Placed, SavedMotion, SavedStation, Train,
-    TrainOnTrack,
+    AddonBogey, Announce, Bogey, BogeySize, CarriageShape, Dimensional, Nav, Placed, SavedMotion,
+    SavedStation, Train, TrainOnTrack,
 };
 use create_engine::world::CreateWorld;
 
@@ -94,10 +95,17 @@ pub fn trains_to_nbt(
                         t.train
                             .bogeys
                             .iter()
-                            .map(|b| i32::from(*b == BogeySize::Large))
+                            .map(|b| i32::from(b.size == BogeySize::Large))
                             .collect(),
                     ),
                 );
+                // Other mods' bogeys (`CarriageBogey.write`: its block and `BogeyData`), each
+                // with its place among the bogeys, its style as read, its block's state as
+                // assembled and its geometry, kept whether its mod is here or not.
+                let addons = addon_bogeys_to_nbt(&t.train.bogeys);
+                if !addons.is_empty() {
+                    c.insert("addon_bogeys".into(), Tag::List(addons));
+                }
                 c.insert(
                     "carriages".into(),
                     Tag::IntArray(
@@ -270,6 +278,119 @@ fn stack_of_tag(t: Option<&Tag>) -> Stack {
     match t {
         Some(t @ Tag::Compound(c)) if !c.is_empty() => t.to_network_bytes().unwrap_or_default(),
         _ => Stack::new(),
+    }
+}
+
+/// Each of `bogeys` that is another mod's, as [`trains_to_nbt`] keeps it.
+fn addon_bogeys_to_nbt(bogeys: &[Bogey]) -> Vec<Tag> {
+    bogeys
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| {
+            let a = b.addon.as_deref()?;
+            let mut k = Compound::new();
+            k.insert("Index".into(), Tag::Int(i32::try_from(i).ok()?));
+            k.insert("Block".into(), Tag::String(a.block.as_str().into()));
+            k.insert("Style".into(), Tag::String(a.style.as_str().into()));
+            k.insert("State".into(), Tag::String(a.state.as_str().into()));
+            k.insert("Model".into(), Tag::String(a.model.as_str().into()));
+            k.insert(
+                BOGEY_DATA_KEY.into(),
+                Tag::Compound(compound_from_bytes(&a.data)),
+            );
+            k.insert("Radius".into(), Tag::Double(b.radius.to_bits()));
+            k.insert("Spacing".into(), Tag::Double(b.spacing.to_bits()));
+            Some(Tag::Compound(k))
+        })
+        .collect()
+}
+
+/// The bogeys of a saved train: Create's by `sizes` (`bogeys`: 1 large), and each other mod's
+/// its `addon_bogeys` record has, its geometry as registered now or, with its mod gone, as saved
+/// (the train then stands). A record that doesn't read, or names no bogey of the train, is left
+/// out, its bogey read as Create's.
+fn bogeys_from_nbt(host: &dyn Host, sizes: &[i32], c: &Compound) -> Vec<Bogey> {
+    let size = |l: i32| {
+        if l != 0 {
+            BogeySize::Large
+        } else {
+            BogeySize::Small
+        }
+    };
+    let mut bogeys: Vec<Bogey> = sizes.iter().map(|&l| Bogey::stock(size(l))).collect();
+    let Some(Tag::List(records)) = c.get(&"addon_bogeys".into()) else {
+        return bogeys;
+    };
+    for k in records {
+        let Tag::Compound(k) = k else { continue };
+        let text = |key: &str| match k.get(&key.into()) {
+            Some(Tag::String(s)) => Some(s.to_string_lossy()),
+            _ => None,
+        };
+        let number = |key: &str| match k.get(&key.into()) {
+            Some(Tag::Double(v)) => f64::from_bits(*v),
+            _ => f64::NAN,
+        };
+        let (Some(Tag::Int(i)), Some(block), Some(style), Some(state)) = (
+            k.get(&"Index".into()),
+            text("Block"),
+            text("Style"),
+            text("State"),
+        ) else {
+            continue;
+        };
+        let Some(slot) = usize::try_from(*i).ok().filter(|&i| i < bogeys.len()) else {
+            continue;
+        };
+        let data = match k.get(&BOGEY_DATA_KEY.into()) {
+            Some(Tag::Compound(d)) => compound_to_bytes(d),
+            _ => Vec::new(),
+        };
+        // The state drawn for it; the placed one where none was saved.
+        let model = text("Model").unwrap_or_else(|| state.clone());
+        let record = AddonBogey {
+            block,
+            style,
+            state,
+            carried: None,
+            model,
+            shown: None,
+            data,
+            physical: false,
+        };
+        let s = bogeys[slot].size;
+        bogeys[slot] = super::bogeys::loaded(host, s, number("Radius"), number("Spacing"), record);
+    }
+    bogeys
+}
+
+/// The carriages' blocks of a loaded train `t` with each other mod's bogey's block where it rode,
+/// put back from its record where the carriage lost it (a save made while its mod was gone, which
+/// kept no block it could not name).
+pub(super) fn restore_bogey_blocks(t: &mut TrainOnTrack) {
+    for (c, shape) in t.train.carriages.iter().enumerate() {
+        let second = [
+            -t.heading[0] * shape.bogey_spacing,
+            0,
+            -t.heading[1] * shape.bogey_spacing,
+        ];
+        let Some(car) = t.cars.get_mut(c) else {
+            continue;
+        };
+        for (b, o) in [(shape.first, [0; 3]), (shape.first + 1, second)]
+            .into_iter()
+            .take(1 + usize::from(shape.two))
+        {
+            let Some(id) = (t.train.bogeys.get(b))
+                .and_then(|k| k.addon.as_ref())
+                .and_then(|a| a.carried)
+            else {
+                continue;
+            };
+            if !car.iter().any(|(at, _)| *at == o) {
+                car.push((o, id));
+            }
+        }
     }
 }
 
@@ -957,16 +1078,7 @@ pub fn trains_from_nbt(
                 key,
                 train: Train {
                     points: Vec::new(),
-                    bogeys: b
-                        .iter()
-                        .map(|&l| {
-                            if l != 0 {
-                                BogeySize::Large
-                            } else {
-                                BogeySize::Small
-                            }
-                        })
-                        .collect(),
+                    bogeys: bogeys_from_nbt(host, b, c),
                     carriages,
                     spacing: sp.clone(),
                     double_ended: m.double_ended,
@@ -1024,6 +1136,8 @@ pub fn trains_from_nbt(
                     .collect(),
                 block_conductors,
             };
+            let mut train = train;
+            restore_bogey_blocks(&mut train);
             Some((train, riders_of(c), c.get(&"cargo".into()).cloned()))
         })
         .collect()
@@ -1082,7 +1196,8 @@ pub fn stations_of(tag: Option<&Tag>) -> Vec<SavedStation> {
         .collect()
 }
 
-/// Curves as saved (`TrackBlockEntity.write`'s `Connections`): ends and numbers.
+/// Curves as saved (`TrackBlockEntity.write`'s `Connections`): ends, numbers, girder and
+/// material id (always written, stock as `create:andesite`).
 pub fn curves_to_nbt(list: &[Saved]) -> Tag {
     Tag::List(list.iter().map(|s| Tag::Compound(curve_tag(s))).collect())
 }
@@ -1095,6 +1210,7 @@ fn curve_tag(s: &Saved) -> Compound {
         "curve".into(),
         Tag::List(f.iter().map(|v| Tag::Double(v.to_bits())).collect()),
     );
+    c.insert("Material".into(), Tag::String(s.material.as_str().into()));
     if s.girder {
         c.insert("Girder".into(), Tag::Byte(1));
     }
@@ -1111,7 +1227,7 @@ const PRIMARY: &str = "Primary";
 /// The entry for curve `s` that a schematic's print gives the track at its other end: Java's `writeSafe`
 /// writes every curve a track holds (`writeTurns`), this copy with `Primary` false.
 pub fn secondary_to_nbt(s: &Saved) -> Tag {
-    let mut c = curve_tag(&s.secondary());
+    let mut c = curve_tag(&s.clone().secondary());
     c.insert(PRIMARY.into(), Tag::Byte(0));
     Tag::Compound(c)
 }
@@ -1144,6 +1260,16 @@ fn listed(tag: Option<&Tag>, primary: bool) -> Vec<Saved> {
                 .collect();
             let mut s = Saved::from_numbers(i, f.try_into().ok()?);
             s.girder = matches!(c.get(&"Girder".into()), Some(Tag::Byte(1)));
+            // Legacy curves without Material (or blank, Create 0.5) read as stock andesite, as
+            // does one that is no id or is too long to keep (`TrackMaterial.deserialize`). A
+            // well-formed id no active material has is kept as written, in saves too; while it
+            // is unknown or inactive the curve is crossed, drawn, dropped and refunded as
+            // Create's own track.
+            let material = match c.get(&"Material".into()) {
+                Some(Tag::String(id)) => id.to_string_lossy(),
+                _ => String::new(),
+            };
+            s.material = create_engine::track::curve_material(Some(&material)).to_owned();
             Some(s)
         })
         .collect()
@@ -1525,13 +1651,14 @@ mod tests {
         use super::{secondaries_of, secondary_to_nbt};
         use crate::platform::Tag;
         use create_engine::track_curves::Saved;
-        let s = Saved::from_numbers([1, 2, 3, 9, 2, 8], std::array::from_fn(|i| i as f64));
-        let Tag::List(mut list) = curves_to_nbt(&[s]) else {
+        let mut s = Saved::from_numbers([1, 2, 3, 9, 2, 8], std::array::from_fn(|i| i as f64));
+        s.material = "mymod:oak".to_owned();
+        let Tag::List(mut list) = curves_to_nbt(std::slice::from_ref(&s)) else {
             panic!("a list")
         };
         list.push(secondary_to_nbt(&s));
         let tag = Some(Tag::List(list));
-        assert_eq!(curves_of(tag.as_ref()), vec![s]);
+        assert_eq!(curves_of(tag.as_ref()), vec![s.clone()]);
         assert_eq!(secondaries_of(tag.as_ref()), vec![s.secondary()]);
     }
     use crate::glue::world::with_test_world;
@@ -1542,7 +1669,7 @@ mod tests {
     use create_engine::schedule::{Condition, Entry, Instruction, Schedule, TimeUnit};
     use create_engine::track_curves::Saved;
     use create_engine::trains::{
-        Announce, BogeySize, CarriageShape, Dimensional, Placed, Train, TrainOnTrack,
+        Announce, Bogey, CarriageShape, Dimensional, Placed, Train, TrainOnTrack,
     };
 
     /// A one-bogey train whose two placed points are in levels `at[0]` and `at[1]`.
@@ -1566,7 +1693,7 @@ mod tests {
             key: 1,
             train: Train {
                 points: Vec::new(),
-                bogeys: vec![BogeySize::Small],
+                bogeys: vec![Bogey::SMALL],
                 carriages: vec![CarriageShape {
                     first: 0,
                     two: false,
@@ -1965,11 +2092,79 @@ mod tests {
             axes: [[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]],
             normals: [[0.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
             girder: true,
+            material: "mymod:oak".to_owned(),
         };
-        let back = curves_of(Some(&curves_to_nbt(&[s])));
+        let back = curves_of(Some(&curves_to_nbt(std::slice::from_ref(&s))));
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].numbers(), s.numbers());
         assert!(back[0].girder);
+        assert_eq!(back[0].material, "mymod:oak");
+    }
+
+    #[test]
+    fn legacy_untyped_curves_read_as_stock_and_unknown_materials_stay() {
+        let s = Saved {
+            from: [0, 64, 0],
+            to: [8, 64, 8],
+            starts: [[0.5, 64.0, 1.0], [8.0, 64.0, 8.5]],
+            axes: [[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]],
+            normals: [[0.0, 1.0, 0.0]; 2],
+            girder: false,
+            material: "mymod:missing".to_owned(),
+        };
+        let written = curves_to_nbt(&[s]);
+        let Tag::List(list) = &written else {
+            panic!("list")
+        };
+        let Tag::Compound(tag) = &list[0] else {
+            panic!("compound")
+        };
+        assert_eq!(
+            tag.get(&"Material".into()),
+            Some(&Tag::String("mymod:missing".into()))
+        );
+        assert_eq!(curves_of(Some(&written))[0].material, "mymod:missing");
+        let mut legacy = tag.clone();
+        legacy.remove(&"Material".into());
+        let legacy = Tag::List(vec![Tag::Compound(legacy)]);
+        assert_eq!(
+            curves_of(Some(&legacy))[0].material,
+            create_engine::track::STOCK_MATERIAL
+        );
+        let mut blank = tag.clone();
+        blank.insert("Material".into(), Tag::String("".into()));
+        assert_eq!(
+            curves_of(Some(&Tag::List(vec![Tag::Compound(blank)])))[0].material,
+            create_engine::track::STOCK_MATERIAL
+        );
+        // What is no id, or too long to keep, reads (and is saved again) as Create's track; a
+        // well-formed id no material has stays.
+        let long = format!("mymod:{}", "a".repeat(create_engine::track::MATERIAL_MAX));
+        let read = |material: &str| {
+            let mut file = tag.clone();
+            file.insert("Material".into(), Tag::String(material.into()));
+            curves_of(Some(&Tag::List(vec![Tag::Compound(file)])))
+        };
+        for bad in [
+            "copper",
+            "MyMod:Copper",
+            "mymod:copper track",
+            "mymod:a:b",
+            &long,
+        ] {
+            let curves = read(bad);
+            let stock = create_engine::track::STOCK_MATERIAL;
+            assert_eq!(curves[0].material, stock, "{bad:?}");
+            let Tag::List(again) = curves_to_nbt(&curves) else {
+                panic!("list")
+            };
+            let Tag::Compound(again) = &again[0] else {
+                panic!("compound")
+            };
+            let saved = Tag::String(stock.into());
+            assert_eq!(again.get(&"Material".into()), Some(&saved), "{bad:?}");
+        }
+        assert_eq!(read("mymod:removed")[0].material, "mymod:removed");
     }
 
     #[test]

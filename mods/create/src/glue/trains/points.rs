@@ -86,6 +86,13 @@ fn has_other_role(block: &str, kind: &BlockEntityTypeKey) -> bool {
         || crate::glue::contraptions::ropes::is_rope_part(block)
         || crate::glue::contraptions::ropes::is_pulley_kind(kind)
         || crate::glue::contraptions::poles::is_registered(block)
+        || crate::glue::decor::is_registered_bracket(block)
+        || super::bogeys::is_registered_id(block)
+        || super::bogeys::has_type(kind)
+        || super::track_materials::is_registered_id(block)
+        || super::track_materials::has_type(kind)
+        || crate::glue::interaction::addon_settings::is_registered_id(block)
+        || crate::glue::interaction::addon_settings::has_type(kind)
 }
 
 /// Whether block id `block` is registered as an edge point.

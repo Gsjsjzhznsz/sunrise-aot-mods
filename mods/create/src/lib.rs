@@ -121,6 +121,7 @@ impl Hooks for Create {
 
     /// The server is going down: its levels' carts will leave without being removed.
     fn server_stopping(&self, host: &mut dyn ServerHost, _event: &mut ServerStoppingEvent) {
+        glue::drop_carried(host);
         // The last save loads no column any more.
         glue::contraptions::save_moving(host);
         for s in SUBSYSTEMS {
@@ -139,6 +140,7 @@ impl Hooks for Create {
         glue::net::clear();
         glue::clients::clear();
         glue::forget_columns();
+        glue::forget_carried();
     }
 
     /// A level opened, before any of its chunks: the first opens Create's world.
@@ -167,6 +169,8 @@ impl Hooks for Create {
                 world::begin_tick();
                 if world::is_open() {
                     glue::items::refresh_item_groups(host);
+                    glue::entity_data::arrive(host);
+                    glue::net::begin_tick(host, SUBSYSTEMS);
                 }
             }
             crate::platform::ServerTickPhase::ServerTickEnd { .. } if world::is_open() => {
@@ -174,6 +178,7 @@ impl Hooks for Create {
                 glue::trains::portal::resolve(host);
                 glue::packages::riding::server_tick(host);
                 glue::packages::drop_spilled(host);
+                glue::drop_carried(host);
                 for dim in 0..world::with_world(|w| w.dims.len()).unwrap_or(0) {
                     glue::idle_tick(host, dim);
                 }
@@ -191,6 +196,36 @@ impl Hooks for Create {
         }
         for s in SUBSYSTEMS {
             s.tags_updated(cx);
+        }
+    }
+
+    fn chunk_data_save(
+        &self,
+        host: &dyn crate::platform::ChunkDiskHost,
+        event: &mut crate::platform::ChunkDataSaveEvent<'_>,
+    ) {
+        if let Some(dim) = world::level_index(&host.job().dimension.to_string()) {
+            persist::written(dim, host.job().pos, event.data);
+        }
+    }
+
+    fn player_command(
+        &self,
+        host: &mut dyn ServerHost,
+        _event: &mut crate::platform::PlayerCommandEvent<'_, '_>,
+    ) -> Flow {
+        glue::entity_data::arrive(host);
+        Flow::Continue
+    }
+
+    fn chunk_data_load(
+        &self,
+        context: &dyn crate::platform::ChunkDiskHost,
+        _event: &mut crate::platform::ChunkDataLoadEvent<'_>,
+    ) {
+        let job = context.job();
+        if job.kind == crate::platform::ChunkDiskKind::Full {
+            glue::entity_data::coming(job.dimension.as_str(), job.pos);
         }
     }
 
@@ -235,6 +270,7 @@ impl Hooks for Create {
             });
         } else {
             glue::block_changed(dim, pos, old, new, event.flags);
+            glue::contraptions::kept::note_removed(level, dim);
         }
         glue::addon_parts::placed(level, dim, pos, event.old, event.new, event.flags);
         glue::redstone::addon_links::placed(level, dim, pos, event.old, event.new, event.flags);
@@ -648,6 +684,16 @@ impl Hooks for Create {
         }
     }
 
+    fn living_death_post(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::LivingDeathPostEvent<'_>,
+    ) {
+        if let Some(player) = event.player.and_then(|uuid| host.player(uuid)) {
+            glue::close_dead_players_menu(host, player);
+        }
+    }
+
     fn living_drops(&self, host: &mut dyn ServerHost, event: &mut LivingDropsEvent<'_>) -> Flow {
         until_cancel(|s| s.living_drops(host, event))
     }
@@ -864,6 +910,7 @@ impl Hooks for Create {
     }
 
     fn world_save_start(&self, host: &mut dyn ServerHost, _event: &mut WorldSaveStartEvent) {
+        glue::drop_carried(host);
         glue::contraptions::save_moving(host);
         let Some(mut lv) = ServerLevel::new(host, "minecraft:overworld") else {
             return;
@@ -1115,7 +1162,13 @@ impl Hooks for Create {
         glue::closing::closing(host, event.screen);
     }
 
-    fn client_level_load(&self, _host: &mut dyn ClientHost, _event: &mut ClientLevelLoadEvent<'_>) {
+    fn client_level_load(&self, host: &mut dyn ClientHost, _event: &mut ClientLevelLoadEvent<'_>) {
+        // Build the client's block-state table (and alias mappings) with its level, so aliases
+        // read as Create's blocks in every draw and pick from the first frame, and decide which
+        // registered track materials the game's registries have and which curve model blocks
+        // their curves draw.
+        let _ = glue::client_table(&*host, |_| ());
+        let _ = glue::trains::track_materials::check(&*host);
         glue::decor::ladders::level_loaded();
     }
 

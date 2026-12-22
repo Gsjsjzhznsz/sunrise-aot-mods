@@ -526,7 +526,7 @@ fn vec3(v: &[i32]) -> [i32; 3] {
 /// A block of a structure as the client draws it: its offset, block and properties.
 pub(crate) struct Drawn {
     pub(crate) at: [f32; 3],
-    state: crate::platform::BlockState,
+    pub(crate) state: crate::platform::BlockState,
     /// What its block entity showed when the structure took it (`Contraption.updateTags`).
     pub(crate) entity: Option<Compound>,
     props: Vec<(String, String)>,
@@ -3272,7 +3272,7 @@ mod carried_draw_tests {
     use crate::glue::trains::test_server::{TestServer, isolated_assembly};
     use crate::glue::world::with_test_world;
 
-    crate::platform::__mod_api_impl_client_host_areas!(TestServer, except(effects, menus));
+    crate::platform::__mod_api_impl_client_host_areas!(TestServer, except(effects, menus, screens));
     impl ClientHost for TestServer {}
 
     const DOOR: states::tests::Props = &[

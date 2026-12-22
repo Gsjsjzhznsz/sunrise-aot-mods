@@ -353,6 +353,21 @@ pub(crate) fn interface_holds(dim: usize, key: [i32; 3]) -> bool {
     .unwrap_or(false)
 }
 
+/// The structure keyed at `key` no longer carries what its blocks at the offsets `gone` held.
+pub(super) fn forget_carried(dim: usize, key: [i32; 3], gone: impl Fn([i32; 3]) -> bool) {
+    let home = home(dim, key);
+    STORAGE.with_borrow_mut(|m| {
+        if let Some(list) = m.get_mut(&home) {
+            list.retain(|(o, _)| !gone(*o));
+        }
+    });
+    HELD.with_borrow_mut(|m| {
+        if let Some(list) = m.get_mut(&home) {
+            list.retain(|(o, _)| !gone(*o));
+        }
+    });
+}
+
 /// Everything still lent under `key` (its storage and its block data as a save keeps it), taken
 /// back; None when nothing was lent.
 pub(crate) fn take_lent(lv: &ServerLevel<'_>, key: [i32; 3]) -> Option<(Mounted, Option<Tag>)> {
@@ -2736,14 +2751,14 @@ pub(crate) fn dirty_serial(dim: usize, key: [i32; 3]) -> u64 {
 
 /// The items contraption `key` carries, as a save keeps them: each storage block's offset and
 /// its slots (`ItemStack.CODEC`, `Slot`). None when it carries none.
-pub(crate) fn storage_to_nbt(lv: &ServerLevel<'_>, key: [i32; 3]) -> Option<Tag> {
-    let dim = lv.dim;
+pub(crate) fn storage_to_nbt(lv: &dyn super::Names, key: [i32; 3]) -> Option<Tag> {
+    let dim = lv.dim();
     let slots_nbt = |o: &[i32; 3], slots: &[Option<ItemStack>]| {
         let items = slots
             .iter()
             .enumerate()
             .filter_map(|(i, s)| {
-                let mut c = s.as_ref()?.to_nbt(&*lv.host)?;
+                let mut c = lv.item_nbt(s.as_ref()?)?;
                 c.insert("Slot".into(), Tag::Int(i as i32));
                 Some(Tag::Compound(c))
             })
@@ -3174,7 +3189,7 @@ impl actors::Probe for Reader<'_, '_> {
             .is_some_and(|f| f.amount > 0)
             && replaceable;
         let no_collision = lv.collision(state, pos).is_empty();
-        let track = name == "create:track";
+        let track = crate::glue::trains::tracks::is_track_state(&*lv.host, state);
         let hardness = lv.host.block_states().destroy_speed(state).unwrap_or(0.0);
         if kind == Kind::Plough {
             let p = actors::Ploughed {
@@ -4063,11 +4078,16 @@ fn deploy(lv: &mut ServerLevel<'_>, key: [i32; 3], a: &Actor, at: Option<[i32; 3
 
 /// Whether `item` places a rail or a track (`IBaseRailBlockExtension`, `ITrackBlock`).
 fn placed_track(lv: &ServerLevel<'_>, item: &str) -> bool {
-    let Some(block) = item_key_of(lv, item).and_then(|k| lv.host.item_block(k)) else {
+    let Some(key) = item_key_of(lv, item) else {
+        return false;
+    };
+    if crate::glue::trains::tracks::is_track_item_key(lv.host, key) {
+        return true;
+    }
+    let Some(block) = lv.host.item_block(key) else {
         return false;
     };
     crate::glue::block_in_tag(lv.host.tags(), block, "minecraft:rails") == Some(true)
-        || crate::glue::block_in_tag(lv.host.tags(), block, "create:tracks") == Some(true)
 }
 
 /// The plough's hoe on the block a ray down from the block's centre hits (it, if it has a
@@ -6393,6 +6413,34 @@ mod tests {
         };
         let name = names::read(carried.get(&"held".into())).unwrap();
         testing::assert_drawn_the_same(&name, names::SHOWN_MAX);
+    }
+
+    /// A moving spout's fluid, kept whole for its landing.
+    #[test]
+    fn a_big_fluid_in_a_moving_block_is_shown_short() {
+        use crate::glue::logistics::names::testing::goos;
+        use create_engine::tank::{Codes, Fluid};
+        for key in &goos()[1..] {
+            let mut codes = Codes::default();
+            codes.code(Fluid::of_key(key));
+            let mut engine = Compound::new();
+            crate::glue::fluids::put_fluid_keys(&mut engine, "SpoutTank", codes);
+            let spout = BlockData::<crate::platform::ItemStack> {
+                block: Some(Block::Spout),
+                engine: Some(engine),
+                ..BlockData::default()
+            };
+            let host = crate::platform::testing::FakeHost::new();
+            let Some(Tag::Compound(shown)) =
+                shown_data(&host, &spout).remove(&SHOWN_CARRIED.into())
+            else {
+                panic!("what the engine kept");
+            };
+            assert_eq!(
+                crate::glue::fluids::fluid_keys(&shown, "SpoutTank"),
+                ["addon:goo"]
+            );
+        }
     }
 
     #[test]
