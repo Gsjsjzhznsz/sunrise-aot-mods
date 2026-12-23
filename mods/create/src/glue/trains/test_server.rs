@@ -361,6 +361,8 @@ pub(in crate::glue) struct TestServer {
     /// When set, each item spawned in the level is also an entity of the fake level, handed
     /// back to the spawner and listed here; otherwise the spawn hands back none.
     pub(in crate::glue) item_entities: Option<Vec<EntityRef>>,
+    /// Item entities a test put in the fake level: the entity, where it stands, its stack.
+    pub(in crate::glue) loose_items: Vec<(EntityRef, [f64; 3], ItemStack)>,
     /// The player with a menu open, and what its cursor carries.
     pub(in crate::glue) menu: Option<(PlayerRef, Option<ItemStack>)>,
     /// That menu's kind.
@@ -392,6 +394,8 @@ pub(in crate::glue) struct TestServer {
     frozen: bool,
     /// `EntityRef::nbt` answers nothing, as for an entity whose data cannot be read.
     pub(super) unreadable: bool,
+    /// Whether the game refuses to spawn what a mod summons.
+    pub(super) refuses_summons: bool,
     /// The level's game time.
     pub(in crate::glue) game_time: i64,
     /// The level's day time (`getDayTime`).
@@ -404,7 +408,9 @@ pub(in crate::glue) struct TestServer {
     pub(super) motions: Vec<(EntityRef, [f64; 3])>,
     pub(in crate::glue) teleports: Vec<EntityRef>,
     /// The entities sent to another level: which, the level's id, where and the look they were given.
-    pub(super) level_teleports: Vec<Teleport>,
+    pub(in crate::glue) level_teleports: Vec<Teleport>,
+    /// Where a player respawns; none while the chunks there load.
+    pub(in crate::glue) respawn: Option<[f64; 3]>,
     /// The yaw and pitch of the entities a test gave one.
     pub(super) rotations: Vec<(EntityRef, [f32; 2])>,
     /// The mod criteria triggers fired, in order: the player and the trigger's id.
@@ -495,6 +501,10 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) told: Vec<(u128, crate::platform::Text)>,
     /// The sounds played in the level, in order.
     pub(in crate::glue) sounds: Vec<String>,
+    /// The sounds played to one player alone, in order.
+    pub(in crate::glue) player_sounds: Vec<(u128, String)>,
+    /// The sounds of every block, None until a test sets them.
+    pub(in crate::glue) block_sound: Option<crate::platform::BlockSoundType>,
     /// Where each of `sounds` played.
     pub(in crate::glue) sounds_at: Vec<[f64; 3]>,
     /// The volume and pitch each of `sounds` played at.
@@ -566,6 +576,7 @@ impl TestServer {
             dropped_items: Vec::new(),
             dropped_stacks: Vec::new(),
             item_entities: None,
+            loose_items: Vec::new(),
             menu: None,
             menu_kind: "create:filter",
             menu_saves: None,
@@ -582,6 +593,7 @@ impl TestServer {
             nether: false,
             frozen: false,
             unreadable: false,
+            refuses_summons: false,
             game_time: 0,
             day_time: 0,
             spawned: Vec::new(),
@@ -591,6 +603,7 @@ impl TestServer {
             motions: Vec::new(),
             teleports: Vec::new(),
             level_teleports: Vec::new(),
+            respawn: None,
             rotations: Vec::new(),
             criteria: Vec::new(),
             entity_data: HashMap::new(),
@@ -634,6 +647,8 @@ impl TestServer {
             action_bars: Vec::new(),
             told: Vec::new(),
             sounds: Vec::new(),
+            player_sounds: Vec::new(),
+            block_sound: None,
             sounds_at: Vec::new(),
             sounds_volume: Vec::new(),
             particles: Vec::new(),
@@ -845,6 +860,12 @@ impl TestServer {
         rider
     }
 
+    /// How many mobs have UUID `uuid`.
+    pub(super) fn mobs_of(&self, uuid: u128) -> usize {
+        let of = |m: &&FakeMob| m.uuid == uuid && !m.gone;
+        self.mobs.iter().filter(of).count()
+    }
+
     fn live_mob(&self, entity: EntityRef) -> Option<&FakeMob> {
         self.mobs.iter().find(|m| m.entity == entity && !m.gone)
     }
@@ -954,6 +975,10 @@ impl TestServer {
     ) {
         self.fake.level.block_entity(pos);
         self.entity_kinds.insert(pos, kind);
+    }
+
+    pub(in crate::glue) fn set_entity_data(&mut self, pos: [i32; 3], data: Compound) {
+        self.entity_data.insert(pos, data);
     }
 
     /// Removes the block entity at `pos` (its kind and saved data), as breaking it does.
@@ -1436,6 +1461,7 @@ crate::platform::__mod_api_impl_backend_areas!(
         entity_riding,
         entity_sight,
         entity_stance,
+        item_entities,
         items,
         keys,
         menus,
@@ -1445,6 +1471,7 @@ crate::platform::__mod_api_impl_backend_areas!(
         level_datapacks,
         level_dimension,
         level_entities,
+        level_fluids,
         level_rules,
         level_signals,
         level_ticking,
@@ -1465,7 +1492,9 @@ crate::platform::__mod_api_impl_backend_mut_areas!(
     except(
         level_dimension,
         player_session,
+        player_world,
         block_entities,
+        item_entities,
         level_chunks,
         level_datapacks,
         entity_damage,
@@ -1673,6 +1702,17 @@ impl ServerHost for TestServer {
     }
 }
 
+/// The fake level holds no fluid.
+impl crate::platform::prelude::LevelFluidsBackend for TestServer {
+    fn level_fluid_state(
+        &self,
+        _level: LevelRef,
+        _pos: [i32; 3],
+    ) -> Option<crate::platform::FluidState> {
+        None
+    }
+}
+
 impl crate::platform::Backend for TestServer {}
 impl crate::platform::BackendMut for TestServer {}
 
@@ -1700,8 +1740,101 @@ impl EntitiesHost for TestServer {
 
 /// The fake level holds no item entities: what it drops is only recorded.
 impl ItemEntitiesHost for TestServer {
-    fn item_entity(&self, _: EntityRef) -> Option<crate::platform::ItemEntityRef> {
+    fn item_entity(&self, entity: EntityRef) -> Option<crate::platform::ItemEntityRef> {
+        self.loose(entity)
+            .map(|_| crate::platform::ItemEntityRef::new(entity))
+    }
+}
+
+impl ItemEntitiesBackend for TestServer {
+    fn item_entity_stack(
+        &self,
+        item: crate::platform::ItemEntityRef,
+        read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
+    ) -> Option<()> {
+        let (_, stack) = self.loose(item.entity())?;
+        read(ItemStackView::from_stack(stack));
+        Some(())
+    }
+
+    fn item_entity_pickup_delay(&self, _: crate::platform::ItemEntityRef) -> Option<i32> {
         None
+    }
+
+    fn item_entity_age(&self, _: crate::platform::ItemEntityRef) -> Option<i32> {
+        None
+    }
+
+    fn item_entity_target(&self, _: crate::platform::ItemEntityRef) -> Option<u128> {
+        None
+    }
+
+    fn item_entity_owner(&self, _: crate::platform::ItemEntityRef) -> Option<EntityRef> {
+        None
+    }
+}
+
+impl ItemEntitiesBackendMut for TestServer {
+    fn item_entity_set_stack(
+        &mut self,
+        item: crate::platform::ItemEntityRef,
+        stack: Option<ItemStack>,
+    ) -> Result<bool, StackWriteError> {
+        let Some(loose) = self.loose_items.iter_mut().find(|l| l.0 == item.entity()) else {
+            return Ok(false);
+        };
+        let Some(stack) = stack else {
+            return Ok(false);
+        };
+        loose.2 = stack;
+        Ok(true)
+    }
+
+    fn item_entity_set_pickup_delay(
+        &mut self,
+        item: crate::platform::ItemEntityRef,
+        _: i32,
+    ) -> bool {
+        self.loose(item.entity()).is_some()
+    }
+
+    fn item_entity_set_default_pickup_delay(
+        &mut self,
+        item: crate::platform::ItemEntityRef,
+    ) -> bool {
+        self.loose(item.entity()).is_some()
+    }
+
+    fn item_entity_set_no_pickup_delay(&mut self, item: crate::platform::ItemEntityRef) -> bool {
+        self.loose(item.entity()).is_some()
+    }
+
+    fn item_entity_set_never_pickup(&mut self, item: crate::platform::ItemEntityRef) -> bool {
+        self.loose(item.entity()).is_some()
+    }
+
+    fn item_entity_set_target(
+        &mut self,
+        item: crate::platform::ItemEntityRef,
+        _: Option<u128>,
+    ) -> bool {
+        self.loose(item.entity()).is_some()
+    }
+
+    fn player_touch_item(
+        &mut self,
+        _: PlayerRef,
+        _: crate::platform::ItemEntityRef,
+    ) -> Result<u32, crate::platform::PickupError> {
+        Ok(0)
+    }
+
+    fn player_touch_orb(
+        &mut self,
+        _: PlayerRef,
+        _: crate::platform::ExperienceOrbRef,
+    ) -> Result<bool, crate::platform::PickupError> {
+        Ok(false)
     }
 }
 
@@ -1809,6 +1942,25 @@ impl PlayerFakesBackend for TestServer {
     }
 }
 
+impl crate::platform::prelude::PlayerWorldBackendMut for TestServer {
+    fn player_respawn_target(
+        &mut self,
+        _: PlayerRef,
+    ) -> Result<crate::platform::RespawnTarget, crate::platform::RespawnTargetUnavailable> {
+        let position = self
+            .respawn
+            .ok_or(crate::platform::RespawnTargetUnavailable::Loading)?;
+        Ok(crate::platform::__private::built::RespawnTarget {
+            level: self.fake.level.level(),
+            position,
+            yaw: 0.0,
+            pitch: 0.0,
+            missing_respawn_block: false,
+        }
+        .into())
+    }
+}
+
 impl PlayerWorldBackend for TestServer {
     fn player_level(&self, player: PlayerRef) -> Option<LevelRef> {
         PlayerWorldBackend::player_level(&self.fake, player)
@@ -1913,6 +2065,18 @@ impl PayloadsBackendMut for TestServer {
 }
 
 impl PlayerMessagesBackendMut for TestServer {
+    fn player_play_sound(
+        &mut self,
+        player: PlayerRef,
+        sound: &str,
+        _: crate::platform::SoundSource,
+        _: f32,
+        _: f32,
+    ) -> bool {
+        self.player_sounds.push((player.uuid(), sound.to_owned()));
+        true
+    }
+
     fn player_action_bar(
         &mut self,
         player: PlayerRef,
@@ -2146,7 +2310,7 @@ impl BlockStatesBackend for TestServer {
     }
 
     fn block_state_sound(&self, _: BlockState) -> Option<crate::platform::BlockSoundType> {
-        None
+        self.block_sound.clone()
     }
 
     fn block_state_friction(&self, _: BlockState) -> Option<f32> {
@@ -2545,6 +2709,23 @@ impl BlockEntitiesBackend for TestServer {
 
     fn block_entity_level(&self, entity: BlockEntityRef) -> Option<LevelRef> {
         Some(entity.fields().level)
+    }
+
+    /// The block entities a test gave a kind ([`TestServer::set_entity_kind`]) in the box.
+    fn level_block_entities(
+        &self,
+        _level: LevelRef,
+        min: [i32; 3],
+        max: [i32; 3],
+    ) -> Option<Vec<crate::platform::BlockEntityAt>> {
+        let inside = |p: &[i32; 3]| (0..3).all(|i| min[i] <= p[i] && p[i] < max[i]);
+        Some(
+            self.entity_kinds
+                .iter()
+                .filter(|(p, _)| inside(p))
+                .map(|(&p, &kind)| crate::platform::BlockEntityAt::new(p, kind))
+                .collect(),
+        )
     }
 
     fn block_entity_position(&self, entity: BlockEntityRef) -> Option<[i32; 3]> {
@@ -3455,6 +3636,9 @@ impl LevelSpawningBackendMut for TestServer {
         pos: [f64; 3],
         nbt: Compound,
     ) -> Result<Option<EntityRef>, LevelWriteError> {
+        if self.refuses_summons {
+            return Ok(None);
+        }
         self.summons.push((kind.to_owned(), pos, nbt.clone()));
         let uuid = match nbt.get(&"UUID".into()) {
             Some(crate::platform::Tag::IntArray(v)) if v.len() == 4 => v
@@ -3523,6 +3707,9 @@ impl EntityPhysicsBackend for TestServer {
     }
 
     fn entity_bounding_box(&self, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
+        if let Some(([x, y, z], _)) = self.loose(entity) {
+            return Some([[x - 0.125, y, z - 0.125], [x + 0.125, y + 0.25, z + 0.125]]);
+        }
         let [x, y, z] = self.standing_at(entity)?;
         Some([[x - 0.3, y, z - 0.3], [x + 0.3, y + 1.8, z + 0.3]])
     }
@@ -3610,6 +3797,7 @@ impl EntityPositionBackend for TestServer {
             .find(|cart| cart.entity == entity)
             .map(|cart| cart.pos)
             .or_else(|| self.standing_at(entity))
+            .or_else(|| self.loose(entity).map(|(at, _)| at))
     }
 
     fn entity_on_ground(&self, entity: EntityRef) -> Option<bool> {
@@ -3636,6 +3824,13 @@ impl TestServer {
                     .is_some_and(|p| p.entity() == entity)
             })
             .copied()
+    }
+
+    fn loose(&self, entity: EntityRef) -> Option<([f64; 3], &ItemStack)> {
+        self.loose_items
+            .iter()
+            .find(|(e, _, _)| *e == entity)
+            .map(|(_, at, stack)| (*at, stack))
     }
 
     fn standing_at(&self, entity: EntityRef) -> Option<[f64; 3]> {
@@ -4051,6 +4246,10 @@ impl EntityRidingBackendMut for TestServer {
             m.vehicle = Some(vehicle);
             return Ok(());
         }
+        if force && self.standing(entity).is_some() {
+            self.mounted = Some((entity, vehicle));
+            return Ok(());
+        }
         assert_eq!(self.rider, Some(entity));
         assert!(!force);
         assert_eq!(self.mounted.replace((entity, vehicle)), None);
@@ -4112,6 +4311,11 @@ impl EntityLifetimeBackendMut for TestServer {
     fn entity_remove(&mut self, entity: EntityRef, reason: RemovalReason) -> bool {
         if let Some(i) = self.carts.iter().position(|c| c.entity == entity) {
             self.carts.remove(i);
+            self.removed.push((entity, reason));
+            return true;
+        }
+        if let Some(i) = self.loose_items.iter().position(|l| l.0 == entity) {
+            self.loose_items.remove(i);
             self.removed.push((entity, reason));
             return true;
         }

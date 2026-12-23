@@ -1,20 +1,28 @@
-use crate::api::spouting::{Behaviour, Fill};
+use crate::api::spouting::{Behaviour, Fill, ItemFillFn};
+use crate::glue::addon_calls::Role;
 use crate::glue::redstone::analog_touched;
 use crate::glue::server::ServerLevel;
 use crate::glue::world::with_world;
 use create_engine::tank::Fluid;
-use std::sync::RwLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static REGISTRY: RwLock<Vec<Entry>> = RwLock::new(Vec::new());
 static BASIN_REGISTRY: RwLock<Vec<Entry>> = RwLock::new(Vec::new());
+static ITEM_FILLERS: RwLock<Vec<ItemFillerEntry>> = RwLock::new(Vec::new());
+static ANY_ITEM_FILLER: AtomicBool = AtomicBool::new(false);
 
 struct Entry {
     id: String,
     entity: bool,
     generation: u64,
     behaviour: Behaviour,
+}
+
+struct ItemFillerEntry {
+    id: Arc<str>,
+    callback: ItemFillFn,
 }
 
 pub(crate) fn register(id: &str, entity: bool, behaviour: Behaviour) {
@@ -26,12 +34,22 @@ pub(crate) fn register(id: &str, entity: bool, behaviour: Behaviour) {
         generation: GENERATION.fetch_add(1, Ordering::Release) + 1,
         behaviour,
     });
+    role(entity).registered(id);
+}
+
+fn role(entity: bool) -> Role {
+    if entity {
+        Role::SpoutEntity
+    } else {
+        Role::SpoutBlock
+    }
 }
 
 /// Registers basin behaviour `id`, asked after those registered before it. Registering `id`
 /// again replaces its behaviour where it stands, with a new generation, so a cycle the earlier
 /// registration started never commits and the order of the other addons is kept.
 pub(crate) fn register_basin(id: &str, behaviour: Behaviour) {
+    Role::SpoutBasin.registered(id);
     let mut entries = BASIN_REGISTRY
         .write()
         .unwrap_or_else(|err| err.into_inner());
@@ -49,22 +67,59 @@ pub(crate) fn register_basin(id: &str, behaviour: Behaviour) {
     });
 }
 
-fn basin_entries() -> Vec<(u64, Behaviour)> {
+fn basin_entries() -> Vec<(u64, String, Behaviour)> {
     BASIN_REGISTRY
         .read()
         .unwrap_or_else(|err| err.into_inner())
         .iter()
-        .map(|entry| (entry.generation, entry.behaviour))
+        .map(|entry| (entry.generation, entry.id.clone(), entry.behaviour))
         .collect()
 }
 
 fn lookup(id: &str, entity: bool) -> Option<(u64, Behaviour)> {
+    if role(entity).dropped(id) {
+        return None;
+    }
     REGISTRY
         .read()
         .unwrap_or_else(|err| err.into_inner())
         .iter()
         .find(|entry| entry.entity == entity && entry.id == id)
         .map(|entry| (entry.generation, entry.behaviour))
+}
+
+/// Registers dynamic item-filling callback `id`, asked in registration order after Create's
+/// filling recipes. Registering `id` again replaces its callback where it stands, and the order
+/// of the other addons is kept. Nothing remembers which callback started a cycle: at the commit
+/// the callbacks are asked in order again, so the replacement answers it.
+pub(crate) fn register_item_filler(id: &str, callback: ItemFillFn) {
+    Role::SpoutItem.registered(id);
+    let mut entries = ITEM_FILLERS.write().unwrap_or_else(|err| err.into_inner());
+    if let Some(entry) = entries.iter_mut().find(|entry| &*entry.id == id) {
+        entry.callback = callback;
+    } else {
+        entries.push(ItemFillerEntry {
+            id: id.into(),
+            callback,
+        });
+    }
+    ANY_ITEM_FILLER.store(true, Ordering::Release);
+}
+
+/// Whether any dynamic item-filling callback is registered.
+pub(crate) fn has_item_fillers() -> bool {
+    ANY_ITEM_FILLER.load(Ordering::Acquire)
+}
+
+/// Every dynamic item-filling callback in registration order, with its id for
+/// [`Role::SpoutItem`].
+pub(crate) fn item_fillers() -> Vec<(Arc<str>, ItemFillFn)> {
+    ITEM_FILLERS
+        .read()
+        .unwrap_or_else(|err| err.into_inner())
+        .iter()
+        .map(|entry| (entry.id.clone(), entry.callback))
+        .collect()
 }
 
 /// Whether `id` is registered as a spouting target (block or block entity).
@@ -101,33 +156,46 @@ fn run_target(
     if block_id.as_deref() == Some("create:basin") {
         let entries = basin_entries();
         if let Some(expected) = pending {
-            let (generation, behaviour) = entries
+            let (generation, id, behaviour) = entries
                 .into_iter()
-                .find(|(generation, _)| *generation == expected)?;
-            return Some((generation, (behaviour.fill)(lv.host, &fill, false)));
+                .find(|(generation, ..)| *generation == expected)?;
+            let amount = Role::SpoutBasin.commit(lv.host, id.as_str(), "fill", |host| {
+                (behaviour.fill)(host, &fill, false)
+            })?;
+            return Some((generation, amount));
         }
-        for (generation, behaviour) in entries {
-            let amount = (behaviour.fill)(lv.host, &fill, true);
-            if amount > 0 {
+        for (generation, id, behaviour) in entries {
+            let amount = Role::SpoutBasin.call(id.as_str(), "fill", || {
+                (behaviour.fill)(lv.host, &fill, true)
+            });
+            if let Some(amount) = amount
+                && amount > 0
+            {
                 return Some((generation, amount));
             }
         }
         return None;
     }
-    let (generation, behaviour) = block_id
-        .as_deref()
-        .and_then(|id| lookup(id, false))
+    let (entity, id, (generation, behaviour)) = block_id
+        .and_then(|id| lookup(&id, false).map(|found| (false, id, found)))
         .or_else(|| {
             let kind = lv.host.block_entity(lv.level, target)?.kind(&*lv.host)?;
-            lookup(kind.id(&*lv.host)?, true)
+            let id = kind.id(&*lv.host)?.to_owned();
+            lookup(&id, true).map(|found| (true, id, found))
         })?;
     if pending.is_some_and(|id| id != generation) {
         return None;
     }
-    Some((
-        generation,
-        (behaviour.fill)(lv.host, &fill, pending.is_none()),
-    ))
+    let amount = if pending.is_none() {
+        role(entity).call(id.as_str(), "fill", || {
+            (behaviour.fill)(lv.host, &fill, true)
+        })
+    } else {
+        role(entity).commit(lv.host, id.as_str(), "fill", |host| {
+            (behaviour.fill)(host, &fill, false)
+        })
+    }?;
+    Some((generation, amount))
 }
 
 pub(crate) fn tick(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
@@ -597,6 +665,52 @@ mod tests {
     }
 
     #[test]
+    fn item_fillers_keep_order_and_replacing_one_keeps_its_place() {
+        isolated_assembly(
+            "glue::fluids::spouting::tests::item_fillers_keep_order_and_replacing_one_keeps_its_place",
+            || {
+                use crate::api::spouting::{ItemFill, ItemFillFn, ItemFillResult};
+                fn first(_: &ItemFill<'_>, _: bool) -> Option<ItemFillResult> {
+                    None
+                }
+                fn second(_: &ItemFill<'_>, _: bool) -> Option<ItemFillResult> {
+                    None
+                }
+                fn replacement(_: &ItemFill<'_>, _: bool) -> Option<ItemFillResult> {
+                    None
+                }
+                fn ids(entries: &[(Arc<str>, ItemFillFn)]) -> Vec<&str> {
+                    entries.iter().map(|(id, _)| &**id).collect()
+                }
+                assert!(!has_item_fillers());
+                register_item_filler("mymod:first", first);
+                register_item_filler("mymod:second", second);
+                let entries = item_fillers();
+                assert_eq!(ids(&entries), ["mymod:first", "mymod:second"]);
+                assert!(std::ptr::fn_addr_eq(entries[0].1, first as ItemFillFn));
+                assert!(std::ptr::fn_addr_eq(entries[1].1, second as ItemFillFn));
+                // A panic drops the registration; registering it again brings it back where it
+                // stood.
+                assert_eq!(
+                    Role::SpoutItem.call("mymod:first", "fill_item", || panic!("boom")),
+                    None::<()>
+                );
+                assert!(Role::SpoutItem.dropped("mymod:first"));
+                register_item_filler("mymod:first", replacement);
+                assert!(!Role::SpoutItem.dropped("mymod:first"));
+                let entries = item_fillers();
+                assert_eq!(ids(&entries), ["mymod:first", "mymod:second"]);
+                assert!(std::ptr::fn_addr_eq(
+                    entries[0].1,
+                    replacement as ItemFillFn
+                ));
+                assert!(std::ptr::fn_addr_eq(entries[1].1, second as ItemFillFn));
+                assert!(has_item_fillers());
+            },
+        );
+    }
+
+    #[test]
     fn basin_behaviours_coexist_and_commit_only_matching_generation() {
         use crate::api::spouting::register_basin_behaviour;
         use crate::glue::trains::test_server::{TestServer, isolated_assembly};
@@ -808,6 +922,87 @@ mod tests {
                     assert_eq!(ids(), ["mymod:first", "mymod:second"]);
                     assert_eq!(cycle(&mut s), None);
                     assert_eq!(commits(), [250, 500, 250]);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_panicking_fill_drains_nothing_and_is_not_asked_again() {
+        use crate::api::spouting::register_basin_behaviour;
+        isolated_assembly(
+            "glue::fluids::spouting::tests::a_panicking_fill_drains_nothing_and_is_not_asked_again",
+            || {
+                static ASKED: AtomicUsize = AtomicUsize::new(0);
+                let states = [
+                    ("create:spout", 0),
+                    ("test:mould", 0),
+                    ("test:other", 0),
+                    ("create:basin[facing=down]", 0),
+                ];
+                let (mut server, mut world) =
+                    TestServer::with_extra_states(&[], &states, |registrar| {
+                        for id in ["test:mould", "test:other"] {
+                            registrar.block_key(id);
+                        }
+                        game_kinds(registrar, &["test:casting"]);
+                    });
+                let (pos, target) = ([0, 66, 0], [0, 64, 0]);
+                server.place(pos, "create:spout");
+                server.game_entity(target, "test:mould", "test:casting", Compound::new());
+                world.dims[0].spouts.entry(pos).or_default().fluid = Some((Fluid::Water, 1000));
+                let bad = Behaviour::new(|host, fill, simulate| {
+                    ASKED.fetch_add(1, Ordering::Relaxed);
+                    if !simulate {
+                        let entity = host.block_entity(fill.level, fill.target).unwrap();
+                        let poured =
+                            Compound::from([("MB".into(), crate::platform::Tag::Int(250))]);
+                        entity.merge_data(host, poured).unwrap();
+                        panic!("no room");
+                    }
+                    250
+                });
+                server.whole_transactions = true;
+                register_block("test:mould", bad).unwrap();
+                register_block("test:other", Behaviour::new(|_, _, _| 100)).unwrap();
+                with_test_world(world, || {
+                    let left = |server: &mut TestServer| {
+                        for _ in 0..22 {
+                            tick(&mut server.level(), pos);
+                        }
+                        let spout = with_world(|w| w.dims[0].spouts[&pos]).unwrap();
+                        assert_eq!(spout.processing, -1);
+                        spout.fluid.unwrap().1
+                    };
+                    assert_eq!(left(&mut server), 1000);
+                    assert_eq!(left(&mut server), 1000);
+                    assert_eq!(
+                        ASKED.load(Ordering::Relaxed),
+                        2,
+                        "simulated, then committed"
+                    );
+                    let level = server.level();
+                    let entity = level.host.block_entity(level.level, target).unwrap();
+                    let data = entity.data(&*level.host).unwrap_or_default();
+                    assert_eq!(data.get(&"MB".into()), None, "what it poured is undone");
+                    // Another registration still fills, by block or by block entity type.
+                    server.remove_entity(target);
+                    server.place(target, "test:other");
+                    assert_eq!(left(&mut server), 900);
+                    server.game_entity(target, "test:mould", "test:casting", Compound::new());
+                    register_block_entity("test:casting", Behaviour::new(|_, _, _| 100)).unwrap();
+                    assert_eq!(
+                        left(&mut server),
+                        800,
+                        "as if the block were not registered"
+                    );
+                    // A basin behaviour that panics leaves the basin to the next one.
+                    register_basin_behaviour("test:bad", Behaviour::new(|_, _, _| panic!("boom")))
+                        .unwrap();
+                    register_basin_behaviour("test:good", Behaviour::new(|_, _, _| 300)).unwrap();
+                    server.remove_entity(target);
+                    server.place(target, "create:basin[facing=down]");
+                    assert_eq!(left(&mut server), 500);
                 });
             },
         );

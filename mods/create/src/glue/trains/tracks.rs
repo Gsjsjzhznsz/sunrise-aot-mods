@@ -35,7 +35,7 @@ use create_engine::kinetics::Dir;
 use create_engine::network::{Bezier, Overlap, Place, PointKind, Target};
 use create_engine::pos::{checked_add, checked_sub};
 use create_engine::track::{self, End, Failure, Request, STOCK_MATERIAL, TrackShape};
-use create_engine::track_curves::Saved;
+use create_engine::track_curves::{CurveEnd, CurveFate, Saved, curve_fate};
 use create_engine::track_render::{Mat4, Piece, girder_parts, segment_parts};
 use create_engine::track_target::OverlayPose;
 use create_engine::trains::SignalState;
@@ -940,16 +940,18 @@ fn pay_item(
 
 /// `BezierConnection.spawnItems` for curves taken up with their track: a track at every other
 /// sleeper segment but the last, and two metal girders beside it on a girder curve.
-fn drop_curves(lv: &mut ServerLevel<'_>) {
+pub(super) fn drop_curves(lv: &mut ServerLevel<'_>) -> bool {
     let dim = lv.dim;
     let dropped = with_world(|w| {
         w.settle_moves();
         std::mem::take(&mut w.dims[dim].track_curves.dropped)
     })
     .unwrap_or_default();
+    let any = !dropped.is_empty();
     for s in dropped {
         spawn_curve_items(lv, &s);
     }
+    any
 }
 
 /// `BezierConnection.spawnItems` of one curve, unless the level's blocks drop nothing. The
@@ -1165,6 +1167,158 @@ pub fn sync(lv: &mut ServerLevel<'_>) {
             }
             _ => {}
         }
+    }
+}
+
+/// `TrackBlockEntity.validateConnections` for the curves with an end in column `chunk` of `lv`, as
+/// it comes in ([`keep_curve`]). One that isn't kept lost an end while the other's column was
+/// away, or in a version that didn't save the railway after it; it goes without dropping.
+pub(super) fn validate_column(lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
+    let held: Vec<[i32; 3]> = with_world(|w| {
+        let c = &w.dims[lv.dim].track_curves;
+        c.tracks_in(chunk[0], chunk[1]).collect()
+    })
+    .unwrap_or_default();
+    validate(lv, held);
+}
+
+/// [`validate_column`] for every column of `lv` the subsystems have had, once the railway's saved
+/// curves are back.
+pub(super) fn validate_loaded(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    let held: Vec<[i32; 3]> = with_world(|w| {
+        let c = &w.dims[dim].track_curves;
+        let told = |p: &[i32; 3]| crate::glue::column_told(dim, [p[0] >> 4, p[2] >> 4]);
+        c.at.keys().copied().filter(told).collect()
+    })
+    .unwrap_or_default();
+    validate(lv, held);
+}
+
+/// [`validate_column`] for the curves of the tracks `held`.
+pub(super) fn validate(lv: &mut ServerLevel<'_>, held: Vec<[i32; 3]>) {
+    let dim = lv.dim;
+    let curves: Vec<([CurveAt; 2], bool)> = with_world(|w| {
+        let at = &w.dims[dim].track_curves.at;
+        let ends = |p: [i32; 3]| {
+            at.get(&p).into_iter().flatten().map(move |c| {
+                let [here, there] = c.curve.axes;
+                ([(p, here), (c.to, there)], c.primary)
+            })
+        };
+        held.into_iter().flat_map(ends).collect()
+    })
+    .unwrap_or_default();
+    for (ends, primary) in curves {
+        let [here, there] = ends.map(|e| e.0);
+        let (from, to) = if primary {
+            (here, there)
+        } else {
+            (there, here)
+        };
+        let unsure =
+            with_world(|w| w.dims[dim].track_curves.unsure.contains(&(from, to))) == Some(true);
+        let listed = if unsure {
+            Some(false)
+        } else {
+            listed(dim, from)
+        };
+        let kept = keep_curve(lv, ends, listed, false);
+        let sure = unsure
+            && ends
+                .iter()
+                .all(|e| curve_end(lv, *e, false) == CurveEnd::Holds);
+        with_world(|w| {
+            let curves = &mut w.dims[dim].track_curves;
+            if !kept && curves.remove_curve(here, there).is_some() {
+                w.mark_unsaved(dim, here);
+                w.mark_unsaved(dim, there);
+            } else if sure && curves.unsure.remove(&(from, to)) {
+                w.mark_unsaved(dim, from);
+            }
+        });
+    }
+}
+
+/// Whether the data of the track at `p` lists the curves the railway draws from it: once read, it
+/// draws those and no others ([`Curves::load`](create_engine::track_curves::Curves::load)).
+fn listed(dim: usize, p: [i32; 3]) -> Option<bool> {
+    use crate::glue::entity_data::{known, unread};
+    if !crate::glue::column_told(dim, [p[0] >> 4, p[2] >> 4]) || unread(dim, p) {
+        return None;
+    }
+    Some(known(dim, p, Block::Track))
+}
+
+/// The curves the track at `pos` drew when it was saved ([`CURVES`]) that `lists`, its own list of
+/// them, lacks: older versions didn't write that again for a curve whose other end was printed
+/// later, in another column. Both its ends hold it then; one that was broken and came back in such
+/// a version may not, so it isn't listed. A track that `/data` changed holds what it was given.
+pub(super) fn drawn_unlisted(lv: &ServerLevel<'_>, pos: [i32; 3], lists: &[Saved]) -> Vec<Saved> {
+    if crate::glue::entity_data::known(lv.dim, pos, Block::Track) {
+        return Vec::new();
+    }
+    let entity = lv.host.block_entity(lv.level, pos);
+    let Some(data) = entity.and_then(|e| e.data(&*lv.host)) else {
+        return Vec::new();
+    };
+    saved::curves_of(data.get(&CURVES.into()))
+        .into_iter()
+        .filter(|c| c.from == pos && !lists.iter().any(|l| l.to == c.to))
+        .collect()
+}
+
+/// An end of a curve: its place and the curve's axis there.
+pub(super) type CurveAt = ([i32; 3], create_engine::bezier::Vec3);
+
+/// Whether the curve between `ends` stays in `lv` ([`curve_fate`], the one rule for a curve from
+/// a save, a print, a structure template or `/data`), a plain end that is to hold it made to.
+/// One `placed` now goes by the blocks that are loaded; any other end waits for its column's data.
+pub(super) fn keep_curve(
+    lv: &mut ServerLevel<'_>,
+    ends: [CurveAt; 2],
+    listed: Option<bool>,
+    placed: bool,
+) -> bool {
+    match curve_fate(ends.map(|e| curve_end(lv, e, placed)), listed) {
+        CurveFate::Stays => true,
+        CurveFate::Turns(plain) => ends.iter().zip(plain).all(|((p, _), plain)| {
+            !plain
+                || lv
+                    .block_state(*p)
+                    .and_then(|state| super::with_props(&*lv.host, state, &[("turn", "true")]))
+                    .is_some_and(|state| place_state(lv, *p, state))
+        }),
+        CurveFate::Goes => false,
+    }
+}
+
+/// What stands at an end of a curve. A block of an addon material inactive in this game counts as
+/// holding it: its curves wait for the material.
+fn curve_end(lv: &ServerLevel<'_>, (p, axis): CurveAt, placed: bool) -> CurveEnd {
+    let told = || crate::glue::column_told(lv.dim, [p[0] >> 4, p[2] >> 4]);
+    if !lv.is_loaded(p) || !placed && !told() {
+        return CurveEnd::Away;
+    }
+    let Some(state) = lv.block_state(p) else {
+        return CurveEnd::Away;
+    };
+    if super::track_materials::is_inactive_block(state) {
+        return CurveEnd::Holds;
+    }
+    match shape_of(&*lv.host, state) {
+        Some(shape)
+            if shape.is_portal()
+                || super::property(&*lv.host, state, "turn").as_deref() == Some("true") =>
+        {
+            CurveEnd::Holds
+        }
+        // Create compares the axes with their lengths as it places a curve, and never has one to a
+        // plain diagonal or slope to load; older versions of the port do.
+        Some(shape) if shape.takes_curve_end(axis) || !placed && shape.runs_along(axis) => {
+            CurveEnd::Plain
+        }
+        _ => CurveEnd::Gone,
     }
 }
 

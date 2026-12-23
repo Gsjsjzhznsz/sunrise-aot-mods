@@ -4,7 +4,7 @@
 //! processing results, a sequenced assembly's steps. The press over a basin is `basin`'s.
 
 use super::{recipes, stacks};
-use crate::glue::logistics::{random_angle, upright};
+use crate::glue::logistics::{items, random_angle, upright};
 use crate::glue::net;
 use crate::glue::server::ServerLevel;
 use crate::glue::world::with_world;
@@ -282,11 +282,11 @@ pub(crate) fn press_turn(lv: &mut ServerLevel<'_>, at: [i32; 3]) {
                     // `tryProcessInBasin`: crumbs of what is left in the basin's inputs.
                     let basin = [at[0], at[1] - 2, at[2]];
                     let left: Vec<String> = lv
-                        .read_slots(basin, 0, create_engine::basin::INPUTS.end)
+                        .slots(basin, create_engine::basin::INPUTS.end)
                         .unwrap_or_default()
-                        .into_iter()
+                        .iter()
                         .flatten()
-                        .map(|(i, _)| i)
+                        .map(|s| stacks::id(&*lv.host, s))
                         .collect();
                     tell_pressed(lv, at, Mode::Basin, left);
                 }
@@ -423,7 +423,7 @@ pub fn press_on_belt(
         return Some(Process::Pass);
     }
     let sequenced = sequenced_for(
-        create_engine::arm::item_id(&item.item),
+        items::base(&item.item),
         item.progress.as_ref(),
         "create:pressing",
         None,
@@ -433,11 +433,8 @@ pub fn press_on_belt(
             return Some(Process::Hold);
         }
         let fits = sequenced.is_some()
-            || recipes::with(|r| {
-                r.pressing
-                    .find_single(create_engine::arm::item_id(&item.item))
-                    .is_some()
-            }) == Some(true);
+            || recipes::with(|r| r.pressing.find_single(items::base(&item.item)).is_some())
+                == Some(true);
         if !fits {
             return Some(Process::Pass);
         }
@@ -462,9 +459,7 @@ pub fn press_on_belt(
         None => {
             let seed = lv.game_time() as u64 ^ (at[0] as u64).wrapping_mul(0x9E37_79B9);
             let results = recipes::with(|r| {
-                let id = r
-                    .pressing
-                    .find_single(create_engine::arm::item_id(&item.item))?;
+                let id = r.pressing.find_single(items::base(&item.item))?;
                 Some(processing::roll(
                     r.pressing.get(id),
                     &mut processing::Rng::new(seed),

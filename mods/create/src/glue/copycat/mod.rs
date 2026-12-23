@@ -262,6 +262,14 @@ impl Subsystem for Copycats {
         });
     }
 
+    /// The item of a copycat that could not go back.
+    fn carry_drops(&self, lv: &ServerLevel<'_>, data: &Compound) -> Vec<ItemStack> {
+        match data.get(&CARRIED_ITEM.into()) {
+            Some(Tag::Compound(c)) => ItemStack::from_nbt(&*lv.host, c).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// The wrench on a copycat: `CopycatBlock.onWrenched`
     /// takes its material off and it never turns; `onSneakWrenched` takes it off before the
     /// wrench picks the block up.
@@ -346,6 +354,10 @@ impl Subsystem for Copycats {
                 d.changes.push((pos, new, gone));
             });
         }
+    }
+
+    fn drop_gone(&self, lv: &mut ServerLevel<'_>) -> bool {
+        drop_gone(lv)
     }
 
     fn level_tick(&self, lv: &mut ServerLevel<'_>) {
@@ -489,11 +501,28 @@ fn drop_item(lv: &mut ServerLevel<'_>, pos: [i32; 3], item: ItemStack) {
     persist::mark_pos_unsaved(lv.dim, pos);
 }
 
+/// The items of copycats that are gone drop.
+fn drop_gone(lv: &mut ServerLevel<'_>) -> bool {
+    let gone: Vec<([i32; 3], ItemStack)> = COPYCATS.with_borrow_mut(|d| {
+        let changes = d.get_mut(&lv.dim).map(|d| d.changes.iter_mut());
+        let items = changes.into_iter().flatten();
+        items
+            .filter_map(|(p, _, i)| Some((*p, i.take()?)))
+            .collect()
+    });
+    let any = !gone.is_empty();
+    for (pos, item) in gone {
+        drop_item(lv, pos, item);
+    }
+    any
+}
+
 /// Copycats placed (an empty one, unless the placement gave it a material), changed or broken
 /// (`onRemove` with another block: its item drops); then each block entity whose copycat
 /// changed shows its material. Nothing runs without a change.
 fn tick(lv: &mut ServerLevel<'_>) {
     let dim = lv.dim;
+    drop_gone(lv);
     let (changes, list) = COPYCATS.with_borrow_mut(|d| match d.get_mut(&dim) {
         Some(d) if !d.changes.is_empty() || !d.shown.is_empty() => {
             (std::mem::take(&mut d.changes), std::mem::take(&mut d.shown))
@@ -504,10 +533,7 @@ fn tick(lv: &mut ServerLevel<'_>) {
         return;
     }
     let mut list = list;
-    for (pos, new, gone) in changes {
-        if let Some(item) = gone {
-            drop_item(lv, pos, item);
-        }
+    for (pos, new, _) in changes {
         if is_copycat_id(new) && lv.block(pos) == new {
             with(dim, |d| {
                 d.copycats.entry(pos).or_default();

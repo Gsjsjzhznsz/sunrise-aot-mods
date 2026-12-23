@@ -6,12 +6,13 @@
 //!
 //! Create encodes the data when the level saves (`RailwaySavedData.java:33`; `markTracksDirty`,
 //! `GlobalRailwayManager.java:110-113`, every train tick at `Train.java:290`); the port writes it
-//! when the server starts a world save.
+//! when the server starts a world save, and as a train takes blocks from the world or gives them
+//! back (`changes`).
 
 use super::super::server::ServerLevel;
 use super::super::world::with_world;
 use super::super::world_data::WorldData;
-use super::{cargo, riding, saved};
+use super::{cargo, changes, riding, saved};
 use crate::platform::{Compound, Registrar, Tag};
 use create_engine::trains::TrainOnTrack;
 use std::cell::Cell;
@@ -86,19 +87,32 @@ pub fn open(lv: &mut ServerLevel<'_>) -> bool {
     let migrated_keys = saved_trains.iter().any(|(t, _, _)| t.key == 0);
     let levels = saved::structure_levels(&data);
     let key_salt = super::fresh_train_key_salt();
-    let ids = with_world(|w| {
+    let (ids, before) = with_world(|w| {
+        // What came in before (a column's track) is written; the graph of what was saved isn't.
+        let before = w.railway_stale();
         saved::structure_from_nbt(w, &levels, &data);
-        put_trains(w, saved_trains, key_salt)
+        let ids = put_trains(w, saved_trains, key_salt);
+        w.ensure_railway();
+        (ids, before)
     })
     .unwrap_or_default();
-    if migrated_keys {
+    if migrated_keys || before {
         mark_unsaved();
+    }
+    let levels = with_world(|w| w.dims.len()).unwrap_or(0);
+    for dim in 0..levels {
+        if let Some(id) = super::super::world::level_id(dim)
+            && let Some(mut at) = ServerLevel::new(&mut *lv.host, &id)
+        {
+            super::tracks::validate_loaded(&mut at);
+        }
     }
     super::station_map::forget_maps();
     super::station_map::from_nbt(&data);
     for (id, c) in ids {
         cargo::from_nbt(lv, id, c.as_ref());
     }
+    changes::from_nbt(lv, &data);
     true
 }
 
@@ -126,40 +140,72 @@ pub fn put_trains(
     cargo
 }
 
-/// `SavedData.save`: writes the railway when it changed, as the world starts saving.
-pub fn flush(lv: &mut ServerLevel<'_>) {
+/// `SavedData.save`: writes the railway when it changed, as the world starts saving. False when
+/// it changed and wasn't written.
+pub fn flush(lv: &mut ServerLevel<'_>) -> bool {
+    write(lv, true)
+}
+
+/// Writes it at once as a train takes blocks from the world or gives them back (`changes`), in
+/// the tick: its seated mobs as their seats last kept them.
+pub fn flush_change(lv: &mut ServerLevel<'_>) -> bool {
+    write(lv, false)
+}
+
+/// Seated mobs are saved `fresh`, else as their seats kept them.
+fn write(lv: &mut ServerLevel<'_>, fresh: bool) -> bool {
     // A seated mob's only copy is the train's: written at every save while one sits.
-    let dirty = DIRTY.get() || riding::any_seated_mob(&*lv.host);
-    if !dirty || !LOADED.get() || lv.dimension != "minecraft:overworld" {
-        return;
+    if !DIRTY.get() && !riding::any_seated_mob(&*lv.host) {
+        return true;
     }
-    // `Carriage.write` saves its seated mobs' data as it is now.
-    let ids: Vec<u32> = with_world(|w| w.railway.trains_to_save().iter().map(|t| t.id).collect())
-        .unwrap_or_default();
-    let mut riders: std::collections::HashMap<u32, saved::Riders> = ids
-        .into_iter()
-        .map(|id| (id, riding::riders_to_save(lv.host, id)))
-        .collect();
+    if !LOADED.get() {
+        return false;
+    }
     let Some((trains, mut data)) = with_world(|w| {
         (
             w.railway.trains_to_save().to_vec(),
             saved::structure_to_nbt(w),
         )
     }) else {
-        return;
+        return false;
     };
-    data.insert(
-        "trains".into(),
-        saved::trains_to_nbt(
-            &*lv.host,
-            &trains,
-            &mut |id| riders.remove(&id).unwrap_or_default(),
-            &|t| cargo::to_nbt(lv, t.id, t.cars.len()),
-        ),
-    );
+    data.insert("trains".into(), to_nbt(lv, &trains, fresh));
     super::station_map::to_nbt(&mut data);
-    if RAILWAY.save(&*lv.host, data) {
+    changes::to_nbt(lv, &mut data);
+    let saved = RAILWAY.save(&*lv.host, data);
+    if saved {
         DIRTY.set(false);
+        riding::all_saved();
+        changes::file_written(lv);
+    }
+    saved
+}
+
+/// `trains` as the file keeps them, with who sits on them (`Carriage.write` saves its seated mobs'
+/// data as it is now) and what they carry.
+fn to_nbt(lv: &mut ServerLevel<'_>, trains: &[TrainOnTrack], fresh: bool) -> Tag {
+    let mut riders: std::collections::HashMap<u32, saved::Riders> = trains
+        .iter()
+        .map(|t| (t.id, riding::riders_to_save(lv.host, t.id, fresh)))
+        .collect();
+    saved::trains_to_nbt(
+        &*lv.host,
+        trains,
+        &mut |id| riders.remove(&id).unwrap_or_default(),
+        &|t| cargo::to_nbt(lv, t.id, t.cars.len()),
+    )
+}
+
+/// Train `id` as the file keeps it.
+pub fn train_to_nbt(lv: &mut ServerLevel<'_>, id: u32) -> Option<Compound> {
+    let trains = with_world(|w| w.railway.trains_to_save().to_vec())?;
+    let train = trains.into_iter().find(|t| t.id == id)?;
+    match to_nbt(lv, &[train], true) {
+        Tag::List(mut l) => match l.pop()? {
+            Tag::Compound(c) => Some(c),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -429,6 +475,123 @@ pub(in crate::glue) mod tests {
                         (loaded[0] - moved[0]).abs() < 1e-6,
                         "{moved:?} -> {loaded:?}"
                     );
+                });
+            },
+        );
+    }
+
+    /// #1305: a railway without trains or signals is written at the save after a curve is laid or
+    /// goes, whichever way it goes: taken up (`CurvedTrackDestroyPacket`), with a track at either
+    /// end (a player, `/setblock`, `/fill`, an explosion, a moving structure taking it) or forgotten
+    /// for newer data. The world opened again has the curves it had.
+    #[test]
+    fn a_curve_laid_or_gone_is_written_at_the_next_save() {
+        use create_engine::track_curves::Saved;
+        isolated_assembly(
+            "glue::trains::railway_data::tests::a_curve_laid_or_gone_is_written_at_the_next_save",
+            || {
+                let (mut s, world) = TestServer::with_carts(&[], register);
+                with_test_world(world, || {
+                    let mut lv = s.level();
+                    let curve = |to: [i32; 3]| {
+                        let mut f = [0.0; 18];
+                        f[..6].copy_from_slice(&[
+                            0.5,
+                            64.0,
+                            0.5,
+                            f64::from(to[0]) + 0.5,
+                            64.0,
+                            8.5,
+                        ]);
+                        f[6..12].copy_from_slice(&[1.0, 0.0, 0.0, 0.0, 0.0, -1.0]);
+                        f[13] = 1.0;
+                        f[16] = 1.0;
+                        Saved::from_numbers([0, 64, 0, to[0], to[1], to[2]], f)
+                    };
+                    let ends = [[8, 64, 8], [-8, 64, 8], [16, 64, 8], [-16, 64, 8]];
+                    let reopened = |lv: &mut super::ServerLevel<'_>| {
+                        with_world(|w| {
+                            w.railway = Railway::default();
+                            w.dims[0].track_curves = Default::default();
+                        });
+                        forget();
+                        Trains.world_save_start(lv);
+                        let mut to: Vec<[i32; 3]> = with_world(|w| {
+                            w.dims[0]
+                                .track_curves
+                                .drawn_from([0, 64, 0])
+                                .iter()
+                                .map(|c| c.to)
+                                .collect()
+                        })
+                        .unwrap();
+                        to.sort_unstable();
+                        to
+                    };
+                    Trains.world_save_start(&mut lv);
+                    with_world(|w| {
+                        for to in ends {
+                            w.dims[0].track_curves.add(curve(to));
+                        }
+                    });
+                    // Written outside a save (a train taking blocks), the graph isn't built.
+                    flush(&mut lv);
+                    assert_eq!(with_world(|w| w.railway_stale()), Some(true));
+                    Trains.world_save_start(&mut lv);
+                    assert_eq!(with_world(|w| w.railway_stale()), Some(false));
+                    let mut all = ends.to_vec();
+                    all.sort_unstable();
+                    assert_eq!(reopened(&mut lv), all, "laid");
+                    let ways = [
+                        "taken up",
+                        "its far end gone",
+                        "taken up from its far end",
+                        "its track's newer data",
+                    ];
+                    for (i, way) in ways.into_iter().enumerate() {
+                        with_world(|w| {
+                            let c = &mut w.dims[0].track_curves;
+                            match i {
+                                0 => drop(c.remove_curve([0, 64, 0], [8, 64, 8])),
+                                1 => drop(c.remove_at([-8, 64, 8])),
+                                2 => drop(c.remove_curve([16, 64, 8], [0, 64, 0])),
+                                _ => drop(c.load([0, 64, 0], Vec::new())),
+                            }
+                        });
+                        let left: Vec<[i32; 3]> = with_world(|w| {
+                            let mut to: Vec<[i32; 3]> = w.dims[0]
+                                .track_curves
+                                .drawn_from([0, 64, 0])
+                                .iter()
+                                .map(|c| c.to)
+                                .collect();
+                            to.sort_unstable();
+                            to
+                        })
+                        .unwrap();
+                        Trains.world_save_start(&mut lv);
+                        assert_eq!(reopened(&mut lv), left, "{way}");
+                    }
+                    with_world(|w| w.dims[0].track_curves.add(curve(ends[0])));
+                    Trains.world_save_start(&mut lv);
+                    forget();
+                    with_world(|w| {
+                        w.railway = Railway::default();
+                        w.dims[0].track_curves = Default::default();
+                    });
+                    open(&mut lv);
+                    assert_eq!(with_world(|w| w.railway_stale()), Some(false));
+                    super::super::railway::railway_ready();
+                    assert!(!super::take_unsaved(), "opened as saved, nothing to write");
+                    // A track read before the railway opened changed it: written.
+                    forget();
+                    with_world(|w| {
+                        w.railway = Railway::default();
+                        w.dims[0].track_curves = Default::default();
+                        w.dims[0].track_curves.add(curve(ends[1]));
+                    });
+                    open(&mut lv);
+                    assert!(super::take_unsaved(), "changed before the opening");
                 });
             },
         );

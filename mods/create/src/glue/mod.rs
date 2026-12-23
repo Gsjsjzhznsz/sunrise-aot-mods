@@ -1,6 +1,7 @@
 //! The game glue: Create's engine driven through the mod API. Each subsystem is one module;
 //! `lib.rs` hands every hook to all of them through `SUBSYSTEMS`.
 
+pub(crate) mod addon_calls;
 pub mod addon_parts;
 pub(crate) mod advancements;
 pub mod blocks;
@@ -938,6 +939,39 @@ pub fn drop_carried(host: &mut dyn crate::platform::ServerHost) {
             .spawn_item_with_motion(host, x, y, z, c.stack, c.motion, 40);
         if !matches!(spawned, Ok(Some(_))) {
             create_log!("[create] what a dead player carried could not be dropped: {spawned:?}");
+        }
+    }
+}
+
+/// What the blocks of `lv` that went held lies in the level, and the blocks around them are
+/// published without it.
+pub fn drop_gone(lv: &mut ServerLevel<'_>) {
+    let mut dropped = entity_data::any_left(lv.level);
+    entity_data::drop_left(lv);
+    loop {
+        for s in SUBSYSTEMS {
+            dropped |= s.drop_gone(lv);
+        }
+        if !std::mem::take(&mut dropped) {
+            return;
+        }
+        persist::publish(lv);
+    }
+}
+
+/// Before the world is saved: what gone blocks held lies in the level, as the save no longer has
+/// the blocks.
+pub fn drop_before_save(host: &mut dyn crate::platform::ServerHost) {
+    for dim in 0..world::with_world(|w| w.dims.len()).unwrap_or(0) {
+        let Some(id) = world::level_id(dim) else {
+            continue;
+        };
+        let Some(mut lv) = ServerLevel::new(host, &id) else {
+            continue;
+        };
+        if lv.level.in_place(&*lv.host) {
+            load_entities(&mut lv);
+            drop_gone(&mut lv);
         }
     }
 }

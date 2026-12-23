@@ -172,7 +172,7 @@ pub fn contents_tag(c: &Contents) -> Option<crate::platform::Tag> {
 
 /// The item id of a stack's name (`key_of`), or of a potion named with its contents
 /// (`tank::potion_item`).
-fn base(id: &str) -> &str {
+pub(crate) fn base(id: &str) -> &str {
     let id = create_engine::arm::item_id(id);
     create_engine::tank::split_potion_item(id).map_or(id, |(item, _)| item)
 }
@@ -227,7 +227,7 @@ pub fn is_block_item(host: &dyn Host, id: &str) -> bool {
         .is_some_and(|k| host.item_block(k).is_some())
 }
 
-/// Whether a stack carries components (or damage), which the engine's belts and arms do not keep.
+/// Whether a stack carries components (or damage), which its name then holds.
 pub fn has_components(stack: &ItemStack) -> bool {
     stack.components().is_some() || stack.is_damaged()
 }
@@ -296,6 +296,11 @@ pub fn pieces(stack: &ItemStack, most: u32) -> Vec<ItemStack> {
 /// `max_stack_size`, else its item's). Java's belts and item entities hold any count; the game
 /// refuses a larger stack (`StackWriteError::CountExceeded`).
 pub fn full_stacks(host: &dyn Host, stack: &ItemStack) -> Vec<ItemStack> {
+    pieces(stack, max_stack(host, stack))
+}
+
+/// `ItemStack.getMaxStackSize`.
+pub fn max_stack(host: &dyn Host, stack: &ItemStack) -> u32 {
     let own = match stack
         .components()
         .and_then(|c| c.as_nbt().get(&"minecraft:max_stack_size".into()))
@@ -303,10 +308,8 @@ pub fn full_stacks(host: &dyn Host, stack: &ItemStack) -> Vec<ItemStack> {
         Some(crate::platform::Tag::Int(n)) => u32::try_from(*n).ok(),
         _ => None,
     };
-    let most = own
-        .or_else(|| host.max_stack_size(stack.item()))
-        .unwrap_or(64);
-    pieces(stack, most)
+    own.or_else(|| host.max_stack_size(stack.item()))
+        .unwrap_or(64)
 }
 
 /// The `ITEMS` handler of the block at `pos` reached through `side`.

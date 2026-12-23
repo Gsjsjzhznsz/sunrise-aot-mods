@@ -298,6 +298,13 @@ pub struct Dimension {
     /// walks at its controller, and the rest keep what they had (a belt joined from the side
     /// leaves its old controller running a belt of its own).
     belt_stale: HashMap<[i32; 3], crate::belt::SavedSegment>,
+    /// The controllers whose saved chain is not whole here, each behind the cell it stops at.
+    belt_awaited: std::collections::BTreeSet<([i32; 3], [i32; 3])>,
+    /// Those of them whose chain may go on since: the next segment restored tries them.
+    belt_due: std::collections::BTreeSet<[i32; 3]>,
+    /// How often a saved chain was walked to form its belt.
+    #[cfg(test)]
+    belt_walks: usize,
     /// The `inventory` a segment's block entity kept when it stopped being a controller
     /// (`clearKineticInformation`): nothing saves, moves or drops it, and it is the belt's again
     /// if `initBelt` makes the segment a controller.
@@ -349,6 +356,10 @@ pub struct Dimension {
     /// Encased fans, and the ones turning: only those tick.
     pub fans: HashMap<[i32; 3], Fan>,
     pub running_fans: HashSet<[i32; 3]>,
+    /// Which of `fans` are other mods' air sources (`create::api::fan::register_air_source`):
+    /// they blow while their callback answers a current, not by kinetic speed, and tick before
+    /// the level's block entities.
+    pub addon_fans: HashSet<[i32; 3]>,
     /// Nozzles (`NozzleBlockEntity`): they act only while the fan behind them ticks; those whose
     /// neighbour changed look at their fan after the tick (`neighborChanged`, `canSurvive`).
     pub nozzles: HashMap<[i32; 3], crate::nozzle::Nozzle>,
@@ -364,7 +375,7 @@ pub struct Dimension {
     pub running_crushers: Vec<[i32; 3]>,
     /// The inventories of removed crushing wheel controllers and saws, for their block entities'
     /// removal to spill (`CrushingWheelControllerBlock.onRemove`, `SawBlockEntity.destroy`).
-    pub removed_inventories: HashMap<[i32; 3], Vec<crate::processing::Slot>>,
+    pub removed_inventories: HashMap<[i32; 3], Vec<Option<crate::processing::Stack>>>,
     crusher_saved: HashMap<[i32; 3], crate::crusher::Crusher>,
     /// Blaze burners' fuel (a lit one's block entity: an empty one has none), the burning ones
     /// (the only ones that tick), and fuel saved with a column waiting for its burner.
@@ -637,6 +648,25 @@ pub struct Dimension {
 }
 
 impl Dimension {
+    /// The cell at `pos` holds `segment`, `before` until now: a chain that stopped there may go on,
+    /// and one through a segment that was turned may go anywhere.
+    fn belt_segment_came(
+        &mut self,
+        pos: [i32; 3],
+        before: Option<crate::belt::Segment>,
+        segment: crate::belt::Segment,
+    ) {
+        if self.belt_awaited.is_empty() || before == Some(segment) {
+            return;
+        }
+        let here = match before {
+            Some(_) => ([i32::MIN; 3], [i32::MIN; 3])..=([i32::MAX; 3], [i32::MAX; 3]),
+            None => (pos, [i32::MIN; 3])..=(pos, [i32::MAX; 3]),
+        };
+        let due = self.belt_awaited.extract_if(here, |_| true);
+        self.belt_due.extend(due.map(|(_, controller)| controller));
+    }
+
     /// `Level.isLoaded`. A block already known here is.
     fn is_loaded(&self, pos: [i32; 3]) -> bool {
         self.states.contains_key(&pos) || self.kinetics.is_column_loaded(pos[0] >> 4, pos[2] >> 4)
@@ -731,15 +761,21 @@ impl Dimension {
 
     /// `EncasedFanBlockEntity.tick`'s `airCurrentUpdateCooldown` for the fan at `pos`, when it
     /// turns or has just stopped (its current goes): true when it ticks. Its current is due to be
-    /// looked at again every `fanBlockCheckRate` ticks. Fans standing still cost nothing.
+    /// looked at again every `fanBlockCheckRate` ticks. Fans standing still cost nothing. An off
+    /// air source is not in `running_fans`, but a pending `rebuild` (it just stopped, or its
+    /// facing changed while off) still gives it one final turn to clear its current and let its
+    /// nozzle go.
     fn fan_turn(&mut self, pos: [i32; 3]) -> bool {
-        if !self.running_fans.contains(&pos) {
-            return false;
-        }
-        let Some(fan) = self.fans.get_mut(&pos) else {
+        let Some(fan) = self.fans.get(&pos) else {
             self.running_fans.remove(&pos);
             return false;
         };
+        let running = self.running_fans.contains(&pos);
+        let stopping_addon = self.addon_fans.contains(&pos) && fan.speed == 0.0 && fan.rebuild;
+        if !running && !stopping_addon {
+            return false;
+        }
+        let fan = self.fans.get_mut(&pos).unwrap();
         if fan.cooldown == 0 {
             fan.cooldown = crate::fan::CHECK_RATE;
             fan.rebuild = true;
@@ -841,6 +877,14 @@ impl Dimension {
         });
     }
 
+    /// The anchor at `pos` went before the host read its saved data, which holds the structure
+    /// `id` it moved.
+    pub fn unread_anchor_removed(&mut self, id: i64, pos: [i32; 3]) {
+        self.anchor_removed(pos, Structure::Unread);
+        self.removed_anchors.last_mut().expect("just pushed").id = id;
+        self.on_disk.waits(id, crate::kept::column(pos));
+    }
+
     /// The anchors that went and have no number yet, given theirs from `first` on.
     pub fn number_removed(&mut self, first: i64) -> Vec<RemovedAnchor> {
         let unnumbered = self.removed_anchors.iter_mut().filter(|r| r.id == 0);
@@ -921,6 +965,8 @@ pub enum Structure {
     /// A mechanical or windmill bearing's, and the way the bearing faced.
     Bearing(Option<crate::kinetics::Dir>, Windmill),
     Lift(crate::lifts::Held),
+    /// Still in the anchor's saved data, which the host reads before it lands.
+    Unread,
 }
 
 /// A piston's moving structure (`ControlledContraptionEntity` of a `PistonContraption`): its
@@ -989,12 +1035,35 @@ pub struct Windmill {
     pub extras: crate::actors::Carried,
 }
 
+impl Windmill {
+    /// `getAngularSpeed` ([`crate::bearing::angular_speed`]) at the bearing's `speed`.
+    pub fn angular_speed(&self, speed: f32) -> f32 {
+        let generated = crate::contraption::windmill_speed(self.sails, self.clockwise);
+        crate::bearing::angular_speed(self.kind == BearingKind::Windmill, generated, speed)
+    }
+
+    /// `MechanicalBearingBlockEntity.tick` turns whatever no actor holds, each tick at the speed
+    /// it finds. A save made while one held the structure has it at none: from its first tick
+    /// after, at `now`, it goes on at that of `speed`. Whether it stood so.
+    pub fn goes_on(&mut self, now: i64, speed: f32) -> bool {
+        let rpm = self.angular_speed(speed);
+        let stood = !self.stalled && self.turn.rpm == 0.0 && rpm != 0.0;
+        if stood {
+            self.turn.rebase(now - 1, rpm);
+        }
+        stood
+    }
+}
+
 /// An encased fan (`EncasedFanBlockEntity`): its facing, speed and air current, and the depots
 /// and belt segments in the current with the processing each gets.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Fan {
     pub facing: Option<crate::kinetics::Dir>,
     pub speed: f32,
+    /// How far another mod's air source reaches by its own `getMaxDistance`; an encased fan's
+    /// goes by its speed.
+    pub max_distance: Option<f32>,
     pub current: crate::fan::Current,
     /// `airCurrentUpdateCooldown`: ticks until the current is looked at again.
     pub cooldown: u32,
@@ -1653,6 +1722,13 @@ impl CreateWorld {
         railway.ensure(dims.iter().enumerate().map(|(i, d)| (i, &d.track_curves)))
     }
 
+    /// `Railway::stale` over every level's curves.
+    pub fn railway_stale(&self) -> bool {
+        let curves = self.dims.iter().enumerate();
+        self.railway
+            .stale(curves.map(|(i, d)| (i, &d.track_curves)))
+    }
+
     /// `Railway::idle` over every level's curves.
     pub fn railway_idle(&self) -> bool {
         self.railway.idle(
@@ -2103,6 +2179,11 @@ impl CreateWorld {
                 m.tank.fluid = fluid;
             }
             self.creative_tanks_touched(dim, false);
+        }
+        if let Some(segment) = info.belt {
+            let before = self.dims[dim].states.get(&pos);
+            let before = before.and_then(|s| self.table.belt_segment(*s));
+            self.dims[dim].belt_segment_came(pos, before, segment);
         }
         let d = &mut self.dims[dim];
         // A wheel loaded with its column looks at its flow in its first turn (`initialize`).
@@ -3206,7 +3287,9 @@ impl CreateWorld {
         if let Some(m) = d.pistons.remove(&pos) {
             d.anchor_removed(pos, Structure::Piston(m));
         }
-        if let Some(w) = d.windmills.remove(&pos) {
+        // Its column may have come in and its block not been told of yet.
+        let waited = d.windmill_saved.remove(&pos);
+        if let Some(w) = d.windmills.remove(&pos).or(waited) {
             d.anchor_removed(pos, Structure::Bearing(facing, w));
             d.windmill_changes.push(pos);
             d.unsaved.push(column);
@@ -3448,6 +3531,21 @@ impl CreateWorld {
         if !d.link_shown.is_empty() {
             d.link_shown.retain(|p| (p[0] >> 4, p[2] >> 4) != (cx, cz));
         }
+        // Other mods' air sources are not in `columns`: theirs go here; the glue asks their
+        // block entities again when the column loads.
+        if !d.addon_fans.is_empty() {
+            let gone: Vec<[i32; 3]> = d
+                .addon_fans
+                .iter()
+                .filter(|p| (p[0] >> 4, p[2] >> 4) == (cx, cz))
+                .copied()
+                .collect();
+            for p in gone {
+                d.addon_fans.remove(&p);
+                d.fans.remove(&p);
+                d.running_fans.remove(&p);
+            }
+        }
         if let Some(list) = d.columns.remove(&(cx, cz)) {
             for pos in list {
                 d.kinetics.unload(pos);
@@ -3645,6 +3743,8 @@ impl CreateWorld {
                 .retain(|(cut, _)| (cut[0] >> 4, cut[2] >> 4) != (cx, cz));
             d.belt_stale
                 .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
+            d.belt_awaited
+                .retain(|(_, c)| (c[0] >> 4, c[2] >> 4) != (cx, cz));
             d.belt_hidden
                 .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
             d.belt_landed
@@ -3676,6 +3776,7 @@ impl CreateWorld {
                         }
                     }
                     if (c[0] >> 4, c[2] >> 4) != (cx, cz) {
+                        d.belt_due.insert(c);
                         d.belt_saved_changes.insert(c);
                         d.belt_saved.insert(
                             c,
@@ -3711,6 +3812,95 @@ impl CreateWorld {
         d.settings.retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
         // Scheduled block ticks stay: the game saves them with the chunk and runs them after
         // it loads again (`LevelChunkTicks`), as the port's pending lists do.
+    }
+
+    /// Another mod's air source at `pos` as its callback answers now: blowing from `facing` at
+    /// signed `speed` ([`crate::fan::signed_speed`]) as far as `reach` says; off with a speed of
+    /// 0 (it keeps its place and facing, holds a nozzle, blows nothing, and takes one final turn
+    /// to clear its current); or no longer (`None`: no source, holding no nozzle either). A
+    /// changed answer has its current looked at again at its next turn. Nothing for a block the
+    /// world keeps as one of Create's (an encased fan, or a block acting as one), whose place is
+    /// taken out of [`Self::addon_fans`] first so its own speed changes always reach it.
+    pub fn set_addon_air_source(
+        &mut self,
+        dim: usize,
+        pos: [i32; 3],
+        source: Option<(crate::kinetics::Dir, f32, Option<f32>)>,
+    ) {
+        let table = &self.table;
+        let d = &mut self.dims[dim];
+        let was_addon = d.addon_fans.remove(&pos);
+        if d.states.contains_key(&pos) {
+            return;
+        }
+        let previous_facing = if was_addon {
+            d.fans.get(&pos).and_then(|f| f.facing)
+        } else {
+            None
+        };
+        let queue_nozzle = |d: &mut Dimension, facing: crate::kinetics::Dir| {
+            let o = facing.offset();
+            let nozzle = [pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]];
+            if d.states
+                .get(&nozzle)
+                .and_then(|&s| table.get(s))
+                .is_some_and(|(b, _)| b == Block::Nozzle)
+                && !d.nozzle_checks.contains(&nozzle)
+            {
+                d.nozzle_checks.push(nozzle);
+            }
+        };
+        match source {
+            Some((facing, speed, reach)) => {
+                let fan = d.fans.entry(pos).or_default();
+                if fan.facing != Some(facing) || fan.speed != speed || fan.max_distance != reach {
+                    fan.facing = Some(facing);
+                    fan.speed = speed;
+                    fan.max_distance = reach;
+                    fan.rebuild = true;
+                    fan.changed = true;
+                }
+                if speed != 0.0 {
+                    d.running_fans.insert(pos);
+                } else {
+                    d.running_fans.remove(&pos);
+                }
+                d.addon_fans.insert(pos);
+                if previous_facing != Some(facing) {
+                    if let Some(old) = previous_facing {
+                        queue_nozzle(d, old);
+                    }
+                    queue_nozzle(d, facing);
+                }
+            }
+            None => {
+                if was_addon {
+                    d.running_fans.remove(&pos);
+                    let facing = d.fans.remove(&pos).and_then(|f| f.facing);
+                    if let Some(facing) = facing {
+                        queue_nozzle(d, facing);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The air sources of other mods in `dim` whose turn it is this tick (`fan_turn`), in order
+    /// of position, each with whether its current is due to be looked at again.
+    pub fn addon_fan_turns(&mut self, dim: usize) -> Vec<([i32; 3], bool)> {
+        let d = &mut self.dims[dim];
+        if d.addon_fans.is_empty() {
+            return Vec::new();
+        }
+        let mut positions: Vec<[i32; 3]> = d.addon_fans.iter().copied().collect();
+        positions.sort_unstable();
+        let mut turns = Vec::new();
+        for p in positions {
+            if d.fan_turn(p) {
+                turns.push((p, d.fans.get(&p).is_some_and(|f| f.rebuild)));
+            }
+        }
+        turns
     }
 
     /// A block entity setting that changes a part (a motor's speed), then re-places the block.
@@ -3932,6 +4122,7 @@ impl CreateWorld {
         }
         if let Some(speed) = d.kinetics.speed(pos)
             && speed != 0.0
+            && !d.addon_fans.contains(&pos)
             && let Some(fan) = d.fans.get_mut(&pos)
         {
             fan.speed = speed;
@@ -5159,7 +5350,7 @@ impl CreateWorld {
         if saved.controller != pos {
             return false;
         }
-        let Some((_, Some(next))) = self.saved_chain(dim, pos, saved.length) else {
+        let Ok((_, Some(next))) = self.saved_chain(dim, pos, saved.length) else {
             return false;
         };
         if !d.is_loaded(next) {
@@ -5176,21 +5367,22 @@ impl CreateWorld {
     }
 
     /// The `length` segments leading on from the controller at `pos`, as `getBeltChain` walks
-    /// them, and the cell after them. None unless all of them are loaded.
-    fn saved_chain(&self, dim: usize, pos: [i32; 3], length: i32) -> Option<SavedChain> {
+    /// them, and the cell after them. Unless all of them are loaded, the cell it stops at.
+    fn saved_chain(&self, dim: usize, pos: [i32; 3], length: i32) -> Result<SavedChain, [i32; 3]> {
         let d = &self.dims[dim];
         let mut chain = Vec::new();
         let mut next = Some(pos);
         while chain.len() < length as usize {
-            let p = next?;
-            let mut segment = self.table.belt_segment(*d.states.get(&p)?)?;
+            let p = next.ok_or(*chain.last().unwrap_or(&pos))?;
+            let state = d.states.get(&p);
+            let mut segment = state.and_then(|s| self.table.belt_segment(*s)).ok_or(p)?;
             if p == pos {
                 segment.part = crate::belt::Part::Start;
             }
             chain.push(p);
             next = segment.next(p, true);
         }
-        Some((chain, next))
+        Ok((chain, next))
     }
 
     /// `BeltBlock.initBelt`'s loop over the chain (`BeltBlock.java:449-468`): every segment
@@ -5600,14 +5792,19 @@ impl CreateWorld {
         self.form_restored_belt(dim, saved.controller, saved.length, false);
         // A controller still waiting may run its chain through this segment though the
         // segment names another (a belt joined from the side).
-        let waiting: Vec<([i32; 3], i32)> = self.dims[dim]
-            .belt_stale
-            .iter()
-            .filter(|(p, s)| **p == s.controller && **p != saved.controller)
-            .map(|(p, s)| (*p, s.length))
-            .collect();
-        for (controller, length) in waiting {
-            self.form_restored_belt(dim, controller, length, false);
+        for controller in std::mem::take(&mut self.dims[dim].belt_due) {
+            let d = &mut self.dims[dim];
+            let Some(own) = d.belt_stale.get(&controller) else {
+                continue;
+            };
+            let (names, length) = (own.controller, own.length);
+            if controller == saved.controller {
+                if length != saved.length {
+                    d.belt_due.insert(controller);
+                }
+            } else if names == controller {
+                self.form_restored_belt(dim, controller, length, false);
+            }
         }
         self.place(dim, pos, state, false);
     }
@@ -5618,6 +5815,10 @@ impl CreateWorld {
     /// One that leads on past its `length` waits for its controller's turn
     /// ([`Self::saved_too_short`]), which says `as_read`.
     fn form_restored_belt(&mut self, dim: usize, controller: [i32; 3], length: i32, as_read: bool) {
+        #[cfg(test)]
+        {
+            self.dims[dim].belt_walks += 1;
+        }
         let d = &self.dims[dim];
         if d.belts.contains_key(&controller)
             || d.belt_stale
@@ -5626,12 +5827,11 @@ impl CreateWorld {
         {
             return;
         }
-        let Some((chain, next)) = self.saved_chain(dim, controller, length) else {
-            return;
+        let (chain, _) = match self.saved_chain(dim, controller, length) {
+            Ok((_, Some(at))) if !as_read => return self.await_belt(dim, controller, at),
+            Ok(whole) => whole,
+            Err(at) => return self.await_belt(dim, controller, at),
         };
-        if next.is_some() && !as_read {
-            return;
-        }
         let Some(mut segment) = d
             .states
             .get(&controller)
@@ -5671,6 +5871,15 @@ impl CreateWorld {
             },
         );
         d.belt_changes.push(controller);
+    }
+
+    /// The chain of the waiting controller at `controller` stops at `at`.
+    fn await_belt(&mut self, dim: usize, controller: [i32; 3], at: [i32; 3]) {
+        let d = &mut self.dims[dim];
+        let own = d.belt_stale.get(&controller);
+        if own.is_some_and(|s| s.controller == controller) {
+            d.belt_awaited.insert((at, controller));
+        }
     }
 
     /// What the turn of the belt controlled from `controller` (`BeltInventory.tick`, its items
@@ -7959,7 +8168,8 @@ impl CreateWorld {
                 operator.on_speed_changed();
             }
             // `EncasedFanBlockEntity.onSpeedChanged`: `updateAirFlow`.
-            if let Some(fan) = d.fans.get_mut(&pos)
+            if !d.addon_fans.contains(&pos)
+                && let Some(fan) = d.fans.get_mut(&pos)
                 && fan.speed != speed
             {
                 fan.speed = speed;
@@ -8022,11 +8232,7 @@ impl CreateWorld {
             return;
         };
         let windmill = m.kind == BearingKind::Windmill;
-        let angular = crate::bearing::angular_speed(
-            windmill,
-            crate::contraption::windmill_speed(m.sails, m.clockwise),
-            speed,
-        );
+        let angular = m.angular_speed(speed);
         m.turn.speed_changed(previous, speed, angular, m.stalled);
         if crate::bearing::sign_changed(previous, speed) {
             d.turned_structures.push(pos);
@@ -8343,6 +8549,18 @@ mod tests {
         ];
         let table = StateTable::new(2, names.iter().map(|(n, p)| (*n, p.iter().copied())));
         CreateWorld::new(table)
+    }
+
+    /// The glue tells by it whether a block's entity came yet (#1250).
+    #[test]
+    fn every_kept_block_has_a_state_once_it_loaded() {
+        for &block in Block::ALL.iter().filter(|b| keeps_state(**b)) {
+            let name = format!("create:{}", block.name());
+            let table = StateTable::new(2, [(name.as_str(), std::iter::empty())].into_iter());
+            let mut w = CreateWorld::new(table);
+            w.block_loaded(0, [0, 64, 0], 2);
+            assert_eq!(w.state_at(0, [0, 64, 0]), Some(2), "{block:?}");
+        }
     }
 
     /// Another mod's motor at the origin turning east into Create's shaft along x beside it.
@@ -9888,6 +10106,112 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn restoring_a_segment_walks_only_the_belts_it_can_join() {
+        let mut w = SavedBelt::world("horizontal");
+        let length = 24;
+        for z in 0..100 {
+            // What is restored last is what every one of the belts waits for.
+            for x in (0..length).filter(|x| *x != 8) {
+                let part = [BELT_START, BELT_MIDDLE][usize::from(x != 0)];
+                w.block_loaded(0, [x, 8, z], if x == length - 1 { BELT_END } else { part });
+                let saved = |index| crate::belt::SavedSegment {
+                    controller: [0, 8, z],
+                    index,
+                    length,
+                };
+                w.restore_belt_segment(0, [x, 8, z], saved(x));
+            }
+        }
+        let restored = 100 * (length as usize - 1);
+        assert!(w.dims[0].belts.is_empty());
+        assert!(
+            w.dims[0].belt_walks <= 2 * restored,
+            "{}",
+            w.dims[0].belt_walks
+        );
+    }
+
+    /// The segment at `x` with `part` (11 start, 12 middle, 13 end) comes with its column.
+    fn comes(w: &mut CreateWorld, x: i32, part: u32, controller: i32, index: i32, length: i32) {
+        w.block_loaded(0, [x, 8, 0], part);
+        let saved = crate::belt::SavedSegment {
+            controller: [controller, 8, 0],
+            index,
+            length,
+        };
+        w.restore_belt_segment(0, [x, 8, 0], saved);
+    }
+
+    #[test]
+    fn a_belt_that_runs_through_anothers_segments_forms_in_any_order() {
+        // The segments from x = 16 on still name a belt that starts there.
+        fn load(w: &mut CreateWorld, x: i32) {
+            match x {
+                11 => comes(w, x, 11, 11, 0, 8),
+                12..16 => comes(w, x, 12, 11, x - 11, 8),
+                18 => comes(w, x, 13, 16, 2, 3),
+                _ => comes(w, x, 12, 16, x - 16, 3),
+            }
+        }
+        for shift in 0..8 {
+            for back in [false, true] {
+                let mut order: Vec<i32> = (11..19).collect();
+                order.rotate_left(shift);
+                if back {
+                    order.reverse();
+                }
+                let mut w = SavedBelt::world("horizontal");
+                for cx in 0..2 {
+                    w.column_loaded(0, cx, 0);
+                }
+                for &x in &order {
+                    load(&mut w, x);
+                }
+                let formed = &w.dims[0].belts[&[11, 8, 0]];
+                assert_eq!(formed.chain.len(), 8, "{order:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_belt_whose_chain_became_whole_forms_with_the_next_segment_restored() {
+        let formed = |w: &mut CreateWorld| {
+            comes(w, 9, 12, 8, 1, 4);
+            w.dims[0].belts.get(&[0, 8, 0]).map(|b| b.chain.len())
+        };
+        // Its last segment led on, and is an end now.
+        let mut w = SavedBelt::world("horizontal");
+        for (x, part) in [(0, 11), (1, 12), (2, 12)] {
+            comes(&mut w, x, part, 0, x, 3);
+        }
+        assert_eq!(formed(&mut w), None);
+        w.block_changed(0, [2, 8, 0], 12, 13);
+        assert_eq!(formed(&mut w), Some(3));
+        // What was let go of it comes back naming another, or none.
+        let mut w = SavedBelt::world("horizontal");
+        for cx in 0..2 {
+            w.column_loaded(0, cx, 0);
+        }
+        for x in 14..18 {
+            let part = [11, 12, 12, 13][x as usize - 14];
+            comes(&mut w, x, part, 14, x - 14, 4);
+        }
+        w.column_unloaded(0, 1, 0);
+        assert!(w.dims[0].belts.is_empty());
+        w.column_loaded(0, 1, 0);
+        w.block_loaded(0, [16, 8, 0], 12);
+        comes(&mut w, 17, 13, 16, 1, 2);
+        assert_eq!(w.dims[0].belts[&[14, 8, 0]].chain.len(), 4);
+        // Its last segment names it with another length.
+        let mut w = SavedBelt::world("horizontal");
+        comes(&mut w, 0, 11, 0, 0, 3);
+        comes(&mut w, 1, 12, 0, 1, 3);
+        comes(&mut w, 2, 13, 0, 2, 5);
+        assert!(w.dims[0].belts.is_empty());
+        assert_eq!(formed(&mut w), Some(3));
     }
 
     #[test]
@@ -11556,6 +11880,37 @@ mod tests {
         assert!(w.dims[0].windmill_saved.contains_key(&unloaded));
     }
 
+    /// #1270: a command can take a bearing between its column coming in and its block being told of.
+    #[test]
+    fn a_bearing_gone_before_its_block_was_found_leaves_its_saved_structure() {
+        let state = (
+            "create:mechanical_bearing",
+            [("facing", "east")].into_iter(),
+        );
+        let mut w = CreateWorld::new(StateTable::new(2, [state].into_iter()));
+        let pos = [0, 8, 0];
+        let saved = Windmill {
+            blocks: vec![([1, 0, 0], 10)],
+            sails: 0,
+            clockwise: true,
+            kind: BearingKind::Mechanical,
+            turn: Default::default(),
+            stalled: false,
+            extras: Default::default(),
+        };
+        w.read_windmill(0, pos, saved.clone());
+        w.apply_block_change(0, pos, 2, 0, false);
+        let removed = std::mem::take(&mut w.dims[0].removed_anchors);
+        assert_eq!(removed.len(), 1);
+        let facing = Some(crate::kinetics::Dir::East);
+        assert!(
+            matches!(&removed[0].structure, super::Structure::Bearing(f, w) if *f == facing && *w == saved)
+        );
+        // The next one there has none of it.
+        w.apply_block_change(0, pos, 0, 2, false);
+        assert!(w.dims[0].windmills.is_empty());
+    }
+
     #[test]
     fn a_removed_bearing_keeps_its_facing_without_a_front_block() {
         let bearing = 10;
@@ -12901,7 +13256,8 @@ mod tests {
         w.block_changed(0, at, 2, 0);
         let removed = &w.dims[0].removed_inventories[&at];
         assert_eq!(removed.len(), crate::processing::INVENTORY_SLOTS);
-        assert_eq!(removed[0], Some(("minecraft:cobblestone".to_owned(), 8)));
+        let cobblestone = crate::processing::Stack::new("minecraft:cobblestone", 8);
+        assert_eq!(removed[0], Some(cobblestone));
         assert!(removed[1..].iter().all(Option::is_none));
     }
 
@@ -12921,13 +13277,24 @@ mod tests {
         let mut w = CreateWorld::new(table);
         let at = [0, 8, 0];
         w.block_changed(0, at, 0, 2);
-        let mut s = crate::saw::Saw::default();
-        s.insert(0, "minecraft:oak_log", &[], true);
-        w.dims[0].saws.insert(at, s);
-        w.block_changed(0, at, 2, 0);
-        let removed = &w.dims[0].removed_inventories[&at];
-        assert_eq!(removed[0], Some(("minecraft:oak_log".to_owned(), 1)));
-        assert!(removed[1..].iter().all(Option::is_none));
+        let log = crate::processing::Stack::new("minecraft:oak_log", 1);
+        let partway = crate::processing::Stack {
+            progress: Some(crate::sequenced::Progress {
+                id: "x:cut".into(),
+                step: 1,
+            }),
+            ..crate::processing::Stack::new("x:incomplete", 1)
+        };
+        for stack in [log, partway] {
+            let mut s = crate::saw::Saw::default();
+            s.insert(0, stack.clone(), &[], true);
+            w.dims[0].saws.insert(at, s);
+            w.block_changed(0, at, 2, 0);
+            let removed = &w.dims[0].removed_inventories[&at];
+            assert_eq!(removed[0], Some(stack));
+            assert!(removed[1..].iter().all(Option::is_none));
+            w.block_changed(0, at, 0, 2);
+        }
     }
 
     #[test]
@@ -15124,6 +15491,244 @@ mod tests {
         assert!(w.dims[0].fans[&fan].rebuild);
     }
 
+    #[test]
+    fn another_mods_air_source_blows_until_it_stops_and_leaves_create_fans_alone() {
+        use crate::kinetics::Dir;
+        let names: Vec<(&str, Vec<(&str, &str)>)> = vec![
+            ("create:creative_motor", vec![("facing", "north")]),
+            ("create:encased_fan", vec![("facing", "north")]),
+        ];
+        let mut w = CreateWorld::new(StateTable::new(
+            10,
+            names.iter().map(|(n, p)| (*n, p.iter().copied())),
+        ));
+        let (motor, fan, source) = ([0, 8, 1], [0, 8, 0], [5, 8, 5]);
+        w.block_changed(0, fan, 0, 11);
+        w.block_changed(0, motor, 0, 10);
+        w.set_motor(0, motor, 64.0);
+        w.tick(0, &mut Vec::new());
+        let speed = w.speed(0, fan).unwrap();
+        // An encased fan stays Create's, whatever a mod answers for its place.
+        w.set_addon_air_source(0, fan, Some((Dir::East, 32.0, Some(5.0))));
+        assert_eq!(w.dims[0].fans[&fan].speed, speed);
+        assert_eq!(w.dims[0].fans[&fan].max_distance, None);
+        assert!(w.dims[0].addon_fans.is_empty());
+
+        w.set_addon_air_source(0, source, Some((Dir::East, -32.0, Some(5.0))));
+        let f = &w.dims[0].fans[&source];
+        assert_eq!(
+            (f.facing, f.speed, f.max_distance, f.rebuild, f.changed),
+            (Some(Dir::East), -32.0, Some(5.0), true, true)
+        );
+        assert!(w.dims[0].running_fans.contains(&source));
+        // It takes its turns with the glue's tick, not in the block-entity walk.
+        assert!(!walk_turns(&mut w).contains(&EntityTurn::Fan(source)));
+        assert_eq!(w.addon_fan_turns(0), [(source, true)]);
+        let f = w.dims[0].fans.get_mut(&source).unwrap();
+        (f.rebuild, f.changed) = (false, false);
+        // The same answer again looks at nothing; a new one does, at once.
+        w.set_addon_air_source(0, source, Some((Dir::East, -32.0, Some(5.0))));
+        assert_eq!(w.addon_fan_turns(0), [(source, false)]);
+        w.set_addon_air_source(0, source, Some((Dir::East, -32.0, Some(9.0))));
+        assert_eq!(w.addon_fan_turns(0), [(source, true)]);
+        // Every `fanBlockCheckRate` its current is due again.
+        w.dims[0].fans.get_mut(&source).unwrap().rebuild = false;
+        let due = (0..crate::fan::CHECK_RATE + 1)
+            .filter(|_| {
+                let due = w.addon_fan_turns(0) == [(source, true)];
+                w.dims[0].fans.get_mut(&source).unwrap().rebuild = false;
+                due
+            })
+            .count();
+        assert_eq!(due, 1);
+
+        // A speed of 0 is an off source: it keeps its place and facing, stays out of
+        // `running_fans`, and gets one final turn to clear its current and let its nozzle go.
+        w.set_addon_air_source(0, source, Some((Dir::East, 0.0, Some(5.0))));
+        let f = &w.dims[0].fans[&source];
+        assert_eq!((f.facing, f.speed, f.rebuild), (Some(Dir::East), 0.0, true));
+        assert!(w.dims[0].addon_fans.contains(&source));
+        assert!(!w.dims[0].running_fans.contains(&source));
+        assert_eq!(w.addon_fan_turns(0), [(source, true)]);
+        w.dims[0].fans.get_mut(&source).unwrap().rebuild = false;
+        assert!(w.addon_fan_turns(0).is_empty());
+        // The same off answer changes nothing; another facing gets one more turn.
+        w.set_addon_air_source(0, source, Some((Dir::East, 0.0, Some(5.0))));
+        assert!(w.addon_fan_turns(0).is_empty());
+        w.set_addon_air_source(0, source, Some((Dir::Up, 0.0, None)));
+        assert_eq!(w.dims[0].fans[&source].facing, Some(Dir::Up));
+        assert!(!w.dims[0].running_fans.contains(&source));
+        assert_eq!(w.addon_fan_turns(0), [(source, true)]);
+        w.dims[0].fans.get_mut(&source).unwrap().rebuild = false;
+        // Starting again runs it; `None` is no source here, at all.
+        w.set_addon_air_source(0, source, Some((Dir::Up, 8.0, None)));
+        assert!(w.dims[0].running_fans.contains(&source));
+        assert_eq!(w.addon_fan_turns(0), [(source, true)]);
+        w.set_addon_air_source(0, source, None);
+        assert!(!w.dims[0].addon_fans.contains(&source));
+        assert!(!w.dims[0].fans.contains_key(&source));
+        assert!(!w.dims[0].running_fans.contains(&source));
+        assert!(w.addon_fan_turns(0).is_empty());
+
+        // A source first answered off keeps its place and facing too, and one final turn.
+        let off = [7, 8, 7];
+        w.set_addon_air_source(0, off, Some((Dir::North, 0.0, None)));
+        assert_eq!(w.dims[0].fans[&off].facing, Some(Dir::North));
+        assert!(!w.dims[0].running_fans.contains(&off));
+        assert_eq!(w.addon_fan_turns(0), [(off, true)]);
+        w.dims[0].fans.get_mut(&off).unwrap().rebuild = false;
+        assert!(w.addon_fan_turns(0).is_empty());
+        w.set_addon_air_source(0, off, None);
+
+        // Its column unloading takes it, as it does the encased fan.
+        w.set_addon_air_source(0, source, Some((Dir::Up, 8.0, None)));
+        w.set_addon_air_source(0, off, Some((Dir::North, 0.0, None)));
+        w.column_unloaded(0, 0, 0);
+        assert!(w.dims[0].addon_fans.is_empty());
+        assert!(w.dims[0].running_fans.is_empty());
+        assert!(w.dims[0].fans.is_empty());
+    }
+
+    #[test]
+    fn an_addon_air_sources_speed_ignores_restored_and_updated_kinetic_speed() {
+        fn line() -> CreateWorld {
+            let names: Vec<(&str, Vec<(&str, &str)>)> = vec![
+                ("create:creative_motor", vec![("facing", "north")]),
+                ("create:encased_fan", vec![("facing", "north")]),
+            ];
+            let mut w = CreateWorld::new(StateTable::new(
+                10,
+                names.iter().map(|(n, p)| (*n, p.iter().copied())),
+            ));
+            let (motor, fan) = ([0, 8, 1], [0, 8, 0]);
+            w.block_changed(0, fan, 0, 11);
+            w.block_changed(0, motor, 0, 10);
+            w.set_motor(0, motor, 64.0);
+            w.tick(0, &mut Vec::new());
+            w
+        }
+
+        // `restore_kinetic_state` does not give an addon source's fan its kinetic speed.
+        let mut w = line();
+        let (motor, fan) = ([0, 8, 1], [0, 8, 0]);
+        let speed = w.speed(0, fan).unwrap();
+        let saved = [motor, fan].map(|p| w.dims[0].kinetics.saved_state(p).unwrap());
+        w.column_unloaded(0, 0, 0);
+        w.dims[0].kinetics = crate::kinetics::Kinetics::new();
+        w.load_settings(0, std::iter::once((motor, 64)));
+        w.block_loaded(0, fan, 11);
+        w.block_loaded(0, motor, 10);
+        w.dims[0].addon_fans.insert(fan);
+        {
+            let f = w.dims[0].fans.get_mut(&fan).unwrap();
+            f.speed = 12.0;
+            f.rebuild = false;
+        }
+        for (p, s) in [motor, fan].into_iter().zip(saved) {
+            assert!(w.restore_kinetic_state(0, p, s));
+        }
+        assert_eq!(w.dims[0].kinetics.speed(fan), Some(speed));
+        assert_eq!(w.dims[0].fans[&fan].speed, 12.0);
+        assert!(!w.dims[0].fans[&fan].rebuild);
+        assert!(!w.dims[0].running_fans.contains(&fan));
+
+        // Its control: a Create fan takes the restored speed.
+        let mut w = line();
+        w.column_unloaded(0, 0, 0);
+        w.dims[0].kinetics = crate::kinetics::Kinetics::new();
+        w.load_settings(0, std::iter::once((motor, 64)));
+        w.block_loaded(0, fan, 11);
+        w.block_loaded(0, motor, 10);
+        for (p, s) in [motor, fan].into_iter().zip(saved) {
+            assert!(w.restore_kinetic_state(0, p, s));
+        }
+        assert_eq!(w.dims[0].fans[&fan].speed, speed);
+        assert!(w.dims[0].running_fans.contains(&fan));
+
+        // `flush_kinetic_callbacks` does not replace an addon source's fan speed either.
+        let mut w = line();
+        w.dims[0].addon_fans.insert(fan);
+        {
+            let f = w.dims[0].fans.get_mut(&fan).unwrap();
+            f.speed = 12.0;
+            f.rebuild = false;
+            f.changed = false;
+        }
+        w.dims[0].running_fans.remove(&fan);
+        let old = w.dims[0].settings.get(&motor).copied().unwrap_or_default();
+        w.set_settings(
+            0,
+            motor,
+            10,
+            crate::parts::Settings {
+                motor_rpm: -32.0,
+                ..old
+            },
+        );
+        w.flush_kinetic_callbacks(0);
+        let f = &w.dims[0].fans[&fan];
+        assert_eq!((f.speed, f.rebuild, f.changed), (12.0, false, false));
+        assert!(!w.dims[0].running_fans.contains(&fan));
+
+        // Its control: a Create fan's speed follows the motor's change.
+        let mut w = line();
+        let old = w.dims[0].settings.get(&motor).copied().unwrap_or_default();
+        w.set_settings(
+            0,
+            motor,
+            10,
+            crate::parts::Settings {
+                motor_rpm: -32.0,
+                ..old
+            },
+        );
+        w.flush_kinetic_callbacks(0);
+        let f = &w.dims[0].fans[&fan];
+        assert_eq!(f.speed, w.dims[0].kinetics.speed(fan).unwrap());
+        assert!(f.speed != 12.0);
+        assert!(f.rebuild);
+        assert!(w.dims[0].running_fans.contains(&fan));
+    }
+
+    #[test]
+    fn an_addon_answer_for_a_create_block_removes_the_stale_addon_entry() {
+        use crate::kinetics::Dir;
+        let names: Vec<(&str, Vec<(&str, &str)>)> = vec![
+            ("create:creative_motor", vec![("facing", "north")]),
+            ("create:encased_fan", vec![("facing", "north")]),
+        ];
+        let mut w = CreateWorld::new(StateTable::new(
+            10,
+            names.iter().map(|(n, p)| (*n, p.iter().copied())),
+        ));
+        let (motor, fan) = ([0, 8, 1], [0, 8, 0]);
+        w.block_changed(0, fan, 0, 11);
+        w.block_changed(0, motor, 0, 10);
+        w.set_motor(0, motor, 64.0);
+        w.tick(0, &mut Vec::new());
+        assert!(w.dims[0].running_fans.contains(&fan));
+        w.dims[0].addon_fans.insert(fan);
+        w.set_addon_air_source(0, fan, Some((Dir::East, 128.0, None)));
+        assert!(!w.dims[0].addon_fans.contains(&fan));
+        // The Create fan there still follows its motor.
+        let old = w.dims[0].settings.get(&motor).copied().unwrap_or_default();
+        w.set_settings(
+            0,
+            motor,
+            10,
+            crate::parts::Settings {
+                motor_rpm: -32.0,
+                ..old
+            },
+        );
+        let before = w.dims[0].fans[&fan].speed;
+        w.flush_kinetic_callbacks(0);
+        let f = &w.dims[0].fans[&fan];
+        assert_eq!(f.speed, w.dims[0].kinetics.speed(fan).unwrap());
+        assert_ne!(f.speed, before);
+        assert!(w.dims[0].running_fans.contains(&fan));
+    }
+
     /// The level's walk of one tick, the host looking at a wheel's flow (`flow`) and recording
     /// the turns it was given.
     fn walk_with_flow(w: &mut CreateWorld, flow: i32) -> Vec<EntityTurn> {
@@ -16358,6 +16963,43 @@ mod tests {
         assert_eq!(m.turn.rpm, 2.0);
         assert!((m.turn.angle_at(125) - 15.0).abs() < 1e-3);
         assert!((m.turn.angle_at(150) - 30.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_structure_saved_as_an_actor_held_it_goes_on_from_its_angle() {
+        use crate::bearing::Turn;
+        for (kind, speed, stalled, rpm) in [
+            (BearingKind::Mechanical, 4.0, false, 4.0),
+            (BearingKind::Mechanical, -4.0, false, -4.0),
+            (BearingKind::Windmill, 1.0, false, 2.0),
+            // Stopped or overstressed, and held in its first tick already.
+            (BearingKind::Mechanical, 0.0, false, 0.0),
+            (BearingKind::Mechanical, 4.0, true, 0.0),
+        ] {
+            let mut w = Windmill {
+                blocks: vec![],
+                sails: 16,
+                clockwise: true,
+                kind,
+                turn: Turn {
+                    angle: 90.0,
+                    since: 100,
+                    rpm: 0.0,
+                    limit: Some(45.0),
+                },
+                stalled,
+                extras: Default::default(),
+            };
+            assert_eq!(w.goes_on(500, speed), rpm != 0.0, "{kind:?} {speed}");
+            assert_eq!(w.turn.angle_at(499), 90.0);
+            let turned = crate::kinetics::convert_to_angular(rpm);
+            assert_eq!(w.turn.angle_at(500), 90.0 + turned, "{kind:?} {speed}");
+            assert_eq!(w.turn.limit, Some(45.0));
+            // One that turns is left alone.
+            let turn = w.turn;
+            assert!(rpm == 0.0 || !w.goes_on(510, 9.0));
+            assert_eq!(w.turn, turn);
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ use super::super::subsystem::Subsystem;
 use super::super::world::{level_id, level_index, with_world};
 use super::super::{kinetics, persist, states};
 use super::{assembly, railway_data, riding, saved, tracks};
+use crate::glue::addon_calls::Role;
 use crate::glue::names::Named as _;
 use crate::platform::{
     BlockClick, BlockPart, BlockSignalEvent, ClientHost, Compound, Flow, Host, InteractionResult,
@@ -137,6 +138,7 @@ impl Subsystem for Trains {
     fn world_closed(&self) {
         tracks::forget();
         railway_data::forget();
+        super::changes::forget();
         super::portal::forget();
         super::cargo::forget();
         assembly::forget();
@@ -207,12 +209,17 @@ impl Subsystem for Trains {
                 moving_seats::joined(dim, event.subject);
             }
         }
+        // A chunk written before its mob went with a train (`removeAndSaveEntity`).
+        if event.loaded_from_disk && event.subject.uuid(host).is_some_and(riding::holds) {
+            return crate::platform::Flow::Cancel;
+        }
         crate::platform::Flow::Continue
     }
 
     /// A column saved before the railway was kept with the level (`trains`, `station_names`,
     /// `track_curves`): moved into it once, the column then written without them.
-    fn chunk_load(&self, lv: &mut ServerLevel<'_>, _chunk: [i32; 2], data: &Compound) {
+    fn chunk_load(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compound) {
+        tracks::validate_column(lv, chunk);
         let dim = lv.dim;
         let trains = saved::trains_from_nbt(&*lv.host, dim, data);
         let names = saved::stations_of(data.get(&"station_names".into()));
@@ -338,7 +345,21 @@ impl Subsystem for Trains {
 
     fn world_save_start(&self, overworld: &mut ServerLevel<'_>) {
         railway_data::open(overworld);
+        // Track and curves changed since the graph was last built (`markTracksDirty` as
+        // `TrackPropagator` adds or removes a rail): built now, which marks the railway.
+        if railway_data::loaded() {
+            railway_ready();
+        }
+        super::changes::save_starts();
         railway_data::flush(overworld);
+    }
+
+    fn level_turn_begins(&self, lv: &mut ServerLevel<'_>) {
+        super::changes::put_right(lv);
+    }
+
+    fn world_saved(&self, overworld: &mut ServerLevel<'_>, flushed: bool) {
+        super::changes::world_saved(overworld, flushed);
     }
 
     fn chunk_left_ticking(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
@@ -348,6 +369,10 @@ impl Subsystem for Trains {
     fn idle_tick(&self, lv: &mut ServerLevel<'_>) {
         run_trains(lv);
         riding::idle_tick(lv);
+    }
+
+    fn drop_gone(&self, lv: &mut ServerLevel<'_>) -> bool {
+        super::conductor::drop_schedules(lv) | tracks::drop_curves(lv)
     }
 
     fn level_tick(&self, lv: &mut ServerLevel<'_>) {
@@ -1260,7 +1285,9 @@ fn probe_schedules(
                     };
                     // Asked while the railway is held: a read of `create::api::trains` from the
                     // callback answers `None`, never this tick's half-measured state.
-                    let Some(wait) = with_world(|_| callback(&ctx, &data)) else {
+                    let ask =
+                        || Role::Condition.call(&*part.id, "condition", || callback(&ctx, &data));
+                    let Some(wait) = with_world(|_| ask()).flatten() else {
                         continue;
                     };
                     match wait {
@@ -1426,8 +1453,10 @@ pub(in crate::glue) fn use_observer(
     Some(InteractionResult::Success)
 }
 
-/// `TrackBlockEntity.read`, then `validateConnections` for a track that was `placed`: its curves
-/// need a track at their other end. That of a track loaded with its chunk may not be loaded yet.
+/// `TrackBlockEntity.read`, then `validateConnections`: the curves its data lists are kept by the
+/// one rule for them ([`tracks::keep_curve`]). A track loaded with its chunk, or changed by
+/// `/data`, draws those and no others; one that isn't kept, or one the railway had and it no
+/// longer lists, goes and its column is written again. A track that was `placed` adds them.
 /// A printed track's copy of a curve drawn from the other end (`Primary` false) joins it there.
 fn load_track(
     lv: &mut ServerLevel<'_>,
@@ -1440,27 +1469,39 @@ fn load_track(
         return;
     }
     let dim = lv.dim;
-    let track = |p| {
-        lv.info(p)
-            .is_some_and(|(b, _)| b == create_engine::Block::Track)
-    };
     let listed = tag.get(&CONNECTIONS.into());
-    let mut curves: Vec<_> = saved::curves_of(listed)
+    let mut left = Vec::new();
+    let mut curves = Vec::new();
+    let mut joined = Vec::new();
+    let lists: Vec<_> = saved::curves_of(listed)
         .into_iter()
-        .filter_map(|c| {
-            let from = c.from;
-            let here = c.read_at(pos);
-            (!placed && from == pos || track(here.to)).then_some(here)
-        })
+        .map(|c| c.read_at(pos))
         .collect();
+    let unsure = if placed {
+        Vec::new()
+    } else {
+        tracks::drawn_unlisted(lv, pos, &lists)
+    };
+    let ends = |c: &create_engine::track_curves::Saved| [(c.from, c.axes[0]), (c.to, c.axes[1])];
+    for c in lists {
+        if tracks::keep_curve(lv, ends(&c), Some(true), placed) {
+            curves.push(c);
+        } else {
+            left.push(c.to);
+        }
+    }
+    let ask: Vec<_> = unsure.iter().map(|c| (c.from, c.to)).collect();
+    curves.extend(unsure);
     // A curve printed from its other end: that track holds it once both are there.
-    curves.extend(
-        saved::secondaries_of(listed)
-            .into_iter()
-            .map(|c| c.read_at(pos))
-            .filter(|c| track(c.to))
-            .map(create_engine::track_curves::Saved::secondary),
-    );
+    for c in saved::secondaries_of(listed)
+        .into_iter()
+        .map(|c| c.read_at(pos))
+    {
+        if tracks::keep_curve(lv, ends(&c), Some(true), placed) {
+            joined.push(c.to);
+            curves.push(c.secondary());
+        }
+    }
     let bound = match (
         tag.get(&BOUND_LOCATION.into()),
         tag.get(&BOUND_DIMENSION.into()),
@@ -1473,8 +1514,23 @@ fn load_track(
         _ => None,
     };
     with_world(|w| {
-        for c in curves {
-            w.dims[dim].track_curves.add(c);
+        let have = &mut w.dims[dim].track_curves;
+        if placed {
+            for c in curves {
+                have.add(c);
+            }
+        } else {
+            left.extend(have.load(pos, curves));
+            have.unsure.extend(ask.iter().copied());
+        }
+        for from in joined {
+            w.mark_unsaved(dim, from);
+        }
+        if !placed && !left.is_empty() {
+            w.mark_unsaved(dim, pos);
+            for to in left {
+                w.mark_unsaved(dim, to);
+            }
         }
         if let Some((to_pos, to)) = bound {
             w.railway.set_portal(
@@ -1486,6 +1542,9 @@ fn load_track(
             );
         }
     });
+    if !ask.is_empty() {
+        tracks::validate(lv, vec![pos]);
+    }
 }
 
 #[cfg(test)]
@@ -2217,6 +2276,70 @@ mod tests {
                     tick(&mut s);
                     assert_eq!(runtime(), (0, true, vec![(0, 40)]));
                     assert_eq!(asked(), 4);
+                });
+            },
+        );
+    }
+
+    /// A condition that panics pauses its train as an unregistered one does, its progress kept;
+    /// the railway goes on, and a train waiting on another condition with it.
+    #[test]
+    fn a_panicking_schedule_condition_pauses_its_train_only() {
+        use super::super::railway_data::tests::straight;
+        use super::super::test_server::{TestServer, isolated_assembly};
+        use crate::api::trains::schedule::{Wait, register_condition};
+        use crate::glue::world::{with_test_world, with_world};
+        use create_engine::schedule::{Condition, Entry, Part, Schedule, State};
+        isolated_assembly(
+            "glue::trains::railway::tests::a_panicking_schedule_condition_pauses_its_train_only",
+            || {
+                register_condition("tick_test:bad", |ctx, _| {
+                    assert!(ctx.elapsed_ticks < 2, "boom");
+                    Wait::Pending
+                })
+                .unwrap();
+                register_condition("tick_test:watch", watched::watch).unwrap();
+                watched::ANSWER.set(Wait::Pending);
+                let (mut s, world) = TestServer::with_create(&[], &[]);
+                with_test_world(world, || {
+                    straight(0.0);
+                    let wait_on = |id: &str| {
+                        with_world(|w| {
+                            let t = &mut w.railway.trains[0];
+                            t.cars.clear();
+                            let wait = Condition::Addon(Part::new(id, watched::data(0)));
+                            t.schedule = Some(Schedule {
+                                entries: vec![Entry::station("Alpha", vec![vec![wait]])],
+                                cyclic: false,
+                                saved_progress: 0,
+                            });
+                            t.runtime.current = 0;
+                            t.runtime.state = State::PostTransit;
+                            t.runtime.paused = false;
+                            t.runtime.progress = vec![(0, 0)];
+                        });
+                    };
+                    let runtime = || {
+                        with_world(|w| {
+                            let r = &w.railway.trains[0].runtime;
+                            (r.paused, r.progress.clone())
+                        })
+                        .unwrap()
+                    };
+                    let run = |s: &mut TestServer| {
+                        for _ in 0..5 {
+                            s.server_tick(true, &["minecraft:overworld"]);
+                        }
+                    };
+                    wait_on("tick_test:bad");
+                    run(&mut s);
+                    let (paused, progress) = runtime();
+                    assert!(paused);
+                    assert_eq!(progress[0].0, 0, "not taken as complete");
+                    assert!(progress[0].1 >= 2);
+                    wait_on("tick_test:watch");
+                    run(&mut s);
+                    assert_eq!(runtime(), (false, vec![(0, 5)]));
                 });
             },
         );

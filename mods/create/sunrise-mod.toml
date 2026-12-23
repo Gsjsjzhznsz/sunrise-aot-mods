@@ -1,6 +1,6 @@
 id = "create"
 name = "Create"
-version = "6.0.11-0.2.6"
+version = "6.0.11-0.2.7"
 description = "Create 6.0.11 for Sunrise: kinetics, processing, logistics and contraptions as a native mod"
 authors = ["The Create Team / The Creators of Create", "OlaHulleberg", "arismoko"]
 license = "MIT"
@@ -11,6 +11,7 @@ issues = "https://github.com/OlaHulleberg/create-sunrise/issues"
 api = "0.2"
 side = "both"
 capabilities = ["registries"]
+game = "26.3"
 
 [native]
 game = "26.3"

@@ -38,6 +38,10 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 fn length(a: Vec3) -> f64 {
     dot(a, a).sqrt()
 }
+/// Whether `a` and `b` are the same axis one way or the other, within Create's 1/1024.
+fn either_way(a: Vec3, b: Vec3) -> bool {
+    length(sub(a, b)).min(length(add(a, b))) < 1.0 / 1024.0
+}
 fn distance_sqr(a: Vec3, b: Vec3) -> f64 {
     let d = sub(a, b);
     dot(d, d)
@@ -258,6 +262,21 @@ impl TrackShape {
     /// `isJunction`: more than one axis.
     pub fn is_junction(self) -> bool {
         self.axes().len() > 1
+    }
+
+    /// `TrackBlockEntity.validateConnections`: whether a plain track of this shape at a curve's far
+    /// end is made to hold it, one of its axes (as [`Self::axes`] gives them) being the curve's
+    /// end axis `end` either way.
+    pub fn takes_curve_end(self, end: Vec3) -> bool {
+        self.axes().iter().any(|&v| either_way(v, end))
+    }
+
+    /// Whether one of its axes runs along a curve's end axis `end`, whatever their lengths: a
+    /// diagonal's or a slope's too, which [`Self::takes_curve_end`] tells from the curve's own.
+    pub fn runs_along(self, end: Vec3) -> bool {
+        self.axes()
+            .iter()
+            .any(|&v| either_way(normalize(v), normalize(end)))
     }
 
     /// `isPortal`.
@@ -950,6 +969,32 @@ mod tests {
         preview: false,
     };
     const NORTH: Vec3 = [0.0, 0.0, -1.0];
+
+    #[test]
+    fn a_plain_track_takes_a_curve_end_along_its_axis() {
+        assert!(TrackShape::Zo.takes_curve_end(NORTH));
+        assert!(TrackShape::Zo.takes_curve_end([0.0, 0.0, 1.0]));
+        assert!(!TrackShape::Xo.takes_curve_end(NORTH));
+        assert!(TrackShape::CrO.takes_curve_end([-1.0, 0.0, 0.0]));
+        // Its axes as `getAxes` gives them: a diagonal's is not the curve's normalized one.
+        let diagonal = [0.5_f64.sqrt(), 0.0, 0.5_f64.sqrt()];
+        assert!(!TrackShape::Pd.takes_curve_end(diagonal));
+    }
+
+    #[test]
+    fn a_track_runs_along_a_curve_end_whatever_its_axis_s_length() {
+        let half = 0.5_f64.sqrt();
+        assert!(TrackShape::Zo.runs_along(NORTH));
+        assert!(!TrackShape::Xo.runs_along(NORTH));
+        for shape in [TrackShape::Pd, TrackShape::Nd, TrackShape::Ae] {
+            let axis = shape.axes()[0];
+            assert!(!shape.takes_curve_end(normalize(axis)), "{shape:?}");
+            assert!(shape.runs_along(normalize(axis)), "{shape:?}");
+            assert!(shape.runs_along(normalize(axis).map(|x| -x)), "{shape:?}");
+        }
+        assert!(!TrackShape::Pd.runs_along([half, 0.0, -half]));
+        assert!(!TrackShape::Ae.runs_along([half, 0.0, half]));
+    }
 
     fn connect(
         a: (BlockPos, TrackShape),

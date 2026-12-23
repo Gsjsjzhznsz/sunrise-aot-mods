@@ -126,6 +126,7 @@ pub(crate) use mounted_menu::opened as container_opened;
 pub(crate) mod moving_seats;
 pub(crate) mod poles;
 pub(crate) mod recorded;
+pub(crate) mod rejoin;
 pub(crate) mod ropes;
 mod seated_view;
 pub mod seats;
@@ -281,7 +282,7 @@ impl Subsystem for Contraptions {
         }
     }
 
-    /// Where a moving piston, rope pulley or elevator is now, and what is left of its sequenced
+    /// Where a bearing, moving piston, rope pulley or elevator is now, and what is left of its sequenced
     /// limit (the rest of its record is published now and then while it moves), and whether an
     /// anchor still has to answer `assembleNextTick`.
     fn live_fields(
@@ -305,6 +306,7 @@ impl Subsystem for Contraptions {
                 live(dim, pos, c);
             }
         };
+        patch(STRUCTURES[0].1, bearings::live_turn);
         patch(STRUCTURES[1].1, bearings::live_piston);
         patch(STRUCTURES[2].1, lifts::live_lift);
     }
@@ -430,6 +432,14 @@ impl Subsystem for Contraptions {
         channel: &str,
         data: &[u8],
     ) -> bool {
+        if channel == rejoin::PLACED {
+            rejoin::answered(player.uuid());
+            return true;
+        }
+        if channel == rejoin::STANDS {
+            rejoin::said(&*host, player, data);
+            return true;
+        }
         if channel != draw::CONTROLS_CHANNEL && channel != draw::CART_CHANNEL {
             return false;
         }
@@ -488,6 +498,10 @@ impl Subsystem for Contraptions {
         }
         if channel == contacts::TELEPORT {
             contacts::teleported();
+            return true;
+        }
+        if channel == rejoin::PLACE {
+            contacts::comes_back(data);
             return true;
         }
         if channel == contacts::SEAT_LEFT {
@@ -908,6 +922,9 @@ pub(crate) fn put_back_removed(lv: &mut ServerLevel<'_>) {
             return;
         }
         for mut r in removed {
+            if !kept::read_unread(lv, &mut r) {
+                continue;
+            }
             kept::landing(lv, &mut r);
             match r.structure {
                 Structure::Piston(m) => bearings::land_removed_piston(lv, r.pos, m, &r.written),
@@ -915,6 +932,7 @@ pub(crate) fn put_back_removed(lv: &mut ServerLevel<'_>) {
                     bearings::land_removed(lv, r.pos, facing, w, &r.written);
                 }
                 Structure::Lift(held) => lifts::land_removed(lv, r.pos, &held, &r.written),
+                Structure::Unread => {}
             }
         }
     }
@@ -1112,7 +1130,7 @@ pub(crate) fn unbreakable(host: &dyn Host, state: BlockState) -> bool {
 }
 
 /// The columns of `cells`, loaded: `Level.setBlock` loads the chunk it writes to.
-fn load_columns(lv: &mut ServerLevel<'_>, cells: &[Cell]) {
+pub(crate) fn load_columns(lv: &mut ServerLevel<'_>, cells: &[Cell]) {
     for (p, _) in cells {
         if !lv.is_loaded(*p) {
             let _ = lv.level.load_chunk(&mut *lv.host, [p[0] >> 4, p[2] >> 4]);
@@ -1503,7 +1521,7 @@ fn blocked_at_start(
     })
 }
 
-pub(super) fn preflight_cells(
+pub(crate) fn preflight_cells(
     lv: &ServerLevel<'_>,
     cells: impl IntoIterator<Item = [i32; 3]>,
 ) -> Option<BlockState> {

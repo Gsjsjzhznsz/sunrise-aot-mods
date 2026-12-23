@@ -24,7 +24,7 @@ use crate::platform::{
     ScreenMouseButtonPressedPreEvent, ScreenMouseButtonReleasedPreEvent,
     ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, SectionVisibility, SectionVisibilityEvent,
     ServerHost, ServerStoppedEvent, ServerStoppingEvent, ShouldCheckWeakPowerEvent,
-    StandaloneModelsEvent, TagsUpdatedEvent, WorldSaveStartEvent,
+    StandaloneModelsEvent, TagsUpdatedEvent, WorldSaveStartEvent, WorldSavedEvent,
 };
 use glue::server::ServerLevel;
 use glue::{SUBSYSTEMS, persist, states, world};
@@ -124,6 +124,7 @@ impl Hooks for Create {
         glue::drop_carried(host);
         // The last save loads no column any more.
         glue::contraptions::save_moving(host);
+        glue::drop_before_save(host);
         for s in SUBSYSTEMS {
             s.server_stopping();
         }
@@ -258,6 +259,7 @@ impl Hooks for Create {
         glue::addon_parts::removed(level, dim, pos, event.old, event.new, event.flags);
         glue::redstone::addon_links::removed(level, dim, pos, event.old, event.new, event.flags);
         glue::trains::points::removed(level, dim, pos, event.old, event.new, event.flags);
+        glue::processing::air_source_removed(level, dim, pos, event.old, event.new);
         glue::contraptions::ropes::changed(level, dim, pos, event.old, event.new, event.flags);
         glue::contraptions::poles::changed(level, dim, pos, event.new);
         world::with_world(|w| w.removed_anchor_written(dim, pos));
@@ -275,6 +277,7 @@ impl Hooks for Create {
         glue::addon_parts::placed(level, dim, pos, event.old, event.new, event.flags);
         glue::redstone::addon_links::placed(level, dim, pos, event.old, event.new, event.flags);
         glue::trains::points::placed(level, dim, pos, event.old, event.new, event.flags);
+        glue::processing::air_source_placed(level, dim, pos, event.old, event.new);
     }
 
     fn fluid_tick(
@@ -325,6 +328,10 @@ impl Hooks for Create {
             return;
         };
         glue::load_entities(&mut lv);
+        for s in SUBSYSTEMS {
+            s.level_turn_begins(&mut lv);
+        }
+        glue::drop_gone(&mut lv);
         glue::trains::hold_stalled(lv.host, lv.dim);
         if !world::running() {
             return;
@@ -410,8 +417,10 @@ impl Hooks for Create {
         glue::equipment::player_logged_out(event.player);
         glue::logistics::arms::player_logged_out(event.player);
         glue::schematics::player_logged_out(event.player);
-        glue::trains::player_logged_out(event.player);
+        glue::trains::player_logged_out(host, event.player);
         glue::trains::rider_logged_out(host, event.player);
+        glue::contraptions::rejoin::logged_out(host, event.player);
+        glue::trains::riding::logged_out(host, event.player);
     }
 
     fn chunk_sent(&self, host: &mut dyn ServerHost, event: &mut ChunkSentEvent) {
@@ -912,11 +921,21 @@ impl Hooks for Create {
     fn world_save_start(&self, host: &mut dyn ServerHost, _event: &mut WorldSaveStartEvent) {
         glue::drop_carried(host);
         glue::contraptions::save_moving(host);
+        glue::drop_before_save(host);
         let Some(mut lv) = ServerLevel::new(host, "minecraft:overworld") else {
             return;
         };
         for s in SUBSYSTEMS {
             s.world_save_start(&mut lv);
+        }
+    }
+
+    fn world_saved(&self, host: &mut dyn ServerHost, event: &mut WorldSavedEvent) {
+        let Some(mut lv) = ServerLevel::new(host, "minecraft:overworld") else {
+            return;
+        };
+        for s in SUBSYSTEMS {
+            s.world_saved(&mut lv, event.wait);
         }
     }
 

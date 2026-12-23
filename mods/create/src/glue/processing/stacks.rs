@@ -1,6 +1,7 @@
-//! Item stacks as the engine's rules see them (an item id and a count), and the reads and
-//! writes of block entity slots, item entities and players' hands they need.
+//! Item stacks as the engine's rules see them (a name, `logistics::items::key_of`, and a count),
+//! and the reads and writes of block entity slots, item entities and players' hands they need.
 
+use crate::glue::logistics::{items, names};
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::glue::owned::OwnedStack as _;
@@ -82,9 +83,18 @@ pub fn known_id(key: ItemKey) -> Option<String> {
     ITEMS.with_borrow(|(ids, _)| ids.get(&key).cloned())
 }
 
-/// A plain stack of `count` of `id`, without a `Host`.
-pub fn known_stack(id: &str, count: u32) -> Option<ItemStack> {
-    ItemStack::new(ITEMS.with_borrow(|(_, keys)| keys.get(id).copied())?, count)
+/// [`stack`] without a `Host`.
+pub fn known_stack(name: &str, count: u32) -> Option<ItemStack> {
+    let plain =
+        |id: &str| ItemStack::new(ITEMS.with_borrow(|(_, keys)| keys.get(id).copied())?, count);
+    if !name.contains(['#', '|']) {
+        return plain(name);
+    }
+    let mut stack = plain(items::base(name))?;
+    if let Some(Tag::Compound(patch)) = names::to_nbt(name).remove(&"components".into()) {
+        stack.set_components(patch).ok()?;
+    }
+    Some(stack)
 }
 
 /// The key of item `id` (`minecraft:stone`).
@@ -97,22 +107,20 @@ pub fn id(host: &dyn Host, stack: &ItemStack) -> String {
     stack.item().name(host)
 }
 
-/// A plain stack of `count` of `id` (no components); None for an unknown item or none.
-pub fn stack(host: &dyn Host, id: &str, count: u32) -> Option<ItemStack> {
-    ItemStack::new(key(host, id)?, count)
+/// `count` of the stack named `name`; None for an unknown item or none.
+pub fn stack(host: &dyn Host, name: &str, count: u32) -> Option<ItemStack> {
+    items::stack_of(host, name, count)
 }
 
-/// `getCraftingRemainingItem` of item `id` (a bucket's for a water bucket), by its id.
-pub fn remainder(host: &dyn Host, id: &str) -> Option<String> {
-    let r = host.item_crafting_remainder(&stack(host, id, 1)?)?;
+/// `getCraftingRemainingItem` of a stack (a bucket's for a water bucket), by its id.
+pub fn remainder(host: &dyn Host, name: &str) -> Option<String> {
+    let r = host.item_crafting_remainder(&stack(host, name, 1)?)?;
     Some(self::id(host, &r))
 }
 
 /// An item's stack limit, 1 to 64 (`getMaxStackSize`; 64 for an unknown one).
-pub fn limit(host: &dyn Host, id: &str) -> u8 {
-    key(host, id)
-        .and_then(|k| host.max_stack_size(k))
-        .map_or(64, |n| n.clamp(1, 64) as u8)
+pub fn limit(host: &dyn Host, name: &str) -> u8 {
+    items::stack_limit(host, name)
 }
 
 /// `Entity.setDeltaMovement` on an entity that may be a player, whose own client is told too
@@ -125,12 +133,27 @@ pub fn set_velocity(host: &mut dyn ServerHost, entity: EntityRef, velocity: [f64
 
 /// A slot as the processing rules see it.
 pub fn slot_of(host: &dyn Host, s: &Option<ItemStack>) -> Slot {
-    s.as_ref().map(|s| (id(host, s), s.count().min(255) as u8))
+    s.as_ref()
+        .map(|s| (items::key_of(host, s), s.count().min(255) as u8))
 }
 
-/// The engine's slot as a plain stack.
+/// The engine's slot as a stack.
 pub fn from_slot(host: &dyn Host, s: &Slot) -> Option<ItemStack> {
     s.as_ref().and_then(|(i, n)| stack(host, i, u32::from(*n)))
+}
+
+/// `slots` as `stack` finds them when it is put in: those it stacks with
+/// (`isSameItemSameComponents`) by its item's id, any other by none.
+pub fn beside(host: &dyn Host, slots: &[Option<ItemStack>], stack: &ItemStack) -> Vec<Slot> {
+    slots
+        .iter()
+        .map(|s| {
+            let s = s.as_ref()?;
+            let same = s.is_stackable_with(stack);
+            let name = if same { id(host, s) } else { String::new() };
+            Some((name, s.count().min(255) as u8))
+        })
+        .collect()
 }
 
 /// Whether item `id` is in the item tag `tag`.
@@ -153,6 +176,91 @@ const CUSTOM_DATA: &str = "minecraft:custom_data";
 /// The sequenced assembly a stack is part way through: the recipe and the step it is at.
 pub fn sequenced_progress(stack: &ItemStack) -> Option<create_engine::sequenced::Progress> {
     sequenced_of_components(stack.components()?.as_nbt())
+}
+
+/// The name of `stack` (`items::key_of`) and its sequenced assembly's progress, apart from it.
+pub fn name_of(
+    host: &dyn Host,
+    stack: &ItemStack,
+) -> (String, Option<create_engine::sequenced::Progress>) {
+    let nbt = sequenced_progress(stack).and_then(|_| items::with_count(stack, 1)?.to_nbt(host));
+    match nbt {
+        Some(mut nbt) => {
+            let progress = take_progress(&mut nbt);
+            (names::from_nbt(&nbt), progress)
+        }
+        None => (items::key_of(host, stack), None),
+    }
+}
+
+/// `stack` marked with `progress`, whose recipe may be gone (then at no fraction of it).
+pub fn mark(stack: &mut ItemStack, progress: &create_engine::sequenced::Progress) {
+    let fraction = super::transitional_of(progress).map_or(0.0, |t| t.2);
+    set_sequenced_progress(stack, &progress.id, progress.step, fraction);
+}
+
+/// `s` as the game's stack, its progress on it; `make` makes one of a name and a count
+/// ([`known_stack`] or [`stack`]).
+pub fn whole(
+    s: &create_engine::processing::Stack,
+    make: impl Fn(&str, u32) -> Option<ItemStack>,
+) -> Option<ItemStack> {
+    let mut stack = make(&s.item, u32::from(s.count))?;
+    if let Some(p) = &s.progress {
+        mark(&mut stack, p);
+    }
+    Some(stack)
+}
+
+/// The name `name` and `progress` make together (`items::key_of` of the stack), for what keeps a
+/// stack by its name alone; [`split_name`] takes them apart.
+pub fn whole_name<'a>(
+    host: &dyn Host,
+    name: &'a str,
+    progress: Option<&create_engine::sequenced::Progress>,
+) -> std::borrow::Cow<'a, str> {
+    let marked = progress.and_then(|p| {
+        let mut one = stack(host, name, 1)?;
+        mark(&mut one, p);
+        Some(items::key_of(host, &one))
+    });
+    marked.map_or(name.into(), Into::into)
+}
+
+/// A name as belts, saws and brass tunnels keep it, and the sequenced assembly progress it held;
+/// None when it held none.
+pub fn split_name(name: &str) -> Option<(String, create_engine::sequenced::Progress)> {
+    static MARK: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut hex = String::new();
+        names::push_hex(&mut hex, SEQUENCED_KEY.as_bytes());
+        hex
+    });
+    let (_, data) = name.split_once('#')?;
+    if !data.contains(MARK.as_str()) {
+        return None;
+    }
+    let mut nbt = names::to_nbt(name);
+    let progress = take_progress(&mut nbt)?;
+    Some((names::from_nbt(&nbt), progress))
+}
+
+/// Takes the sequenced assembly's mark off the item compound `item`.
+pub fn take_progress(item: &mut Compound) -> Option<create_engine::sequenced::Progress> {
+    let components: crate::platform::JavaString = "components".into();
+    let Some(Tag::Compound(c)) = item.get_mut(&components) else {
+        return None;
+    };
+    let progress = sequenced_of_components(c)?;
+    if let Some(Tag::Compound(custom)) = c.get_mut(&CUSTOM_DATA.into()) {
+        custom.remove(&SEQUENCED_KEY.into());
+        if custom.is_empty() {
+            c.remove(&CUSTOM_DATA.into());
+        }
+    }
+    if c.is_empty() {
+        item.remove(&components);
+    }
+    Some(progress)
 }
 
 /// [`sequenced_progress`] of a stack's components, as saved with it.
@@ -199,13 +307,16 @@ fn sequenced_component(id: &str, step: u32, progress: f32) -> Compound {
     ])
 }
 
-/// The components of a stack marked as [`set_sequenced_progress`] marks it, as saved with it.
-pub fn sequenced_components(id: &str, step: u32, progress: f32) -> Compound {
-    let custom = Compound::from([(
-        SEQUENCED_KEY.into(),
-        Tag::Compound(sequenced_component(id, step, progress)),
-    )]);
-    Compound::from([(CUSTOM_DATA.into(), Tag::Compound(custom))])
+/// Marks the item compound `item` as [`set_sequenced_progress`] marks its stack.
+pub fn mark_progress(item: &mut Compound, id: &str, step: u32, progress: f32) {
+    let empty = || Tag::Compound(Compound::new());
+    let Tag::Compound(c) = item.entry("components".into()).or_insert_with(empty) else {
+        return;
+    };
+    if let Tag::Compound(custom) = c.entry(CUSTOM_DATA.into()).or_insert_with(empty) {
+        let mark = sequenced_component(id, step, progress);
+        custom.insert(SEQUENCED_KEY.into(), Tag::Compound(mark));
+    }
 }
 
 impl ServerLevel<'_> {
@@ -248,6 +359,21 @@ impl ServerLevel<'_> {
             .is_ok()
     }
 
+    /// Puts `n` of `stack` onto what slot `slot` of the block entity at `pos` holds, `held`
+    /// (none, or what it stacks with): whether it is in.
+    #[must_use]
+    pub fn put_beside(
+        &mut self,
+        pos: [i32; 3],
+        slot: usize,
+        held: Option<&ItemStack>,
+        stack: &ItemStack,
+        n: u8,
+    ) -> bool {
+        let count = held.map_or(0, ItemStack::count) + u32::from(n);
+        items::with_count(stack, count).is_some_and(|s| self.set_slots(pos, &[(slot, Some(s))]))
+    }
+
     /// Reads slots `from..from + n` of `pos` as the engine's slots.
     pub fn read_slots(&self, pos: [i32; 3], from: usize, n: usize) -> Option<Vec<Slot>> {
         let all = self.slots(pos, from + n)?;
@@ -280,11 +406,11 @@ impl ServerLevel<'_> {
     /// a refused give is logged. False when refused: a caller that took the stack from a block
     /// clears it only once this is true.
     pub fn give(&mut self, player: PlayerRef, stack: ItemStack) -> bool {
-        let given = player.give_stack(&mut *self.host, stack);
-        if let Err(e) = &given {
-            crate::create_log!("[create] giving a stack to a player: {e:?}");
+        let given = crate::glue::items::place_back(&mut *self.host, player, stack);
+        if !given {
+            crate::create_log!("[create] a player was refused a stack given back to them");
         }
-        given.is_ok()
+        given
     }
 
     /// The stack in `player`'s main hand.
@@ -297,13 +423,6 @@ impl ServerLevel<'_> {
     #[must_use]
     pub fn set_held(&mut self, player: PlayerRef, stack: Option<ItemStack>) -> bool {
         crate::glue::items::set_held(&mut *self.host, player, Hand::Main, stack)
-    }
-
-    /// `n` of the main hand's stack used up. False when there was no stack or the hand did not
-    /// take the rest.
-    #[must_use]
-    pub fn take_held(&mut self, player: PlayerRef, n: u32) -> bool {
-        crate::glue::items::shrink_held(&mut *self.host, player, Hand::Main, n)
     }
 
     /// Whether `player` is in creative mode.

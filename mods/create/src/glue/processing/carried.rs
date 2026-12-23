@@ -12,6 +12,7 @@ use crate::glue::world::with_world;
 use crate::platform::{Compound, Tag};
 use create_engine::Block;
 use create_engine::contraption::Transform;
+use create_engine::processing::Stack;
 use create_engine::world::Dimension;
 use create_engine::{basin, crafter, crafter_input, tank};
 
@@ -57,25 +58,8 @@ pub(super) fn carry_out(lv: &ServerLevel<'_>, pos: [i32; 3], block: Block, out: 
             }
             Block::MechanicalSaw => {
                 if let Some(s) = d.saws.remove(&pos) {
-                    let items = s
-                        .slots
-                        .iter()
-                        .map(|(item, n)| {
-                            Tag::Compound(Compound::from([
-                                ("id".into(), Tag::String(item.as_str().into())),
-                                ("count".into(), Tag::Int(i32::from(*n))),
-                            ]))
-                        })
-                        .collect();
-                    out.insert(SAW.into(), Tag::List(items));
-                    out.insert(
-                        SAW_STATE.into(),
-                        Tag::IntArray(vec![
-                            s.remaining.to_bits() as i32,
-                            i32::from(s.applied),
-                            s.index as i32,
-                        ]),
-                    );
+                    let saved = super::saw::saved(dim, pos, &s);
+                    out.insert(SAW.into(), Tag::Compound(saved.into_iter().collect()));
                 }
             }
             Block::MechanicalCrafter => {
@@ -201,8 +185,11 @@ pub(super) fn carry_in(
             });
         }
         Block::MechanicalSaw => {
-            let Some(Tag::List(items)) = data.get(&SAW.into()) else {
-                return;
+            // A list from before the stacks were kept whole.
+            let items = match data.get(&SAW.into()) {
+                Some(Tag::Compound(saved)) => return super::saw::load_saw(dim, pos, saved),
+                Some(Tag::List(items)) => items,
+                _ => return,
             };
             let slots = items
                 .iter()
@@ -213,7 +200,7 @@ pub(super) fn carry_in(
                     else {
                         return None;
                     };
-                    Some((id.to_string_lossy(), slot_count(*n)))
+                    Some(Stack::new(id.to_string_lossy(), slot_count(*n)))
                 })
                 .collect();
             // `[remaining's bits, applied, index]`, converted once here; `saw_from` bounds them.
@@ -225,7 +212,6 @@ pub(super) fn carry_in(
                     .map_or(0.0, |b| crate::glue::f32_from_int_bits(*b)),
                 state.get(1).is_some_and(|v| *v != 0),
                 state.get(2).copied().unwrap_or(0),
-                None,
             );
             with_world(|w| w.dims[dim].saws.insert(pos, s));
         }
