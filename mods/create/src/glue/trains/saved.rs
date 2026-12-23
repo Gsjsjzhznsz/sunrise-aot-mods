@@ -4,7 +4,7 @@
 
 use crate::api::trains::bogeys::BOGEY_DATA_KEY;
 use crate::glue::logistics::names;
-use crate::glue::world::{level_id, level_index};
+use crate::glue::world::{level_id, level_index, with_world};
 use crate::platform::{Compound, Host, Tag};
 use create_engine::graph::NodeAt;
 use create_engine::network::{NodeKey, Place, PointPenalty, SignalType, Target};
@@ -21,6 +21,8 @@ use create_engine::world::CreateWorld;
 
 /// A train's schedule.
 pub(super) const SCHEDULE: &str = "schedule2";
+/// Which carriages have conducting blocks, by the end they drive from.
+const BLOCK_CONDUCTORS: &str = "block_conductors";
 
 fn ints<'a>(c: &'a Compound, k: &str) -> Option<&'a Vec<i32>> {
     match c.get(&k.into()) {
@@ -148,16 +150,18 @@ pub fn trains_to_nbt(
                 }
                 c.insert("icon".into(), Tag::Int(i32::from(t.icon)));
                 riders_to_nbt(&mut c, &riders(t.id));
-                // `FrontConductor` and `BackConductor` of each carriage, as bit 0 and bit 1.
-                c.insert(
-                    "conductors".into(),
-                    Tag::IntArray(
-                        t.conductors
-                            .iter()
-                            .map(|[f, b]| i32::from(*f) | i32::from(*b) << 1)
-                            .collect(),
-                    ),
-                );
+                // `FrontConductor` and `BackConductor` of each carriage, as bit 0 and bit 1, and
+                // `CarriageContraption`'s `FrontBlazeConductor` and `BackBlazeConductor`.
+                for (key, of) in [
+                    ("conductors", &t.conductors),
+                    (BLOCK_CONDUCTORS, &t.block_conductors),
+                ] {
+                    let bits = of
+                        .iter()
+                        .map(|[f, b]| i32::from(*f) | i32::from(*b) << 1)
+                        .collect();
+                    c.insert(key.into(), Tag::IntArray(bits));
+                }
                 // What its carriages' storage blocks hold (`cargo`).
                 if let Some(cargo) = cargo(t) {
                     c.insert("cargo".into(), cargo);
@@ -1079,9 +1083,13 @@ pub fn trains_from_nbt(
             });
             let derailed = matches!(c.get(&"derailed".into()), Some(Tag::Byte(1)));
             let conductor_count = carriages.len();
-            // `CarriageContraption.assemble` counted the burners beside controls; the saved
-            // blocks give the same answer as the contraption's own data did.
-            let block_conductors = super::conductor::block_conductors(host, &cars, m.heading);
+            // `CarriageContraption.assemble` counted them, and an addon's may look different since.
+            // Older saves have no count.
+            let conducting = |bits: &i32| [bits & 1 != 0, bits & 2 != 0];
+            let block_conductors = match ints(c, BLOCK_CONDUCTORS) {
+                Some(bits) if bits.len() == cars.len() => bits.iter().map(conducting).collect(),
+                _ => super::conductor::block_conductors(host, &cars, m.heading),
+            };
             let key = ints(c, "key").and_then(|v| ints_to_key(v)).unwrap_or(0);
             let train = TrainOnTrack {
                 id: 0,
@@ -1138,10 +1146,9 @@ pub fn trains_from_nbt(
                 // As `Carriage.read`: none where the save has none (`getBoolean`).
                 conductors: (0..conductor_count)
                     .map(|k| {
-                        let bits = ints(c, "conductors")
-                            .and_then(|v| v.get(k).copied())
-                            .unwrap_or(0);
-                        [bits & 1 != 0, bits & 2 != 0]
+                        ints(c, "conductors")
+                            .and_then(|v| v.get(k))
+                            .map_or([false; 2], conducting)
                     })
                     .collect(),
                 block_conductors,
@@ -1240,6 +1247,21 @@ pub fn secondary_to_nbt(s: &Saved) -> Tag {
     let mut c = curve_tag(&s.clone().secondary());
     c.insert(PRIMARY.into(), Tag::Byte(0));
     Tag::Compound(c)
+}
+
+/// Adds to a track's `data` its copies of the curves drawn from other tracks, as a schematic's file
+/// holds them (`writeTurns`): `Connections` has the ones it draws itself.
+pub fn list_far_copies(dim: usize, pos: [i32; 3], data: &mut Compound) {
+    let far = with_world(|w| w.dims[dim].track_curves.drawn_to(pos)).unwrap_or_default();
+    if far.is_empty() {
+        return;
+    }
+    let mut list = match data.remove(&"Connections".into()) {
+        Some(Tag::List(list)) => list,
+        _ => Vec::new(),
+    };
+    list.extend(far.iter().map(secondary_to_nbt));
+    data.insert("Connections".into(), Tag::List(list));
 }
 
 /// The copies in `tag` of curves drawn from another track ([`secondary_to_nbt`]).

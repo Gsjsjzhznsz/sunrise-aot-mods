@@ -72,7 +72,14 @@ impl Names for Read<'_> {
 /// The first number no structure has, in any game of this world.
 fn first_free() -> i64 {
     let clock = SystemTime::now().duration_since(UNIX_EPOCH);
-    clock.map_or(0, |t| t.as_nanos() as i64).max(LAST.get() + 1)
+    clock
+        .map_or(0, |t| t.as_nanos() as i64)
+        .max(LAST.get().saturating_add(1))
+}
+
+/// Number `id` is in the world's files: later ones are higher, though the clock was set back.
+pub(crate) fn known(id: i64) {
+    LAST.set(LAST.get().max(id));
 }
 
 /// A number of its own for a train's change, which columns name as they do a structure.
@@ -96,14 +103,18 @@ pub(crate) fn unread_gone(dim: usize, pos: [i32; 3], fields: &Compound) {
         };
         record.insert(LIFTS.into(), lift);
     }
-    let id = new_id();
-    let facing = with_world(|w| {
-        w.dims[dim].unread_anchor_removed(id, pos);
-        w.table.get(w.state_at(dim, pos)?)?.1.facing
-    });
+    let facing = with_world(|w| w.table.get(w.state_at(dim, pos)?)?.1.facing);
     if let Some(facing) = facing.flatten() {
         record.insert(FACING.into(), Tag::Int(facing.index()));
     }
+    unread_waits(dim, pos, record);
+}
+
+/// The structure saved in `record`, which nothing read, waits to go back at the anchor at `pos`
+/// that went.
+pub(super) fn unread_waits(dim: usize, pos: [i32; 3], mut record: Compound) {
+    let id = new_id();
+    with_world(|w| w.dims[dim].unread_anchor_removed(id, pos));
     record.insert(ID.into(), Tag::Long(id));
     RECORDS.with_borrow_mut(|m| m.insert(id, record));
 }
@@ -122,6 +133,12 @@ pub(super) fn read_unread(lv: &ServerLevel<'_>, r: &mut RemovedAnchor) -> bool {
         return false;
     };
     r.structure = structure;
+    // A hinge's turn is saved as it was asked for.
+    if let Structure::Bearing(_, w) = &mut r.structure
+        && w.kind == BearingKind::Hinge
+    {
+        w.turn.settle(lv.game_time());
+    }
     true
 }
 
@@ -133,7 +150,7 @@ pub(crate) fn note_removed(level: &dyn LevelHost, dim: usize) {
     }
     let first = first_free();
     let removed = with_world(|w| w.dims[dim].number_removed(first)).unwrap_or_default();
-    LAST.set(first + removed.len() as i64);
+    LAST.set(first.saturating_add(removed.len() as i64));
     for r in removed {
         if let Some(record) = to_nbt(&Read(level, dim), &r) {
             RECORDS.with_borrow_mut(|m| m.insert(r.id, record));
@@ -186,6 +203,9 @@ fn from_nbt(lv: &ServerLevel<'_>, c: &Compound) -> Option<([i32; 3], Structure)>
 /// turn.
 pub(crate) fn chunk_load(lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compound) {
     let dim = lv.dim;
+    if let Some(Tag::LongArray(ids)) = data.get(&LANDED.into()) {
+        ids.iter().copied().for_each(known);
+    }
     if let Some(Tag::LongArray(ids)) = data.get(&LANDED.into())
         && with_world(|w| w.dims[dim].on_disk.read_landed(chunk, ids.clone())) == Some(true)
     {
@@ -201,6 +221,7 @@ pub(crate) fn chunk_load(lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compo
         let Some(Tag::Long(id)) = c.get(&ID.into()) else {
             continue;
         };
+        known(*id);
         if with_world(|w| w.dims[dim].on_disk.read(*id, chunk)) != Some(true) {
             continue;
         }
@@ -223,6 +244,44 @@ pub(crate) fn chunk_load(lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compo
     }
 }
 
+fn listed(data: &mut Compound, change: impl FnOnce(&mut Vec<i64>)) {
+    let mut ids = match data.remove(&LANDED.into()) {
+        Some(Tag::LongArray(ids)) => ids,
+        _ => Vec::new(),
+    };
+    change(&mut ids);
+    if !ids.is_empty() {
+        data.insert(LANDED.into(), Tag::LongArray(ids));
+    }
+}
+
+/// The structures `ids` landed for good: a column's `data` neither has them waiting nor names
+/// them. Whether it did.
+pub(super) fn landed_since(data: &mut Compound, ids: &BTreeSet<i64>) -> bool {
+    let before = data.clone();
+    if let Some(Tag::List(mut list)) = data.remove(&REMOVED.into()) {
+        list.retain(|t| match t {
+            Tag::Compound(c) => {
+                !matches!(c.get(&ID.into()), Some(Tag::Long(id)) if ids.contains(id))
+            }
+            _ => true,
+        });
+        let waiting = (!list.is_empty()).then_some(Tag::List(list));
+        crate::glue::put_or_remove(data, REMOVED, waiting);
+    }
+    listed(data, |named| named.retain(|id| !ids.contains(id)));
+    *data != before
+}
+
+/// A column's `data` names the changes `ids` of trains.
+pub(super) fn name_landed(data: &mut Compound, ids: impl Iterator<Item = i64>) {
+    listed(data, |named| {
+        named.extend(ids);
+        named.sort_unstable();
+        named.dedup();
+    });
+}
+
 /// The structures column `chunk` came in naming as landed there stay named.
 pub(super) fn chunk_data_save(dim: usize, chunk: [i32; 2], data: &mut Compound) {
     let ids = with_world(|w| w.dims[dim].on_disk.landed_in(chunk).to_vec()).unwrap_or_default();
@@ -243,6 +302,9 @@ pub(crate) fn written(dim: usize, chunk: [i32; 2]) -> Option<impl FnOnce(&mut Co
             .collect();
         let waiting = (!waiting.is_empty()).then_some(Tag::List(waiting));
         crate::glue::put_or_remove(data, REMOVED, waiting);
+        if !now.unnamed.is_empty() {
+            crate::glue::trains::railway_data::mark_unsaved();
+        }
         if !now.landed.is_empty() || !now.unnamed.is_empty() {
             let mut ids = match data.get(&LANDED.into()) {
                 Some(Tag::LongArray(ids)) => ids.clone(),
@@ -280,7 +342,12 @@ fn place(r: &RemovedAnchor) -> Box<dyn Fn([i32; 3]) -> [i32; 3]> {
             let facing = m.facing.unwrap_or(Dir::Up);
             return Box::new(move |o| bearings::piston_world(anchor, o, facing, grid));
         }
-        Structure::Bearing(Some(facing), w) if w.kind == BearingKind::Mechanical => {
+        Structure::Bearing(facing, w)
+            if matches!(w.kind, BearingKind::Mechanical | BearingKind::Hinge)
+                && w.hinge.map(|h| h.facing).or(*facing).is_some() =>
+        {
+            // An addon hinge lands by the facing it kept.
+            let facing = w.hinge.map(|h| h.facing).or(*facing).unwrap_or(Dir::Up);
             let (f, axis) = (facing.offset(), facing.axis());
             let quarter = contraption::quarter(w.turn.angle);
             return Box::new(move |o| {
@@ -316,6 +383,7 @@ pub(crate) fn leave_out(
 /// landed there already, the rest lands.
 pub(super) fn landing(lv: &mut ServerLevel<'_>, r: &mut RemovedAnchor) {
     let (dim, id) = (lv.dim, r.id);
+    super::log::touch_removed(dim, r.pos, id);
     RECORDS.with_borrow_mut(|m| m.remove(&id));
     if with_world(|w| w.dims[dim].on_disk.holds(id)) != Some(true) {
         with_world(|w| w.dims[dim].on_disk.landed(id, BTreeSet::new()));

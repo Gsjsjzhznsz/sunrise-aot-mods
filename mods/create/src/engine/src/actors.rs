@@ -32,9 +32,13 @@ pub enum Kind {
     /// A redstone contact (`ContactMovementBehaviour`): it powers a stationary contact facing
     /// it as it passes.
     Contact,
-    /// A portable storage interface (`fluid`: the fluid one).
+    /// A portable storage interface (`fluid`: the fluid one; `identity`: the interface block's
+    /// pairing identity, 0 for Create's and its plain aliases, nonzero for a registered one;
+    /// `kind`: the storage kind it reaches, [`crate::mounted_fluids::DEFAULT_KIND`] for Create's own).
     Interface {
         fluid: bool,
+        identity: u32,
+        kind: u32,
     },
     /// A lit campfire (`CampfireMovementBehaviour`): it smokes where it is.
     Campfire {
@@ -54,8 +58,16 @@ impl Kind {
             crate::Block::MechanicalRoller => Kind::Roller,
             crate::Block::Deployer => Kind::Deployer,
             crate::Block::RedstoneContact => Kind::Contact,
-            crate::Block::PortableStorageInterface => Kind::Interface { fluid: false },
-            crate::Block::PortableFluidInterface => Kind::Interface { fluid: true },
+            crate::Block::PortableStorageInterface => Kind::Interface {
+                fluid: false,
+                identity: 0,
+                kind: crate::mounted_fluids::DEFAULT_KIND,
+            },
+            crate::Block::PortableFluidInterface => Kind::Interface {
+                fluid: true,
+                identity: 0,
+                kind: crate::mounted_fluids::DEFAULT_KIND,
+            },
             _ => return None,
         })
     }
@@ -97,8 +109,8 @@ impl Kind {
             Kind::Roller => "create:mechanical_roller",
             Kind::Deployer => "create:deployer",
             Kind::Contact => "create:redstone_contact",
-            Kind::Interface { fluid: false } => "create:portable_storage_interface",
-            Kind::Interface { fluid: true } => "create:portable_fluid_interface",
+            Kind::Interface { fluid: false, .. } => "create:portable_storage_interface",
+            Kind::Interface { fluid: true, .. } => "create:portable_fluid_interface",
             Kind::Campfire { soul: false, .. } => "minecraft:campfire",
             Kind::Campfire { soul: true, .. } => "minecraft:soul_campfire",
         }
@@ -270,6 +282,12 @@ pub enum Effect {
     Hit([i32; 3]),
     /// `destroyBlock`: the block breaks; its drops are collected or dropped.
     Destroy([i32; 3]),
+    /// `SawMovementBehaviour.onBlockBroken`: what stood on the block a saw cut at `at` falls
+    /// (`TreeCutter.findTree`), `broken` being the block it broke.
+    Fell {
+        at: [i32; 3],
+        broken: crate::tree::Cell,
+    },
     /// `HarvesterMovementBehaviour.visitNewPosition` at a block.
     Harvest([i32; 3]),
     /// A roller's `tryFill`: one item its filter passes out of the contraption's storage, and
@@ -332,6 +350,16 @@ pub trait Probe {
     fn breakable(&self, kind: Kind, pos: [i32; 3]) -> Option<f32>;
     /// Whether the block is a `FallingBlock` (sand, gravel, concrete powder, anvils...).
     fn falling(&self, pos: [i32; 3]) -> bool;
+    /// A saw: what `TreeCutter` reads of the block at `pos`.
+    fn tree_cell(&self, pos: [i32; 3]) -> crate::tree::Cell {
+        let _ = pos;
+        crate::tree::Cell::default()
+    }
+    /// A saw: whether the block at `pos` is in `minecraft:leaves`.
+    fn leaves(&self, pos: [i32; 3]) -> bool {
+        let _ = pos;
+        false
+    }
     /// A roller: how many items the contraption's storage holds that `filter` passes (any item
     /// for none).
     fn material(&self, filter: Option<&crate::filter::Filter>) -> u32 {
@@ -397,6 +425,16 @@ pub fn break_speed(motion: [f64; 3], disabled: bool, lower: f32) -> f32 {
 
 /// The lowest breaking speed of a contraption a block entity controls.
 pub const CONTROLLED_LOWER: f32 = 1.0 / 128.0;
+
+/// The lowest breaking speed of the actors `carrier` carries (`getBlockBreakingSpeed`).
+pub fn lowest_speed(carrier: crate::deployer::Carrier) -> f32 {
+    use crate::deployer::Carrier;
+    match carrier {
+        Carrier::Controlled => CONTROLLED_LOWER,
+        Carrier::Cart { .. } => 1.0,
+        Carrier::Carriage { .. } => 2.0,
+    }
+}
 
 /// Where an actor acts: its block's centre plus its reach along its facing, in the contraption,
 /// moved by `translation` (blocks).
@@ -561,9 +599,18 @@ impl Actor {
             return false;
         }
         let facing = facing_if_valid(self.facing, &self.turns);
+        let Kind::Interface {
+            fluid,
+            identity,
+            kind,
+        } = self.kind
+        else {
+            return false;
+        };
+        let interface = crate::mounted_fluids::Interface::scoped(fluid, identity, kind);
         if visit {
             self.interface
-                .visit(world, contraption, grid, position, facing);
+                .visit(world, contraption, grid, position, facing, interface);
             self.first_movement = false;
         }
         self.stall = self.interface.tick(
@@ -572,6 +619,7 @@ impl Actor {
             position,
             self.motion,
             facing,
+            interface,
             self.stall,
         );
         self.stall
@@ -911,6 +959,13 @@ impl Actor {
             let fell = probe.falling(top);
             self.stall = false;
             effects.push(Effect::Destroy(top));
+            // Leaves fell nothing.
+            if self.kind == Kind::Saw && !probe.leaves(top) {
+                effects.push(Effect::Fell {
+                    at: origin,
+                    broken: probe.tree_cell(top),
+                });
+            }
             self.breaking = None;
             // `onBlockBroken`: a falling block broke; look again in 10 ticks (the saw doesn't).
             if fell && self.kind != Kind::Saw {
@@ -1513,6 +1568,80 @@ mod tests {
         let (broken, _) = drive(&mut world, 0.125, 200);
         let order: Vec<[i32; 3]> = broken.iter().map(|b| b.0).collect();
         assert_eq!(order, vec![[1, 2, 0], [1, 1, 0], [1, 0, 0]]);
+    }
+
+    /// Logs, leaves and sand by position, as a saw reads them.
+    struct Wood(HashMap<[i32; 3], &'static str>);
+    impl Probe for Wood {
+        fn breakable(&self, _: Kind, pos: [i32; 3]) -> Option<f32> {
+            self.0.get(&pos).map(|_| 2.0)
+        }
+        fn falling(&self, pos: [i32; 3]) -> bool {
+            self.0.get(&pos) == Some(&"sand")
+        }
+        fn tree_cell(&self, pos: [i32; 3]) -> crate::tree::Cell {
+            crate::tree::Cell {
+                log: self.0.get(&pos) == Some(&"log"),
+                ..Default::default()
+            }
+        }
+        fn leaves(&self, pos: [i32; 3]) -> bool {
+            self.0.get(&pos) == Some(&"leaves")
+        }
+    }
+
+    /// What a `kind` pushed east into the blocks `at` breaks and fells first.
+    fn cut_first(kind: Kind, at: &[([i32; 3], &'static str)]) -> Vec<Effect> {
+        let world = Wood(at.iter().copied().collect());
+        let mut a = Actor::new([0, 0, 0], kind, Dir::East, -1);
+        for t in 0..400 {
+            let mut effects = Vec::new();
+            let moved = if a.stall { 0.125 } else { 0.125 * f64::from(t) };
+            let pos = translated_position(&a, [moved, 0.0, 0.0]);
+            a.tick(pos, Dir::East, CONTROLLED_LOWER, &world, &mut effects);
+            effects.retain(|e| matches!(e, Effect::Destroy(_) | Effect::Fell { .. }));
+            if !effects.is_empty() {
+                return effects;
+            }
+        }
+        panic!("nothing broke");
+    }
+
+    #[test]
+    fn a_saw_fells_what_stood_on_the_block_it_broke() {
+        let log = crate::tree::Cell {
+            log: true,
+            ..Default::default()
+        };
+        let at = [1, 0, 0];
+        let broke = Effect::Destroy(at);
+        assert_eq!(
+            cut_first(Kind::Saw, &[(at, "log")]),
+            [broke, Effect::Fell { at, broken: log }]
+        );
+        assert_eq!(cut_first(Kind::Saw, &[(at, "leaves")]), [broke]);
+        assert_eq!(cut_first(Kind::Drill, &[(at, "log")]), [broke]);
+        // Sand on the log breaks first; the tree is still looked for where the saw cut.
+        assert_eq!(
+            cut_first(Kind::Saw, &[(at, "log"), ([1, 1, 0], "sand")]),
+            [
+                Effect::Destroy([1, 1, 0]),
+                Effect::Fell {
+                    at,
+                    broken: Default::default()
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_breaker_on_a_cart_or_a_train_is_never_slower_than_its_kind_allows() {
+        use crate::deployer::Carrier;
+        let slow = [0.01, 0.0, 0.0];
+        let speed = |c| break_speed(slow, false, lowest_speed(c));
+        assert!(speed(Carrier::Controlled) < 0.3);
+        assert_eq!(speed(Carrier::Cart { initial: Dir::East }), 1.0);
+        assert_eq!(speed(Carrier::Carriage { heading: [1, 0] }), 2.0);
     }
 
     #[test]
@@ -2260,8 +2389,16 @@ mod tests {
     /// A stationary interface at `[3, 0, 0]` facing west.
     struct Interfaces(crate::psi::Stationary);
     impl crate::psi::World for Interfaces {
-        fn interface_at(&self, pos: [i32; 3], facing: Dir) -> bool {
-            pos == [3, 0, 0] && facing == Dir::East && !self.0.powered
+        fn interface_at(
+            &self,
+            pos: [i32; 3],
+            facing: Dir,
+            interface: crate::mounted_fluids::Interface,
+        ) -> bool {
+            interface == crate::mounted_fluids::Interface::ITEM
+                && pos == [3, 0, 0]
+                && facing == Dir::East
+                && !self.0.powered
         }
         fn stationary(&mut self, pos: [i32; 3]) -> Option<&mut crate::psi::Stationary> {
             (pos == [3, 0, 0]).then_some(&mut self.0)
@@ -2273,7 +2410,16 @@ mod tests {
         use crate::kinetics::Axis;
         let key = [7, 7, 7];
         let mut world = Interfaces(crate::psi::Stationary::default());
-        let mut a = Actor::new([1, 0, 0], Kind::Interface { fluid: false }, Dir::East, -1);
+        let mut a = Actor::new(
+            [1, 0, 0],
+            Kind::Interface {
+                fluid: false,
+                identity: 0,
+                kind: 0,
+            },
+            Dir::East,
+            -1,
+        );
         let mut deg = 300.0f64;
         let mut stalled_at = None;
         let mut connected = false;
@@ -2304,7 +2450,16 @@ mod tests {
     fn an_interface_at_rest_connects_on_its_first_movement() {
         let key = [7, 7, 7];
         let mut world = Interfaces(crate::psi::Stationary::default());
-        let mut a = Actor::new([1, 0, 0], Kind::Interface { fluid: false }, Dir::East, -1);
+        let mut a = Actor::new(
+            [1, 0, 0],
+            Kind::Interface {
+                fluid: false,
+                identity: 0,
+                kind: 0,
+            },
+            Dir::East,
+            -1,
+        );
         let rest = [2.5, 0.5, 0.5];
         // The first tick only notes where it is; the second has no motion and still visits.
         a.tick_interface(rest, &mut world, key);
@@ -2319,6 +2474,56 @@ mod tests {
             !still.trigger(rest, [2, 0, 0]),
             "only an interface ignores motion"
         );
+    }
+
+    #[test]
+    fn an_interface_meets_only_its_own_block_identity() {
+        struct Fuel(crate::psi::Stationary);
+        impl crate::psi::World for Fuel {
+            fn interface_at(
+                &self,
+                pos: [i32; 3],
+                facing: Dir,
+                interface: crate::mounted_fluids::Interface,
+            ) -> bool {
+                interface == crate::mounted_fluids::Interface::new(true, 5)
+                    && pos == [3, 0, 0]
+                    && facing == Dir::East
+                    && !self.0.powered
+            }
+            fn stationary(&mut self, pos: [i32; 3]) -> Option<&mut crate::psi::Stationary> {
+                (pos == [3, 0, 0]).then_some(&mut self.0)
+            }
+        }
+        let mut world = Fuel(crate::psi::Stationary::default());
+        let key = [7, 7, 7];
+        let rest = [2.5, 0.5, 0.5];
+        let mut fuel = Actor::new(
+            [1, 0, 0],
+            Kind::Interface {
+                fluid: true,
+                identity: 5,
+                kind: 0,
+            },
+            Dir::East,
+            -1,
+        );
+        fuel.tick_interface(rest, &mut world, key);
+        fuel.tick_interface(rest, &mut world, key);
+        assert_eq!(world.0.connected, Some(key));
+        let mut other = Actor::new(
+            [1, 0, 0],
+            Kind::Interface {
+                fluid: true,
+                identity: 6,
+                kind: 0,
+            },
+            Dir::East,
+            -1,
+        );
+        other.tick_interface(rest, &mut world, key);
+        assert_eq!(other.interface.working, None);
+        assert_eq!(world.0.connected, Some(key));
     }
 
     #[test]
@@ -2396,7 +2601,16 @@ mod tests {
         assert!(!tick(&mut a, 0.9).0);
         assert!(tick(&mut a, 1.0).0);
 
-        let mut held = Actor::new([0, 0, 0], Kind::Interface { fluid: false }, Dir::East, -1);
+        let mut held = Actor::new(
+            [0, 0, 0],
+            Kind::Interface {
+                fluid: false,
+                identity: 0,
+                kind: 0,
+            },
+            Dir::East,
+            -1,
+        );
         held.interface.working = Some([1, 0, 0]);
         held.stall = true;
         let mut contact = Actor::new([0, 0, 0], Kind::Contact, Dir::East, -1);

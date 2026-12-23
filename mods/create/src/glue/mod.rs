@@ -22,6 +22,7 @@ pub mod display;
 pub(crate) mod drawn;
 pub(crate) mod drops;
 pub mod entity_data;
+pub mod entityless;
 pub mod equipment;
 pub mod fluids;
 pub mod gauges;
@@ -54,6 +55,7 @@ pub mod sources;
 pub mod states;
 pub mod stock;
 pub mod subsystem;
+mod templates;
 pub(crate) mod told;
 pub mod trains;
 pub mod transmission;
@@ -360,12 +362,14 @@ fn tell_change(
 ) {
     // One broken for a landing was told of as it broke; what landed may have been shown since.
     let block = |id| states::state(id).map(crate::platform::BlockState::block);
-    let entity_gone = took.is_none() && old != 0 && block(old) != block(new);
+    // `TrackBlock.onRemove`: a plain track has none of the curves of the one it replaces.
+    let plain = world::with_world(|w| w.loses_curves(old, new)) == Some(true);
+    let entity_gone = took.is_none() && old != 0 && (block(old) != block(new) || plain);
     if entity_gone {
         let info = |id| world::with_world(|w| w.table.get(id).map(|(b, _)| b)).flatten();
         let (was, is) = (info(old), info(new));
         if let Some(was) = was
-            && !is.is_some_and(|b| create_engine::world::keeps_block_entity(was, b))
+            && (plain || !is.is_some_and(|b| create_engine::world::keeps_block_entity(was, b)))
         {
             entity_data::untold(dim, pos);
             entity_data::saved_gone(dim, pos, was);
@@ -552,8 +556,26 @@ pub fn ensure_column(host: &mut dyn ServerHost, dimension: &str, chunk: [i32; 2]
 
 /// [`ensure_column`] of a level at hand.
 pub fn ensure_column_in(lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
-    if COLUMNS.with_borrow_mut(|c| c.insert((lv.dim, chunk))) {
+    if !contraptions::log::awaited(lv.dim, chunk)
+        && COLUMNS.with_borrow_mut(|c| c.insert((lv.dim, chunk)))
+    {
         load_column(lv, chunk);
+    }
+}
+
+/// Column `chunk` of `lv`, which was in the level before the mod could read it
+/// (`contraptions::log::awaited`), is read now, with the block entities the game told of.
+pub(crate) fn column_came(lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
+    ensure_column_in(lv, chunk);
+    let [x, z] = chunk.map(|v| v << 4);
+    let (min, max) = ([x, i32::MIN, z], [x + 16, i32::MAX, z + 16]);
+    let all = lv.level.block_entities(&*lv.host, min, max);
+    for pos in all.into_iter().flatten().map(|e| e.pos) {
+        if let Some(entity) = lv.host.block_entity(lv.level, pos) {
+            kinetics::entity_came(&mut *lv.host, entity);
+            addon_parts::entity_came(&mut *lv.host, entity);
+            contraptions::hinge::entity_came(&mut *lv.host, entity);
+        }
     }
 }
 
@@ -580,6 +602,9 @@ fn load_column(lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
 pub fn load_entities(lv: &mut ServerLevel<'_>) {
     entity_data::drop_left(lv);
     for chunk in entity_data::pending_columns(lv) {
+        if contraptions::log::awaited(lv.dim, chunk) {
+            continue;
+        }
         if COLUMNS.with_borrow_mut(|c| c.insert((lv.dim, chunk))) {
             load_column(lv, chunk);
         } else {
@@ -610,6 +635,7 @@ fn column_loaded(chunk: [i32; 2]) -> bool {
 pub fn forget_columns() {
     COLUMNS.with_borrow_mut(HashSet::clear);
     told::forget();
+    entityless::forget();
     BROKEN.with_borrow_mut(HashMap::clear);
     kinetics::forget_all_written();
 }

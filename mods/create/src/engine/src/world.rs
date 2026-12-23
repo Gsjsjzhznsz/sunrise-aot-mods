@@ -1001,6 +1001,16 @@ impl Moving {
             None => v,
         }
     }
+
+    /// The offsets it can get to: on the client too it stops at the ends of its range, before the
+    /// server tells it to (`LinearActuatorBlockEntity.tick`).
+    pub fn reach(&self) -> (f32, f32) {
+        let most = self.range as f32;
+        match self.limit {
+            Some(l) => ((self.offset - l).max(0.0), (self.offset + l).min(most)),
+            None => (0.0, most),
+        }
+    }
 }
 
 /// The bearing an assembled structure turns on (`MechanicalBearingBlockEntity.isWindmill`).
@@ -1013,6 +1023,11 @@ pub enum BearingKind {
     /// turns at (`getGeneratedSpeed`), and it takes back at no turn (`disassemble` zeroes its
     /// angle before placing them).
     Windmill,
+    /// An addon block holding a bearing's structure (`create::api::contraptions::hinge`): it
+    /// turns where and as fast as the addon asks ([`crate::bearing::Turn::head_for`]), not at a
+    /// network's speed, and goes back into the world as a mechanical bearing's does, turned to
+    /// the quarter of its angle about the facing it kept ([`crate::bearing::Hinge`]).
+    Hinge,
 }
 
 /// An assembled windmill or mechanical bearing's structure: its blocks (offset from the
@@ -1033,13 +1048,20 @@ pub struct Windmill {
     /// What it carries besides its blocks, storage and actors (its actors are found again from
     /// its blocks): its contraption controls, the kinds they turned off and its glue.
     pub extras: crate::actors::Carried,
+    /// An addon hinge's facing and speed, on a [`BearingKind::Hinge`].
+    pub hinge: Option<crate::bearing::Hinge>,
 }
 
 impl Windmill {
     /// `getAngularSpeed` ([`crate::bearing::angular_speed`]) at the bearing's `speed`.
     pub fn angular_speed(&self, speed: f32) -> f32 {
         let generated = crate::contraption::windmill_speed(self.sails, self.clockwise);
-        crate::bearing::angular_speed(self.kind == BearingKind::Windmill, generated, speed)
+        match self.kind {
+            BearingKind::Windmill => crate::bearing::angular_speed(true, generated, speed),
+            BearingKind::Mechanical => crate::bearing::angular_speed(false, generated, speed),
+            // An addon hinge turns at the speed it was asked to, whatever turns its block.
+            BearingKind::Hinge => self.hinge.map_or(0.0, |h| h.rpm),
+        }
     }
 
     /// `MechanicalBearingBlockEntity.tick` turns whatever no actor holds, each tick at the speed
@@ -1737,6 +1759,37 @@ impl CreateWorld {
                 .enumerate()
                 .map(|(i, d)| (i, &d.track_curves)),
         )
+    }
+
+    /// Whether a track holding curves (`HAS_BE`) is made one that holds none by the change from
+    /// `old` to `new`.
+    pub fn loses_curves(&self, old: u32, new: u32) -> bool {
+        let track = |s| self.table.get(s).filter(|(b, _)| *b == Block::Track);
+        let portal = |i: &StateInfo| i.track.is_some_and(crate::track::TrackShape::is_portal);
+        track(old).is_some()
+            && self.table.has_block_entity(old)
+            && track(new).is_some_and(|(_, i)| !portal(i))
+            && !self.table.has_block_entity(new)
+    }
+
+    /// What stands at `pos` for the end of a curve that runs along `axis` there, its column in.
+    pub fn curve_end(
+        &self,
+        dim: usize,
+        pos: [i32; 3],
+        axis: crate::bezier::Vec3,
+    ) -> crate::track_curves::CurveEnd {
+        use crate::track_curves::CurveEnd::{Gone, Holds, Plain};
+        let state = self.state_at(dim, pos);
+        let shape = state.and_then(|s| match self.table.get(s)? {
+            (Block::Track, info) => info.track,
+            _ => None,
+        });
+        match (state, shape) {
+            (Some(s), Some(t)) if t.is_portal() || self.table.has_block_entity(s) => Holds,
+            (_, Some(t)) if t.runs_along(axis) => Plain,
+            _ => Gone,
+        }
     }
 
     /// Level entity registration survives state changes and same-entity recolouring.
@@ -2535,11 +2588,19 @@ impl CreateWorld {
         if !self.dims[dim].analog_levels.is_empty() {
             self.dims[dim].analog_levels.remove(&pos);
         }
-        // A track that is gone takes its curves (`TrackBlockEntity.removeInboundConnections`).
+        // `TrackBlock.onRemove`: a track that is gone takes its curves; a plain one in its place
+        // too, without drops (`cancelDrops`).
         let track = |s: u32| self.table.get(s).is_some_and(|(b, _)| b == Block::Track);
-        if track(old) && !track(new) && self.dims[dim].track_curves.at.contains_key(&pos) {
+        let plain = self.loses_curves(old, new);
+        if (track(old) && !track(new) || plain) && self.dims[dim].track_curves.at.contains_key(&pos)
+        {
             let d = &mut self.dims[dim];
-            for p in d.track_curves.remove_at(pos).into_iter().chain([pos]) {
+            let others = if plain {
+                d.track_curves.take_at(pos)
+            } else {
+                d.track_curves.remove_at(pos)
+            };
+            for p in others.into_iter().chain([pos]) {
                 d.unsaved.push((p[0] >> 4, p[2] >> 4));
             }
         }
@@ -3531,6 +3592,9 @@ impl CreateWorld {
         if !d.link_shown.is_empty() {
             d.link_shown.retain(|p| (p[0] >> 4, p[2] >> 4) != (cx, cz));
         }
+        // Addon hinges are not in `columns`.
+        d.windmills
+            .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
         // Other mods' air sources are not in `columns`: theirs go here; the glue asks their
         // block entities again when the column loads.
         if !d.addon_fans.is_empty() {
@@ -3732,8 +3796,6 @@ impl CreateWorld {
             d.engine_shafts
                 .retain(|p| (p[0] >> 4, p[2] >> 4) != (cx, cz));
             d.shaft_engine
-                .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
-            d.windmills
                 .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
             d.belt_saved
                 .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
@@ -6008,16 +6070,17 @@ impl CreateWorld {
     }
 
     /// `HosePulleyBlockEntity.read`: a placed pulley's hose `Offset` and tank at once.
-    pub fn read_hose(&mut self, dim: usize, pos: [i32; 3], offset: f32, tank: crate::tank::Tank) {
+    pub fn read_hose(&mut self, dim: usize, pos: [i32; 3], saved: crate::plumbing::SavedHose) {
         let p = &mut self.dims[dim].plumbing;
         match p.hoses.get_mut(&pos) {
             Some(live) => {
-                live.offset = offset;
-                live.tank = tank;
+                live.offset = saved.offset;
+                live.tank = saved.tank;
+                live.landed = saved.landed;
                 p.hose_changes.push(pos);
             }
             None => {
-                p.hose_saved.insert(pos, (offset, tank));
+                p.hose_saved.insert(pos, saved);
             }
         }
     }
@@ -6057,6 +6120,23 @@ impl CreateWorld {
         }
         d.plumbing.creative.insert(pos, fluid);
         d.plumbing.creative_changes.push(pos);
+    }
+
+    /// `FluidTankBlockEntity.read` of a placed creative tank's `Window`: the tank it leads shows
+    /// its windows or hides them.
+    pub fn read_creative_window(&mut self, dim: usize, pos: [i32; 3], window: bool) {
+        let d = &mut self.dims[dim];
+        if let Some(part) = d.creative_tanks.parts.get_mut(&pos) {
+            part.window = window;
+        }
+        if let Some(m) = d.creative_tanks.multis.get_mut(&pos)
+            && m.window != window
+        {
+            m.window = window;
+            let blocks = crate::tank::blocks(pos, m.width, m.height);
+            d.tank_states.extend(blocks);
+            d.plumbing.creative_changes.push(pos);
+        }
     }
 
     /// `MechanicalMixerBlockEntity.read`: a constructed mixer takes `running`, `runningTicks` and
@@ -6467,8 +6547,9 @@ impl CreateWorld {
         d.windmill_changes.push(pos);
         d.unsaved.push((pos[0] >> 4, pos[2] >> 4));
         // A mechanical bearing turns at its network's speed, which goes on; a windmill's sails
-        // stop generating (`updateGeneratedRotation` with none running).
-        if w.kind == BearingKind::Mechanical {
+        // stop generating (`updateGeneratedRotation` with none running). An addon hinge's
+        // structure never set a network's speed.
+        if matches!(w.kind, BearingKind::Mechanical | BearingKind::Hinge) {
             return Some(w);
         }
         let old = d.settings.get(&pos).copied().unwrap_or_default();
@@ -6482,6 +6563,37 @@ impl CreateWorld {
             },
         );
         Some(w)
+    }
+
+    /// An addon hinge's structure was read with its block entity: it goes on as saved, without
+    /// marking the column unsaved. One already live at `pos` stays as it is.
+    pub fn hinge_loaded(&mut self, dim: usize, pos: [i32; 3], w: Windmill) {
+        let d = &mut self.dims[dim];
+        if d.windmills.contains_key(&pos) {
+            return;
+        }
+        d.windmills.insert(pos, w);
+        d.windmill_changes.push(pos);
+    }
+
+    /// The addon block of a hinge at `pos` went at game time `now` while it held a structure:
+    /// the structure is put back at the next safe turn, as a Create bearing's is, by the facing
+    /// it kept and from where it stands now. False when it held none.
+    pub fn hinge_removed(&mut self, dim: usize, pos: [i32; 3], now: i64) -> bool {
+        let d = &mut self.dims[dim];
+        let is_hinge = |w: &Windmill| w.kind == BearingKind::Hinge;
+        if !d.windmills.get(&pos).is_some_and(is_hinge) {
+            return false;
+        }
+        let Some(mut w) = d.windmills.remove(&pos) else {
+            return false;
+        };
+        w.turn.settle(now);
+        let facing = w.hinge.map(|h| h.facing);
+        d.anchor_removed(pos, Structure::Bearing(facing, w));
+        d.windmill_changes.push(pos);
+        d.unsaved.push((pos[0] >> 4, pos[2] >> 4));
+        true
     }
 
     /// The end of `MechanicalBearingBlockEntity.tick` at game time `now`, the tick that assembled
@@ -7076,16 +7188,21 @@ impl CreateWorld {
         self.dims[dim].tank_saved.extend(saved);
     }
 
-    /// `FluidTankBlockEntity.read` of a placed tank: a controller's contents change at once
-    /// (its shape is the world's); a tank not found yet takes all of `saved` when it is.
+    /// `FluidTankBlockEntity.read` of a placed tank: its windows and a controller's contents
+    /// change at once (its shape is the world's); a tank not found yet takes all of `saved` when
+    /// it is.
     pub fn read_tank(&mut self, dim: usize, pos: [i32; 3], saved: crate::tank::SavedTank) {
         let d = &mut self.dims[dim];
-        if !d.tanks.parts.contains_key(&pos) {
+        let Some(part) = d.tanks.parts.get_mut(&pos) else {
             d.tank_saved.insert(pos, saved);
             return;
-        }
-        if let (Some(m), Some(live)) = (saved.multi, d.tanks.multis.get_mut(&pos)) {
-            live.tank = m.tank;
+        };
+        part.window = saved.part.window;
+        if let Some(live) = d.tanks.multis.get_mut(&pos) {
+            live.window = saved.part.window;
+            if let Some(m) = saved.multi {
+                live.tank = m.tank;
+            }
             d.tank_changes.push(pos);
         }
     }
@@ -8345,12 +8462,13 @@ impl CreateWorld {
         match block {
             Block::FluidValve => p.valve_placed(pos),
             Block::HosePulley if !p.hoses.contains_key(&pos) => {
-                let (offset, tank) = p.hose_saved.remove(&pos).unwrap_or_default();
+                let saved = p.hose_saved.remove(&pos).unwrap_or_default();
                 p.hoses.insert(
                     pos,
                     crate::hose::Hose {
-                        offset,
-                        tank,
+                        offset: saved.offset,
+                        tank: saved.tank,
+                        landed: saved.landed,
                         ..Default::default()
                     },
                 );
@@ -8470,6 +8588,18 @@ impl CreateWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_piston_s_client_stops_it_at_the_ends_of_its_range() {
+        let mut m = Moving {
+            offset: 60.0,
+            range: 61,
+            ..Moving::default()
+        };
+        assert_eq!(m.reach(), (0.0, 61.0));
+        m.limit = Some(4.0);
+        assert_eq!(m.reach(), (56.0, 61.0));
+    }
 
     /// A host showing the states sequencers set: the same block with that `state`, written with
     /// `UPDATE_ALL`.
@@ -10795,6 +10925,68 @@ mod tests {
         }
     }
 
+    /// #1330: `TrackBlock.onRemove`.
+    #[test]
+    fn a_plain_track_over_an_end_takes_its_curves_without_drops() {
+        let at = [[0, 64, 0], [20, 64, 8]];
+        const TURN: u32 = 10;
+        const PLAIN: u32 = 11;
+        const PORTAL: u32 = 12;
+        const WET: u32 = 13;
+        let states = [
+            [("shape", "zo"), ("turn", "true"), ("waterlogged", "false")],
+            [("shape", "zo"), ("turn", "false"), ("waterlogged", "false")],
+            [("shape", "tn"), ("turn", "false"), ("waterlogged", "false")],
+            [("shape", "zo"), ("turn", "true"), ("waterlogged", "true")],
+        ];
+        for (new, end, goes) in [
+            (PLAIN, 0, true),
+            (PLAIN, 1, true),
+            (PORTAL, 0, false),
+            (WET, 1, false),
+        ] {
+            let states = states.map(|props| ("create:track", props.into_iter()));
+            let mut w = CreateWorld::new(StateTable::new(TURN, states.into_iter()));
+            for pos in at {
+                w.block_changed(0, pos, 0, TURN);
+            }
+            let curve = crate::track_curves::Saved {
+                from: at[0],
+                to: at[1],
+                starts: [[0.5, 64.0, 1.0], [20.0, 64.0, 8.5]],
+                axes: [[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]],
+                normals: [[0.0, 1.0, 0.0]; 2],
+                girder: false,
+                material: crate::track::STOCK_MATERIAL.to_owned(),
+            };
+            w.dims[0].track_curves.add(curve.clone());
+            w.dims[0].unsaved.clear();
+            w.block_changed(0, at[end], TURN, new);
+            let d = &w.dims[0];
+            let case = format!("{new} over end {end}");
+            assert_eq!(d.track_curves.connected(at[0], at[1]), !goes, "{case}");
+            assert!(d.track_curves.dropped.is_empty(), "{case}");
+            let taken: &[_] = if goes {
+                std::slice::from_ref(&curve)
+            } else {
+                &[]
+            };
+            assert_eq!(d.track_curves.taken, taken, "{case}");
+            assert_eq!(d.unsaved.len(), if goes { 2 } else { 0 }, "{case}");
+            if goes {
+                // The other end is made plain by the port itself, and a curve laid after stays.
+                w.dims[0].track_curves.taken.clear();
+                w.block_changed(0, at[1 - end], TURN, PLAIN);
+                assert!(w.dims[0].track_curves.taken.is_empty(), "{case}");
+                for pos in at {
+                    w.block_changed(0, pos, PLAIN, TURN);
+                }
+                w.dims[0].track_curves.add(curve);
+                assert!(w.dims[0].track_curves.connected(at[1], at[0]), "{case}");
+            }
+        }
+    }
+
     #[test]
     fn cancel_belt_quiet_restores_normal_belt_removal_cleanup() {
         let mut w = belt_states_world();
@@ -10969,7 +11161,7 @@ mod tests {
             .1
             .items
             .iter()
-            .map(|i| (i.item.clone(), i.count))
+            .map(|i| (i.item.to_string(), i.count))
             .collect();
         out.sort();
         out
@@ -11023,7 +11215,7 @@ mod tests {
             .transported()
             .items
             .into_iter()
-            .map(|i| (i.item, i.count))
+            .map(|i| (i.item.to_string(), i.count))
             .collect();
         out.sort();
         out
@@ -11063,7 +11255,7 @@ mod tests {
             .transported()
             .items
             .into_iter()
-            .map(|i| (i.item, i.count))
+            .map(|i| (i.item.to_string(), i.count))
             .collect();
         kept.sort();
         assert_eq!(kept, [gold(4), gold(7)]);
@@ -11128,7 +11320,7 @@ mod tests {
             .belt_drops
             .iter()
             .filter(|e| e.3.count > 0)
-            .map(|e| (e.3.item.clone(), e.3.count))
+            .map(|e| (e.3.item.to_string(), e.3.count))
             .collect();
         out.sort();
         out
@@ -11865,6 +12057,7 @@ mod tests {
             },
             stalled: false,
             extras: Default::default(),
+            hinge: None,
         };
         let running = [0, 8, 0];
         w.dims[0].windmills.insert(running, saved(10.0));
@@ -11878,6 +12071,67 @@ mod tests {
         let unloaded = [8, 8, 0];
         w.read_windmill(0, unloaded, saved(45.0));
         assert!(w.dims[0].windmill_saved.contains_key(&unloaded));
+    }
+
+    /// An addon hinge's structure, loaded from its block entity, is put back from where it stands
+    /// when its block goes, by the facing it kept, and leaves with its column.
+    #[test]
+    fn a_hinge_loads_unloads_and_lands_by_its_own_facing_and_live_angle() {
+        use crate::kinetics::Dir;
+        let mut w = world();
+        let hinge = |angle: f32, rpm: f32| Windmill {
+            blocks: vec![([0, 0, 1], 2)],
+            sails: 0,
+            clockwise: true,
+            kind: BearingKind::Hinge,
+            turn: crate::bearing::Turn {
+                angle,
+                since: 0,
+                rpm,
+                limit: Some(90.0),
+            },
+            stalled: false,
+            extras: Default::default(),
+            hinge: Some(crate::bearing::Hinge {
+                facing: Dir::South,
+                rpm,
+            }),
+        };
+        // A hinge turns at the speed it was asked to, whatever turns its block.
+        assert_eq!(hinge(0.0, -8.0).angular_speed(64.0), -8.0);
+        let pos = [0, 8, 0];
+        w.hinge_loaded(0, pos, hinge(5.0, 10.0));
+        assert_eq!(w.dims[0].windmills[&pos].turn.angle, 5.0);
+        // A live one keeps its turn over an older save.
+        w.hinge_loaded(0, pos, hinge(1.0, 10.0));
+        assert_eq!(w.dims[0].windmills[&pos].turn.angle, 5.0);
+        // Another bearing's structure is not a hinge's.
+        let other = [4, 8, 0];
+        let mut mechanical = hinge(0.0, 0.0);
+        mechanical.kind = BearingKind::Mechanical;
+        w.dims[0].windmills.insert(other, mechanical);
+        assert!(!w.hinge_removed(0, other, 10));
+        assert!(w.dims[0].windmills.contains_key(&other));
+        // One in a column with no block of Create's leaves with it.
+        let away = [40, 8, 0];
+        w.hinge_loaded(0, away, hinge(0.0, 10.0));
+        w.column_unloaded(0, 2, 0);
+        assert!(!w.dims[0].windmills.contains_key(&away));
+        assert!(w.dims[0].windmills.contains_key(&pos));
+        // Removed at tick 10, 10 rpm: 30 degrees on from 5, by its own facing.
+        w.dims[0].windmill_changes.clear();
+        assert!(w.hinge_removed(0, pos, 10));
+        assert!(!w.dims[0].windmills.contains_key(&pos));
+        assert_eq!(w.dims[0].windmill_changes, vec![pos]);
+        let removed = w.dims[0].removed_anchors.last().expect("lands");
+        match &removed.structure {
+            super::Structure::Bearing(facing, m) => {
+                assert_eq!(*facing, Some(Dir::South));
+                assert!((m.turn.angle - 35.0).abs() < 1e-4, "{:?}", m.turn);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(!w.hinge_removed(0, pos, 11), "once");
     }
 
     /// #1270: a command can take a bearing between its column coming in and its block being told of.
@@ -11897,6 +12151,7 @@ mod tests {
             turn: Default::default(),
             stalled: false,
             extras: Default::default(),
+            hinge: None,
         };
         w.read_windmill(0, pos, saved.clone());
         w.apply_block_change(0, pos, 2, 0, false);
@@ -11934,6 +12189,7 @@ mod tests {
                 },
                 stalled: false,
                 extras: Default::default(),
+                hinge: None,
             },
         );
         w.apply_block_change(0, pos, bearing, 0, false);
@@ -12485,6 +12741,7 @@ mod tests {
                 },
                 stalled: false,
                 extras: Default::default(),
+                hinge: None,
             };
             w.bearing_assembled(0, ANCHOR, running);
             let mut turns = w.block_entity_ticks(0, 10);
@@ -15222,6 +15479,38 @@ mod tests {
         assert!(w.dims[0].plumbing.creative.is_empty());
     }
 
+    /// `FluidTankBlockEntity.read` of a tank already standing: a print's windows are taken.
+    #[test]
+    fn a_standing_tank_reads_its_windows() {
+        let mut w = CreateWorld::new(StateTable::new(
+            10,
+            ["create:fluid_tank", "create:creative_fluid_tank"]
+                .into_iter()
+                .map(|n| (n, std::iter::empty())),
+        ));
+        let blocks = [[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]];
+        for p in blocks {
+            w.block_changed(0, p, 0, 10);
+            let part = crate::tank::Part {
+                controller: p,
+                window: false,
+                update_connectivity: false,
+            };
+            w.read_tank(0, p, crate::tank::SavedTank { part, multi: None });
+        }
+        w.tick_fluid_entities(0, |_| None);
+        let (_, m) = w.dims[0].tanks.get(blocks[3]).unwrap();
+        assert_eq!((m.width, m.window), (2, false));
+        let creative = blocks.map(|[x, y, z]| [x + 5, y, z]);
+        for p in creative {
+            w.block_changed(0, p, 0, 11);
+            w.read_creative_window(0, p, false);
+        }
+        w.tick_fluid_entities(0, |_| None);
+        let (_, m) = w.creative_tank(0, creative[3]).unwrap();
+        assert_eq!((m.width, m.window), (2, false));
+    }
+
     #[test]
     fn creative_tanks_join_share_their_fluid_and_split() {
         let names: Vec<(&str, Vec<(&str, &str)>)> = vec![
@@ -16511,6 +16800,7 @@ mod tests {
             turn,
             stalled: false,
             extras: Default::default(),
+            hinge: None,
         };
         let turn = |angle, since, rpm, limit| crate::bearing::Turn {
             angle,
@@ -16629,6 +16919,7 @@ mod tests {
                 },
                 stalled: false,
                 extras: Default::default(),
+                hinge: None,
             },
         );
         w.tick(0, &mut Vec::new());
@@ -16711,6 +17002,7 @@ mod tests {
             turn,
             stalled: false,
             extras: Default::default(),
+            hinge: None,
         };
         let turn = |angle, since, rpm| crate::bearing::Turn {
             angle,
@@ -16822,6 +17114,7 @@ mod tests {
                 },
                 stalled: false,
                 extras: Default::default(),
+                hinge: None,
             },
         );
         w.tick(0, &mut Vec::new());
@@ -16948,6 +17241,7 @@ mod tests {
                 },
                 stalled: false,
                 extras: Default::default(),
+                hinge: None,
             },
         );
         w.tick(0, &mut Vec::new());
@@ -16989,6 +17283,7 @@ mod tests {
                 },
                 stalled,
                 extras: Default::default(),
+                hinge: None,
             };
             assert_eq!(w.goes_on(500, speed), rpm != 0.0, "{kind:?} {speed}");
             assert_eq!(w.turn.angle_at(499), 90.0);

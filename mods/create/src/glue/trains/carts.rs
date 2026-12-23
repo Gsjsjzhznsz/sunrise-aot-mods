@@ -634,9 +634,9 @@ pub(crate) fn with_cart_storage<R>(
 pub(crate) fn cart_tanks(
     host: &mut dyn ServerHost,
     rider: EntityRef,
-) -> Option<Vec<create_engine::tank::Multi>> {
+) -> Option<Vec<crate::glue::contraptions::actors::CarriedTank>> {
     let on = payload(host, rider)?;
-    Some(crate::glue::contraptions::actors::held_tanks(
+    Some(crate::glue::contraptions::actors::held_carried_tanks(
         on.held.as_ref(),
     ))
 }
@@ -645,7 +645,7 @@ pub(crate) fn cart_tanks(
 pub(crate) fn set_cart_tanks(
     host: &mut dyn ServerHost,
     rider: EntityRef,
-    tanks: &[create_engine::tank::Multi],
+    tanks: &[crate::glue::contraptions::actors::CarriedTank],
 ) {
     let dim = CARTS.with_borrow(|c| {
         c.known
@@ -1395,11 +1395,8 @@ pub(in crate::glue) fn swap_rail(
         lv.set_state(click.pos, state, update_all());
         return Some(InteractionResult::Fail);
     }
-    if !creative
-        && let Some(back) = item_stack(&*lv.host, previous.item(), 1)
-        && let Err(e) = player.give_stack(lv.host, back)
-    {
-        crate::create_log!("[create] giving back the assembler's rail: {e:?}");
+    if !creative && let Some(back) = item_stack(&*lv.host, previous.item(), 1) {
+        crate::glue::items::give_back(lv.host, player, back);
     }
     let at = click.pos.map(|v| f64::from(v) + 0.5);
     lv.level.play_sound(
@@ -1940,7 +1937,7 @@ fn assemble(lv: &mut ServerLevel<'_>, pos: [i32; 3], axis: Axis, backwards: bool
     let (mut extras, original_glue) = actors::carry_extras(lv, pos, &blocks, |p| p == pos);
     // What their block entities and the engine keep for its other blocks rides too.
     let key = held_key(nc.uuid);
-    let taken_parts = actors::carry_held(lv, key, pos, &blocks);
+    let taken_parts = actors::carry_held(lv, key, pos, &blocks, &kept_standing);
     // `removeBlocksFromWorld`: anchors stay. A block that refuses to go stays standing.
     let cells: Vec<([i32; 3], u32)> = blocks
         .iter()
@@ -1948,6 +1945,7 @@ fn assemble(lv: &mut ServerLevel<'_>, pos: [i32; 3], axis: Axis, backwards: bool
         .map(|(o, s)| ([pos[0] + o[0], pos[1] + o[1], pos[2] + o[2]], *s))
         .collect();
     let refused = super::remove_car_cells(lv, &cells, air, &kept_standing, "contraption assembly");
+    crate::glue::contraptions::log::leave_to_cart(lv.dim, cells.iter().map(|c| c.0));
     // What the standing blocks gave up goes back to them, and the cart carries only what
     // left the world.
     crate::glue::contraptions::drop_refused_for(
@@ -2242,6 +2240,7 @@ fn put_back(lv: &mut ServerLevel<'_>, rider: EntityRef, at: [f64; 3], mut on: On
         .collect();
     let (written, dropped) =
         crate::glue::contraptions::put_back_blocks_keeping_drops(lv, &numbered);
+    crate::glue::contraptions::log::leave_to_cart(lv.dim, numbered.iter().map(|c| c.0));
     let mut drops = Vec::new();
     let mut placed = HashMap::new();
     for (p, state) in blocks {
@@ -2814,7 +2813,7 @@ fn pick_up(
     nc: &Cart,
 ) -> Option<InteractionResult> {
     match take_up(lv, nc, |host, stack| {
-        crate::glue::items::place_back(host, player, stack)
+        crate::glue::items::place_back(host, player, stack).is_none()
     }) {
         Ok(blocks) => {
             if mounted::pickup_awards(blocks) {
@@ -2935,7 +2934,7 @@ fn interact_entity(
         && player.is_creative(&*lv.host) != Some(true)
         && let Some(stack) = item_stack(&*lv.host, "create:minecart_coupling", items)
     {
-        let _ = player.give_stack(lv.host, stack);
+        crate::glue::items::give_back(lv.host, player, stack);
     }
     Some(InteractionResult::SuccessServer)
 }
@@ -4057,9 +4056,10 @@ mod tests {
                     let Some(Tag::List(held)) = on.held else {
                         panic!("the cleared belt's inventory should ride");
                     };
-                    let [Tag::Compound(cell)] = held.as_slice() else {
-                        panic!("only the cleared belt should have held data: {held:?}");
+                    let [Tag::Compound(barrel), Tag::Compound(cell)] = held.as_slice() else {
+                        panic!("only the cleared cells should have held data: {held:?}");
                     };
+                    assert_eq!(get(barrel, "pos"), Some(&Tag::IntArray(vec![0, 1, 0])));
                     assert_eq!(get(cell, "pos"), Some(&Tag::IntArray(vec![0, 2, 0])));
                     let Some(Tag::Compound(data)) = get(cell, "held") else {
                         panic!("missing held data")
@@ -4103,6 +4103,104 @@ mod tests {
                         assert_eq!(dropped, &standing_item);
                     })
                     .unwrap();
+                });
+            },
+        );
+    }
+
+    const NAMED: [i32; 3] = [0, 65, 0];
+
+    /// A barrel of `count` diamonds at `pos` with a name and a lock.
+    fn named_barrel(s: &mut TestServer, pos: [i32; 3], count: u32) -> (ItemStack, Compound) {
+        let stack = s.barrel(pos, count);
+        let text = |v: &str| Tag::String(v.into());
+        let data = Compound::from([
+            ("CustomName".into(), text("Ores")),
+            ("Lock".into(), text("key")),
+        ]);
+        s.set_entity_data(pos, data.clone());
+        (stack, data)
+    }
+
+    /// `Contraption.addBlock` keeps a storage block's whole block entity: its name rides with a
+    /// cart, is saved with it and goes into the cart's item.
+    #[test]
+    fn a_named_barrel_on_a_cart_keeps_its_name_and_items() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_named_barrel_on_a_cart_keeps_its_name_and_items",
+            || {
+                let (mut s, world) =
+                    TestServer::with_extra_states(&[[0.5, 64.0, 0.5]], &[], register_attachments);
+                let nc = cart(&s, 0);
+                s.barrels_bring_entities = true;
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                let (stack, data) = named_barrel(&mut s, NAMED, 5);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let on = (*payload(&mut s, rider).unwrap()).clone();
+                    let named = |s: &TestServer, n: &str| super::super::car_of_text(s, n);
+                    let body = encode_payload(
+                        &on,
+                        |id| super::super::car_text(&s, id),
+                        |item| Some(item.name(&s)),
+                    );
+                    let saved = decode_payload(&s, &body, |n| named(&s, n)).unwrap();
+                    let item = packed(&s, ITEM, &on, None).unwrap();
+                    let item = item_contraption(&item).unwrap();
+                    let mut placed = contraption_of(&s, &item, |n| named(&s, n)).unwrap();
+                    placed.cart = nc.uuid;
+                    for on in [on, saved, placed] {
+                        s.place(NAMED, AIR);
+                        put_back(&mut s.level(), rider, nc.pos, on);
+                        assert_eq!(s.entity_data[&NAMED], data);
+                        assert_eq!(s.barrel_slot(NAMED), Some(&stack));
+                        assert!(s.dropped.is_empty());
+                        let kept = keys().unwrap().drops;
+                        let waiting =
+                            kept.get_existing(&mut s, Holder::Entity(rider.id()), |d| d.cloned());
+                        assert!(waiting.unwrap().is_none());
+                    }
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_named_barrel_that_stays_standing_keeps_its_name_and_items() {
+        isolated_assembly(
+            "glue::trains::carts::tests::a_named_barrel_that_stays_standing_keeps_its_name_and_items",
+            || {
+                let (mut s, mut world) =
+                    TestServer::with_carts(&[[0.5, 64.0, 0.5]], register_attachments);
+                let nc = cart(&s, 0);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.barrel(NAMED, 3);
+                let refused = [1, 65, 0];
+                let (stack, data) = named_barrel(&mut s, refused, 7);
+                s.refuse.insert(refused);
+                world.dims[0].glue.push(Glue::span(NAMED, refused));
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    assert_eq!(s.blocks[&NAMED], s.state(AIR));
+                    assert_eq!(s.entity_data[&refused], data);
+                    assert_eq!(s.barrel_slot(refused), Some(&stack));
+
+                    // As every other structure takes it.
+                    let (key, blocks) = ([9, 9, 9], [([0; 3], 0)]);
+                    let mut lv = s.level();
+                    let (parts, _) = actors::carry_storage(&mut lv, key, refused, &blocks);
+                    let stays = HashSet::from([refused]);
+                    actors::return_refused_cargo(&mut lv, key, refused, &[], &parts, &stays);
+                    assert_eq!(s.entity_data[&refused], data);
+                    assert_eq!(s.barrel_slot(refused), Some(&stack));
+
+                    // One whose items could not be taken is left alone.
+                    let mut lv = s.level();
+                    let blocks = [([1, 0, 0], 0)];
+                    actors::carry_held(&mut lv, key, NAMED, &blocks, &stays);
+                    assert!(!actors::has_test_held(0, key));
+                    assert!(s.dropped.is_empty());
                 });
             },
         );
@@ -5547,13 +5645,16 @@ mod tests {
                 s.fake.join(7, 70);
                 let player = PlayersHost::player(&s, 7).unwrap();
                 let item = s.stack_of(ITEM, 1);
-                assert!(crate::glue::items::place_back(&mut s, player, item.clone()));
+                assert_eq!(
+                    crate::glue::items::place_back(&mut s, player, item.clone()),
+                    None
+                );
                 let slots = &mut s.fake.players.get_mut(7).unwrap().slots;
                 assert_eq!(slots.values().map(ItemStack::count).sum::<u32>(), 1);
                 let diamond = s.stack_of("minecraft:diamond", 64);
                 let slots = &mut s.fake.players.get_mut(7).unwrap().slots;
                 *slots = (0..36).map(|i| (i, diamond.clone())).collect();
-                assert!(crate::glue::items::place_back(&mut s, player, item));
+                assert_eq!(crate::glue::items::place_back(&mut s, player, item), None);
                 assert_eq!(s.dropped.iter().map(|d| d.1).collect::<Vec<_>>(), [1]);
                 let slots = &s.fake.players.get_mut(7).unwrap().slots;
                 assert_eq!(slots.values().map(ItemStack::count).sum::<u32>(), 36 * 64);
@@ -5818,7 +5919,7 @@ mod tests {
                             let held = actors::storage_stacks(0, key);
                             let held = held.iter().map(ItemStack::count).collect::<Vec<_>>();
                             assert_eq!(held, [3, 1, 6], "the lent storage took the writes");
-                            assert_eq!(actors::carried_tanks(0, key)[0].tank.amount, 300);
+                            assert_eq!(actors::carried_tanks(0, key)[0].mounted().tank.amount, 300);
                             Carts.write_entities(&mut s.level());
                         }
                     }
@@ -5830,7 +5931,7 @@ mod tests {
                         .collect();
                     assert_eq!(left, [Some(3), Some(1), Some(6)]);
                     let tanks = cart_tanks(&mut s, rider).unwrap();
-                    assert_eq!(tanks[0].tank.amount, 300);
+                    assert_eq!(tanks[0].mounted().tank.amount, 300);
                 });
             },
         );
@@ -5849,5 +5950,299 @@ mod tests {
             ]
         );
         assert_eq!(uuid_of(&uuid_ints(u)), Some(u));
+    }
+
+    mod cart_use_probe {
+        use super::super::*;
+        use crate::api::contraptions as api;
+        use crate::glue::processing::stacks;
+        use std::cell::{Cell, RefCell};
+
+        pub(super) const ITEM: &str = "example:cart_pattern_schematic";
+
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        pub(super) enum Mode {
+            Set,
+            Clear,
+            /// The structure's entity dies, and the click goes on.
+            Kill,
+        }
+
+        #[derive(Debug, PartialEq, Eq)]
+        pub(super) struct Seen {
+            pub stack: String,
+            pub state: String,
+            pub local: [i32; 3],
+            pub actors: Vec<([i32; 3], String)>,
+            pub count: Option<usize>,
+        }
+
+        thread_local! {
+            static MODE: Cell<Mode> = const { Cell::new(Mode::Set) };
+            static LOG: RefCell<Vec<Seen>> = const { RefCell::new(Vec::new()) };
+        }
+
+        pub(super) fn set_mode(mode: Mode) {
+            MODE.with(|m| m.set(mode));
+        }
+
+        pub(super) fn take_log() -> Vec<Seen> {
+            LOG.with_borrow_mut(std::mem::take)
+        }
+
+        fn callback(host: &mut dyn ServerHost, q: &api::ContraptionUse<'_>) -> bool {
+            let mode = MODE.with(Cell::get);
+            let stack = stacks::id(host, q.stack);
+            let state = host.block_state_string(q.state).unwrap_or_default();
+            if mode == Mode::Kill {
+                use crate::glue::contraptions::actors::Clicked;
+                let Clicked::Cart { rider, .. } = q.contraption.clicked else {
+                    panic!("not a cart: {:?}", q.contraption.clicked);
+                };
+                assert!(rider.discard(host));
+                assert!(api::actors(host, q.contraption).is_none());
+            }
+            let actors: Vec<_> = api::actors(host, q.contraption)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|a| {
+                    (
+                        a.local,
+                        host.block_state_string(a.state).unwrap_or_default(),
+                    )
+                })
+                .collect();
+            let locals: Vec<[i32; 3]> = actors.iter().map(|(local, _)| *local).collect();
+            let count = match mode {
+                Mode::Set | Mode::Kill => {
+                    api::set_deployer_filters(host, q.contraption, &locals, Some(q.stack))
+                }
+                Mode::Clear => api::set_deployer_filters(host, q.contraption, &locals, None),
+            };
+            LOG.with_borrow_mut(|log| {
+                log.push(Seen {
+                    stack,
+                    state,
+                    local: q.local,
+                    actors,
+                    count,
+                })
+            });
+            mode != Mode::Kill
+        }
+
+        pub(super) fn register(r: &mut dyn Registrar) {
+            api::register_contraption_use(r, ITEM, callback).unwrap();
+        }
+    }
+
+    fn register_attachments_with_cart_probe(r: &mut dyn Registrar) {
+        register_attachments(r);
+        cart_use_probe::register(r);
+    }
+
+    /// The carried record of the block at offset `local` in `tag`.
+    fn carried_record(tag: &Option<Tag>, local: [i32; 3]) -> Compound {
+        let Some(Tag::List(blocks)) = tag else {
+            panic!("no carried blocks");
+        };
+        for block in blocks {
+            let Tag::Compound(block) = block else {
+                continue;
+            };
+            let Some(Tag::IntArray(pos)) = block.get(&"pos".into()) else {
+                continue;
+            };
+            if pos.as_slice() == local {
+                let Some(Tag::Compound(held)) = block.get(&"held".into()) else {
+                    panic!("no held record at {local:?}");
+                };
+                return held.clone();
+            }
+        }
+        panic!("no block at {local:?}: {tag:?}");
+    }
+
+    #[test]
+    fn a_cart_items_use_hook_sets_and_clears_its_deployers_filter() {
+        use crate::glue::items::filters;
+        use crate::glue::logistics::{FILTER_SHOWN, carried::FILTER};
+        use crate::glue::processing::stacks;
+        use crate::glue::world::note_level;
+        use crate::platform::{Hand, ServerHost, Tag};
+        use cart_use_probe::{Mode, Seen};
+
+        isolated_assembly(
+            "glue::trains::carts::tests::a_cart_items_use_hook_sets_and_clears_its_deployers_filter",
+            || {
+                let (mut s, world) = TestServer::with_carts_and_items(
+                    &[[0.5, 64.0, 0.5]],
+                    &[cart_use_probe::ITEM],
+                    register_attachments_with_cart_probe,
+                );
+                const PLAYER: u128 = 0xca47;
+                let nc = cart(&s, 0);
+                let probe = s.stack(cart_use_probe::ITEM, 1);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place([0, 65, 0], DEPLOYER);
+                s.join(PLAYER);
+                let player = (&s as &dyn ServerHost).players().server_players()[0];
+                with_test_world(world, || {
+                    note_level(s.level().level, 0);
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let local = [0, 1, 0];
+                    let mut on = (*payload(&mut s, rider).unwrap()).clone();
+                    assert!(on.m.blocks.iter().any(|(o, _)| *o == local));
+                    on.held = Some(Tag::List(vec![Tag::Compound(Compound::from([
+                        ("pos".into(), Tag::IntArray(local.to_vec())),
+                        ("size".into(), Tag::Int(0)),
+                        ("items".into(), Tag::List(Vec::new())),
+                        (
+                            "held".into(),
+                            Tag::Compound(Compound::from([
+                                ("block".into(), Tag::String("deployer".into())),
+                                (
+                                    "deployer".into(),
+                                    crate::glue::processing::deployers_to_nbt(&[(
+                                        [0; 3],
+                                        create_engine::deployer::Deployer::default(),
+                                    )]),
+                                ),
+                            ])),
+                        ),
+                    ]))]));
+                    assert!(save_rider(&mut s, rider, Arc::new(on)));
+
+                    let new_filter = filters::filter_of(&s, &probe);
+                    let new_tag = filters::filter_to_nbt(&s, &new_filter).unwrap();
+                    s.standing = vec![(PLAYER, [2.5, 64.0, 0.5])];
+                    s.act(PLAYER, Some(&probe));
+                    s.swings.clear();
+                    cart_use_probe::set_mode(Mode::Set);
+                    actors::click_cart(&mut s.level(), player, Hand::Main, rider.id(), local);
+                    let seen = cart_use_probe::take_log();
+                    assert_eq!(
+                        seen,
+                        [Seen {
+                            stack: cart_use_probe::ITEM.into(),
+                            state: DEPLOYER.into(),
+                            local,
+                            actors: vec![(local, DEPLOYER.into())],
+                            count: Some(1),
+                        }]
+                    );
+                    assert_eq!(s.swings, [(Hand::Main, true)]);
+                    let hand = crate::glue::items::held(&s, player, Hand::Main).unwrap();
+                    assert_eq!(stacks::id(&s, &hand), cart_use_probe::ITEM);
+                    assert_eq!(hand.count(), 1);
+                    let on = payload(&mut s, rider).unwrap();
+                    let record = carried_record(&on.held, local);
+                    assert_eq!(
+                        record.get(&"block".into()),
+                        Some(&Tag::String("deployer".into()))
+                    );
+                    let engine = match record.get(&"engine".into()) {
+                        Some(Tag::Compound(c)) => c,
+                        other => panic!("no carried engine: {other:?}"),
+                    };
+                    assert_eq!(engine.get(&FILTER.into()), Some(&new_tag));
+                    let own = match record.get(&"own".into()) {
+                        Some(Tag::Compound(c)) => c,
+                        other => panic!("no carried own data: {other:?}"),
+                    };
+                    assert_eq!(own.get(&FILTER.into()), Some(&new_tag));
+                    assert_eq!(
+                        own.get(&FILTER_SHOWN.into()),
+                        Some(&Tag::String(cart_use_probe::ITEM.into()))
+                    );
+
+                    s.act(PLAYER, Some(&probe));
+                    cart_use_probe::set_mode(Mode::Clear);
+                    actors::click_cart(&mut s.level(), player, Hand::Main, rider.id(), local);
+                    let seen = cart_use_probe::take_log();
+                    assert_eq!(seen.len(), 1);
+                    assert_eq!(seen[0].count, Some(1));
+                    let on = payload(&mut s, rider).unwrap();
+                    let record = carried_record(&on.held, local);
+                    assert_eq!(
+                        record.get(&"block".into()),
+                        Some(&Tag::String("deployer".into()))
+                    );
+                    let engine = match record.get(&"engine".into()) {
+                        Some(Tag::Compound(c)) => c,
+                        None => panic!("engine data was kept for landing"),
+                        other => panic!("bad carried engine: {other:?}"),
+                    };
+                    assert_eq!(engine.get(&FILTER.into()), None);
+                    let own = match record.get(&"own".into()) {
+                        Some(Tag::Compound(c)) => c,
+                        None => panic!("own data was kept for landing"),
+                        other => panic!("bad carried own data: {other:?}"),
+                    };
+                    assert_eq!(own.get(&FILTER.into()), None);
+                    assert_eq!(own.get(&FILTER_SHOWN.into()), None);
+
+                    // The dead structure takes nothing from the hand.
+                    s.act(PLAYER, Some(&probe));
+                    cart_use_probe::set_mode(Mode::Kill);
+                    actors::click_cart(&mut s.level(), player, Hand::Main, rider.id(), local);
+                    assert_eq!(cart_use_probe::take_log()[0].count, None);
+                    let hand = crate::glue::items::held(&s, player, Hand::Main).unwrap();
+                    assert_eq!(stacks::id(&s, &hand), cart_use_probe::ITEM);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_fuel_tank_survives_a_carts_save_and_load() {
+        use crate::glue::contraptions::mounted_fluids::fixture;
+        use create_engine::tank::Fluid;
+
+        isolated_assembly(
+            "glue::trains::carts::tests::a_fuel_tank_survives_a_carts_save_and_load",
+            || {
+                let (mut s, world) = fixture::cart_server(&[[0.5, 64.0, 0.5]]);
+                let nc = cart(&s, 0);
+                s.place(ASSEMBLER_POS, ASSEMBLER);
+                s.place([0, 65, 0], STONE);
+                with_test_world(world, || {
+                    assemble(&mut s.level(), ASSEMBLER_POS, Axis::X, false, &nc);
+                    let rider = s.rider.expect("assembly must spawn a rider");
+                    let mut on = (*payload(&mut s, rider).unwrap()).clone();
+                    let key = held_key(nc.uuid);
+                    actors::storage_from_nbt(
+                        &s.level(),
+                        key,
+                        Some(&fixture::mixed_carried(4_000, 1_000)),
+                    );
+                    on.held = actors::held_to_nbt(&s.level(), key);
+                    assert!(on.held.is_some());
+                    assert!(save_rider(&mut s, rider, Arc::new(on)));
+                    let tanks = cart_tanks(&mut s, rider).unwrap();
+                    assert_eq!(tanks.len(), 2);
+                    assert_eq!(tanks[0].mounted().tank.fluid, Some(Fluid::Water));
+                    assert_eq!(tanks[0].mounted().tank.amount, 4_000);
+                    assert_eq!(tanks[1].mounted().tank.fluid, Some(Fluid::Lava));
+                    assert_eq!(tanks[1].mounted().tank.amount, 1_000);
+                    assert_eq!(tanks[1].block(), Some(fixture::TANK));
+
+                    let mut changed = tanks;
+                    if let actors::CarriedTank::Addon { block, tank } = &changed[1] {
+                        let mut tank = *tank;
+                        tank.tank.amount = 800;
+                        changed[1] = actors::CarriedTank::Addon {
+                            block: block.clone(),
+                            tank,
+                        };
+                    }
+                    set_cart_tanks(&mut s, rider, &changed);
+                    let now = cart_tanks(&mut s, rider).unwrap();
+                    assert_eq!(now[0].mounted().tank.amount, 4_000);
+                    assert_eq!(now[1].mounted().tank.amount, 800);
+                });
+            },
+        );
     }
 }

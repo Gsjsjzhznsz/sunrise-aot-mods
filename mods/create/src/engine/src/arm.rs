@@ -41,6 +41,39 @@ pub fn in_range(a: [i32; 3], b: [i32; 3]) -> bool {
 /// `SmartBlockEntity`'s lazy tick rate: a lazy tick every 11 ticks (the counter runs 10 to 0).
 pub const LAZY_RATE: u8 = 10;
 
+/// Block-local aim offset from the block's `[0, 0, 0]` corner for an addon arm point
+/// (`ArmInteractionPoint.getInteractionPositionVector`). Stored as canonical `f32` bit patterns so
+/// [`Kind`] and [`Point`] keep `Eq` and `Hash`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Offset([u32; 3]);
+
+impl Offset {
+    /// Minimum and maximum permitted block-local offset along any axis.
+    pub const MIN: f32 = -1.0;
+    pub const MAX: f32 = 2.0;
+
+    /// Validate a block-local `[x, y, z]` offset in `[-1.0, 2.0]` and normalize `-0.0` to `0.0`.
+    pub fn from_local(offset: [f32; 3]) -> Option<Self> {
+        let mut bits = [0u32; 3];
+        for (slot, value) in bits.iter_mut().zip(offset) {
+            if !value.is_finite() || !(Self::MIN..=Self::MAX).contains(&value) {
+                return None;
+            }
+            let normalized = if value == 0.0 { 0.0 } else { value };
+            *slot = normalized.to_bits();
+        }
+        Some(Self(bits))
+    }
+
+    pub fn vec(self) -> Vec3 {
+        Vec3::new(
+            f32::from_bits(self.0[0]),
+            f32::from_bits(self.0[1]),
+            f32::from_bits(self.0[2]),
+        )
+    }
+}
+
 /// The interaction point types Create registers, in its registry order (`getPrimaryType` takes
 /// the first that fits a block): the ones whose blocks the port has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -63,12 +96,15 @@ pub enum Kind {
     Composter,
     Jukebox,
     RespawnAnchor,
-    /// Another mod's point (`create::api::arms`). `top_face`: the claw approaches the block's top
-    /// face (`TopFaceArmInteractionPoint`) rather than its centre (`ArmInteractionPoint`).
+    /// Another mod's point (`create::api::arms`). `offset`, when `Some`, aims the claw at that
+    /// block-local position from the block's `[0, 0, 0]` corner; otherwise `top_face` aims at the
+    /// block's top face (`TopFaceArmInteractionPoint`) and `false` aims at its centre
+    /// (`ArmInteractionPoint`).
     Addon {
         block: &'static str,
         deposit_only: bool,
         top_face: bool,
+        offset: Option<Offset>,
     },
 }
 
@@ -91,6 +127,29 @@ impl Kind {
         Kind::Jukebox,
         Kind::RespawnAnchor,
     ];
+
+    /// The type's name in Create's registry (`AllArmInteractionPointTypes`), without its namespace.
+    pub fn named(name: &str) -> Option<Kind> {
+        Some(match name {
+            "basin" => Kind::Basin,
+            "belt" => Kind::Belt,
+            "blaze_burner" => Kind::BlazeBurner,
+            "campfire" => Kind::Campfire,
+            "chute" => Kind::Chute,
+            "composter" => Kind::Composter,
+            "crafter" => Kind::Crafter,
+            "crushing_wheels" => Kind::CrushingWheels,
+            "deployer" => Kind::Deployer,
+            "depot" => Kind::Depot,
+            "funnel" => Kind::Funnel,
+            "jukebox" => Kind::Jukebox,
+            "millstone" => Kind::Millstone,
+            "packager" => Kind::Packager,
+            "respawn_anchor" => Kind::RespawnAnchor,
+            "saw" => Kind::Saw,
+            _ => return None,
+        })
+    }
 
     pub fn index(self) -> u8 {
         Self::ALL
@@ -160,13 +219,22 @@ impl Point {
         let p = Vec3::new(self.pos[0] as f32, self.pos[1] as f32, self.pos[2] as f32);
         let centre = p + Vec3::splat(0.5);
         match self.kind {
+            // Addon point with an explicit block-local offset.
+            Kind::Addon {
+                offset: Some(offset),
+                ..
+            } => (p + offset.vec(), Dir::Down),
             // TopFaceArmInteractionPoint (chutes, jukeboxes); CrushingWheelPoint;
             // RespawnAnchorPoint.
             Kind::Chute
             | Kind::CrushingWheels
             | Kind::Jukebox
             | Kind::RespawnAnchor
-            | Kind::Addon { top_face: true, .. } => (p + Vec3::new(0.5, 1.0, 0.5), Dir::Down),
+            | Kind::Addon {
+                top_face: true,
+                offset: None,
+                ..
+            } => (p + Vec3::new(0.5, 1.0, 0.5), Dir::Down),
             // ComposterPoint.
             Kind::Composter => (p + Vec3::new(0.5, 13.0 / 16.0, 0.5), Dir::Down),
             // DepotPoint (depots, ejectors, saws) and BeltPoint.
@@ -195,7 +263,9 @@ impl Point {
             | Kind::Packager
             | Kind::Campfire
             | Kind::Addon {
-                top_face: false, ..
+                top_face: false,
+                offset: None,
+                ..
             } => (centre, Dir::Down),
         }
     }
@@ -448,6 +518,22 @@ impl Arm {
             ceiling,
             lazy: crate::block_entity::SmartBlockEntity::new(i32::from(LAZY_RATE)),
             ..Default::default()
+        }
+    }
+
+    /// What a print gives an arm at `pos` of this one (`writeSafe`): its selection and its points,
+    /// each once and in the range a player could pick it from.
+    pub fn printed(&self, pos: [i32; 3]) -> Arm {
+        let mut seen = std::collections::HashSet::new();
+        let mut kept = |points: &[Point]| -> Vec<Point> {
+            let near = points.iter().filter(|p| in_range(p.pos, pos));
+            near.filter(|p| seen.insert(p.pos)).copied().collect()
+        };
+        Arm {
+            inputs: kept(&self.inputs),
+            outputs: kept(&self.outputs),
+            selection: self.selection,
+            ..Arm::new(false)
         }
     }
 
@@ -1474,6 +1560,7 @@ mod tests {
             block: "test:pot",
             deposit_only: false,
             top_face: false,
+            offset: None,
         };
         assert!(point.select(&mut selected));
         assert!(!point.select(&mut selected));
@@ -1482,6 +1569,7 @@ mod tests {
             block: "test:slicer",
             deposit_only: true,
             top_face: true,
+            offset: None,
         };
         assert!(!point.select(&mut selected));
         assert!(!point.select(&mut selected));
@@ -1498,8 +1586,33 @@ mod tests {
             block: "test:pot",
             deposit_only: false,
             top_face: false,
+            offset: None,
         };
         assert_eq!(point.interaction(), (Vec3::new(2.5, 0.5, 0.5), Dir::Down));
+        let low = Offset::from_local([0.5, 1.0 / 16.0, 0.5]).unwrap();
+        point.kind = Kind::Addon {
+            block: "test:board",
+            deposit_only: false,
+            top_face: true,
+            offset: Some(low),
+        };
+        assert_eq!(
+            point.interaction(),
+            (Vec3::new(2.5, 1.0 / 16.0, 0.5), Dir::Down)
+        );
+        assert_eq!(
+            Offset::from_local([-0.0, 0.0, -0.0]),
+            Offset::from_local([0.0, 0.0, 0.0])
+        );
+        assert!(Offset::from_local([f32::NAN, 0.5, 0.5]).is_none());
+        assert!(Offset::from_local([0.5, f32::INFINITY, 0.5]).is_none());
+        assert!(Offset::from_local([0.5, -1.0001, 0.5]).is_none());
+        assert!(Offset::from_local([0.5, 2.0001, 0.5]).is_none());
+        assert!(Offset::from_local([-1.0, 0.0, 2.0]).is_some());
+        assert_eq!(
+            Offset::from_local([-1.0, 2.0, 0.0]).unwrap().vec(),
+            Vec3::new(-1.0, 2.0, 0.0)
+        );
         for (index, kind) in Kind::ALL.into_iter().enumerate() {
             assert_eq!(kind.index() as usize, index);
             assert_eq!(Kind::from_index(kind.index()), Some(kind));
@@ -2037,6 +2150,7 @@ mod tests {
             block: "test:pot",
             deposit_only: true,
             top_face: false,
+            offset: None,
         };
         for kind in [Kind::Depot, Kind::Saw, addon] {
             for free in 200..240 {
@@ -2207,5 +2321,24 @@ mod tests {
         }
         assert_eq!(world.deposited, Some(("minecraft:dirt".into(), 2)));
         assert_eq!(arm.held, None);
+    }
+
+    #[test]
+    fn a_print_keeps_an_arms_points_in_reach_and_its_selection() {
+        let at = |pos| Point {
+            pos,
+            kind: Kind::Depot,
+            facing: None,
+        };
+        let mut arm = Arm::new(false);
+        arm.inputs = vec![at([12, 64, 0]), at([12, 64, 0]), at([99, 64, 0])];
+        arm.outputs = vec![at([12, 64, 0]), at([10, 64, 3])];
+        arm.selection = Selection::PreferFirst;
+        arm.held = Some(("minecraft:diamond".into(), 64));
+        let printed = arm.printed([10, 64, 0]);
+        assert_eq!(printed.inputs, [at([12, 64, 0])]);
+        assert_eq!(printed.outputs, [at([10, 64, 3])]);
+        assert_eq!(printed.selection, Selection::PreferFirst);
+        assert_eq!(printed.held, None);
     }
 }

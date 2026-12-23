@@ -942,16 +942,50 @@ fn pay_item(
 /// sleeper segment but the last, and two metal girders beside it on a girder curve.
 pub(super) fn drop_curves(lv: &mut ServerLevel<'_>) -> bool {
     let dim = lv.dim;
-    let dropped = with_world(|w| {
+    let (dropped, taken) = with_world(|w| {
         w.settle_moves();
-        std::mem::take(&mut w.dims[dim].track_curves.dropped)
+        let curves = &mut w.dims[dim].track_curves;
+        (
+            std::mem::take(&mut curves.dropped),
+            std::mem::take(&mut curves.taken),
+        )
     })
     .unwrap_or_default();
     let any = !dropped.is_empty();
+    for s in taken {
+        take_up_both_ends(lv, &s);
+    }
     for s in dropped {
+        take_up_both_ends(lv, &s);
         spawn_curve_items(lv, &s);
     }
     any
+}
+
+/// Curve `s` was taken up: no data of a track at its ends lists it any more. A column that was
+/// away is loaded for that, as `removeInboundConnections` and `removeConnection` load it, and
+/// its curve goes again as it comes in.
+fn take_up_both_ends(lv: &mut ServerLevel<'_>, s: &Saved) {
+    let dim = lv.dim;
+    let laid = |w: &mut create_engine::world::CreateWorld| {
+        w.dims[dim].track_curves.connected(s.from, s.to)
+    };
+    if with_world(laid) != Some(false) {
+        return;
+    }
+    let ends = [s.from, s.to];
+    crate::glue::contraptions::load_columns(lv, &ends.map(|p| (p, 0)));
+    for p in ends {
+        if lv.is_loaded(p) {
+            crate::glue::ensure_column_in(lv, [p[0] >> 4, p[2] >> 4]);
+        }
+    }
+    crate::glue::load_entities(lv);
+    with_world(|w| {
+        w.dims[dim].track_curves.remove_curve(s.from, s.to);
+        w.mark_unsaved(dim, s.from);
+        w.mark_unsaved(dim, s.to);
+    });
 }
 
 /// `BezierConnection.spawnItems` of one curve, unless the level's blocks drop nothing. The
@@ -1106,6 +1140,11 @@ pub fn sync(lv: &mut ServerLevel<'_>) {
     with_world(|w| w.dims[dim].track_curves.lazy_tick(|p| loaded.contains(&p)));
     lay_fake_track(lv);
     drop_curves(lv);
+    let came: Vec<[i32; 3]> = LOADED.with_borrow(|l| {
+        let here = l.iter().filter(|e| e.0 == dim);
+        here.map(|e| e.1).collect()
+    });
+    take_drawn(lv, &came);
     let changed = with_world(|w| {
         let c = &mut w.dims[dim].track_curves.changed;
         if c.is_empty() {
@@ -1118,6 +1157,11 @@ pub fn sync(lv: &mut ServerLevel<'_>) {
     })
     .unwrap_or_default();
     for pos in changed {
+        // What it loaded may give it curves: a plain track in its place would lose them.
+        if crate::glue::entity_data::unread(dim, pos) && lv.is_loaded(pos) {
+            with_world(|w| w.dims[dim].track_curves.changed.push(pos));
+            continue;
+        }
         let none = with_world(|w| !w.dims[dim].track_curves.at.contains_key(&pos)).unwrap_or(true);
         if none
             && let Some(state) = lv.block_state(pos)
@@ -1268,6 +1312,33 @@ pub(super) fn drawn_unlisted(lv: &ServerLevel<'_>, pos: [i32; 3], lists: &[Saved
         .collect()
 }
 
+/// The curves that the tracks at `came` drew when they were saved, for those whose data lists
+/// none: [`drawn_unlisted`] for a track such a curve is the only one of.
+fn take_drawn(lv: &mut ServerLevel<'_>, came: &[[i32; 3]]) {
+    let dim = lv.dim;
+    for &pos in came {
+        let track = lv.block_state(pos).and_then(|s| shape_of(&*lv.host, s));
+        if track.is_none() || crate::glue::entity_data::unread(dim, pos) {
+            continue;
+        }
+        let drawn = drawn_unlisted(lv, pos, &[]);
+        let new = with_world(|w| {
+            let curves = &mut w.dims[dim].track_curves;
+            let had = curves.unsure.len();
+            for c in drawn {
+                if !curves.connected(pos, c.to) {
+                    curves.unsure.insert((pos, c.to));
+                    curves.add(c);
+                }
+            }
+            curves.unsure.len() > had
+        });
+        if new == Some(true) {
+            validate(lv, vec![pos]);
+        }
+    }
+}
+
 /// An end of a curve: its place and the curve's axis there.
 pub(super) type CurveAt = ([i32; 3], create_engine::bezier::Vec3);
 
@@ -1303,13 +1374,22 @@ fn curve_end(lv: &ServerLevel<'_>, (p, axis): CurveAt, placed: bool) -> CurveEnd
     let Some(state) = lv.block_state(p) else {
         return CurveEnd::Away;
     };
+    standing_end(&*lv.host, state, axis, placed)
+}
+
+fn standing_end(
+    host: &dyn Host,
+    state: BlockState,
+    axis: create_engine::bezier::Vec3,
+    placed: bool,
+) -> CurveEnd {
     if super::track_materials::is_inactive_block(state) {
         return CurveEnd::Holds;
     }
-    match shape_of(&*lv.host, state) {
+    match shape_of(host, state) {
         Some(shape)
             if shape.is_portal()
-                || super::property(&*lv.host, state, "turn").as_deref() == Some("true") =>
+                || super::property(host, state, "turn").as_deref() == Some("true") =>
         {
             CurveEnd::Holds
         }
@@ -1320,6 +1400,15 @@ fn curve_end(lv: &ServerLevel<'_>, (p, axis): CurveAt, placed: bool) -> CurveEnd
         }
         _ => CurveEnd::Gone,
     }
+}
+
+/// Whether [`keep_curve`] keeps a curve printed to a track of `state` that runs along `axis` there.
+pub(in crate::glue) fn takes_curve(
+    host: &dyn Host,
+    state: BlockState,
+    axis: create_engine::bezier::Vec3,
+) -> bool {
+    standing_end(host, state, axis, true) != CurveEnd::Gone
 }
 
 /// The curves drawn from the track at `pos` and the tracks it is connected to, into its block
@@ -1559,6 +1648,77 @@ pub fn turn_pick(
     if let Some(way) = engine.and_then(|e| turned_way(e, PREV_AXIS)) {
         own.insert(ROTATED_AXIS.into(), way_tag(turn.way(way)));
     }
+}
+
+/// The keys a print gives a station, signal, observer or addon edge point
+/// (`TrackTargetingBehaviour.write`; its point is made anew).
+pub(in crate::glue) const PRINTED_PICK: [&str; 5] = [
+    TARGET_TRACK,
+    TARGET_DIRECTION,
+    BEZIER,
+    ROTATED_AXIS,
+    PREV_AXIS,
+];
+
+/// Whether a player could have made the pick `t` a file has, from its block.
+fn could_be_picked(t: &Target) -> bool {
+    // No curve is longer than twice its ends are apart, at two segments a block.
+    const FURTHEST: i64 = track::LONGEST_PLACEMENT as i64 + 16;
+    let apart = |b: &Bezier| {
+        let ways = b.key.into_iter().zip(t.track);
+        let ways = ways.map(|(a, b)| (i64::from(a) - i64::from(b)).abs());
+        ways.max().unwrap_or(0)
+    };
+    within_reach(t, [0; 3])
+        && t.bezier
+            .as_ref()
+            .is_none_or(|b| apart(b) <= FURTHEST && (0..=FURTHEST * 4).contains(&b.segment.into()))
+}
+
+/// The way a file's pick points under `key`; none that is longer than a unit way.
+fn file_way(data: &Compound, key: &str) -> Option<create_engine::bezier::Vec3> {
+    turned_way(data, key).filter(|way| way.iter().all(|v| v.abs() <= 1.001))
+}
+
+/// `TrackTargetingBehaviour.transform` on what a file has of a pick, turned by `turn`; none of
+/// it when no player could have picked that track from there.
+pub(in crate::glue) fn print_pick(data: &mut Compound, turn: create_engine::printed::Turn) {
+    let target = data_target([0; 3], data).filter(could_be_picked);
+    let way = file_way(data, PREV_AXIS).map(|way| turn.way(way));
+    for key in PRINTED_PICK {
+        data.remove(&key.into());
+    }
+    let turned = target.map(|t| Target {
+        track: turn.offset(t.track),
+        bezier: t.bezier.map(|b| Bezier {
+            key: turn.offset(b.key),
+            ..b
+        }),
+        ..t
+    });
+    if let Some(own) = turned.and_then(|t| target_data([0; 3], &t)) {
+        data.extend(own);
+        data.extend(way.map(|way| (ROTATED_AXIS.into(), way_tag(way))));
+    }
+}
+
+/// Leaves a well-formed pick a player could have made in a print's `data`, or none.
+pub(in crate::glue) fn trim_pick(data: &mut Compound) {
+    let target = data_target([0; 3], data).filter(could_be_picked);
+    let ways = [ROTATED_AXIS, PREV_AXIS].map(|key| Some((key, file_way(data, key)?)));
+    for key in PRINTED_PICK {
+        data.remove(&key.into());
+    }
+    if let Some(own) = target.and_then(|t| target_data([0; 3], &t)) {
+        data.extend(own);
+        let ways = ways.into_iter().flatten();
+        data.extend(ways.map(|(key, way)| (key.into(), way_tag(way))));
+    }
+}
+
+/// The block entity's data at `pos` came with a print: its pick is read again.
+pub(in crate::glue) fn printed(dim: usize, pos: [i32; 3]) {
+    LOADED.with_borrow_mut(|l| l.push((dim, pos)));
 }
 
 /// The picks whose track told which way they point now, into their block entities.
@@ -2003,9 +2163,7 @@ pub fn curve_destroy_message(
     else {
         return;
     };
-    for end in [pos, key] {
-        crate::glue::persist::mark_pos_unsaved(dim, end);
-    }
+    take_up_both_ends(&mut lv, &removed);
     let creative = items::creative(&*lv.host, player);
     let at = sound.map(|v| f64::from(v) + 0.5);
     if wrench {
@@ -2456,6 +2614,18 @@ fn expand_curve_bounds(bounds: &mut [f32; 6], origin: [i32; 3], endpoints: [[i32
     }
 }
 
+/// `TrackRenderer.getViewDistance`: twice the game's 96 blocks.
+const VIEW_DISTANCE: f64 = 192.0;
+
+/// How far the block entity of `block` is drawn, which others draw `given` blocks away.
+pub(super) fn view_distance(block: &str, given: f64) -> f64 {
+    if block == "create:track" || super::track_materials::is_registered_id(block) {
+        given.max(VIEW_DISTANCE)
+    } else {
+        given
+    }
+}
+
 /// Create's track and signal blocks' part on the kept blocks' block entity: their data is set
 /// when they come in, carried to clients, and drawn there.
 pub struct TrackEntity;
@@ -2531,6 +2701,14 @@ impl BlockEntityPart for TrackEntity {
             super::station_draw::MARK,
         ];
         crate::glue::told::update_tag(event.pos, event.entity.nbt(), keys.into_iter())
+    }
+
+    fn block_entity_view_distance(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut crate::platform::BlockEntityViewDistanceEvent<'_>,
+    ) {
+        event.distance = view_distance(event.block, event.distance);
     }
 
     fn block_entity_render_bounding_box(
@@ -3064,6 +3242,37 @@ mod tests {
         };
         assert!(within_reach(&curve([reach - 1, 0, 0]), [0; 3]));
         assert!(!within_reach(&curve([reach, 0, 0]), [0; 3]));
+    }
+
+    #[test]
+    fn a_files_pick_is_one_a_player_could_have_made() {
+        let print = |key: [i32; 3], segment, way: f64| {
+            let target = create_engine::network::Target {
+                track: [3, 0, 0],
+                front: true,
+                bezier: Some(create_engine::network::Bezier { key, segment }),
+            };
+            let way = [way, 0.0, 0.0].map(|v| Tag::Double(v.to_bits()));
+            let mut data = target_data([0; 3], &target).unwrap();
+            data.insert(super::PREV_AXIS.into(), Tag::List(way.to_vec()));
+            let mut trimmed = data.clone();
+            super::trim_pick(&mut trimmed);
+            super::print_pick(&mut data, Default::default());
+            let has = |c: &Compound, key: &str| c.contains_key(&key.into());
+            assert_eq!(has(&trimmed, TARGET_TRACK), has(&data, TARGET_TRACK));
+            assert_eq!(
+                has(&trimmed, super::PREV_AXIS),
+                has(&data, super::ROTATED_AXIS)
+            );
+            (has(&data, TARGET_TRACK), has(&data, super::ROTATED_AXIS))
+        };
+        assert_eq!(print([131, 4, 60], 250, -1.0), (true, true));
+        assert_eq!(print([i32::MAX, 0, 0], 3, 1.0), (false, false));
+        assert_eq!(print([0, i32::MIN, 0], 3, 1.0), (false, false));
+        for segment in [i32::MIN, -1, i32::MAX] {
+            assert_eq!(print([20, 0, 20], segment, 1.0), (false, false));
+        }
+        assert_eq!(print([20, 0, 20], 3, 1e308), (true, false));
     }
 
     #[test]

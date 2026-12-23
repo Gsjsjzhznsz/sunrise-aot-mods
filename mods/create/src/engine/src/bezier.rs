@@ -28,7 +28,7 @@ fn length(a: Vec3) -> f64 {
     dot(a, a).sqrt()
 }
 /// `Vec3.normalize`: zero for a vector shorter than 1e-4.
-fn normalize(a: Vec3) -> Vec3 {
+pub(crate) fn normalize(a: Vec3) -> Vec3 {
     let l = length(a);
     if l < 1.0e-4 {
         [0.0; 3]
@@ -142,6 +142,12 @@ impl Curve {
             segments,
             step_lut,
         }
+    }
+
+    /// The handles' length of the curve [`Curve::new`] would make, for a look at one that may be
+    /// too long to make.
+    pub fn handle_between(starts: [Vec3; 2], axes: [Vec3; 2]) -> f64 {
+        handles(starts[0], starts[1], normalize(axes[0]), normalize(axes[1])).0
     }
 
     /// `getPosition(t)`.

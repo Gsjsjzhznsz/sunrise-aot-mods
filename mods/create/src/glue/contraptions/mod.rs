@@ -115,14 +115,19 @@ pub(crate) mod chassis;
 pub mod controller;
 pub mod draw;
 pub mod footing;
+pub(crate) mod hinge;
 pub(crate) mod interface;
 pub(crate) mod kept;
 mod landed_on;
 pub(super) mod lifts;
+pub(crate) mod log;
+pub(crate) mod lost_hands;
+pub(crate) mod mounted_fluids;
 pub(crate) use lifts::hanging_rope;
 pub(crate) mod mounted_menu;
-pub(crate) use mounted_menu::open as open_carried;
+pub(crate) use mounted_menu::closed as container_closed;
 pub(crate) use mounted_menu::opened as container_opened;
+pub(crate) use mounted_menu::tick_ended as container_tick_ended;
 pub(crate) mod moving_seats;
 pub(crate) mod poles;
 pub(crate) mod recorded;
@@ -194,6 +199,7 @@ impl Subsystem for Contraptions {
 
     fn world_opened(&self, host: &mut dyn crate::platform::ServerHost) {
         poles::check(&*host);
+        log::world_opened(&*host);
         ropes::world_opened(&*host);
     }
 
@@ -205,9 +211,26 @@ impl Subsystem for Contraptions {
         mounted_menu::forget();
         carried::forget();
         kept::forget();
+        hinge::forget();
+        log::forget();
+        lost_hands::forget();
+    }
+
+    fn world_save_start(&self, overworld: &mut ServerLevel<'_>) {
+        lost_hands::world_save_start(&*overworld.host);
+        log::world_save_start(overworld.game_time());
+    }
+
+    fn level_turn_begins(&self, lv: &mut ServerLevel<'_>) {
+        log::put_right(lv);
+    }
+
+    fn world_saved(&self, _overworld: &mut ServerLevel<'_>, flushed: bool) {
+        log::world_saved(flushed);
     }
 
     fn chunk_load(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compound) {
+        log::chunk_load(lv.dim, chunk, data);
         bearings::chunk_load(lv, data);
         lifts::chunk_load(lv, data);
         kept::chunk_load(lv, chunk, data);
@@ -226,6 +249,7 @@ impl Subsystem for Contraptions {
         actors::glue_chunk_save(lv.dim, chunk, data);
         bearings::gantries_save(lv, chunk, data);
         kept::chunk_data_save(lv.dim, chunk, data);
+        log::chunk_data_save(lv.dim, chunk, data);
     }
 
     /// The bearings', pistons', gantries', clocks', pulleys' and elevators' `write` (with the
@@ -335,6 +359,7 @@ impl Subsystem for Contraptions {
 
     fn chunk_unload(&self, dim: usize, chunk: [i32; 2]) {
         actors::glue_chunk_unload(dim, chunk);
+        hinge::chunk_unload(dim, chunk);
         with_world(|w| w.dims[dim].on_disk.column_unloaded(chunk));
     }
 
@@ -410,6 +435,7 @@ impl Subsystem for Contraptions {
     fn level_tick(&self, lv: &mut ServerLevel<'_>) {
         actors::settle_arriving_tanks(lv);
         actors::stop_turned(lv);
+        hinge::level_tick(lv);
         bearings::tick_bearing_actors(lv);
         bearings::tick_gantries(lv);
         bearings::gantry_carriages_survive(lv);
@@ -453,11 +479,11 @@ impl Subsystem for Contraptions {
             return true;
         };
         if channel == draw::CART_CHANNEL {
-            if let Some((hand, rider, local)) = draw::decode_cart_click(data) {
-                actors::click_cart(&mut lv, player, hand, rider, local);
+            if let Some((press, rider, local)) = draw::decode_cart_click(data) {
+                actors::click_cart(&mut lv, player, press, rider, local);
             }
         } else if let Some(c) = draw::decode_click(data) {
-            actors::click_moving_controls(&mut lv, player, c.hand, c.anchor, c.local, c.target);
+            actors::click_moving_controls(&mut lv, player, c.press, c.anchor, c.local, c.target);
         }
         true
     }
@@ -853,6 +879,12 @@ pub fn create_info(id: u32) -> Option<(Block, create_engine::parts::StateInfo)> 
     with_world(|w| w.table.get(id).map(|(b, i)| (b, *i))).flatten()
 }
 
+/// The way the anchor at `pos` faces: an addon hinge's as it assembled, which it keeps with the
+/// structure it holds, or its Create block's.
+pub(super) fn anchor_facing(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<Dir> {
+    hinge::facing_at(lv.dim, pos).or_else(|| create_info(lv.block(pos)).and_then(|(_, i)| i.facing))
+}
+
 fn center(p: [i32; 3]) -> [f64; 3] {
     p.map(|v| f64::from(v) + 0.5)
 }
@@ -1082,7 +1114,7 @@ impl ServerLevel<'_> {
 }
 
 /// The item of the block of `state`; the game answers air for a block with none (`Block.asItem`).
-fn own_item(host: &dyn Host, state: BlockState) -> Option<crate::platform::ItemKey> {
+pub(crate) fn own_item(host: &dyn Host, state: BlockState) -> Option<crate::platform::ItemKey> {
     host.block_item(state.block())
         .filter(|i| i.name(host) != "minecraft:air")
 }
@@ -1190,6 +1222,7 @@ pub(crate) fn put_back_blocks_with_flags(
     blocks: &[([i32; 3], u32)],
     flags: BlockUpdateFlags,
 ) -> std::collections::HashSet<[i32; 3]> {
+    log::touch(lv.dim, blocks.iter().map(|b| b.0));
     land_blocks(&mut Cells { lv, flags }, blocks)
 }
 
@@ -1412,8 +1445,9 @@ impl Landing for Cells<'_, '_> {
     /// The engine hears now that a Create block went, as of one that lands ([`Self::set`]).
     fn destroy(&mut self, p: [i32; 3], landing: u32) -> bool {
         let held = match (self.lv.block_state(p), unnum(landing)) {
-            (Some(old), Some(new)) if landed_on::stands_again(&*self.lv.host, old, new) => {
-                landed_on::take(self.lv, p)
+            (Some(old), Some(new)) => {
+                let again = landed_on::stands_again(&*self.lv.host, old, new);
+                landed_on::take(self.lv, p, again)
             }
             _ => None,
         };
@@ -1575,7 +1609,7 @@ fn take_blocks(
 /// or its water with no drops and no neighbour updates (nothing hanging on them breaks off), then their
 /// neighbours hear of it, and a tank over one reads its boiler's heat again. The cells in
 /// `standing` are not touched and count as refused.
-fn remove_cells(
+pub(crate) fn remove_cells(
     lv: &mut ServerLevel<'_>,
     cells: &[Cell],
     air: BlockState,
@@ -1596,6 +1630,21 @@ pub(crate) fn emptied(lv: &ServerLevel<'_>, p: [i32; 3], air: BlockState) -> Blo
         .unwrap_or(air)
 }
 
+/// The flags of `removeBlocksFromWorld`. Create's `UPDATE_IMMEDIATE` has no API flag
+/// (API_GAPS.md).
+fn taking() -> BlockUpdateFlags {
+    BlockUpdateFlags::MOVE_BY_PISTON
+        | BlockUpdateFlags::SUPPRESS_DROPS
+        | BlockUpdateFlags::KNOWN_SHAPE
+        | BlockUpdateFlags::CLIENTS
+}
+
+/// Whether a write with `flags` is a structure taking the block: its block entity left before
+/// (`removeBlockEntity`), so nothing of it is destroyed (`SmartBlockEntity.destroy`).
+pub(crate) fn takes(flags: BlockUpdateFlags) -> bool {
+    flags.contains(taking())
+}
+
 /// [`remove_cells`], each cell left as `left` says of it and the block taken.
 fn remove_cells_leaving(
     lv: &mut ServerLevel<'_>,
@@ -1603,11 +1652,7 @@ fn remove_cells_leaving(
     standing: &HashSet<[i32; 3]>,
     left: impl Fn(&ServerLevel<'_>, [i32; 3], u32) -> BlockState,
 ) -> HashSet<[i32; 3]> {
-    // Create's `UPDATE_IMMEDIATE` has no API flag (API_GAPS.md).
-    let flags = BlockUpdateFlags::MOVE_BY_PISTON
-        | BlockUpdateFlags::SUPPRESS_DROPS
-        | BlockUpdateFlags::KNOWN_SHAPE
-        | BlockUpdateFlags::CLIENTS;
+    let flags = taking();
     let brittle: Vec<bool> = cells
         .iter()
         .map(|&(_, state)| brittle_state(&*lv.host, state))
@@ -1633,6 +1678,7 @@ fn remove_cells_leaving(
             .map(|&(p, _)| p)
             .filter(|p| !refused.contains(p))
             .collect();
+        log::touch(lv.dim, taken.iter().copied());
         for p in &taken {
             lv.update_signal_neighbors(*p);
         }
@@ -1752,7 +1798,10 @@ pub(super) fn sails_standing(lv: &ServerLevel<'_>, refused: &HashSet<[i32; 3]>) 
 pub(crate) fn server_facts(lv: &ServerLevel<'_>, p: [i32; 3], state: BlockState) -> Facts {
     let block = states::id(state).and_then(create_info).map(|(b, _)| b);
     let running = with_world(|w| block.and_then(|b| w.dims[lv.dim].assembled(b, p))).flatten();
-    facts(&*lv.host, lv.level, p, state, running)
+    Facts {
+        holding_hinge: hinge::facing_at(lv.dim, p).is_some(),
+        ..facts(&*lv.host, lv.level, p, state, running)
+    }
 }
 
 /// [`server_facts`] in a level of either side, with what the server says of its running.
@@ -1783,6 +1832,7 @@ fn facts(
             ) == Some(true),
         },
         running,
+        holding_hinge: false,
     }
 }
 
@@ -1960,11 +2010,11 @@ pub(crate) fn joined_sides(dim: usize, p: [i32; 3], name: &str, state: BlockStat
 
 /// A block state turned `quarter`° about `axis` (`StructureTransform.apply`): its `facing` or
 /// `axis` turned with it (`rotateFacing`: `getClockWise(axis)`, `rotation.ordinal()` times; a
-/// belt by `BeltBlock.transform`);
-/// about the vertical, also what vanilla's `BlockState.rotate` turns (a sign's `rotation`, the
-/// sides of fences, walls and panes, a rail's `shape`); a half turn about a level axis flips
-/// slabs and top or bottom halves; and Create's chassis turn their glued sides
-/// (`ITransformableBlock`). A state that has no such turned form stays as it was.
+/// belt by `BeltBlock.transform`, what hangs on a face by
+/// [`create_engine::contraption::turned_face`]), its sides and what it says of its axis' ends; a
+/// half turn about a level axis flips slabs and top or bottom halves. About the vertical it is the
+/// block's own `rotate`, [`create_engine::schematic::rotate_state`]. A state that has no such turned
+/// form stays as it was.
 pub(crate) fn turned_state(host: &dyn Host, state: u32, quarter: i32, axis: Axis) -> u32 {
     let turns = create_engine::contraption::clockwise_turns(quarter);
     if turns == 0 {
@@ -1973,6 +2023,18 @@ pub(crate) fn turned_state(host: &dyn Host, state: u32, quarter: i32, axis: Axis
     let Some((name, mut props)) = name_props(host, state) else {
         return state;
     };
+    if axis == Axis::Y {
+        // `ITransformableBlock.transform` about the vertical is each block's own `rotate`.
+        let mut turned: std::collections::BTreeMap<String, String> =
+            props.iter().cloned().collect();
+        let quarters = create_engine::schematic::Rotation::ALL[usize::from(turns % 4)];
+        create_engine::schematic::rotate_state(&name, &mut turned, quarters);
+        let p: Vec<(&str, &str)> = turned
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        return state_with(host, &name, &p).unwrap_or(state);
+    }
     let turn_dir = |d: Dir| (0..turns).fold(d, |d, _| create_engine::wrench::clockwise(d, axis));
     let axis_name = |a: Axis| match a {
         Axis::X => "x",
@@ -1980,14 +2042,14 @@ pub(crate) fn turned_state(host: &dyn Host, state: u32, quarter: i32, axis: Axis
         Axis::Z => "z",
     };
     let old_axis = prop(&props, "axis").map(|a| axis_of(Some(a)));
-    let turned_axis = old_axis.map(|a| {
-        let d = match a {
-            Axis::X => Dir::East,
-            Axis::Y => Dir::Up,
-            Axis::Z => Dir::South,
-        };
-        turn_dir(d).axis()
-    });
+    let positive_end = |a: Axis| match a {
+        Axis::X => Dir::East,
+        Axis::Y => Dir::Up,
+        Axis::Z => Dir::South,
+    };
+    let turned_axis = old_axis.map(|a| turn_dir(positive_end(a)).axis());
+    // Create's vault has no `facing`: it is the template's, which points nowhere.
+    let vault = create_info(state).is_some_and(|(b, _)| b == Block::ItemVault);
     let mut changed = Vec::<(String, String)>::new();
     if let Some((_, info)) = create_info(state)
         && let Some(belt) = info.belt
@@ -1997,11 +2059,17 @@ pub(crate) fn turned_state(host: &dyn Host, state: u32, quarter: i32, axis: Axis
         changed.push(("facing".into(), dir_name(t.facing).into()));
         changed.push(("slope".into(), t.slope.name().into()));
         changed.push(("part".into(), t.part.name().into()));
-    } else if let Some(d) = prop(&props, "facing").and_then(dir_of) {
+    } else if let Some(face) = prop(&props, "face").and_then(create_engine::steam::Face::read)
+        && let Some(facing) = prop(&props, "facing").and_then(dir_of)
+    {
+        let (face, facing) = create_engine::contraption::turned_face(face, facing, axis, turns);
+        changed.push(("face".into(), face.name().into()));
+        changed.push(("facing".into(), dir_name(facing).into()));
+    } else if let Some(d) = prop(&props, "facing").and_then(dir_of).filter(|_| !vault) {
         changed.push(("facing".into(), dir_name(turn_dir(d)).into()));
         // `DirectionalAxisKineticBlock.transform`: its shaft turns with it.
         if turns % 2 == 1
-            && (axis == Axis::Y || turn_dir(d).axis() == axis)
+            && turn_dir(d).axis() == axis
             && let Some(first) = prop(&props, "axis_along_first")
         {
             changed.push(("axis_along_first".into(), (first != "true").to_string()));
@@ -2024,21 +2092,7 @@ pub(crate) fn turned_state(host: &dyn Host, state: u32, quarter: i32, axis: Axis
             changed.push((dir_name(turn_dir(*d)).into(), v.clone()));
         }
     }
-    if axis == Axis::Y {
-        // `RotationSegment`: sixteen steps, four a quarter turn clockwise.
-        if let Some(r) = prop(&props, "rotation").and_then(|r| r.parse::<i32>().ok()) {
-            changed.push((
-                "rotation".into(),
-                ((r + 4 * i32::from(turns)) % 16).to_string(),
-            ));
-        }
-        if let Some(t) = prop(&props, "shape")
-            .filter(|_| movement_checks::rail(&name))
-            .and_then(|shape| turned_rail(shape, &turn_dir))
-        {
-            changed.push(("shape".into(), t));
-        }
-    } else if turns == 2 {
+    if turns == 2 {
         let flip = |v: &str| match v {
             "top" => Some("bottom"),
             "bottom" => Some("top"),
@@ -2050,7 +2104,7 @@ pub(crate) fn turned_state(host: &dyn Host, state: u32, quarter: i32, axis: Axis
             }
         }
     }
-    // RadialChassisBlock / LinearChassisBlock `transform`: the glued sides go where they turn.
+    // `RadialChassisBlock.transform`: the glued sides go where they turn.
     if name == "create:radial_chassis"
         && let (Some(from), Some(to)) = (old_axis, turned_axis)
     {
@@ -2070,20 +2124,37 @@ pub(crate) fn turned_state(host: &dyn Host, state: u32, quarter: i32, axis: Axis
             }
         }
     }
-    if matches!(
-        name.as_str(),
-        "create:linear_chassis" | "create:secondary_linear_chassis"
-    ) && let Some(from) = old_axis
+    // A linear chassis' glue and an encased cogwheel's shafts (`swapShaftsForRotation`).
+    if let Some(from) = old_axis
+        && !turn_dir(positive_end(from)).positive()
     {
-        let top = match from {
-            Axis::X => Dir::East,
-            Axis::Y => Dir::Up,
-            Axis::Z => Dir::South,
+        for (a, b) in [
+            ("sticky_top", "sticky_bottom"),
+            ("top_shaft", "bottom_shaft"),
+        ] {
+            if let (Some(x), Some(y)) = (prop(&props, a), prop(&props, b)) {
+                changed.push((a.into(), y.to_owned()));
+                changed.push((b.into(), x.to_owned()));
+            }
+        }
+    }
+    // `ChainDriveBlock.rotate`: its chain's axis turns too. A gauge has an `axis` as well, which is
+    // the template's.
+    if prop(&props, "part").is_some()
+        && let (Some(from), Some(to)) = (old_axis, turned_axis)
+        && let Some(first) = prop(&props, "axis_along_first")
+    {
+        use create_engine::chain::connection_axis;
+        let chain = turn_dir(positive_end(connection_axis(from, first == "true")));
+        let first = connection_axis(to, true) == chain.axis();
+        changed.push(("axis_along_first".into(), first.to_string()));
+        let other = match prop(&props, "part") {
+            Some("start") => Some("end"),
+            Some("end") => Some("start"),
+            _ => None,
         };
-        if !turn_dir(top).positive() {
-            let (t, b) = (flag(&props, "sticky_top"), flag(&props, "sticky_bottom"));
-            changed.push(("sticky_top".into(), b.to_string()));
-            changed.push(("sticky_bottom".into(), t.to_string()));
+        if let Some(other) = other.filter(|_| !chain.positive()) {
+            changed.push(("part".into(), other.into()));
         }
     }
     if changed.is_empty() {
@@ -2097,41 +2168,6 @@ pub(crate) fn turned_state(host: &dyn Host, state: u32, quarter: i32, axis: Axis
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
     state_with(host, &name, &p).unwrap_or(state)
-}
-
-/// `RailShape` turned about the vertical (`BaseRailBlock.rotate`): each end's direction turned.
-fn turned_rail(shape: &str, turn: &impl Fn(Dir) -> Dir) -> Option<String> {
-    use Dir::{East, North, South, West};
-    let ends: (Dir, Dir, bool) = match shape {
-        "north_south" => (North, South, false),
-        "east_west" => (East, West, false),
-        "ascending_north" => (North, South, true),
-        "ascending_south" => (South, North, true),
-        "ascending_east" => (East, West, true),
-        "ascending_west" => (West, East, true),
-        "south_east" => (South, East, false),
-        "south_west" => (South, West, false),
-        "north_west" => (North, West, false),
-        "north_east" => (North, East, false),
-        _ => return None,
-    };
-    let (a, b) = (turn(ends.0), turn(ends.1));
-    if ends.2 {
-        return Some(format!("ascending_{}", dir_name(a)));
-    }
-    let straight = a.axis() == b.axis();
-    Some(if straight {
-        if a.axis() == Axis::Z {
-            "north_south"
-        } else {
-            "east_west"
-        }
-        .to_owned()
-    } else {
-        let ns = if a.axis() == Axis::Z { a } else { b };
-        let ew = if a.axis() == Axis::Z { b } else { a };
-        format!("{}_{}", dir_name(ns), dir_name(ew))
-    })
 }
 
 fn set_prop(props: &mut [(String, String)], key: &str, value: &str) {
@@ -2164,7 +2200,7 @@ fn clicker(host: &dyn ServerHost, click: &BlockClick<'_>) -> Clicker {
     }
 }
 
-/// Runs `f` in the level a click was in.
+/// Runs `f` in the level a click was in, and publishes what a structure took or set down.
 fn in_click_level<R>(
     host: &mut dyn ServerHost,
     click: &BlockClick<'_>,
@@ -2172,7 +2208,9 @@ fn in_click_level<R>(
 ) -> Option<R> {
     let dimension = click.dimension.key().id().to_owned();
     let mut lv = ServerLevel::new(host, &dimension)?;
-    Some(f(&mut lv))
+    let done = f(&mut lv);
+    log::publish_landed(&mut lv);
+    Some(done)
 }
 
 #[cfg(test)]
@@ -2185,6 +2223,10 @@ mod carried_parts_tests;
 mod carried_tests;
 #[cfg(test)]
 mod filter_tests;
+#[cfg(test)]
+mod hinge_tests;
+#[cfg(test)]
+mod log_tests;
 #[cfg(test)]
 mod removed_tests;
 #[cfg(test)]

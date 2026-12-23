@@ -77,6 +77,8 @@ pub struct Facts {
     /// `isRunning()` of a mechanical or clockwork bearing's block entity, `running` of a
     /// rope pulley's; None for any other block, which Create's rule then asks on.
     pub running: Option<bool>,
+    /// An addon's hinge that holds a structure, which stays as a running bearing does.
+    pub holding_hinge: bool,
 }
 
 fn path(name: &str) -> &str {
@@ -172,6 +174,9 @@ pub fn allowed(name: &str, props: &impl Properties, facts: &Facts) -> bool {
     {
         return true;
     }
+    if facts.holding_hinge {
+        return false;
+    }
     if matches!(
         name,
         "create:mechanical_bearing" | "create:clockwork_bearing" | "create:rope_pulley"
@@ -212,7 +217,7 @@ pub fn brittle(name: &str, props: &impl Properties, tagged: impl FnOnce() -> boo
         || torch(name)
         || id.ends_with("_sign")
         || id.ends_with("_pressure_plate")
-        || (props.has("face") && !matches!(name, "minecraft:grindstone" | "create:packager_link"))
+        || (props.has("face") && !matches!(name, "minecraft:grindstone" | "create:stock_link"))
     {
         return true;
     }
@@ -578,6 +583,12 @@ mod tests {
         };
         assert!(allowed_with("create:windmill_bearing", running));
         assert!(allowed_with("create:elevator_pulley", running));
+        let holding = Facts {
+            holding_hinge: true,
+            ..Facts::default()
+        };
+        assert!(!allowed_with("mymod:turret", holding));
+        assert!(allowed_with("mymod:turret", Facts::default()));
     }
 
     #[test]
@@ -680,7 +691,7 @@ mod tests {
             no
         ));
         assert!(!brittle(
-            "create:packager_link",
+            "create:stock_link",
             &props(&[("face", "floor")]),
             no
         ));

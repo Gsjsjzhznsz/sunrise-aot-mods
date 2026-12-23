@@ -25,6 +25,7 @@
 //! (`burner_draw::draw_moving`): its blaze looks along a train's way or at the player.
 
 pub(crate) mod addon;
+pub(crate) mod addon_recipes;
 mod air;
 mod application;
 pub(crate) mod basin;
@@ -70,8 +71,8 @@ pub(crate) use deployer::attack_block as deployer_attacks;
 pub(crate) use deployer::held_stack as deployer_held_stack;
 pub(crate) use deployer::item_stack as deployer_item_stack;
 pub(crate) use deployer::set_held_stack as set_deployer_held;
-pub(crate) use deployer::{hand_extract, hand_insert};
-pub(crate) use persist::{deployers_from_nbt, deployers_to_nbt};
+pub(crate) use deployer::{hand_insert, handler_extract, handler_slots};
+pub(crate) use persist::{deployer_of as saved_deployer, deployers_from_nbt, deployers_to_nbt};
 pub use press::transitional_of;
 // The press's depot callbacks and its own turn, and the mixer's, in logistics' transport walk.
 pub(crate) use basin::mixer_turn;
@@ -88,7 +89,7 @@ pub(crate) use millstone::millstone_turn;
 pub(crate) use press::{depot_turn as press_depot_turn, press_turn};
 pub(crate) use saw::{drill_turn, saw_turn};
 pub(crate) use spoutput::turn as basin_turn;
-pub(crate) use spoutput::{route as put_spout, take_spout};
+pub(crate) use spoutput::{route as put_spout, take_spout, waiting_at_spout};
 // What the other subsystems call: fluids (the spout on a belt
 // or depot runs a sequenced assembly's filling step, pumps reach basins' tanks), logistics (a
 // stack's sequenced progress onto and off a belt).
@@ -101,7 +102,7 @@ use super::subsystem::Subsystem;
 use super::world::with_world;
 use crate::platform::{
     BlockEntityRef, BlockPart, ClientHost, Compound, EnchantedEntityLootEvent, HostBlockStates,
-    HostSide, ItemAfterVerticalCollisionEvent, LivingDropsEvent, PlayerRef, Registrar,
+    HostSide, ItemAfterVerticalCollisionEvent, ItemStack, LivingDropsEvent, PlayerRef, Registrar,
     RegistrationContext, RightClickBlockEvent, ServerHost,
 };
 use create_engine::kinetics::Dir;
@@ -281,11 +282,16 @@ pub(crate) fn spill_removed(
         .and_then(super::super::world::level_index_for_key);
     match machine_spill(event.state, dim, pos) {
         Some(Spill::Throw { eyes, stacks }) => {
-            // The overflow's slots drop here, from the fake player, not where the block stood.
-            event.effects.set_keep_contents(true);
-            let overflow = (0..event.entity.item_slots() as u32)
-                .filter_map(|i| event.entity.copy_item_slot(i))
-                .collect::<Vec<_>>();
+            // The overflow's slots drop here, from the fake player, not where the block stood; but
+            // an item the game doesn't know only the game can drop, so it then drops them all.
+            let (entity, slots) = (event.entity, 0..event.entity.item_slots() as u32);
+            let mut overflow: Vec<_> = slots.clone().map(|i| entity.copy_item_slot(i)).collect();
+            let known = |i| overflow[i as usize].is_some() || entity.item_slot(i).is_none();
+            if slots.clone().all(known) {
+                event.effects.set_keep_contents(true);
+            } else {
+                overflow.clear();
+            }
             let mut throw = |stack| {
                 let Some([power, angle]) = level.with_random(|r| [r.next_float(), r.next_float()])
                 else {
@@ -304,7 +310,7 @@ pub(crate) fn spill_removed(
                     throw(stack);
                 }
             }
-            for stack in overflow {
+            for stack in overflow.into_iter().flatten() {
                 throw(stack);
             }
         }
@@ -412,6 +418,10 @@ impl Subsystem for Processing {
         carried::carry_in(lv, pos, block, data, turn);
     }
 
+    fn carry_drops(&self, lv: &ServerLevel<'_>, data: &Compound) -> Vec<ItemStack> {
+        carried::carry_drops(lv, data)
+    }
+
     fn animated(
         &self,
         block: create_engine::Block,
@@ -477,6 +487,7 @@ impl Subsystem for Processing {
         for block in [Block::MechanicalPress, Block::MechanicalMixer] {
             super::states::block_part(r, block, OverBasin);
         }
+        super::states::block_part(r, Block::Basin, UnderWorker);
         super::states::block_part(r, Block::MechanicalCrafter, CrafterUse);
         toolbelt::register(r);
         operator::register(r);
@@ -1231,13 +1242,34 @@ impl BlockPart for OverBasin {
 
 /// Whether a press or mixer survives at `pos`: over anything but a basin.
 fn fits_over(level: &dyn crate::platform::LevelHost, pos: [i32; 3]) -> bool {
-    let below = pos[1].checked_sub(1).and_then(|y| {
-        level
-            .block_state([pos[0], y, pos[2]])
-            .and_then(|s| super::states::level_info(level, s))
-            .map(|(b, _)| b)
-    });
-    create_engine::basin::fits_over(below)
+    create_engine::basin::fits_over(block_above(level, pos, -1))
+}
+
+/// `BasinBlock.canSurvive`.
+struct UnderWorker;
+
+#[crate::platform::sunrise_part]
+impl BlockPart for UnderWorker {
+    fn can_survive(
+        &self,
+        level: crate::platform::LevelSide<'_>,
+        event: &mut crate::platform::CanSurviveEvent,
+    ) -> Option<bool> {
+        let (level, _) = super::states::level_view(level);
+        Some(fits_under(level, [event.pos.x, event.pos.y, event.pos.z]))
+    }
+}
+
+/// Whether a basin survives at `pos`: under anything but a press or a mixer.
+fn fits_under(level: &dyn crate::platform::LevelHost, pos: [i32; 3]) -> bool {
+    create_engine::basin::fits_under(block_above(level, pos, 1))
+}
+
+/// Create's block `up` cells above `pos` (below it when negative).
+fn block_above(level: &dyn crate::platform::LevelHost, pos: [i32; 3], up: i32) -> Option<Block> {
+    let y = pos[1].checked_add(up)?;
+    let state = level.block_state([pos[0], y, pos[2]])?;
+    super::states::level_info(level, state).map(|(b, _)| b)
 }
 
 /// `BlazeBurnerBlock.getStateForPlacement` for its own item (the empty burner's is decor's):
@@ -1566,19 +1598,26 @@ pub(crate) fn belt_input_sim(
             )
         }
         Block::Basin => {
+            let Some(held) = lv.slots_for(next, create_engine::basin::INPUTS.end, &item.item)
+            else {
+                return Some(count);
+            };
             let mut s = belt_stack(lv, item);
             if s.is_none() {
                 return Some(count);
             }
-            basin::basin_take(lv, next, &mut s);
+            basin::basin_put(lv, next, &held, &mut s);
             Some(left(&s))
         }
         Block::Millstone => {
+            let Some(held) = lv.slots_for(next, 1, &item.item) else {
+                return Some(count);
+            };
             let mut s = belt_stack(lv, item);
             if s.is_none() {
                 return Some(count);
             }
-            millstone::millstone_take(lv, next, &mut s);
+            millstone::millstone_put(lv, next, &held, &mut s);
             Some(left(&s))
         }
         // `supportsDirectBeltInput`: a controller between wheels side by side takes from any
@@ -1613,8 +1652,11 @@ fn belt_input_room(
     let id = crate::glue::logistics::items::base(&item.item);
     type Insert = fn(&mut [create_engine::processing::Slot], &str, u8, u8) -> u8;
     let stacked = |lv: &ServerLevel<'_>, inputs: usize, insert: Insert| {
+        let Some(held) = lv.slots_for(pos, inputs, &item.item) else {
+            return count;
+        };
         let host = &*lv.host;
-        let (Some(stack), Some(held)) = (belt_stack(lv, item), lv.slots(pos, inputs)) else {
+        let Some(stack) = belt_stack(lv, item) else {
             return count;
         };
         let mut slots = stacks::beside(host, &held, &stack);
@@ -2074,12 +2116,12 @@ mod over_basin_tests {
     const PRESS: &str = "create:mechanical_press[facing=north]";
     const MIXER: &str = "create:mechanical_mixer";
 
-    /// `MechanicalPressBlock.canSurvive` and `MechanicalMixerBlock.canSurvive`: neither stands on
-    /// a basin, and both stand on anything else.
+    /// `MechanicalPressBlock.canSurvive`, `MechanicalMixerBlock.canSurvive` and
+    /// `BasinBlock.canSurvive`: none stands with the other, and each stands with anything else.
     #[test]
-    fn a_press_or_mixer_does_not_stand_on_a_basin() {
+    fn a_press_or_mixer_and_a_basin_do_not_stand_together() {
         isolated_assembly(
-            "glue::processing::over_basin_tests::a_press_or_mixer_does_not_stand_on_a_basin",
+            "glue::processing::over_basin_tests::a_press_or_mixer_and_a_basin_do_not_stand_together",
             || {
                 let extra = [(PRESS, 0), (MIXER, 0)];
                 let (mut s, world) = TestServer::with_extra_states(&[], &extra, |_| {});
@@ -2091,6 +2133,11 @@ mod over_basin_tests {
                         assert!(!fits_over(&view, [0, 65, 0]), "{block} on a basin");
                         assert!(fits_over(&view, [4, 65, 0]), "{block} on stone");
                         assert!(fits_over(&view, [8, 65, 0]), "{block} on air");
+                    }
+                    for (x, block) in [(12, PRESS), (16, MIXER), (20, "minecraft:stone")] {
+                        s.place([x, 65, 0], block);
+                        let under = fits_under(&s.level_view(), [x, 64, 0]);
+                        assert_eq!(under, x == 20, "a basin under {block}");
                     }
                 });
             },

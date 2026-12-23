@@ -1,8 +1,9 @@
 //! Items with data of their own (a name, wear, enchantments, a container's contents) in and out
 //! of the machines, whole.
 
+use super::basin::use_basin;
 use super::crusher::{CrusherItems, crusher_put, crusher_turn};
-use super::millstone::millstone_turn;
+use super::millstone::{millstone_turn, use_millstone};
 use super::saw::{SawItems, load_saw, save_saws, saw_turn};
 use super::{Processing, belt_input_sim, landing_take, persist, stacks};
 use crate::glue::entity_data::Entities;
@@ -13,7 +14,7 @@ use crate::glue::trains::test_server::{TestServer, isolated_assembly};
 use crate::glue::world::{with_test_world, with_world};
 use crate::platform::serde_json::json;
 use crate::platform::{Compound, Hand, HostTransaction as _, ItemResource, ItemStack, Tag};
-use crate::platform::{ResourceHandler as _, TransactionError};
+use crate::platform::{ResourceHandler as _, TransactionError, prelude::ServicesServerHost as _};
 use create_engine::kinetics::Dir;
 use create_engine::{Block, belt};
 
@@ -187,6 +188,81 @@ fn a_millstone_takes_named_wheat_and_mills_it() {
             [named(s, WHEAT, "Mine", 2), s.stack(FLOUR, 1)]
         );
     });
+}
+
+/// `Inventory.placeItemBackInInventory`: what a player neither got nor threw, as when a mod
+/// cancels the toss, stays in the basin and the millstone.
+#[test]
+fn a_cancelled_toss_leaves_the_rest_where_it_was() {
+    machines("a_cancelled_toss_leaves_the_rest_where_it_was", |s| {
+        s.join(PLAYER);
+        s.act(PLAYER, None);
+        let player = s.players().acting_player().unwrap();
+        let logs = |s: &TestServer, n| s.stack(LOG, n);
+        for cancelled in [true, false] {
+            // Room for ten ingots.
+            for slot in 0..36 {
+                let full = if slot == 5 {
+                    s.stack(IRON, 54)
+                } else {
+                    logs(s, 64)
+                };
+                player.set_inventory_slot(s, slot, Some(full)).unwrap();
+            }
+            let (iron, wheat) = (s.stack(IRON, 30), s.stack(WHEAT, 7));
+            assert_eq!(land(s, BASIN_AT, &iron), None);
+            assert_eq!(land(s, BASIN_AT, &wheat), None);
+            assert_eq!(land(s, MILL_AT, &wheat), None);
+            s.tosses_cancelled = cancelled;
+            s.dropped.clear();
+            assert!(use_basin(
+                &mut s.level(),
+                BASIN_AT,
+                player,
+                Hand::Main,
+                None
+            ));
+            assert!(use_millstone(&mut s.level(), MILL_AT, player, None));
+            let tossed: Vec<u32> = s.dropped.iter().map(|d| d.1).collect();
+            if cancelled {
+                assert_eq!(slots(s, BASIN_AT, 9), [s.stack(IRON, 20), wheat.clone()]);
+                assert_eq!(slots(s, MILL_AT, 10), [wheat]);
+                assert!(tossed.is_empty());
+                for (pos, n) in [(BASIN_AT, 9), (MILL_AT, 10)] {
+                    let none: Vec<_> = (0..n).map(|i| (i, None)).collect();
+                    assert!(s.level().set_slots(pos, &none));
+                }
+            } else {
+                assert!(slots(s, BASIN_AT, 9).is_empty() && slots(s, MILL_AT, 10).is_empty());
+                assert_eq!(tossed, [20, 7, 7]);
+            }
+            let held = s.carried(PLAYER);
+            let iron = held.iter().filter(|(id, _)| id == IRON).map(|(_, n)| n);
+            assert_eq!(iron.sum::<u32>(), 64);
+        }
+    });
+}
+
+/// A stack with nowhere to go back to falls where the player stands when they can't throw it.
+#[test]
+fn a_cancelled_toss_of_a_taken_stack_falls_at_the_player() {
+    machines(
+        "a_cancelled_toss_of_a_taken_stack_falls_at_the_player",
+        |s| {
+            s.join(PLAYER);
+            s.act(PLAYER, None);
+            let player = s.players().acting_player().unwrap();
+            for slot in 0..36 {
+                let full = s.stack(LOG, 64);
+                player.set_inventory_slot(s, slot, Some(full)).unwrap();
+            }
+            s.tosses_cancelled = true;
+            s.item_entities = Some(Vec::new());
+            let iron = s.stack(IRON, 30);
+            crate::glue::items::give_back(s, player, iron.clone());
+            assert_eq!(s.dropped_stacks, [iron]);
+        },
+    );
 }
 
 /// `SawBlockEntity.insertItem`: one item, thrown out as it was when nothing cuts it.
@@ -388,7 +464,7 @@ fn fill_saw(s: &TestServer, slots: &[ItemStack]) {
     let slots = slots.iter().map(|stack| {
         let (item, progress) = stacks::name_of(s, stack);
         create_engine::processing::Stack {
-            item,
+            item: item.into(),
             count: stack.count() as u8,
             progress,
         }
@@ -401,6 +477,44 @@ fn fill_saw(s: &TestServer, slots: &[ItemStack]) {
         ..Default::default()
     };
     with_world(|w| w.dims[0].saws.insert(SAW_AT, saw));
+}
+
+/// A saw that can't let its item out asks for its room each tick: that neither copies nor reads the
+/// item's components, megabytes of them for a box of books.
+#[test]
+fn a_blocked_saw_leaves_a_big_item_alone() {
+    machines("a_blocked_saw_leaves_a_big_item_alone", |s| {
+        let next = [SAW_AT[0] + 1, SAW_AT[1], SAW_AT[2]];
+        let basin = crate::glue::states::id(s.state(BASIN)).unwrap();
+        with_world(|w| w.block_loaded(0, next, basin));
+        let kind = crate::glue::kinetics::kind().unwrap();
+        s.with_entity(next, BASIN, kind, Compound::new());
+        s.container(next, BASIN, create_engine::basin::SLOTS);
+        let big = testing::stack(s, &testing::shulker());
+        let full: Vec<_> = (0..9).map(|i| (i, Some(s.stack(LOG, 64)))).collect();
+        assert!(s.level().set_slots(next, &full));
+        fill_saw(s, std::slice::from_ref(&big));
+        let name = || with_world(|w| w.dims[0].saws.get(&SAW_AT).map(|s| s.slots[0].item.clone()));
+        let held = name().flatten().unwrap();
+        let same = || held.shares(&name().flatten().unwrap());
+        assert_eq!(sawn(s), []);
+        assert!(same());
+        assert_eq!(testing::read(), 0);
+
+        // Beside boxes like it, which take no more: read once, whatever the ticks.
+        let mut alike: Vec<_> = (0..9).map(|i| (i, None)).collect();
+        alike[0].1 = with_count(&big, 64);
+        assert!(s.level().set_slots(next, &alike));
+        assert_eq!(sawn(s), []);
+        assert!(same());
+        assert_eq!(testing::read(), 1);
+
+        let logs = s.stack(LOG, 64);
+        assert!(s.level().set_slots(next, &[(0, Some(logs))]));
+        assert_eq!(sawn(s), []);
+        assert!(name().flatten().is_none());
+        assert_eq!(slots(s, next, 9), [s.stack(LOG, 64), big]);
+    });
 }
 
 /// `SawBlockEntity.destroy`, by the game's side effects of the removal and when a moving
@@ -641,7 +755,7 @@ fn a_brass_tunnel_gives_its_stack_with_its_progress() {
         let part = partway(s, IRON, "Ingot", 1);
         let (name, stack_progress) = stacks::name_of(s, &part);
         let at = [26, 64, 2];
-        s.place(at, TUNNEL);
+        s.container(at, TUNNEL, 1);
         let brass = create_engine::tunnel::Brass {
             stack: Some((name, 1)),
             stack_progress,
@@ -882,6 +996,362 @@ fn a_deployer_s_hand_tells_named_items_apart() {
         }
         assert_eq!(take_for_test(&mut s.level(), OVER, 1), None, "it keeps it");
     });
+}
+
+/// `DeployerItemHandler`'s slots: the overflow's, whatever the filter, then the hand.
+#[test]
+fn an_arm_takes_a_deployer_s_overflow_then_its_hand() {
+    over_a_belt(
+        "an_arm_takes_a_deployer_s_overflow_then_its_hand",
+        DEPLOYER,
+        |s| {
+            use crate::glue::logistics::arms::{offers_for_test, put_for_test, take_for_test};
+            use create_engine::filter::{Filter, Spec};
+            s.container(OVER, DEPLOYER, super::deployer::OVERFLOW_SLOTS);
+            with_world(|w| w.dims[0].deployers.insert(OVER, Default::default()));
+            let mine = named(s, IRON, "Mine", 5);
+            let over = [mine.clone(), s.stack(COAL, 64), s.stack(FLOUR, 1)];
+            let changes: Vec<_> = over.iter().cloned().map(Some).enumerate().collect();
+            assert!(s.level().set_slots(OVER, &changes));
+            assert_eq!(put_for_test(&mut s.level(), OVER, IRON, 7), 0);
+            let slots_of = |s: &mut TestServer| slots(s, OVER, super::deployer::OVERFLOW_SLOTS);
+            assert_eq!(slots_of(s), over, "an arm puts into the hand");
+            // An arm with no room for the first looks at the others.
+            let offers = [
+                Some((key_of(s, &mine), 5)),
+                Some((COAL.to_owned(), 64)),
+                Some((FLOUR.to_owned(), 1)),
+                Some((IRON.to_owned(), 7)),
+                None,
+            ];
+            assert_eq!(offers_for_test(&mut s.level(), OVER), offers);
+            assert_eq!(slots_of(s), over, "simulated");
+            let filter = Filter::compile(&Spec::item(IRON));
+            with_world(|w| w.dims[0].chute_filters.insert(OVER, filter));
+
+            let mine = key_of(s, &mine);
+            let mut take = |n| take_for_test(&mut s.level(), OVER, n);
+            assert_eq!(take(2), Some((mine.clone(), 2)));
+            assert_eq!(take(64), Some((mine, 3)));
+            assert_eq!(slots_of(s), over[1..], "it is out of the list");
+            let mut take = |n| take_for_test(&mut s.level(), OVER, n);
+            assert_eq!(take(64), Some((COAL.to_owned(), 64)));
+            assert_eq!(take(64), Some((FLOUR.to_owned(), 1)));
+            assert_eq!(take(64), None, "its filter keeps the hand");
+            with_world(|w| w.dims[0].chute_filters.remove(&OVER));
+            assert_eq!(take(64), Some((IRON.to_owned(), 7)));
+            assert_eq!(take(64), None);
+        },
+    );
+}
+
+/// Takes everything out of the deployer at `OVER` as an arm does, or as a hopper does: what came.
+fn emptied(s: &mut TestServer, arm: bool) -> Vec<(String, u32)> {
+    use crate::platform::HostTransaction as _;
+    let mut out = Vec::new();
+    for _ in 0..20 {
+        if arm {
+            let took = crate::glue::logistics::arms::take_for_test(&mut s.level(), OVER, 64);
+            out.extend(took.map(|(id, n)| (id, u32::from(n))));
+            continue;
+        }
+        let level = s.level().level;
+        let handler = super::deployer::DeployerItems {
+            level,
+            dim: 0,
+            pos: OVER,
+        };
+        let Some(resource) = handler.resource(s, 0) else {
+            continue;
+        };
+        let host: &mut dyn crate::platform::ServerHost = s;
+        let n = host
+            .transaction(|host, tx| handler.extract_at(host, tx, 0, &resource, 5))
+            .unwrap();
+        out.push((stacks::id(s, &resource.to_stack(1).unwrap()), n));
+    }
+    let mut sum = std::collections::BTreeMap::new();
+    for (id, n) in out {
+        *sum.entry(id).or_insert(0) += n;
+    }
+    sum.into_iter().collect()
+}
+
+/// A stack is taken from the slot it stands in, whatever is before it (#1340).
+#[test]
+fn a_deployer_s_overflow_with_gaps_is_taken_once() {
+    over_a_belt(
+        "a_deployer_s_overflow_with_gaps_is_taken_once",
+        DEPLOYER,
+        |s| {
+            s.container(OVER, DEPLOYER, super::deployer::OVERFLOW_SLOTS);
+            with_world(|w| w.dims[0].deployers.insert(OVER, Default::default()));
+            for arm in [true, false] {
+                for unknown in [None, Some(0), Some(1)] {
+                    let stacks = [
+                        (3, s.stack(COAL, 7)),
+                        (5, s.stack(FLOUR, 11)),
+                        (8, s.stack(IRON, 13)),
+                    ];
+                    for (slot, stack) in stacks {
+                        s.put_slot(OVER, slot, Some(stack));
+                    }
+                    s.unknown_slots = unknown.map(|i| (OVER, i)).into_iter().collect();
+                    let expected =
+                        [(FLOUR, 11), (COAL, 7), (IRON, 13)].map(|(id, n)| (id.to_owned(), n));
+                    assert_eq!(emptied(s, arm), expected, "arm {arm}, unknown {unknown:?}");
+                    assert_eq!(emptied(s, arm), [], "arm {arm}, unknown {unknown:?}");
+                    assert_eq!(s.unknown_slots.len(), usize::from(unknown.is_some()));
+                }
+            }
+        },
+    );
+}
+
+/// An item of a mod that is gone stays in its slot when more comes, and what finds no slot drops.
+#[test]
+fn a_deployer_s_overflow_grows_around_an_unknown_item() {
+    over_a_belt(
+        "a_deployer_s_overflow_grows_around_an_unknown_item",
+        DEPLOYER,
+        |s| {
+            s.container(OVER, DEPLOYER, super::deployer::OVERFLOW_SLOTS);
+            with_world(|w| w.dims[0].deployers.insert(OVER, Default::default()));
+            s.unknown_slots.insert((OVER, 1));
+            s.put_slot(OVER, 4, Some(s.stack(COAL, 7)));
+            s.dropped_stacks.clear();
+            let more = vec![s.stack(FLOUR, 2); 10];
+            super::deployer::add_overflow(&mut s.level(), OVER, more);
+            assert!(s.unknown_slots.contains(&(OVER, 1)));
+            assert_eq!(s.dropped_stacks.len(), 1);
+            let expected = [(FLOUR, 18), (COAL, 7)].map(|(id, n)| (id.to_owned(), n));
+            assert_eq!(emptied(s, false), expected);
+        },
+    );
+}
+
+/// No machine writes over an item it can't read.
+#[test]
+fn nothing_is_written_over_an_unknown_item() {
+    machines("nothing_is_written_over_an_unknown_item", |s| {
+        s.unknown_slots.insert((BASIN_AT, 2));
+        let ingots = s.stack(IRON, 3);
+        let changes = [(0, Some(ingots.clone())), (2, None)];
+        assert!(!s.level().set_slots(BASIN_AT, &changes));
+        assert_eq!(s.barrel_slot(BASIN_AT), None, "all or nothing");
+        assert!(s.unknown_slots.contains(&(BASIN_AT, 2)));
+        assert!(s.level().set_slots(BASIN_AT, &changes[..1]));
+        assert_eq!(s.barrel_slot(BASIN_AT), Some(&ingots));
+    });
+}
+
+/// A depot's stack a step on in its assembly, and a depot emptied by hand, beside such an item.
+#[test]
+fn a_depot_with_an_unknown_item_loses_nothing() {
+    machines("a_depot_with_an_unknown_item_loses_nothing", |s| {
+        use create_engine::depot;
+        use create_engine::sequenced::{Assembly, Step};
+        const AT: [i32; 3] = [14, 64, 2];
+        s.container(AT, EJECTOR, depot::SLOTS);
+        let ingots = s.stack(IRON, 5);
+        s.put_slot(AT, 0, Some(ingots.clone()));
+        s.unknown_slots.insert((AT, 1));
+        let step = Step {
+            kind: "create:pressing".into(),
+            with: None,
+            fluid: None,
+            keep_held: false,
+            time: 0,
+        };
+        let assembly = Assembly {
+            id: "test:sheet".into(),
+            ingredient: vec![IRON.into()],
+            transitional: FLOUR.into(),
+            steps: vec![step.clone(), step],
+            loops: 1,
+            results: Vec::new(),
+        };
+        let held = depot::Held::put_by_player(0, false, depot::Side::North);
+        let done = super::sequenced_step_on_depot(&mut s.level(), AT, 5, held, &assembly, None);
+        assert!(done.is_some());
+        let four = s.stack(IRON, 4);
+        assert_eq!(s.barrel_slot(AT), Some(&four));
+        let made = s.level().slot(AT, 2).unwrap();
+        assert_eq!((stacks::id(s, &made).as_str(), made.count()), (FLOUR, 1));
+
+        s.join(PLAYER);
+        let up = crate::platform::Direction::Up;
+        crate::glue::logistics::depot::use_depot(&mut s.level(), AT, up, PLAYER, true);
+        assert_eq!(s.barrel_slot(AT), None);
+        let mut carried = s.carried(PLAYER);
+        carried.sort_unstable();
+        assert_eq!(carried, [(FLOUR.to_owned(), 1), (IRON.to_owned(), 4)]);
+        assert!(s.unknown_slots.contains(&(AT, 1)));
+    });
+}
+
+/// A deployer's step on a depot, of a deploying recipe and of a sequenced assembly: it goes past an
+/// unknown item in an output, and one the depot refuses uses nothing up.
+#[test]
+fn a_deployer_uses_its_item_up_only_for_a_step_done() {
+    over_a_belt(
+        "a_deployer_uses_its_item_up_only_for_a_step_done",
+        DEPLOYER,
+        |s| {
+            use create_engine::deployer::{Deployer, Recipe, State};
+            use create_engine::processing::Output;
+            use create_engine::sequenced::{Assembly, Step};
+            let deploying = Recipe {
+                id: "test:deploying".into(),
+                target: vec![IRON.into()],
+                tool: vec![COAL.into()],
+                results: vec![Output {
+                    item: FLOUR.into(),
+                    count: 1,
+                    chance: 1.0,
+                }],
+                keep_held: false,
+            };
+            let step = Step {
+                kind: "create:deploying".into(),
+                with: Some(vec![COAL.into()]),
+                fluid: None,
+                keep_held: false,
+                time: 0,
+            };
+            let assembly = Assembly {
+                id: "test:assembly".into(),
+                ingredient: vec![IRON.into()],
+                transitional: FLOUR.into(),
+                steps: vec![step.clone(), step],
+                loops: 1,
+                results: Vec::new(),
+            };
+            for sequenced in [false, true] {
+                super::recipes::set_test_recipes(super::recipes::Recipes {
+                    deploying: vec![deploying.clone()],
+                    sequenced: sequenced.then(|| assembly.clone()).into_iter().collect(),
+                    ..Default::default()
+                });
+                for refused in [false, true] {
+                    let case = format!("sequenced {sequenced}, refused {refused}");
+                    s.container(BELT_AT, "minecraft:barrel", create_engine::depot::SLOTS);
+                    s.put_slot(BELT_AT, 0, Some(s.stack(IRON, 5)));
+                    s.unknown_slots = [(BELT_AT, 1)].into();
+                    s.refuse_slots = refused.then_some(BELT_AT).into_iter().collect();
+                    let at_top = Deployer {
+                        state: State::Retracting,
+                        timer: 1000,
+                        held: Some((COAL.into(), 5)),
+                        initialized: true,
+                        ..Default::default()
+                    };
+                    let mut held = create_engine::depot::Held::new(0, false);
+                    held.locked = true;
+                    with_world(|w| {
+                        w.dims[0].deployers.insert(OVER, at_top);
+                        w.dims[0].depots.insert(BELT_AT, Some(held));
+                    });
+                    super::deployer::deployer_on_depot(&mut s.level(), BELT_AT);
+                    let tools =
+                        with_world(|w| w.dims[0].deployers[&OVER].held.clone().map(|h| h.1));
+                    let count = |s: &mut TestServer, slot| {
+                        s.level().slot(BELT_AT, slot).map_or(0, |i| i.count())
+                    };
+                    let left = (tools.flatten(), count(s, 0), count(s, 2));
+                    let done = if refused {
+                        (Some(5), 5, 0)
+                    } else {
+                        (Some(4), 4, 1)
+                    };
+                    assert_eq!(left, done, "{case}");
+                    assert!(s.unknown_slots.contains(&(BELT_AT, 1)), "{case}");
+                }
+            }
+        },
+    );
+}
+
+/// Up to 0.2.6 a hand an arm had filled was saved under the arm's name for the stack.
+#[test]
+fn a_hand_saved_with_its_data_in_the_name_reads_as_the_stack() {
+    over_a_belt(
+        "a_hand_saved_with_its_data_in_the_name_reads_as_the_stack",
+        DEPLOYER,
+        |s| {
+            use crate::glue::logistics::arms::{put_for_test, take_for_test};
+            let named_paper = named(s, PAPER, "Mine", 1);
+            let mut worn = s.stack(PAPER, 1);
+            worn.set_damage(3);
+            let mut both = named_paper.clone();
+            both.set_damage(5);
+            let [ingots, potion] = for_a_belt(s);
+            let named_potion = named(s, POTION, "Mine", 1);
+            let plain = s.stack(IRON, 3);
+            for stack in [named_paper, worn, both, ingots, potion, named_potion, plain] {
+                let hand = || with_world(|w| w.dims[0].deployers[&OVER].held_stack()).unwrap();
+                let (key, count) = (key_of(s, &stack), stack.count() as u8);
+                with_world(|w| w.dims[0].deployers.insert(OVER, Default::default()));
+                assert_eq!(put_for_test(&mut s.level(), OVER, &key, count), 0);
+                let given = hand();
+                let state = Compound::from([
+                    ("HeldItem".into(), Tag::String(key.as_str().into())),
+                    (
+                        "Values".into(),
+                        Tag::IntArray(vec![0, 0, 0, i32::from(count), 0, 0, 0]),
+                    ),
+                ]);
+                let saved = Compound::from([("DeployerState".into(), Tag::Compound(state))]);
+                with_world(|w| w.dims[0].deployers.insert(OVER, Default::default()));
+                persist::load_entity(0, OVER, Block::Deployer, &saved);
+                assert_eq!(hand(), given, "{key}");
+                assert_eq!(take_for_test(&mut s.level(), OVER, 64), Some((key, count)));
+            }
+        },
+    );
+}
+
+/// `BeltDeployerCallbacks.activate`'s `hurtAndBreak(1)`: the game's wear, which an enchantment can
+/// spare the tool.
+#[test]
+fn a_deployer_s_tool_wears_as_the_game_wears_it() {
+    over_a_belt(
+        "a_deployer_s_tool_wears_as_the_game_wears_it",
+        DEPLOYER,
+        |s| {
+            let mut spared = named(s, PAPER, "Mine", 1);
+            let levels = Compound::from([("minecraft:unbreaking".into(), Tag::Int(3))]);
+            let patch = Compound::from([("minecraft:enchantments".into(), Tag::Compound(levels))]);
+            spared.set_components(patch).unwrap();
+            for (tool, uses) in [(s.stack(PAPER, 1), Some(8)), (spared, None)] {
+                let mut d = create_engine::deployer::Deployer {
+                    initialized: true,
+                    ..Default::default()
+                };
+                super::deployer::set_held_stack(s, &mut d, Some(&tool));
+                let before = d.held_stack();
+                let mut broke = None;
+                for n in 1..=20 {
+                    d.state = create_engine::deployer::State::Retracting;
+                    d.timer = 1000;
+                    with_world(|w| w.dims[0].deployers.insert(OVER, d));
+                    let ingot = s.stack(IRON, 1);
+                    let mut item = belt_item(s, &ingot);
+                    let done = Processing.belt_process(&mut s.level(), BELT_AT, &mut item, true);
+                    made(s, &ingot, done);
+                    d = with_world(|w| w.dims[0].deployers[&OVER].clone()).unwrap();
+                    if d.held.is_none() {
+                        broke = Some(n);
+                        break;
+                    }
+                }
+                assert_eq!(broke, uses);
+                if uses.is_none() {
+                    assert_eq!(d.held_stack(), before);
+                }
+            }
+        },
+    );
 }
 
 /// `BlazeBurnerBlockEntity.tryUpdateFuel` reads the item's burn time alone.

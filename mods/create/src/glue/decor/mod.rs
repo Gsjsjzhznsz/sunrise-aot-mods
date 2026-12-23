@@ -47,7 +47,7 @@ pub(crate) mod ladders;
 mod pillars;
 mod placard;
 mod place;
-mod saved;
+pub(crate) mod saved;
 mod scaffolding;
 mod souls;
 mod sounds;
@@ -187,7 +187,7 @@ pub(in crate::glue) fn has_block_entity(host: &dyn Host, state: BlockState) -> b
 
 /// Blocks a bracket goes on (`BracketedBlockEntityBehaviour`: shafts and cogs,
 /// `AbstractSimpleShaftBlock`; fluid pipes).
-fn bracketed(b: Block) -> bool {
+pub(in crate::glue) fn bracketed(b: Block) -> bool {
     matches!(
         b,
         Block::Shaft | Block::Cogwheel | Block::LargeCogwheel | Block::FluidPipe
@@ -294,7 +294,7 @@ impl ServerLevel<'_> {
     }
 
     /// `Block.popResource`: `stack` dropped at `pos`.
-    fn drop_at(&mut self, pos: [i32; 3], stack: ItemStack) {
+    pub(crate) fn drop_at(&mut self, pos: [i32; 3], stack: ItemStack) {
         let _ = self.level.pop_resource(&mut *self.host, pos, stack);
     }
 
@@ -320,12 +320,10 @@ fn stack_of(host: &dyn Host, id: &str, count: u32) -> Option<ItemStack> {
     ItemStack::new(key, count)
 }
 
-/// Gives `player` one of item `id` (what doesn't fit drops at them); a refused give is logged.
+/// Gives `player` one of item `id` (what doesn't fit drops at them).
 fn give(host: &mut dyn ServerHost, player: PlayerRef, id: &str) {
-    if let Some(stack) = stack_of(&*host, id, 1)
-        && let Err(e) = player.give_stack(host, stack)
-    {
-        crate::create_log!("[create] giving {id}: {e:?}");
+    if let Some(stack) = stack_of(&*host, id, 1) {
+        crate::glue::items::give_back(host, player, stack);
     }
 }
 

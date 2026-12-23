@@ -341,7 +341,7 @@ pub fn disassemble(lv: &mut ServerLevel<'_>, pos: [i32; 3], player: Option<Playe
     }
     // As it is now, for the railway's file to keep until the blocks are on disk.
     let kept = present_train(dim, pos).and_then(|id| super::railway_data::train_to_nbt(lv, id));
-    let mut has_schedule = None;
+    let (mut has_schedule, mut lies) = (None, None);
     // `dropSchedule`: the train's schedule to the player's empty hand, else dropped above the
     // station.
     if let Some(train) = present_train(dim, pos)
@@ -356,7 +356,9 @@ pub fn disassemble(lv: &mut ServerLevel<'_>, pos: [i32; 3], player: Option<Playe
                 super::conductor::give_schedule(lv.host, p, &s);
                 has_schedule = Some(p.uuid());
             }
-            _ => super::conductor::drop_schedule(lv, [pos[0], pos[1] + 1, pos[2]], &s),
+            _ => {
+                lies = super::conductor::drop_schedule(lv, [pos[0], pos[1] + 1, pos[2]], &s);
+            }
         }
     }
     let stopped = with_world(|w| {
@@ -403,13 +405,14 @@ pub fn disassemble(lv: &mut ServerLevel<'_>, pos: [i32; 3], player: Option<Playe
     super::actors::disassembled(lv, t.id);
     // One put away with its carriage is only the train's (Create takes no train apart then).
     let waiting = super::riding::riders_of(t.id);
-    super::riding::train_gone(lv, t.id);
+    super::riding::landed(lv, t.id, |car, o| Some(lands.get(car)?.place(o)));
     send_train_clear(lv, t.id);
     match kept {
         Some(train) => {
             let cells = landing_cells(&t, &lands);
             let columns = cells.iter().map(|(p, _)| column(*p)).collect();
-            changes::gave_back(lv, train, lands, columns, pos, has_schedule, waiting);
+            let schedule = (has_schedule, lies);
+            changes::gave_back(lv, train, lands, columns, pos, schedule, waiting);
         }
         None => changes::mobs_wait_unrecorded(dim, waiting, &lands),
     }
@@ -464,7 +467,7 @@ pub(super) fn land(lv: &mut ServerLevel<'_>, t: &TrainOnTrack, lands: &[Landing]
         }
     }
     // The game may write the columns before this tick ends, with the change named as in them.
-    super::super::persist::publish(lv);
+    crate::glue::contraptions::log::publish_landed(lv);
 }
 
 /// Whether the station is in assembly mode.
@@ -755,16 +758,16 @@ fn commit_assembly(
     ) else {
         return false;
     };
-    // `Contraption.addPassengersToWorld`: mobs sitting on the carriages' seats ride along.
+    // `Contraption.moveSeat`: whoever sits on one of the carriages' seats rides along.
     let mut riders = Vec::new();
     for (c, (shape, car)) in laid.carriages.iter().zip(&cars).enumerate() {
         let b = bogeys[shape.first].pos;
         for (o, s) in car {
             let p = [b[0] + o[0], b[1] + o[1], b[2] + o[2]];
             if super::car_state(*s).is_some_and(|st| super::riding::is_seat(&*lv.host, st))
-                && let Some(mob) = crate::glue::contraptions::seats::seated_mob(lv, p)
+                && let Some(rider) = crate::glue::contraptions::seats::rider_on(lv, p)
             {
-                riders.push((c, *o, mob));
+                riders.push((c, *o, rider));
             }
         }
     }
@@ -844,13 +847,13 @@ fn commit_assembly(
     crate::glue::redstone::analog_touched(dim, pos);
     super::super::persist::mark_pos_unsaved(dim, pos);
     send_trains(lv, &[id], true);
-    for (c, local, mob) in riders {
+    for (c, local, rider) in riders {
         let at = create_engine::train_controls::Target {
             train: id,
             car: c as u16,
             local,
         };
-        super::riding::sit_entity(lv.host, dim, mob, at);
+        super::riding::sit_entity(lv.host, dim, rider, at);
     }
     let taken = laid.carriages.iter().zip(&cars).flat_map(|(shape, car)| {
         let b = bogeys[shape.first].pos;
@@ -1366,6 +1369,51 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn who_sits_on_a_seat_a_train_takes_along_sits_on_the_train() {
+        use crate::glue::contraptions::seats;
+        use crate::platform::prelude::PlayersHost as _;
+
+        let _state = AssemblyState::new();
+        let AssemblyFixture {
+            world,
+            server: mut s,
+            laid,
+            cars,
+            ..
+        } = assembly_fixture();
+        s.tag_block("create:seats", "minecraft:stone");
+        s.fake.join(7, 107);
+        s.standing.push((7, [20.5, 65.5, 0.5]));
+        let player = s.player(7).unwrap().entity();
+        with_test_world(world, || {
+            let lv = s.level();
+            let seat = lv
+                .level
+                .summon(
+                    &mut *lv.host,
+                    seats::ENTITY_TYPE,
+                    [20.5, 65.0, 0.5],
+                    crate::platform::Compound::new(),
+                )
+                .unwrap()
+                .unwrap();
+            player.start_riding(&mut *lv.host, seat, true).unwrap();
+            seats::seat_for_test(0, [20, 65, 0], seat, true);
+            assert!(commit_assembly(
+                &mut s.level(),
+                TARGET,
+                &laid,
+                &BOGEYS,
+                cars
+            ));
+            let id = with_world(|w| w.railway.trains[0].id).unwrap();
+            let riders = super::super::riding::riders_of(id);
+            assert_eq!(riders, vec![(1, [1, 0, 0], 7, None)]);
+        });
+        super::super::riding::forget();
+    }
+
+    #[test]
     fn commit_assembly_leaves_a_storage_block_that_kept_its_items_standing() {
         let _state = AssemblyState::new();
         let AssemblyFixture {
@@ -1515,7 +1563,7 @@ pub(super) mod tests {
             assert!(held_offsets(&mut s, 1).is_empty());
             assert_eq!(
                 s.dropped,
-                vec![([20.5, 65.5, 0.5], 7), ([21.5, 65.5, 0.5], 4)]
+                vec![([21.5, 65.5, 0.5], 4), ([20.5, 65.5, 0.5], 7)]
             );
         });
     }
@@ -1560,8 +1608,8 @@ pub(super) mod tests {
             assert_eq!(
                 s.dropped,
                 vec![
-                    ([14.5, 65.5, 0.5], 3),
                     ([15.5, 65.5, 0.5], 2),
+                    ([14.5, 65.5, 0.5], 3),
                     ([19.5, 65.5, 0.5], 5),
                     ([20.5, 65.5, 0.5], 7),
                 ]

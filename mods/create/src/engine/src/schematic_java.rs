@@ -30,6 +30,7 @@ pub fn adopt(block: Block, data: &mut Nbt) {
         }
         Block::FactoryGauge => ("GaugePanels", panels(data)),
         Block::StockpileSwitch => return whole_amounts(data),
+        Block::Track => return curves(data),
         // `PlacardBlockEntity.write`, `CopycatBlockEntity.write`.
         Block::Placard => ("PlacardItem", compound(data, "Item")),
         Block::CopycatPanel | Block::CopycatStep => ("CopycatItem", compound(data, "Item")),
@@ -44,8 +45,29 @@ pub fn adopt(block: Block, data: &mut Nbt) {
         | Block::ClockworkBearing
         | Block::RopePulley
         | Block::CartAssembler => ("ScrollOption", scroll(data)),
-        Block::CreativeFluidTank => ("CreativeTank", tank(data)),
+        Block::CreativeFluidTank => ("CreativeTank", creative_tank(data)),
         Block::Clipboard => ("ClipboardItem", clipboard(data)),
+        // `SteamEngineBlockEntity.movementDirection`.
+        Block::SteamEngine => ("ScrollOption", scroll(data)),
+        Block::MechanicalArm => ("ArmState", arm(data)),
+        Block::WeightedEjector => ("EjectorState", ejector(data)),
+        Block::StockLink => ("StockLink", linked(data, &[])),
+        Block::StockTicker => ("StockTicker", linked(data, &[])),
+        Block::RedstoneRequester => {
+            let partial = i32::from(flag(data, "AllowPartial"));
+            let state = ("State", Nbt::IntArray(vec![0, 0, partial]));
+            let own = |key| Some((key, data.get(key)?.clone()));
+            let request = [own("EncodedAddress"), own("EncodedRequest"), Some(state)];
+            ("Requester", linked(data, &request))
+        }
+        Block::ChainConveyor => ("ChainConveyor", chains(data)),
+        Block::FluidTank => ("FluidTank", window(data)),
+        Block::DisplayLink => ("DisplayLink", display(data)),
+        Block::MechanicalCrafter => return crafter(data),
+        Block::LecternController => return frequencies(data),
+        Block::Shaft | Block::Cogwheel | Block::LargeCogwheel | Block::FluidPipe => {
+            ("BracketState", bracket(data))
+        }
         _ => return,
     };
     if let (Nbt::Compound(c), Some(value)) = (data, value) {
@@ -54,6 +76,65 @@ pub fn adopt(block: Block, data: &mut Nbt) {
 }
 
 const FILTER: &str = "Filter";
+
+/// `TrackBlockEntity.writeTurns`: each `BezierConnection` as the port writes one.
+fn curves(data: &mut Nbt) {
+    let Nbt::Compound(c) = data else { return };
+    if let Some(Nbt::List(list)) = c.get_mut("Connections") {
+        for entry in list {
+            if entry.get("Positions").is_some()
+                && entry.get("ends").is_none()
+                && let Some(read) = curve(entry)
+            {
+                *entry = read;
+            }
+        }
+    }
+}
+
+/// `BezierConnection.write`. A track between two slopes is drawn tilted, with its curves' ends
+/// there (`Smoothing`); they are put back as a print does (`restoreToOriginalCurve`: the ends'
+/// height with [`Saved::transformed`](crate::track_curves::Saved::transformed)).
+fn curve(entry: &Nbt) -> Option<Nbt> {
+    let pair = |key: &str| match entry.get(key)? {
+        Nbt::List(l) => <&[Nbt; 2]>::try_from(l.as_slice()).ok(),
+        _ => None,
+    };
+    let mut ends = Vec::new();
+    for tag in pair("Positions")? {
+        ends.extend(place(tag.get("Pos")?)?);
+    }
+    let tilted = entry.get("Smoothing").is_some();
+    let mut numbers = Vec::new();
+    for key in ["Starts", "Axes", "Normals"] {
+        for tag in pair(key)? {
+            let Nbt::List(v) = tag.get("V")? else {
+                return None;
+            };
+            let v: Vec<f64> = (v.iter())
+                .filter_map(|v| match v {
+                    Nbt::Double(bits) => Some(f64::from_bits(*bits)),
+                    _ => None,
+                })
+                .collect();
+            let mut v: [f64; 3] = v.try_into().ok()?;
+            if tilted && key == "Axes" {
+                v = crate::bezier::normalize([v[0], 0.0, v[2]]);
+            }
+            numbers.extend(v.map(|v| Nbt::Double(v.to_bits())));
+        }
+    }
+    let is = |key: &str| matches!(entry.get(key), Some(Nbt::Byte(v)) if *v != 0);
+    let mut out = vec![("ends", Nbt::IntArray(ends)), ("curve", Nbt::List(numbers))];
+    out.extend(entry.get("Material").map(|m| ("Material", m.clone())));
+    if is("Girder") {
+        out.push(("Girder", Nbt::Byte(1)));
+    }
+    if !is("Primary") {
+        out.push(("Primary", Nbt::Byte(0)));
+    }
+    Some(Nbt::compound(out))
+}
 
 /// `ThresholdSwitchBlockEntity.writeCommon` writes its whole amounts as floats.
 fn whole_amounts(data: &mut Nbt) {
@@ -93,6 +174,154 @@ fn panels(data: &Nbt) -> Option<Nbt> {
     (!panels.is_empty()).then_some(Nbt::List(panels))
 }
 
+fn flag(data: &Nbt, key: &str) -> bool {
+    matches!(data.get(key), Some(Nbt::Byte(v)) if *v != 0)
+}
+
+/// `NBTHelper.readBlockPos`: before 1.20.5 by its axes.
+fn place(tag: &Nbt) -> Option<[i32; 3]> {
+    if let Nbt::IntArray(at) = tag {
+        return at.as_slice().try_into().ok();
+    }
+    let axis = |key| tag.get(key)?.int();
+    Some([axis("X")?, axis("Y")?, axis("Z")?])
+}
+
+/// `ArmBlockEntity.writeInteractionPoints`: what it takes from first, then what it gives to. An
+/// addon's point type isn't its block, so the port can't tell which it is.
+fn arm(data: &Nbt) -> Option<Nbt> {
+    let Nbt::List(points) = data.get("InteractionPoints")? else {
+        return None;
+    };
+    let read = |takes: bool| {
+        let mode = if takes { "TAKE" } else { "DEPOSIT" };
+        (points.iter())
+            .filter(move |p| p.get("Mode").and_then(Nbt::text) == Some(mode))
+            .filter_map(|p| {
+                let [x, y, z] = place(p.get("Pos")?)?;
+                let name = p.get("Type")?.text()?.strip_prefix("create:")?;
+                let kind = crate::arm::Kind::named(name)?;
+                Some([x, y, z, i32::from(kind.index()), -1])
+            })
+            .collect::<Vec<_>>()
+    };
+    let (inputs, outputs) = (read(true), read(false));
+    let selection = data.get("ScrollValue").and_then(Nbt::int).unwrap_or(0);
+    let mut v = vec![0, 0, 0, 0, 0, 0, 0, selection, 0, inputs.len() as i32];
+    v.extend(inputs.into_iter().chain(outputs).flatten());
+    Some(Nbt::compound([("v", Nbt::IntArray(v))]))
+}
+
+/// `EjectorBlockEntity.writeSafe`, its `maxStackSize` under `ScrollValue`.
+fn ejector(data: &Nbt) -> Option<Nbt> {
+    let int = |key| data.get(key).and_then(Nbt::int);
+    let (h, v) = (int("HorizontalDistance")?, int("VerticalDistance")?);
+    let v = vec![0, 0, 0, h, v, 0, 0, 0, int("ScrollValue").unwrap_or(0)];
+    Some(Nbt::compound([("v", Nbt::IntArray(v))]))
+}
+
+/// `LogisticallyLinkedBehaviour.writeSafe`'s `Freq` with the block's own `more`.
+fn linked(data: &Nbt, more: &[Option<(&'static str, Nbt)>]) -> Option<Nbt> {
+    let freq = data.get("Freq")?;
+    matches!(freq, Nbt::IntArray(v) if v.len() == 4).then_some(())?;
+    let more = more.iter().flatten().cloned();
+    let all = [("Freq", freq.clone())].into_iter().chain(more);
+    Some(Nbt::List(vec![Nbt::compound(all)]))
+}
+
+/// `ChainConveyorBlockEntity.writeSafe`.
+fn chains(data: &Nbt) -> Option<Nbt> {
+    let Nbt::List(list) = data.get("Connections")? else {
+        return None;
+    };
+    let all = list.iter().filter_map(place).flatten().collect();
+    let own = Nbt::compound([("Connections", Nbt::IntArray(all))]);
+    Some(Nbt::List(vec![own]))
+}
+
+/// `FluidTankBlockEntity.writeSafe`, which a controller alone writes.
+fn window(data: &Nbt) -> Option<Nbt> {
+    let kept = ["Window", "Size", "Height"];
+    data.get("Window")?;
+    let kept = kept.map(|key| Some((key, data.get(key)?.clone())));
+    Some(Nbt::compound(kept.into_iter().flatten()))
+}
+
+/// `DisplayLinkBlockEntity.writeGatheredData`: the source's settings are in its compound.
+fn display(data: &Nbt) -> Option<Nbt> {
+    let target = place(data.get("TargetOffset")?)?;
+    let mut all = match data.get("Source") {
+        Some(Nbt::Compound(source)) => source.clone(),
+        _ => BTreeMap::new(),
+    };
+    let id = all.remove("Id").filter(|id| id.text().is_some());
+    all.extend(id.map(|id| ("Source".to_owned(), id)));
+    all.insert("TargetOffset".into(), Nbt::IntArray(target.to_vec()));
+    let line = data.get("TargetLine").and_then(Nbt::int).unwrap_or(0);
+    all.insert("TargetLine".into(), Nbt::Int(line));
+    Some(Nbt::Compound(all))
+}
+
+/// `ConnectedInput.write`: the port keeps the offsets as one array.
+fn crafter(data: &mut Nbt) {
+    let Nbt::Compound(c) = data else { return };
+    if let Some(Nbt::Compound(input)) = c.get_mut("ConnectedInput")
+        && let Some(Nbt::List(list)) = input.get("Data")
+    {
+        let all = list.iter().filter_map(place).flatten().collect();
+        input.insert("Data".into(), Nbt::IntArray(all));
+    }
+}
+
+/// `LecternControllerBlockEntity.writeSafe`'s `ItemContainerContents`: each item with its slot,
+/// which the port keeps as the slots' item names.
+fn frequencies(data: &mut Nbt) {
+    let Nbt::Compound(c) = data else { return };
+    let Some(Nbt::List(list)) = c.get("ControllerData") else {
+        return;
+    };
+    if !list.iter().any(|e| matches!(e, Nbt::Compound(_))) {
+        return;
+    }
+    let mut slots = vec![String::new(); crate::controller::SLOTS];
+    for e in list {
+        let slot = e.get("slot").and_then(Nbt::int);
+        let slot = slot.and_then(|s| slots.get_mut(usize::try_from(s).ok()?));
+        let id = e.get("item").and_then(|i| i.get("id")?.text());
+        if let (Some(slot), Some(id)) = (slot, id) {
+            *slot = id.to_owned();
+        }
+    }
+    let slots = slots.into_iter().map(Nbt::String).collect();
+    c.insert("ControllerData".into(), Nbt::List(slots));
+}
+
+/// `BracketedBlockEntityBehaviour.write`: the bracket's block state.
+fn bracket(data: &Nbt) -> Option<Nbt> {
+    let state = data.get("Bracket")?;
+    let name = state.get("Name")?.text()?;
+    let prop = |key: &str| state.get("Properties")?.get(key)?.text();
+    let facing = crate::copycat::dir_named(prop("facing").unwrap_or("up"))?;
+    let kind = match prop("type") {
+        Some("cog") => 1,
+        Some("shaft") => 2,
+        _ => 0,
+    };
+    let along = prop("axis_along_first") != Some("false");
+    let mut all = vec![
+        ("Wooden", Nbt::Byte(i8::from(name == WOODEN))),
+        ("Facing", Nbt::Int(facing.index())),
+        ("AlongFirst", Nbt::Byte(i8::from(along))),
+        ("Kind", Nbt::Int(kind)),
+    ];
+    if ![WOODEN, "create:metal_bracket"].contains(&name) {
+        all.push(("Block", Nbt::String(name.to_owned())));
+    }
+    Some(Nbt::compound(all))
+}
+
+const WOODEN: &str = "create:wooden_bracket";
+
 fn compound(data: &Nbt, key: &str) -> Option<Nbt> {
     let value = data.get(key)?;
     matches!(value, Nbt::Compound(_)).then(|| value.clone())
@@ -104,6 +333,19 @@ fn scroll(data: &Nbt) -> Option<Nbt> {
 
 /// `FluidTankBlockEntity.write`'s `TankContent`: the one `FluidStack` in it, by its `id`. One
 /// with components (a potion) is left out.
+fn creative_tank(data: &Nbt) -> Option<Nbt> {
+    let (fluid, window) = (tank(data), window(data));
+    let all = [fluid, window]
+        .into_iter()
+        .flatten()
+        .filter_map(|c| match c {
+            Nbt::Compound(c) => Some(c),
+            _ => None,
+        });
+    all.reduce(|a, b| a.into_iter().chain(b).collect())
+        .map(Nbt::Compound)
+}
+
 fn tank(data: &Nbt) -> Option<Nbt> {
     let Nbt::Compound(content) = data.get("TankContent")? else {
         return None;
@@ -270,6 +512,96 @@ mod tests {
         assert_eq!(motor, Nbt::compound([("ScrollValue", Nbt::Int(5))]));
     }
 
+    fn vectors(vs: [[f64; 3]; 2]) -> Nbt {
+        let v = |v: [f64; 3]| Nbt::List(v.map(|v| Nbt::Double(v.to_bits())).to_vec());
+        Nbt::List(vs.map(|a| Nbt::compound([("V", v(a))])).to_vec())
+    }
+
+    /// A `BezierConnection` as Java's `write` gives it: a rise of one to the east, 8 blocks long.
+    fn java_curve(primary: bool, girder: bool) -> BTreeMap<String, Nbt> {
+        let at = |p: [i32; 3]| Nbt::compound([("Pos", Nbt::IntArray(p.to_vec()))]);
+        let up = [0.0, 1.0, 0.0];
+        let entry = Nbt::compound([
+            ("Girder", Nbt::Byte(i8::from(girder))),
+            ("Primary", Nbt::Byte(i8::from(primary))),
+            ("Positions", Nbt::List(vec![at([0; 3]), at([8, 1, 0])])),
+            ("Starts", vectors([[1.0, 0.0, 0.5], [8.0, 1.0, 0.5]])),
+            ("Axes", vectors([[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]])),
+            ("Normals", vectors([up, up])),
+            ("Material", text("create:andesite")),
+        ]);
+        let Nbt::Compound(entry) = entry else {
+            unreachable!()
+        };
+        entry
+    }
+
+    fn read_curves(list: Vec<Nbt>) -> Vec<Nbt> {
+        let mut data = Nbt::compound([("Connections", Nbt::List(list))]);
+        adopt(Block::Track, &mut data);
+        match data.get("Connections") {
+            Some(Nbt::List(l)) => l.clone(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn javas_curves_are_read_as_the_ports_entries() {
+        let numbers = |starts: [[f64; 3]; 2]| {
+            let (axes, up) = ([[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]], [0.0, 1.0, 0.0]);
+            let all = [starts, axes, [up, up]].concat().concat();
+            Nbt::List(all.iter().map(|v| Nbt::Double(v.to_bits())).collect())
+        };
+        let port = |starts, more: &[(&'static str, Nbt)]| {
+            let own = [
+                ("ends", Nbt::IntArray(vec![0, 0, 0, 8, 1, 0])),
+                ("curve", numbers(starts)),
+                ("Material", text("create:andesite")),
+            ];
+            Nbt::compound(own.into_iter().chain(more.iter().cloned()))
+        };
+        let flat = [[1.0, 0.0, 0.5], [8.0, 1.0, 0.5]];
+        let drawn = Nbt::Compound(java_curve(true, false));
+        let copy = Nbt::Compound(java_curve(false, true));
+        let own = port(flat, &[]);
+        let copied = port(flat, &[("Primary", Nbt::Byte(0)), ("Girder", Nbt::Byte(1))]);
+        let read = read_curves(vec![drawn, copy, own.clone()]);
+        assert_eq!(read, [own.clone(), copied, own.clone()]);
+        // Places as the game wrote them before 1.20.5.
+        let mut old = java_curve(true, false);
+        let at = |x, y, z| {
+            let at = [("X", Nbt::Int(x)), ("Y", Nbt::Int(y)), ("Z", Nbt::Int(z))];
+            Nbt::compound([("Pos", Nbt::compound(at))])
+        };
+        let ends = Nbt::List(vec![at(0, 0, 0), at(8, 1, 0)]);
+        old.insert("Positions".into(), ends);
+        assert_eq!(read_curves(vec![Nbt::Compound(old)]), [own]);
+        // Tilted at its first end, between two slopes: its axis lies flat again.
+        let raised = [[1.0, 0.125, 0.5], [8.0, 1.0, 0.5]];
+        let mut tilted = java_curve(true, false);
+        tilted.insert("Starts".into(), vectors(raised));
+        let axis = crate::bezier::normalize([1.0, 0.125, 0.0]);
+        tilted.insert("Axes".into(), vectors([axis, [-1.0, 0.0, 0.0]]));
+        let v = |v| Nbt::compound([("V", Nbt::Int(v))]);
+        tilted.insert("Smoothing".into(), Nbt::List(vec![v(2), v(0)]));
+        assert_eq!(
+            read_curves(vec![Nbt::Compound(tilted)]),
+            [port(raised, &[])]
+        );
+        // What isn't as Java writes it stays, for the port to leave out.
+        for key in ["Positions", "Starts", "Axes", "Normals"] {
+            for odd in [Nbt::Int(3), Nbt::List(vec![]), vectors([[0.0; 3]; 2])] {
+                let mut entry = java_curve(true, false);
+                if key != "Positions" && odd == vectors([[0.0; 3]; 2]) {
+                    continue;
+                }
+                entry.insert(key.into(), odd);
+                let entry = Nbt::Compound(entry);
+                assert_eq!(read_curves(vec![entry.clone()]), [entry], "{key}");
+            }
+        }
+    }
+
     #[test]
     fn javas_filters_and_their_blocks_settings_are_read() {
         let adopted = |block, key: &str, fields: Vec<(&str, Nbt)>| {
@@ -339,6 +671,160 @@ mod tests {
             (FILTER, filter),
         ]);
         assert_eq!(data.get("GaugePanels"), Some(&Nbt::List(vec![read])));
+    }
+
+    #[test]
+    fn javas_safe_settings_are_read() {
+        let adopted = |block, key: &str, fields: Vec<(&str, Nbt)>| {
+            let mut data = Nbt::compound(fields);
+            adopt(block, &mut data);
+            data.get(key).cloned()
+        };
+        let ints = |v: &[i32]| Nbt::IntArray(v.to_vec());
+        let v = |v: &[i32]| Some(Nbt::compound([("v", ints(v))]));
+        let point = |kind: &str, at: &[i32], mode: &str| {
+            Nbt::compound([
+                ("Type", text(kind)),
+                ("Pos", ints(at)),
+                ("Mode", text(mode)),
+            ])
+        };
+        let points = Nbt::List(vec![
+            point("create:depot", &[1, 0, 2], "DEPOSIT"),
+            point("create:basin", &[0, 1, -3], "TAKE"),
+            point("other:shelf", &[1, 1, 1], "TAKE"),
+            point("create:made_up", &[1, 1, 1], "TAKE"),
+            point("create:belt", &[1, 1], "TAKE"),
+        ]);
+        let arm = vec![("InteractionPoints", points), ("ScrollValue", Nbt::Int(2))];
+        let want = [
+            0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 1, -3, 0, -1, 1, 0, 2, 7, -1,
+        ];
+        assert_eq!(adopted(Block::MechanicalArm, "ArmState", arm), v(&want));
+        let ejector = vec![
+            ("HorizontalDistance", Nbt::Int(4)),
+            ("VerticalDistance", Nbt::Int(-1)),
+            ("ScrollValue", Nbt::Int(9)),
+        ];
+        assert_eq!(
+            adopted(Block::WeightedEjector, "EjectorState", ejector),
+            v(&[0, 0, 0, 4, -1, 0, 0, 0, 9])
+        );
+        let net = || ("Freq", ints(&[1, 2, 3, 4]));
+        let one = |fields: Vec<(&str, Nbt)>| Some(Nbt::List(vec![Nbt::compound(fields)]));
+        let power = || ("Power", Nbt::Int(15));
+        for (block, key) in [
+            (Block::StockLink, "StockLink"),
+            (Block::StockTicker, "StockTicker"),
+        ] {
+            assert_eq!(adopted(block, key, vec![net(), power()]), one(vec![net()]));
+            let odd = vec![("Freq", ints(&[1]))];
+            assert_eq!(adopted(block, key, odd), None);
+        }
+        let request = || ("EncodedRequest", Nbt::compound([]));
+        let address = || ("EncodedAddress", text("home"));
+        let fields = vec![net(), address(), request(), ("AllowPartial", Nbt::Byte(1))];
+        assert_eq!(
+            adopted(Block::RedstoneRequester, "Requester", fields),
+            one(vec![
+                net(),
+                address(),
+                request(),
+                ("State", ints(&[0, 0, 1]))
+            ])
+        );
+        let links = Nbt::List(vec![ints(&[5, 0, 1]), ints(&[0, 2, 7])]);
+        let boxes = ("LoopingPackages", Nbt::List(vec![Nbt::compound([])]));
+        assert_eq!(
+            adopted(
+                Block::ChainConveyor,
+                "ChainConveyor",
+                vec![("Connections", links), boxes]
+            ),
+            one(vec![("Connections", ints(&[5, 0, 1, 0, 2, 7]))])
+        );
+        let tank = || {
+            vec![
+                ("Window", Nbt::Byte(0)),
+                ("Size", Nbt::Int(2)),
+                ("Height", Nbt::Int(3)),
+            ]
+        };
+        let mut full = tank();
+        full.push(("TankContent", Nbt::compound([])));
+        assert_eq!(
+            adopted(Block::FluidTank, "FluidTank", full),
+            Some(Nbt::compound(tank()))
+        );
+        let part = vec![("Controller", ints(&[0, 0, 0]))];
+        assert_eq!(adopted(Block::FluidTank, "FluidTank", part), None);
+        let source = Nbt::compound([
+            ("Id", text("create:time_of_day")),
+            ("Label", text("Now")),
+            ("Cycle", Nbt::Int(1)),
+        ]);
+        let link = vec![
+            ("TargetOffset", ints(&[0, 3, 1])),
+            ("TargetLine", Nbt::Int(2)),
+            ("Source", source),
+        ];
+        assert_eq!(
+            adopted(Block::DisplayLink, "DisplayLink", link),
+            Some(Nbt::compound([
+                ("TargetOffset", ints(&[0, 3, 1])),
+                ("TargetLine", Nbt::Int(2)),
+                ("Source", text("create:time_of_day")),
+                ("Label", text("Now")),
+                ("Cycle", Nbt::Int(1)),
+            ]))
+        );
+        let at = |x| Nbt::compound([("X", Nbt::Int(x)), ("Y", Nbt::Int(0)), ("Z", Nbt::Int(1))]);
+        let input = |data| Nbt::compound([("Controller", Nbt::Byte(1)), ("Data", data)]);
+        let old = input(Nbt::List(vec![at(0), at(-1)]));
+        assert_eq!(
+            adopted(
+                Block::MechanicalCrafter,
+                "ConnectedInput",
+                vec![("ConnectedInput", old)]
+            ),
+            Some(input(ints(&[0, 0, 1, -1, 0, 1])))
+        );
+        let slot = |n, id| {
+            let item = Nbt::compound([("id", text(id)), ("count", Nbt::Int(64))]);
+            Nbt::compound([("slot", Nbt::Int(n)), ("item", item)])
+        };
+        let mut names = vec![text(""); 12];
+        names[3] = text("minecraft:coal");
+        for data in [
+            vec![slot(3, "minecraft:coal"), slot(12, "minecraft:dirt")],
+            names.clone(),
+        ] {
+            let data = vec![("ControllerData", Nbt::List(data))];
+            let read = adopted(Block::LecternController, "ControllerData", data);
+            assert_eq!(read, Some(Nbt::List(names.clone())));
+        }
+        for (name, wooden, other) in [
+            ("create:wooden_bracket", 1, None),
+            ("create:metal_bracket", 0, None),
+            ("mymod:bracket", 0, Some("mymod:bracket")),
+        ] {
+            let props = [
+                ("facing", "north"),
+                ("type", "cog"),
+                ("axis_along_first", "false"),
+            ];
+            let props = Nbt::compound(props.map(|(k, v)| (k, text(v))));
+            let state = Nbt::compound([("Name", text(name)), ("Properties", props)]);
+            let mut want = vec![
+                ("Wooden", Nbt::Byte(wooden)),
+                ("Facing", Nbt::Int(2)),
+                ("AlongFirst", Nbt::Byte(0)),
+                ("Kind", Nbt::Int(1)),
+            ];
+            want.extend(other.map(|id| ("Block", text(id))));
+            let read = adopted(Block::Cogwheel, "BracketState", vec![("Bracket", state)]);
+            assert_eq!(read, Some(Nbt::compound(want)), "{name}");
+        }
     }
 
     #[test]

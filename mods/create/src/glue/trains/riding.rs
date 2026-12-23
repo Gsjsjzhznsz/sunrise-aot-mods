@@ -76,7 +76,8 @@ enum State {
 /// A seat that has a rider: its level, the carriage's block it is, the rider's UUID (saved with
 /// the train) and what the rider is doing. A seat has one `Seated` rider; riders waiting for it
 /// to be free are other entries. A `Pending` mob may carry its saved data
-/// (`Entity.saveAsPassenger`), and counts the ticks its carriage was back without it found; a
+/// (`Entity.saveAsPassenger`), and counts the ticks its carriage was back without it found, or until it is
+/// asked for again; a
 /// `Seated` mob keeps its data as last read, for a stand-in that goes before it is put away.
 #[derive(Clone, Debug)]
 struct Seat {
@@ -112,6 +113,8 @@ thread_local! {
     static BOARDED: Cell<bool> = const { Cell::new(false) };
     /// The stand-ins by level whose mobs went on without them (`idle_tick`).
     static LEFT_BEHIND: RefCell<Vec<(usize, u32)>> = const { RefCell::new(Vec::new()) };
+    /// The mobs the game didn't put back on their seats when asked, each logged once.
+    static REFUSED: RefCell<HashSet<u128>> = RefCell::new(HashSet::new());
 }
 
 pub fn forget() {
@@ -120,6 +123,7 @@ pub fn forget() {
     SEATS.with_borrow_mut(Vec::clear);
     JOINED.with_borrow_mut(Vec::clear);
     LEFT_BEHIND.with_borrow_mut(Vec::clear);
+    REFUSED.with_borrow_mut(HashSet::clear);
 }
 
 /// A seat for tests of other modules: `rider` sits on carriage `car` (or waits for it,
@@ -238,6 +242,12 @@ fn loaded_in(host: &dyn ServerHost, dim: usize, uuid: u128) -> bool {
         .is_some()
 }
 
+/// Whether the entity `uuid` is loaded in any level.
+pub(super) fn loaded_anywhere(host: &dyn ServerHost, uuid: u128) -> bool {
+    let dims = with_world(|w| w.dims.len()).unwrap_or(0);
+    (0..dims).any(|dim| loaded_in(host, dim, uuid))
+}
+
 /// Whether a mob sits on a train's seat: its only copy is the train's save, which has to be
 /// written at every world save then.
 pub fn any_seated_mob(host: &dyn ServerHost) -> bool {
@@ -334,8 +344,9 @@ fn carried(lv: &ServerLevel<'_>, at: Target) -> Option<[f64; 3]> {
 /// its entry goes; one that couldn't be spawned or seated waits on (in Create it is gone). A player
 /// saved here (the game closed without their logging out) comes back as one who did
 /// (`contraptions::rejoin`). A rider saved by UUID alone (an older save) is found by it anywhere in
-/// the level; its entry goes once the carriage has been back `GRACE_TICKS` ticks without it. Those
-/// of a train gone are forgotten.
+/// the level; its entry goes once the carriage has been back `GRACE_TICKS` ticks without it, as it
+/// would hold up a train waiting for its conductors. Should it be a player's, who joins a server
+/// later than that, they sit down as they log in. Those of a train gone are forgotten.
 /// Whichever level shows the seat has its rider: a train can stand in two.
 fn seat_pending(lv: &mut ServerLevel<'_>) {
     let dim = lv.dim;
@@ -367,20 +378,31 @@ fn seat_pending(lv: &mut ServerLevel<'_>) {
                 continue;
             }
             // Back with its chunk already (saved there as the world saved): that one sits.
-            let mob = lv
-                .level
-                .entity_by_uuid(&*lv.host, EntityUuid(uuid))
-                .or_else(|| {
-                    let Some(Tag::String(kind)) = data.remove(&"id".into()) else {
-                        return None;
-                    };
-                    let kind = kind.to_string().ok()?;
-                    let spawned = lv.level.summon(lv.host, &kind, spawn_at, data);
-                    spawned.ok().flatten()
-                });
-            // The only copy of it: refused, it waits and is asked for again.
-            if mob.is_some_and(|mob| sit_entity(lv.host, dim, mob, at)) {
-                remove(&seat);
+            let there = lv.level.entity_by_uuid(&*lv.host, EntityUuid(uuid));
+            if there.is_none() && seat.misses > 0 {
+                missed(&seat, seat.misses - 1);
+                continue;
+            }
+            let mob = there.or_else(|| {
+                let Some(Tag::String(kind)) = data.remove(&"id".into()) else {
+                    return None;
+                };
+                let kind = kind.to_string().ok()?;
+                let spawned = lv.level.summon(lv.host, &kind, spawn_at, data);
+                spawned.ok().flatten()
+            });
+            // The only copy of it: refused, it waits and is asked for again a little later.
+            match mob {
+                Some(mob) if sit_entity(lv.host, dim, mob, at) => remove(&seat),
+                Some(_) => {}
+                None => {
+                    if REFUSED.with_borrow_mut(|r| r.insert(uuid)) {
+                        crate::create_log!(
+                            "[create] a mob saved on a train's seat can't be put back yet"
+                        );
+                    }
+                    missed(&seat, GRACE_TICKS);
+                }
             }
             continue;
         }
@@ -394,17 +416,24 @@ fn seat_pending(lv: &mut ServerLevel<'_>) {
                     remove(&seat);
                 }
             }
-            None if seat.misses + 1 >= GRACE_TICKS => remove(&seat),
-            None => SEATS.with_borrow_mut(|s| {
-                if let Some(s) = s
-                    .iter_mut()
-                    .find(|s| s.at == at && s.rider == uuid && s.state == State::Pending)
-                {
-                    s.misses += 1;
+            None if seat.misses + 1 >= GRACE_TICKS => {
+                remove(&seat);
+                if let Some(f) = frame(dim, at) {
+                    crate::glue::contraptions::rejoin::seat_kept(uuid, at, f.seat(at.local));
                 }
-            }),
+            }
+            None => missed(&seat, seat.misses + 1),
         }
     }
+}
+
+fn missed(seat: &Seat, misses: u8) {
+    let of = |s: &&mut Seat| s.at == seat.at && s.rider == seat.rider && s.state == State::Pending;
+    SEATS.with_borrow_mut(|s| {
+        if let Some(s) = s.iter_mut().find(of) {
+            s.misses = misses;
+        }
+    });
 }
 
 /// `DimensionalCarriageEntity.removeAndSaveEntity`, for a carriage that left the
@@ -786,17 +815,24 @@ pub fn dismounted(host: &mut dyn ServerHost, vehicle: u32, rider: u32) {
     super::railway_data::mark_unsaved();
 }
 
-/// The riders on train `train`'s seats, in whichever level, are let off (a train taken apart),
-/// and those crossing into another level forgotten.
-pub fn train_gone(lv: &mut ServerLevel<'_>, train: u32) {
-    let mut stands = Vec::new();
+/// `Contraption.addPassengersToWorld`: train `train` was taken apart, each block of a carriage at
+/// `place` of its number and offset. A rider whose seat landed on a free seat block sits there; the
+/// others are let off, and those crossing into another level forgotten.
+pub fn landed(
+    lv: &mut ServerLevel<'_>,
+    train: u32,
+    place: impl Fn(usize, [i32; 3]) -> Option<[i32; 3]>,
+) {
+    use crate::glue::contraptions::seats;
+
+    let mut seated = Vec::new();
     SEATS.with_borrow_mut(|s| {
         s.retain(|s| {
             if s.at.train != train {
                 return true;
             }
             match s.state {
-                State::Seated { stand } => stands.push(stand),
+                State::Seated { stand } => seated.push((s.dim, s.at, stand)),
                 // Left for `seat_pending`, which forgets it with its train: a mob put away
                 // goes with the train, as Create discards a removed train's saved passengers.
                 State::Pending => return true,
@@ -805,10 +841,19 @@ pub fn train_gone(lv: &mut ServerLevel<'_>, train: u32) {
             false
         })
     });
-    for stand in stands {
-        if let Some(e) = lv.host.entity(stand) {
-            e.eject_passengers(lv.host);
-            e.discard(lv.host);
+    for (dim, at, stand) in seated {
+        let Some(e) = lv.host.entity(stand) else {
+            continue;
+        };
+        let rider = crate::glue::passengers(e, &*lv.host).and_then(|p| p.first().copied());
+        e.eject_passengers(lv.host);
+        e.discard(lv.host);
+        if let (Some(rider), Some(block)) = (rider, place(usize::from(at.car), at.local))
+            && dim == lv.dim
+            && seats::is_seat(lv, block)
+            && !seats::occupied(dim, block)
+        {
+            seats::sit_down(lv, block, rider);
         }
     }
     super::railway_data::mark_unsaved();
@@ -1451,6 +1496,42 @@ pub(in crate::glue) mod tests {
     }
 
     #[test]
+    fn a_player_a_train_saved_sits_down_however_late_they_join() {
+        isolated_assembly(
+            "glue::trains::riding::tests::a_player_a_train_saved_sits_down_however_late_they_join",
+            || {
+                use crate::glue::contraptions::rejoin;
+                use crate::platform::prelude::PlayersHost as _;
+                for (off, sits) in [(0.5, true), (30.0, false)] {
+                    let (mut s, mut world) = TestServer::with_carts(&[], |_| {});
+                    let id = one_car_train(&mut world);
+                    let at = Target {
+                        train: id,
+                        car: 0,
+                        local: [0, 0, 0],
+                    };
+                    with_test_world(world, || {
+                        seat_for_test(id, 0, [0, 0, 0], 1, true);
+                        for _ in 0..GRACE_TICKS {
+                            seat_pending(&mut s.level());
+                        }
+                        assert!(SEATS.with_borrow(Vec::is_empty));
+                        let seat = frame(0, at).unwrap().seat(at.local);
+                        s.fake.join(1, 101);
+                        s.standing.push((1, [seat[0] + off, seat[1], seat[2]]));
+                        let player = s.player(1).unwrap();
+                        rejoin::logged_in(&mut s, player);
+                        let told = s.sent.iter().any(|m| m.0 == 1 && m.1 == rejoin::PLACE);
+                        assert_eq!(told, sits, "{off} off");
+                        rejoin::world_closed();
+                        forget();
+                    });
+                }
+            },
+        );
+    }
+
+    #[test]
     fn a_rider_sits_down_in_the_level_that_shows_its_seat() {
         isolated_assembly(
             "glue::trains::riding::tests::a_rider_sits_down_in_the_level_that_shows_its_seat",
@@ -1660,13 +1741,52 @@ pub(in crate::glue) mod tests {
                     assert!(passengers(&s).is_empty(), "a mob's seat");
                     s.join(7);
                     assert_eq!(passengers(&s), std::collections::HashMap::from([(3, 1)]));
-                    train_gone(&mut s.level(), 3);
+                    landed(&mut s.level(), 3, |_, _| None);
                     // Only the one waiting stays, for `seat_pending` to forget.
                     assert_eq!(riders_of(3), [(0, [0, 0, 1], 10, None)]);
                     assert!(passengers(&s).is_empty());
                     assert_eq!(SEATS.with_borrow(Vec::len), 2);
                     forget();
                     assert!(SEATS.with_borrow(Vec::is_empty));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn who_sits_on_a_train_taken_apart_sits_on_the_seat_block_it_left() {
+        use crate::api::contraptions as api;
+        use crate::glue::contraptions::seats;
+        use crate::platform::prelude::PlayersHost as _;
+
+        isolated_assembly(
+            "glue::trains::riding::tests::who_sits_on_a_train_taken_apart_sits_on_the_seat_block_it_left",
+            || {
+                const BENCH: &str = "example:bench";
+                let (mut s, mut world) = TestServer::with_extra_states(&[], &[(BENCH, 0)], |r| {
+                    r.block_key(BENCH);
+                    api::register_seat(r, BENCH).unwrap();
+                });
+                let id = one_car_train(&mut world);
+                let at = |z| Target {
+                    train: id,
+                    car: 0,
+                    local: [0, 1, z],
+                };
+                s.fake.join(7, 107);
+                s.standing.push((7, [2.5, 65.0, 0.5]));
+                s.place([2, 65, 0], BENCH);
+                with_test_world(world, || {
+                    let player = s.player(7).unwrap().entity();
+                    let mob = s.mob(VILLAGER, 99, Compound::new());
+                    assert!(sit_entity(&mut s, 0, player, at(0)));
+                    assert!(sit_entity(&mut s, 0, mob, at(1)));
+                    landed(&mut s.level(), id, |_, [_, y, z]| Some([2, 64 + y, z]));
+                    assert!(riders_of(id).is_empty());
+                    assert!(seats::occupied(0, [2, 65, 0]));
+                    assert_eq!(s.spawned, [seats::ENTITY_TYPE]);
+                    assert!(player.vehicle(&s).is_some());
+                    assert_eq!(mob.vehicle(&s), None, "no block for its seat");
                 });
             },
         );
@@ -1893,6 +2013,11 @@ pub(in crate::glue) mod tests {
                     seat_pending(&mut s.level());
                     assert_eq!(riders_of(id), waits);
                     s.refuses_summons = false;
+                    // Asked for again a little later, not every tick.
+                    for _ in 0..GRACE_TICKS {
+                        seat_pending(&mut s.level());
+                        assert_eq!(s.mobs_of(99), 0);
+                    }
 
                     let other = s.mob(VILLAGER, 7, Compound::new());
                     assert!(sit_entity(&mut s, 0, other, at));

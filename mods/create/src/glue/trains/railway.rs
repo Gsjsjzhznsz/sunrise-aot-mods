@@ -14,11 +14,11 @@ use super::{assembly, railway_data, riding, saved, tracks};
 use crate::glue::addon_calls::Role;
 use crate::glue::names::Named as _;
 use crate::platform::{
-    BlockClick, BlockPart, BlockSignalEvent, ClientHost, Compound, Flow, Host, InteractionResult,
-    IsSignalSourceEvent, LevelHost, PlayerRef, Registrar, RegistrationContext,
-    ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent, ScreenMouseButtonPressedPreEvent,
-    ScreenMouseScrolledPreEvent, ScreenRenderPostEvent, ScreenView, ServerHost, Tag,
-    UseItemOnEvent, UseWithoutItemEvent,
+    BlockClick, BlockPart, BlockSignalEvent, BlockState, ClientHost, Compound, EntityRef, Flow,
+    Host, InteractionResult, IsSignalSourceEvent, LevelHost, PlayerRef, Registrar,
+    RegistrationContext, ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent,
+    ScreenMouseButtonPressedPreEvent, ScreenMouseScrolledPreEvent, ScreenRenderPostEvent,
+    ScreenView, ServerHost, Tag, UseItemOnEvent, UseWithoutItemEvent,
 };
 use create_engine::Block;
 use create_engine::network::Place;
@@ -31,6 +31,9 @@ pub const TRAIN_CHANNEL: &str = create_engine::trains::CHANNEL;
 /// The states a train's blocks name that are not Create's, before the train's blocks reach a
 /// client: each id, then its state as `/setblock` writes it.
 pub const STATES_CHANNEL: &str = "create:train_states";
+
+/// The channel blocks of a carriage that changed go to clients on ([`Changed`]).
+pub const BLOCKS_CHANNEL: &str = "create:train_blocks";
 
 /// The track ahead of a train (`create_engine::trains::Way`), behind the motion it goes on from.
 pub const WAY_CHANNEL: &str = create_engine::trains::WAY_CHANNEL;
@@ -291,18 +294,29 @@ impl Subsystem for Trains {
         }
     }
 
-    /// The engine drops them with their track (`removeInboundConnections`): those whose other end
-    /// is a track, or in a column that isn't known yet.
+    /// The engine drops them with their track (`removeInboundConnections`): those that would have
+    /// stayed had the data been read ([`curve_fate`](create_engine::track_curves::curve_fate)).
     fn read_leaving(&self, dim: usize, pos: [i32; 3], block: create_engine::Block, tag: &Compound) {
         if block != create_engine::Block::Track {
             return;
         }
+        use create_engine::track_curves::{CurveEnd, CurveFate, curve_fate};
         with_world(|w| {
             for c in saved::curves_of(tag.get(&CONNECTIONS.into())) {
                 let c = c.read_at(pos);
-                if w.block_at(dim, c.to) == Some(create_engine::Block::Track)
-                    || !crate::glue::column_told(dim, [c.to[0] >> 4, c.to[2] >> 4])
-                {
+                let ends = [
+                    if w.state_at(dim, pos).is_some() {
+                        w.curve_end(dim, pos, c.axes[0])
+                    } else {
+                        CurveEnd::Holds
+                    },
+                    if crate::glue::column_told(dim, [c.to[0] >> 4, c.to[2] >> 4]) {
+                        w.curve_end(dim, c.to, c.axes[1])
+                    } else {
+                        CurveEnd::Away
+                    },
+                ];
+                if curve_fate(ends, Some(true)) != CurveFate::Goes {
                     w.dims[dim].track_curves.add(c);
                 }
             }
@@ -350,7 +364,7 @@ impl Subsystem for Trains {
         if railway_data::loaded() {
             railway_ready();
         }
-        super::changes::save_starts();
+        super::changes::players_save(&*overworld.host, None);
         railway_data::flush(overworld);
     }
 
@@ -362,11 +376,24 @@ impl Subsystem for Trains {
         super::changes::world_saved(overworld, flushed);
     }
 
+    fn player_saved(&self, host: &mut dyn ServerHost, player: u128) {
+        super::changes::player_saved(host, player);
+    }
+
+    fn entities_unloaded(&self, dim: usize, chunk: [i32; 2]) {
+        super::changes::entities_unloaded(dim, chunk);
+    }
+
+    fn item_picked_up(&self, host: &mut dyn ServerHost, player: u128, item: EntityRef) {
+        super::changes::picked_up(host, player, item);
+    }
+
     fn chunk_left_ticking(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
         riding::chunk_left_ticking(lv, chunk);
     }
 
     fn idle_tick(&self, lv: &mut ServerLevel<'_>) {
+        super::changes::idle_tick(lv);
         run_trains(lv);
         riding::idle_tick(lv);
     }
@@ -442,6 +469,7 @@ impl Subsystem for Trains {
         match channel {
             TRAIN_CHANNEL => super::client::trains_from_server(data),
             STATES_CHANNEL => super::client::states_from_server(&*host, data),
+            BLOCKS_CHANNEL => super::client::blocks_from_server(data),
             WAY_CHANNEL => super::client::way_from_server(data),
             super::station_screen::CHANNEL => super::station_screen::server_message(host, data),
             super::schedule_screen::CHANNEL => super::schedule_screen::server_message(data),
@@ -794,6 +822,93 @@ fn send_ways<'a>(lv: &mut ServerLevel<'_>, ways: impl Iterator<Item = &'a Way>) 
     for way in ways {
         let (tracking, _) = super::tracking::split(lv.dim, way.id, &players);
         net::send_to_players(lv.host, &tracking, WAY_CHANNEL, &way.encode());
+    }
+}
+
+/// Blocks of a carriage that changed (`ContraptionBlockChangedPacket`): offsets and states, numbered
+/// as the server has them.
+#[derive(Debug, PartialEq)]
+pub struct Changed {
+    pub train: u32,
+    pub car: u16,
+    pub blocks: Vec<([i32; 3], u32)>,
+}
+
+impl Changed {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = self.train.to_le_bytes().to_vec();
+        out.extend(self.car.to_le_bytes());
+        for (at, state) in &self.blocks {
+            out.extend(at.iter().flat_map(|v| v.to_le_bytes()));
+            out.extend(state.to_le_bytes());
+        }
+        out
+    }
+
+    pub fn decode(d: &[u8]) -> Option<Changed> {
+        let (train, rest) = d.split_first_chunk::<4>()?;
+        let (car, rest) = rest.split_first_chunk::<2>()?;
+        let (rows, []) = rest.as_chunks::<16>() else {
+            return None;
+        };
+        let blocks = rows.iter().map(|row| {
+            let v: [[u8; 4]; 4] = std::array::from_fn(|i| std::array::from_fn(|k| row[4 * i + k]));
+            let at = [v[0], v[1], v[2]].map(i32::from_le_bytes);
+            (at, u32::from_le_bytes(v[3]))
+        });
+        Some(Changed {
+            train: u32::from_le_bytes(*train),
+            car: u16::from_le_bytes(*car),
+            blocks: blocks.collect(),
+        })
+    }
+}
+
+/// The blocks at these offsets of the carriage kept under `key` are now these states
+/// (`CarriageContraptionEntity.setBlock`, in every level it is in): saved with the train, and told
+/// the clients there. Its stand-ins get their new blocks and boxes in the next tick.
+pub(crate) fn set_carriage_states(
+    lv: &mut ServerLevel<'_>,
+    key: [i32; 3],
+    changed: &[([i32; 3], BlockState)],
+) {
+    let Some((train, car)) = super::carriage_of(key) else {
+        return;
+    };
+    let blocks: Vec<([i32; 3], u32)> = changed
+        .iter()
+        .map(|(o, s)| (*o, super::car_id(*s)))
+        .collect();
+    let levels = with_world(|w| {
+        let t = w.railway.trains.iter_mut().find(|t| t.id == train)?;
+        let cells = t.cars.get_mut(car)?;
+        for (at, state) in &blocks {
+            if let Some(b) = cells.iter_mut().find(|(o, _)| o == at) {
+                b.1 = *state;
+            }
+        }
+        let mut levels: Vec<usize> = t.train.in_levels().collect();
+        levels.sort_unstable();
+        levels.dedup();
+        Some(levels)
+    });
+    let (Some(levels), Ok(car)) = (levels.flatten(), u16::try_from(car)) else {
+        return;
+    };
+    railway_data::mark_unsaved();
+    let m = Changed { train, car, blocks };
+    let names = state_names(&*lv.host, std::slice::from_ref(&m.blocks), &[]);
+    let m = m.encode();
+    for dim in levels {
+        let Some(id) = level_id(dim) else { continue };
+        let Some(at) = ServerLevel::new(&mut *lv.host, &id) else {
+            continue;
+        };
+        let players = at.players();
+        if !names.is_empty() {
+            net::send_to_players(at.host, &players, STATES_CHANNEL, &names);
+        }
+        net::send_to_players(at.host, &players, BLOCKS_CHANNEL, &m);
     }
 }
 

@@ -16,7 +16,6 @@ use super::super::subsystem::Subsystem;
 use super::super::world::level_index;
 use super::super::world::with_world;
 use super::contacts::{self, Placing, Shape};
-use super::create_info;
 use crate::glue::owned::LevelLists as _;
 use crate::platform::{
     AttachmentCodec, AttachmentDescriptor, AttachmentError, AttachmentKey, BlockShapeKind,
@@ -86,6 +85,15 @@ impl Source {
             Source::Anchor(p, hand) => super::draw::standing(p, hand, now, partial),
             Source::Carriage(t, c) => crate::glue::trains::carriage_standing(t, c, partial),
         }
+    }
+
+    /// Whether it is another carriage of the train `other` is one of.
+    pub fn is_fellow(self, other: Source) -> bool {
+        let train = |s| match s {
+            Source::Carriage(train, _) => Some(train),
+            Source::Carrier | Source::Anchor(..) => None,
+        };
+        self != other && train(self).is_some() && train(self) == train(other)
     }
 
     /// The tick it set off, and where from, as far as the server last told of its motion.
@@ -516,8 +524,27 @@ pub fn lift_riders(lv: &mut ServerLevel<'_>, owner: Owner, placed: Pose) {
     let hi = frames[0].at.map(|v| v + reach);
     let around = lv.level.entities_in(&*lv.host, lo, hi).unwrap_or_default();
     let carriers: Vec<u32> = CARRIERS.with_borrow(|c| c.keys().copied().collect());
+    let mut moved = Vec::new();
+    let platform: Vec<_> = boxes
+        .iter()
+        .map(|b| collider::placed_box(b, frames[0].shift, &placed))
+        .collect();
+    // Where the server has a player is where a slow client or connection last had them.
+    for player in lv.players() {
+        let e = player.entity();
+        if let Some(at) = super::rejoin::stands_on(lv, player, carrier.id()) {
+            let to = super::rejoin::beside_blocks(lv, &platform, collider::on_placed(at, &placed));
+            e.teleport_to(&mut *lv.host, to, None);
+            super::rejoin::docks(&mut *lv.host, player, to);
+            moved.push(e);
+        }
+    }
     for e in around {
-        if e == carrier || carriers.contains(&e.id()) || e.is_passenger(&*lv.host) == Some(true) {
+        if e == carrier
+            || moved.contains(&e)
+            || carriers.contains(&e.id())
+            || e.is_passenger(&*lv.host) == Some(true)
+        {
             continue;
         }
         let Some([min, max]) = e.bounding_box(&*lv.host) else {
@@ -546,9 +573,6 @@ fn take_away(lv: &mut ServerLevel<'_>, p: &Placed) {
 /// The structures the engine keeps out of the world by their anchors, where they stand now.
 fn place_anchored(lv: &mut ServerLevel<'_>) {
     let dim = lv.dim;
-    let facing = |lv: &ServerLevel<'_>, p: [i32; 3]| -> Option<Dir> {
-        create_info(lv.block(p)).and_then(|(_, i)| i.facing)
-    };
     let along = |base: [i32; 3], dir: [i32; 3], offset: f64| -> [f64; 3] {
         [0, 1, 2].map(|i| f64::from(base[i]) + f64::from(dir[i]) * offset)
     };
@@ -565,7 +589,7 @@ fn place_anchored(lv: &mut ServerLevel<'_>) {
     .unwrap_or_default();
     let facings: HashMap<[i32; 3], Dir> = anchors
         .into_iter()
-        .filter_map(|p| Some((p, facing(lv, p)?)))
+        .filter_map(|p| Some((p, super::anchor_facing(lv, p)?)))
         .collect();
     let standing: Vec<(Owner, &'static str, Pose, u64)> = with_world(|w| {
         let d = &w.dims[dim];

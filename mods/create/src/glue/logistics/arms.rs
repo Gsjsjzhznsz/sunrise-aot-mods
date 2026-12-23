@@ -24,7 +24,7 @@ use super::super::subsystem::Subsystem;
 use super::super::unit_f32;
 use super::super::world::with_world;
 use super::belt::{belt_segment, put_on_from_above};
-use super::chute::{chute_accepts, chute_at, chute_stack, set_chute_stack};
+use super::chute::{chute_accepts, chute_at, chute_is_empty, chute_stack, set_chute_stack};
 use super::depot::depot_items;
 use super::funnel::funnel_at;
 use super::info_at;
@@ -419,6 +419,9 @@ fn addon_kind((block, point): (&'static str, addon::InteractionPoint)) -> Kind {
         block,
         deposit_only: point.input.is_none(),
         top_face: point.top_face,
+        offset: point
+            .offset
+            .and_then(create_engine::arm::Offset::from_local),
     }
 }
 
@@ -578,8 +581,9 @@ fn put_slots(
     simulate: bool,
 ) -> u8 {
     let max = stack_limit(&*lv.host, item);
-    let mut current: Vec<create_engine::processing::Slot> =
-        slots.clone().map(|i| slot_at(lv, pos, i)).collect();
+    let mut current = lv
+        .room_slots(pos, slots.clone())
+        .unwrap_or_else(|| vec![None; slots.len()]);
     let before = current.clone();
     let left = create_engine::processing::insert_stacked(&mut current, item, count, max);
     if !simulate && left != count {
@@ -612,7 +616,23 @@ pub(crate) fn put_for_test(lv: &mut ServerLevel<'_>, pos: [i32; 3], item: &str, 
     left.map_or(0, |l| l.1)
 }
 
-/// Up to `amount` of what the point at `pos` gives from its first slot.
+/// What the point at `pos` says it would leave of `count` of `item`.
+#[cfg(test)]
+pub(crate) fn ask_for_test(lv: &mut ServerLevel<'_>, pos: [i32; 3], item: &str, count: u8) -> u8 {
+    use arm::World as _;
+    let point = arm_point(lv, pos).unwrap();
+    let left = ArmWorld { lv }.insert(&point, item, count, true);
+    left.map_or(0, |l| l.1)
+}
+
+/// What the ejector at `pos` takes off itself to launch.
+#[cfg(test)]
+pub(crate) fn launch_for_test(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> Vec<(String, u8)> {
+    use ejector::World as _;
+    EjectorWorld { lv, pos }.take_all()
+}
+
+/// Up to `amount` of what the point at `pos` gives from the first of its slots that gives any.
 #[cfg(test)]
 pub(crate) fn take_for_test(
     lv: &mut ServerLevel<'_>,
@@ -621,7 +641,22 @@ pub(crate) fn take_for_test(
 ) -> Option<(String, u8)> {
     use arm::World as _;
     let point = arm_point(lv, pos)?;
-    ArmWorld { lv }.extract(&point, 0, amount, false)
+    let mut world = ArmWorld { lv };
+    (0..world.slots(&point)).find_map(|slot| world.extract(&point, slot, amount, false))
+}
+
+/// What each slot of the point at `pos` would give an arm, and one past them.
+#[cfg(test)]
+pub(crate) fn offers_for_test(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+) -> Vec<Option<(String, u8)>> {
+    use arm::World as _;
+    let point = arm_point(lv, pos).unwrap();
+    let mut world = ArmWorld { lv };
+    (0..=world.slots(&point))
+        .map(|slot| world.extract(&point, slot, 64, true))
+        .collect()
 }
 
 /// What `block`'s point answers its arm.
@@ -697,7 +732,8 @@ impl arm::World for ArmWorld<'_, '_> {
         match p.kind {
             // DepotItemHandler: the held stack and eight outputs.
             Kind::Depot => create_engine::depot::SLOTS,
-            Kind::Belt | Kind::Chute | Kind::Deployer | Kind::Crafter => 1,
+            Kind::Belt | Kind::Chute | Kind::Crafter => 1,
+            Kind::Deployer => crate::glue::processing::handler_slots(self.lv, p.pos),
             // PackagerItemHandler: its box; the jukebox's record; the composter's bone meal
             // (Create's two slots, of which only the bottom's gives).
             Kind::Packager | Kind::Jukebox | Kind::Composter => 1,
@@ -818,9 +854,9 @@ impl arm::World for ArmWorld<'_, '_> {
                 };
                 Some((items::key_of(&*lv.host, &s), s.count().min(n) as u8))
             }
-            // DeployerItemHandler: its held stack.
+            // DeployerItemHandler: its overflow, then its held stack.
             Kind::Deployer => {
-                let s = crate::glue::processing::hand_extract(lv, pos, amount, simulate)?;
+                let s = crate::glue::processing::handler_extract(lv, pos, slot, amount, simulate)?;
                 Some((items::key_of(&*lv.host, &s), s.count().min(255) as u8))
             }
             _ => None,
@@ -953,7 +989,7 @@ impl ArmWorld<'_, '_> {
                 let Some(one) = items::stack_of(&*lv.host, item, 1) else {
                     return count;
                 };
-                if chute_stack(lv, pos).is_some() || !chute_accepts(lv, pos, block, powered, &one) {
+                if !chute_is_empty(lv, pos) || !chute_accepts(lv, pos, block, powered, &one) {
                     return count;
                 }
                 let n = count.min(max);
@@ -1152,8 +1188,9 @@ impl ArmWorld<'_, '_> {
             // the first empty one.
             Kind::Basin => {
                 let inputs = create_engine::basin::INPUTS;
-                let held: Vec<create_engine::processing::Slot> =
-                    inputs.clone().map(|i| slot_at(lv, pos, i)).collect();
+                let held = lv
+                    .room_slots(pos, inputs.clone())
+                    .unwrap_or_else(|| vec![None; inputs.len()]);
                 let at = held
                     .iter()
                     .position(|s| s.as_ref().is_some_and(|(id, _)| id == item))
@@ -1204,7 +1241,7 @@ pub(super) fn depot_insert(
     if is_ejector(dim, pos) {
         return super::depot::merge_insert(lv, pos, item, count, motion, simulate);
     }
-    if !depot_items(lv, pos).is_empty() {
+    if !super::depot::depot_is_empty(lv, pos) {
         return count;
     }
     let n = count.min(stack_limit(&*lv.host, item));
@@ -1455,6 +1492,21 @@ pub(super) fn export_to_belt_funnel(
     stack: &crate::platform::ItemStack,
     simulate: bool,
 ) -> Option<u32> {
+    let left = into_belt_funnel(lv, pos, f, stack, simulate)?;
+    if !simulate && left != stack.count() {
+        exported(lv, pos, stack);
+    }
+    Some(left)
+}
+
+/// [`export_to_belt_funnel`] without what is seen and heard of it.
+fn into_belt_funnel(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    f: super::funnel::FunnelState,
+    stack: &crate::platform::ItemStack,
+    simulate: bool,
+) -> Option<u32> {
     if f.belt != Some(create_engine::funnel::BeltShape::Pulling) {
         return None;
     }
@@ -1472,10 +1524,31 @@ pub(super) fn export_to_belt_funnel(
         return Some(count.saturating_sub(room));
     }
     let left = items::insert_item(lv, behind, side, stack.clone()).map_or(0, |l| l.count());
-    if left != count {
-        super::flaps::funnel(lv, pos, true);
-        crate::glue::redstone::detectors::funnel_transfer(lv, pos, stack);
-    }
+    Some(left)
+}
+
+/// The belt funnel at `pos` let `stack` through: its flap swings, and observers hear of it.
+fn exported(lv: &mut ServerLevel<'_>, pos: [i32; 3], stack: &crate::platform::ItemStack) {
+    super::flaps::funnel(lv, pos, true);
+    crate::glue::redstone::detectors::funnel_transfer(lv, pos, stack);
+}
+
+/// [`export_to_belt_funnel`] of `stack`, what slot `slot` of `pos` holds, and what is left of it
+/// stays there. The count left; None when nothing went.
+fn export_slot(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    slot: u32,
+    above: [i32; 3],
+    f: super::funnel::FunnelState,
+    stack: &crate::platform::ItemStack,
+) -> Option<u32> {
+    let left = lv.atomically(|lv| {
+        let left = into_belt_funnel(lv, above, f, stack, false)?;
+        let rest = stack.clone().shrink(stack.count() - left);
+        (left < stack.count() && items::set_slot(lv, pos, slot, rest)).then_some(left)
+    })?;
+    exported(lv, above, stack);
     Some(left)
 }
 
@@ -1499,7 +1572,7 @@ fn land(
     }
     let is_depot = with_world(|w| w.dims[dim].depots.contains_key(&target)) == Some(true);
     if is_depot {
-        if !depot_items(lv, target).is_empty() {
+        if !super::depot::depot_is_empty(lv, target) {
             return Some(count);
         }
         let n = count.min(stack_limit(&*lv.host, item));
@@ -1561,20 +1634,10 @@ impl ejector::World for EjectorWorld<'_, '_> {
         // `launchItems`: a pulling belt funnel on top facing its back takes what it can of the
         // held stack, the incoming ones and the outputs, and nothing is launched.
         if let Some((above, f)) = self.funnel_on_top() {
-            if let Some(held) = items::slot(self.lv, pos, 0) {
-                let count = held.count();
-                if let Some(left) = export_to_belt_funnel(self.lv, above, f, &held, false)
-                    && left != count
-                {
-                    // The funnel has the items already: a refused write leaves nothing to undo.
-                    if left == 0 {
-                        if items::set_slot(self.lv, pos, 0, None) {
-                            with_world(|w| w.depot_put(dim, pos, None));
-                        }
-                    } else {
-                        let _ = items::set_slot(self.lv, pos, 0, items::with_count(&held, left));
-                    }
-                }
+            if let Some(held) = items::slot(self.lv, pos, 0)
+                && export_slot(self.lv, pos, 0, above, f, &held) == Some(0)
+            {
+                with_world(|w| w.depot_put(dim, pos, None));
             }
             let mut incoming =
                 with_world(|w| w.depot_incoming(dim, pos).to_vec()).unwrap_or_default();
@@ -1592,13 +1655,7 @@ impl ejector::World for EjectorWorld<'_, '_> {
                 let Some(stack) = items::slot(self.lv, pos, slot as u32) else {
                     continue;
                 };
-                let count = stack.count();
-                if let Some(left) = export_to_belt_funnel(self.lv, above, f, &stack, false)
-                    && left != count
-                {
-                    let rest = items::with_count(&stack, left).filter(|_| left > 0);
-                    let _ = items::set_slot(self.lv, pos, slot as u32, rest);
-                }
+                export_slot(self.lv, pos, slot as u32, above, f, &stack);
             }
             return Vec::new();
         }
@@ -1614,7 +1671,8 @@ impl ejector::World for EjectorWorld<'_, '_> {
         taken.extend(incoming.into_iter().map(|i| (i.item, i.count)));
         taken.extend(slots[depot::OUTPUTS].iter().flatten().map(key));
         if !taken.is_empty() {
-            let clear: Vec<_> = (0..depot::SLOTS).map(|i| (i, None)).collect();
+            let held = (0..depot::SLOTS).filter(|&i| slots[i].is_some());
+            let clear: Vec<_> = held.map(|i| (i, None)).collect();
             if !self.lv.set_slots(pos, &clear) {
                 return Vec::new();
             }
@@ -2267,6 +2325,51 @@ pub(super) fn arm_from_tag(c: &Compound) -> Option<([i32; 3], arm::Arm)> {
     Some((pos, a))
 }
 
+/// What a print turned by `turn` keeps of an arm's `ArmState` (`ArmBlockEntity.writeSafe`,
+/// `transform`).
+pub(in crate::glue) fn printed_arm(
+    saved: &Compound,
+    turn: create_engine::printed::Turn,
+) -> Compound {
+    let mut a = arm_from_tag(saved).map(|(was, a)| (was, a.printed(was)));
+    if let Some((was, a)) = &mut a {
+        for p in a.inputs.iter_mut().chain(&mut a.outputs) {
+            let offset = std::array::from_fn(|i| p.pos[i].wrapping_sub(was[i]));
+            p.pos = turn.offset(offset);
+            p.facing = p.facing.map(|f| turn.dir(f));
+        }
+    }
+    let a = a.map_or_else(|| arm::Arm::new(false), |(_, a)| a);
+    arm_to_tag([0; 3], &a)
+}
+
+/// The points a printed arm's `ArmState` has without a facing, which Java's file doesn't say, take
+/// that of the block standing there.
+pub(in crate::glue) fn face_printed(lv: &ServerLevel<'_>, pos: [i32; 3], data: &mut Compound) {
+    let Some(Tag::Compound(saved)) = data.get_mut(&ARM_STATE.into()) else {
+        return;
+    };
+    let Some((was, mut a)) = arm_from_tag(saved) else {
+        return;
+    };
+    for p in a.inputs.iter_mut().chain(&mut a.outputs) {
+        let offset = std::array::from_fn(|i| p.pos[i].wrapping_sub(was[i]));
+        if p.facing.is_none()
+            && let Some(at) = checked_add(pos, offset)
+            && let Some(now) = arm_point(lv, at).filter(|now| now.kind == p.kind)
+        {
+            p.facing = now.facing;
+        }
+    }
+    *saved = arm_to_tag(was, &a);
+}
+
+/// What a print keeps of an ejector's `EjectorState` (`EjectorBlockEntity.writeSafe`).
+pub(in crate::glue) fn printed_ejector(saved: &Compound) -> Compound {
+    let e = ejector_from_tag(saved).map(|(_, e)| e).unwrap_or_default();
+    ejector_to_tag([0; 3], &e.printed())
+}
+
 /// The `arms` and `ejectors` an older version saved with the column, waiting for their blocks.
 fn arms_from_nbt(dim: usize, data: &Compound) {
     let mut arms = Vec::new();
@@ -2299,8 +2402,8 @@ pub(crate) fn player_logged_out(uuid: u128) {
     EJECTOR_TARGET.with_borrow_mut(|t| t.remove(&uuid));
 }
 
-const ARM_STATE: &str = "ArmState";
-const EJECTOR_STATE: &str = "EjectorState";
+pub(in crate::glue) const ARM_STATE: &str = "ArmState";
+pub(in crate::glue) const EJECTOR_STATE: &str = "EjectorState";
 
 thread_local! {
     /// The points each player chose with the arm item in hand (`ArmInteractionPointHandler`'s
@@ -3191,6 +3294,64 @@ mod hardening_tests {
                             facing: None,
                         }]
                     );
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn addon_point_offset_aims_and_survives_saving() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use create_engine::math::Vec3;
+
+        isolated_assembly(
+            "glue::logistics::arms::hardening_tests::addon_point_offset_aims_and_survives_saving",
+            || {
+                let (mut server, world) =
+                    TestServer::with_extra_states(&[], &[("kitchen:board", 0)], |registrar| {
+                        registrar.block_key("kitchen:board");
+                    });
+                let offset = [0.5, 1.0 / 16.0, 0.5];
+                let point =
+                    addon::InteractionPoint::new(|_, _| true, |_, _, _| None).with_offset(offset);
+                addon::register_point("kitchen:board", point).unwrap();
+
+                crate::glue::world::with_test_world(world, || {
+                    let pos = [2, 64, 3];
+                    server.place(pos, "kitchen:board");
+                    let at = arm_point(&server.level(), pos).expect("registered addon point");
+                    assert_eq!(
+                        at.interaction(),
+                        (Vec3::new(2.5, 64.0 + 1.0 / 16.0, 3.5), Dir::Down)
+                    );
+                    let arm_pos = [2, 64, 0];
+                    let aimed = arm::Angles::of(arm_pos, &at, false);
+                    let centred = Point {
+                        kind: Kind::Addon {
+                            block: "kitchen:board",
+                            deposit_only: true,
+                            top_face: false,
+                            offset: None,
+                        },
+                        ..at
+                    };
+                    assert_ne!(aimed, arm::Angles::of(arm_pos, &centred, false));
+
+                    // A refused replacement keeps the earlier registration.
+                    assert_eq!(
+                        addon::register_point("kitchen:board", point.with_offset([0.5, 2.5, 0.5])),
+                        Err(addon::RegisterPointError::InvalidOffset)
+                    );
+                    assert_eq!(
+                        addon::registered("kitchen:board").unwrap().1.offset,
+                        Some(offset)
+                    );
+
+                    // Saved points reload through the registration and keep the offset.
+                    let mut machine = arm::Arm::new(false);
+                    machine.set_points(arm_pos, Vec::new(), vec![at]);
+                    let (_, saved) = arm_from_tag(&arm_to_tag(arm_pos, &machine)).unwrap();
+                    assert_eq!(saved.outputs, vec![at]);
                 });
             },
         );

@@ -317,6 +317,18 @@ fn write_record(
     tag.insert(MARKER.into(), Tag::Byte(1));
 }
 
+/// `saveWithoutMetadata` of block entity `entity` at `pos` of `lv`: what the game itself holds of it,
+/// which is all it gives, and the fields.
+pub fn saved(lv: &ServerLevel<'_>, pos: [i32; 3], entity: BlockEntityRef) -> Option<Compound> {
+    let mut data = entity.data(&*lv.host)?;
+    if let Some(block) = lv.create_block(pos) {
+        write_record(SUBSYSTEMS, lv.level, pos, Some(block), &mut data);
+    } else {
+        super::contraptions::hinge::saved(lv, pos, &mut data);
+    }
+    Some(data)
+}
+
 /// The `wanted` keys of what [`write_record`] gives the `block` at `pos`, the rest of its record
 /// neither cloned nor read. None when they encode to more than `limit` bytes.
 pub fn read_keys(
@@ -352,7 +364,7 @@ pub fn read_keys(
 }
 
 /// Takes the least bytes `tag` can encode to from `left`, stopping once they don't fit.
-fn fits(tag: &Tag, left: &mut usize) -> bool {
+pub(super) fn fits(tag: &Tag, left: &mut usize) -> bool {
     let own = match tag {
         Tag::String(s) => 1 + s.modified_utf8_len(),
         Tag::ByteArray(v) => 4 + v.len(),
@@ -397,6 +409,21 @@ pub fn merged(lv: &ServerLevel<'_>, pos: [i32; 3], block: Block, data: &Compound
     PENDING.with_borrow_mut(|p| p.push((lv.level, pos, Record { block, fields }, true)));
 }
 
+/// What came in at `pos` with its column is an older one's: the block entity there now, of `block`,
+/// has `data` instead, and nothing read either yet.
+pub fn put_right(lv: &ServerLevel<'_>, pos: [i32; 3], now: Option<(Block, &Compound)>) {
+    let at = (lv.level, pos);
+    forget_loaded(lv.level, pos);
+    ARRIVED.with_borrow_mut(|a| a.remove(&(lv.dim, pos)));
+    RECORDS.with_borrow_mut(|r| r.remove(&at));
+    HELD.with_borrow_mut(|h| h.retain(|p| *p != at));
+    if let Some((block, data)) = now {
+        loaded_held(lv.level, pos, block);
+        let fields = own_fields(SUBSYSTEMS, block, data);
+        PENDING.with_borrow_mut(|p| p.push((lv.level, pos, Record { block, fields }, true)));
+    }
+}
+
 /// The `block` at `pos` of level `dim` is gone: what its block entity loaded and nothing read yet,
 /// and what it saved, are not the next one's there. The notice of a write of the mod's own comes
 /// after data its new block was given ([`merged`]), which another block's going leaves.
@@ -415,6 +442,12 @@ pub fn emptied(dim: usize, pos: [i32; 3], block: Block) {
 /// tick, or a later one, and tells the mod of it in that tick, after commands and functions ran.
 pub fn coming(dimension: &str, chunk: [i32; 2]) {
     COMING.with_borrow_mut(|c| c.insert((dimension.to_owned(), chunk)));
+}
+
+/// Whether column `chunk` of level `dim` was read and [`arrive`] has not seen it in the level.
+pub(crate) fn is_coming(dim: usize, chunk: [i32; 2]) -> bool {
+    super::world::level_id(dim)
+        .is_some_and(|id| COMING.with_borrow(|c| c.contains(&(id.as_str().to_owned(), chunk))))
 }
 
 /// What the block entities hold of the columns that came and that the mod is yet to be told of,
@@ -462,6 +495,7 @@ fn arrived(host: &dyn crate::platform::Host, dim: usize, level: LevelRef, [x, z]
         let state = level.block_state(host, pos);
         let entity = host.block_entity(level, pos);
         note_arrived(dim, pos, state, entity, |entity| entity.data(host));
+        super::contraptions::hinge::arrived(host, dim, pos, state, entity);
     }
 }
 
@@ -661,6 +695,17 @@ pub fn unread(dim: usize, pos: [i32; 3]) -> bool {
         p.iter()
             .any(|(l, q, ..)| *q == pos && super::world::level_of(*l) == Some(dim))
     })
+}
+
+/// Gives `f` the level, position and fields of each `block` that loaded data nothing read yet.
+pub fn each_unread(block: Block, mut f: impl FnMut(usize, [i32; 3], &Compound)) {
+    PENDING.with_borrow(|p| {
+        for (level, pos, record, _) in p.iter().filter(|(_, _, r, _)| r.block == block) {
+            if let Some(dim) = super::world::level_of(*level) {
+                f(dim, *pos, &record.fields);
+            }
+        }
+    });
 }
 
 /// Whether the data a block entity at `pos` of level `dim` loaded names `key`; None once it is read.
@@ -1048,6 +1093,15 @@ pub fn written(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Compound {
     let mut tag = Compound::new();
     write_record(SUBSYSTEMS, lv.level, pos, lv.create_block(pos), &mut tag);
     tag
+}
+
+/// `loadAdditional` of the `block` at `pos`.
+#[cfg(test)]
+pub fn read_fields(level: LevelRef, pos: [i32; 3], block: Block, tag: &Compound) {
+    let known = RECORDS.with_borrow(|r| r.contains_key(&(level, pos)));
+    if let Some((fields, sure)) = loaded(SUBSYSTEMS, block, tag, known) {
+        came(level, pos, Record { block, fields }, sure, tag);
+    }
 }
 
 #[cfg(test)]
@@ -1558,6 +1612,11 @@ mod tests {
         };
         let burner = |left: i32| [("burnTimeRemaining", Tag::Int(left))];
         let timer = |left: i32| [("Timer", Tag::Int(left))];
+        let gauge = |count: i32, age: i32| {
+            let promise = nested(&[("Count", Tag::IntArray(vec![count, age]))]);
+            let panel = nested(&[("Promises", Tag::List(vec![promise]))]);
+            [("GaugePanels", Tag::List(vec![panel]))]
+        };
         for (block, was, now, writes) in [
             (Block::Belt, belt(1, 3), belt(2, 3), false),
             (Block::Belt, belt(1, 3), belt(1, 2), true),
@@ -1568,6 +1627,8 @@ mod tests {
             (Block::BlazeBurner, burner(300), burner(299), false),
             (Block::BlazeBurner, burner(201), burner(200), true),
             (Block::Millstone, timer(9), timer(8), false),
+            (Block::FactoryGauge, gauge(3, 40), gauge(3, 41), false),
+            (Block::FactoryGauge, gauge(3, 40), gauge(2, 40), true),
         ] {
             let [was, now] = [was, now].map(|entries| Record {
                 block,

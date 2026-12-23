@@ -2,6 +2,7 @@
 //! machines that run them. Recipes are read once per world load or `/reload` into a `Book`
 //! indexed by input item; nothing reads recipe JSON during a tick.
 
+use crate::name::Name;
 use std::collections::HashMap;
 
 /// `ProcessingOutput`: an item, a count, and the chance each of the count is made.
@@ -20,6 +21,63 @@ pub struct Recipe {
     pub ingredients: Vec<Vec<String>>,
     pub results: Vec<Output>,
     pub time: i32,
+}
+
+/// What the files of a recipe type may hold (`ProcessingRecipe.getMaxInputCount` and its likes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Limits {
+    pub inputs: usize,
+    pub outputs: usize,
+    pub fluid_inputs: usize,
+    pub fluid_outputs: usize,
+    /// `canSpecifyDuration`.
+    pub duration: bool,
+    /// `canRequireHeat`.
+    pub heat: bool,
+}
+
+impl Limits {
+    /// Those of Create's own types of items alone.
+    pub fn of_create(kind: &str) -> Option<Limits> {
+        let (inputs, outputs, duration) = match kind.strip_prefix("create:")? {
+            "crushing" => (1, 7, true),
+            "milling" | "cutting" => (1, 4, true),
+            "pressing" => (1, 2, false),
+            "splashing" | "haunting" => (1, 12, false),
+            "sandpaper_polishing" => (1, 1, false),
+            "deploying" | "item_application" => (2, 4, false),
+            _ => return None,
+        };
+        Some(Limits {
+            inputs,
+            outputs,
+            duration,
+            ..Limits::default()
+        })
+    }
+
+    /// `ProcessingRecipe.validate`: what keeps a file that holds `used` from loading. A file
+    /// with a duration or a heat has it `true`.
+    pub fn errors(&self, used: &Limits) -> Vec<String> {
+        let mut errors = Vec::new();
+        for (what, used, most) in [
+            ("item inputs", used.inputs, self.inputs),
+            ("item outputs", used.outputs, self.outputs),
+            ("fluid inputs", used.fluid_inputs, self.fluid_inputs),
+            ("fluid outputs", used.fluid_outputs, self.fluid_outputs),
+        ] {
+            if used > most {
+                errors.push(format!("more {what} ({used}) than supported ({most})"));
+            }
+        }
+        if used.duration && !self.duration {
+            errors.push("a duration, which has no impact on this type of recipe".into());
+        }
+        if used.heat && !self.heat {
+            errors.push("a heat condition, which has no impact on this type of recipe".into());
+        }
+        errors
+    }
 }
 
 /// The recipes of one type, indexed by the items their first ingredient takes.
@@ -88,19 +146,22 @@ impl Rng {
     }
 }
 
+/// `ProcessingOutput.rollOutput`: how many of `count` are made, each by `chance`, `next` a random
+/// number in 0..1.
+pub fn rolled_count(count: u32, chance: f32, mut next: impl FnMut() -> f32) -> u32 {
+    if chance >= 1.0 {
+        return count;
+    }
+    (0..count).filter(|_| next() <= chance).count() as u32
+}
+
 /// `ProcessingRecipe.rollResults`: each output's count, less one for each roll above its chance.
 pub fn roll(recipe: &Recipe, rng: &mut Rng) -> Vec<(String, u8)> {
     recipe
         .results
         .iter()
         .filter_map(|o| {
-            let count = if o.chance < 1.0 {
-                (0..o.count)
-                    .filter(|_| rng.next_float() <= o.chance)
-                    .count() as u8
-            } else {
-                o.count
-            };
+            let count = rolled_count(o.count.into(), o.chance, || rng.next_float()) as u8;
             (count > 0).then(|| (o.item.clone(), count))
         })
         .collect()
@@ -122,13 +183,13 @@ pub const INVENTORY_SLOTS: usize = 32;
 /// name doesn't hold it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stack {
-    pub item: String,
+    pub item: Name,
     pub count: u8,
     pub progress: Option<crate::sequenced::Progress>,
 }
 
 impl Stack {
-    pub fn new(item: impl Into<String>, count: u8) -> Stack {
+    pub fn new(item: impl Into<Name>, count: u8) -> Stack {
         Stack {
             item: item.into(),
             count,
@@ -154,6 +215,18 @@ pub fn inventory_slots(
         *slot = Some(stack.into());
     }
     out
+}
+
+/// Whether `slots` may take some of `item`, by the item alone: one is empty, or holds the item with
+/// less than `max` of it. A no is sure, whatever the stacks' components, and needs none of them.
+pub fn may_take<K: PartialEq>(
+    slots: impl IntoIterator<Item = Option<(K, u32)>>,
+    item: &K,
+    max: u32,
+) -> bool {
+    slots
+        .into_iter()
+        .any(|s| s.is_none_or(|(held, n)| held == *item && n < max))
 }
 
 /// `ItemHandlerHelper.insertItemStacked`: onto stacks of the same item first, then into empty
@@ -268,6 +341,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_file_over_its_types_limits_says_each_reason() {
+        let pressing = Limits::of_create("create:pressing").unwrap();
+        let used = Limits {
+            inputs: 1,
+            outputs: 2,
+            ..Limits::default()
+        };
+        assert!(pressing.errors(&used).is_empty());
+        let over = Limits {
+            inputs: 2,
+            outputs: 3,
+            fluid_inputs: 1,
+            fluid_outputs: 1,
+            duration: true,
+            heat: true,
+        };
+        assert_eq!(pressing.errors(&over).len(), 6);
+        assert_eq!(over.errors(&over), Vec::<String>::new());
+        assert!(
+            !Limits::of_create("create:cutting")
+                .unwrap()
+                .errors(&over)
+                .iter()
+                .any(|e| e.contains("duration"))
+        );
+        assert_eq!(Limits::of_create("create:mixing"), None);
+        assert_eq!(Limits::of_create("mymod:pressing"), None);
+    }
+
+    #[test]
     fn an_applied_inventory_keeps_its_results_after_the_input_slot() {
         let gravel = ("minecraft:gravel".to_owned(), 6);
         let before = inventory_slots(vec![gravel.clone()], false);
@@ -380,5 +483,17 @@ mod tests {
             vec![Some(("a".into(), 6)), Some(("a".into(), 64)), None]
         );
         assert_eq!(insert_stacked(&mut slots, "b", 200, 64), 200 - 64);
+    }
+
+    #[test]
+    fn slots_may_take_an_item_onto_its_like_or_into_a_free_one() {
+        let full = |held: &str, n| vec![Some((held.to_owned(), n)); 3];
+        let coal = "coal".to_owned();
+        assert!(!may_take(full("stone", 1), &coal, 64));
+        assert!(!may_take(full("coal", 64), &coal, 64));
+        assert!(may_take(full("coal", 63), &coal, 64));
+        let mut free = full("stone", 1);
+        free[2] = None;
+        assert!(may_take(free, &coal, 64));
     }
 }

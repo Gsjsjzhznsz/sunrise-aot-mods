@@ -6,11 +6,12 @@ use super::super::server::ServerLevel;
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::platform::{
-    BlockEntityRef, Capability, Direction, EntityRef, Host, HostTransaction, ITEMS, Identifier,
-    ItemResource, ItemStack, ResourceHandler, ServerHost,
+    BlockEntityRef, Capability, Compound, Direction, EntityRef, Host, HostTransaction, ITEMS,
+    Identifier, ItemResource, ItemStack, ResourceHandler, ServerHost, Tag,
 };
 use create_engine::kinetics::Dir;
 use create_engine::potion::Contents;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// An `ITEMS` handler.
 pub type Items = Capability<dyn ResourceHandler<ItemResource>>;
@@ -57,7 +58,7 @@ pub fn key_of(host: &dyn Host, stack: &ItemStack) -> String {
 /// unknown item or a zero count.
 pub fn stack_of(host: &dyn Host, id: &str, count: u32) -> Option<ItemStack> {
     if id.contains('#') {
-        let stack = ItemStack::from_nbt(host, &super::names::held_nbt(id)?)?;
+        let stack = super::names::held_stack(host, id)?;
         return with_count(&stack, count);
     }
     let (id, contents) = match create_engine::tank::split_potion_item(id) {
@@ -420,46 +421,132 @@ pub fn insert_room(
     })
 }
 
+/// An index of a container: its item, how many it gives and the item's largest stack.
+pub type Offer = create_engine::chute::Offer<Kind>;
+
+/// An item a container holds. Its hash reads a bounded part of the components: a box of written
+/// books has megabytes of them, and a container is counted by kind each tick.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Kind(pub ItemResource);
+
+impl Hash for Kind {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let stack = self.0.as_stack();
+        self.0.item().hash(state);
+        stack.damage_component().hash(state);
+        if let Some(components) = stack.components() {
+            sketch(components.as_nbt(), 4).hash(state);
+        }
+    }
+}
+
+/// A hash of `nbt`, the same for equal ones, down to `depth` and of the first of what is long.
+fn sketch(nbt: &Compound, depth: u8) -> u64 {
+    const MOST: usize = 16;
+    fn part(tag: &Tag, depth: u8, state: &mut DefaultHasher) {
+        match tag {
+            Tag::Compound(c) => sketch(c, depth).hash(state),
+            Tag::List(l) => {
+                l.len().hash(state);
+                if depth > 0 {
+                    l.iter().take(2).for_each(|t| part(t, depth - 1, state));
+                }
+            }
+            Tag::String(s) => {
+                s.0.len().hash(state);
+                s.0[..s.0.len().min(4 * MOST)].hash(state);
+            }
+            Tag::ByteArray(a) => (a.len(), &a[..a.len().min(MOST)]).hash(state),
+            Tag::IntArray(a) => (a.len(), &a[..a.len().min(MOST)]).hash(state),
+            Tag::LongArray(a) => (a.len(), &a[..a.len().min(MOST)]).hash(state),
+            short => short.hash(state),
+        }
+    }
+    // A compound's order says nothing, so a long one's entries can't be told apart by it.
+    if depth == 0 || nbt.len() > MOST {
+        return nbt.len() as u64;
+    }
+    nbt.iter().fold(nbt.len() as u64, |sum, (key, value)| {
+        let mut entry = DefaultHasher::new();
+        key.hash(&mut entry);
+        part(value, depth - 1, &mut entry);
+        sum.wrapping_add(entry.finish())
+    })
+}
+
+/// What the indices of `from` hold of what `test` passes.
+pub fn offers(
+    host: &mut dyn ServerHost,
+    from: &dyn ResourceHandler<ItemResource>,
+    test: impl Fn(&mut dyn ServerHost, &ItemResource) -> bool,
+) -> Vec<Offer> {
+    let size = from.size(host);
+    let offer = |i| {
+        let r = from.resource(host, i).filter(|r| test(host, r))?;
+        let n = from.amount(host, i);
+        let id = r.item().name(&*host);
+        let max = u32::from(stack_limit(&*host, &id));
+        (n > 0).then_some((Kind(r), n, max))
+    };
+    (0..size).map(offer).collect()
+}
+
+/// Takes the counts `plan` names of one item of `offers` from `from`, in its own transaction.
+/// None when the container refused. An index may give less than it shows, such as a
+/// millstone's input: then nothing is taken, and it counts for what it gives from now on
+/// (`extractItem`, simulated).
+pub fn take_planned(
+    host: &mut dyn ServerHost,
+    from: &dyn ResourceHandler<ItemResource>,
+    offers: &mut [Offer],
+    plan: &[(usize, u32)],
+) -> Option<Taken> {
+    let Kind(resource) = offers[plan.first()?.0].as_ref()?.0.clone();
+    let taken = host.transaction(|host, tx| {
+        let mut n = 0;
+        for &(i, want) in plan {
+            let got = from.extract_at(host, tx, i, &resource, want);
+            match got.unwrap_or(0) {
+                got if got < want => return Err((i, got)),
+                got => n += got,
+            }
+        }
+        Ok(n)
+    });
+    match taken {
+        Ok(n) => resource.to_stack(n).map(Taken::All),
+        Err(crate::platform::TransactionError::Aborted((i, got))) => {
+            let less = offers[i].take().filter(|_| got > 0);
+            offers[i] = less.map(|(r, _, max)| (r, got, max));
+            Some(Taken::Less)
+        }
+        Err(_) => None,
+    }
+}
+
+pub enum Taken {
+    All(ItemStack),
+    /// Nothing: an index had less to give than its offer, which now says so.
+    Less,
+}
+
 /// Up to `amount` of the first item `test` passes from `from` (`ItemHelper.extract`), or with
 /// `exact` exactly `amount` of one item or nothing (`ExtractionCountMode.EXACTLY`): gathered
 /// from its indices in order, in its own transaction.
 pub fn extract_matching(
     lv: &mut ServerLevel<'_>,
-    from: &Items,
+    from: &dyn ResourceHandler<ItemResource>,
     test: impl Fn(&mut dyn ServerHost, &ItemResource) -> bool,
     amount: u32,
     exact: bool,
 ) -> Option<ItemStack> {
-    let host = &mut *lv.host;
-    let size = from.size(host);
-    let mut keys: Vec<Option<(ItemResource, u32, u32)>> = Vec::with_capacity(size);
-    for i in 0..size {
-        let key = from.resource(host, i).and_then(|r| {
-            if !test(host, &r) {
-                return None;
-            }
-            let n = from.amount(host, i);
-            let id = r.item().name(&*host);
-            let max = u32::from(stack_limit(&*host, &id));
-            (n > 0).then_some((r, n, max))
-        });
-        keys.push(key);
+    let mut offers = offers(lv.host, from, test);
+    loop {
+        let plan = create_engine::chute::extract(&offers, |_| true, exact, amount);
+        if let Taken::All(stack) = take_planned(lv.host, from, &mut offers, &plan)? {
+            return Some(stack);
+        }
     }
-    let plan = create_engine::chute::extract(&keys, |_| true, exact, amount);
-    let &(first, _) = plan.first()?;
-    let resource = keys[first].as_ref()?.0.clone();
-    let taken = host
-        .transaction(|host, tx| {
-            let mut n = 0;
-            for &(i, want) in &plan {
-                n += from
-                    .extract_at(host, tx, i, &resource, want)
-                    .map_err(|_| ())?;
-            }
-            if n == 0 { Err(()) } else { Ok(n) }
-        })
-        .ok()?;
-    resource.to_stack(taken)
 }
 
 /// Up to `max` of the first item `test` passes the container at `pos` gives through `side`
@@ -474,7 +561,7 @@ pub fn take_from(
     exact: bool,
 ) -> Option<ItemStack> {
     let from = items_at(lv, pos, Some(side))?;
-    extract_matching(lv, &from, |_, r| test(r.as_stack()), max, exact)
+    extract_matching(lv, &*from, |_, r| test(r.as_stack()), max, exact)
 }
 
 /// An item entity of `stack` at `at`, moving `motion` blocks a tick, picked up after
@@ -520,5 +607,58 @@ pub fn items_in(lv: &ServerLevel<'_>, min: [f64; 3], max: [f64; 3]) -> Vec<Entit
 pub fn give(host: &mut dyn ServerHost, player: u128, stack: ItemStack) {
     if let Some(p) = crate::glue::player_of(host, player) {
         crate::glue::items::give_back(host, p, stack);
+    }
+}
+
+#[cfg(test)]
+mod kind_tests {
+    use super::*;
+    use crate::glue::logistics::names::testing;
+    use crate::glue::trains::test_server::TestServer;
+
+    fn hash(kind: &Kind) -> u64 {
+        let mut state = DefaultHasher::new();
+        kind.hash(&mut state);
+        state.finish()
+    }
+
+    /// Alike whatever order the components came in, apart by a number, a wear or a name.
+    #[test]
+    fn a_kind_s_hash_goes_with_what_it_is() {
+        let items = [
+            "minecraft:iron_sword",
+            "minecraft:shulker_box",
+            "minecraft:written_book",
+        ];
+        let (s, _world) = TestServer::with_create(&[], &items);
+        let plain = s.stack_of("minecraft:iron_sword", 1);
+        let with = |entries: &[(&str, Tag)]| {
+            let mut stack = plain.clone();
+            let entries = entries.iter().cloned();
+            let patch = entries.map(|(k, v)| (k.into(), v)).collect();
+            stack.set_components(patch).unwrap();
+            Kind(ItemResource::of(&stack))
+        };
+        let n = |n| Tag::Compound(Compound::from([("n".into(), Tag::Int(n))]));
+        let data = |v| ("minecraft:custom_data", n(v));
+        let name = ("minecraft:custom_name", Tag::String("Mine".into()));
+        let one = with(&[data(1), name.clone()]);
+        let turned = with(&[name.clone(), data(1)]);
+        assert!(one == turned);
+        assert_eq!(hash(&one), hash(&turned));
+        let mut worn = plain.clone();
+        worn.set_damage(3);
+        let others = [
+            with(&[data(2), name.clone()]),
+            with(&[data(1)]),
+            with(&[name]),
+            Kind(ItemResource::of(&worn)),
+            Kind(ItemResource::of(&plain)),
+            Kind(ItemResource::of(&testing::stack(&s, &testing::shulker()))),
+        ];
+        let mut all: Vec<u64> = others.iter().chain([&one]).map(hash).collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), others.len() + 1);
     }
 }

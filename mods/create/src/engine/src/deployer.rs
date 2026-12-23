@@ -257,6 +257,37 @@ impl Deployer {
         self.inventory = kept;
         out
     }
+
+    /// `DeployerMovementBehaviour.tryDisposeOfExcess`: what a riding fake player is rid of after
+    /// it acted, in order: the held stack when its filter refuses it (`held_passes` false), then
+    /// every other.
+    pub fn dispose_of_excess(&mut self, held_passes: bool) -> Vec<Stack> {
+        let mut out = Vec::new();
+        if !held_passes {
+            out.extend(self.held_stack());
+            self.set_held(None);
+        }
+        out.extend(std::mem::take(&mut self.inventory).into_iter().map(|i| i.1));
+        out
+    }
+}
+
+/// `overflowItems.add` for each of `added`, the list kept in `slots`, each with its index (those
+/// that can't be written left out): what they hold moves together to the front, none merged, and
+/// `added` goes after it. The slots that change, and what finds none.
+#[allow(clippy::type_complexity)]
+pub fn append_overflow<T: Clone + PartialEq>(
+    slots: &[(usize, Option<T>)],
+    added: Vec<T>,
+) -> (Vec<(usize, Option<T>)>, Vec<T>) {
+    let mut list = slots.iter().filter_map(|(_, s)| s.clone()).chain(added);
+    let changes = slots
+        .iter()
+        .map(|(i, was)| (*i, was, list.next()))
+        .filter(|(_, was, now)| *was != now)
+        .map(|(i, _, now)| (i, now))
+        .collect();
+    (changes, list.collect())
 }
 
 /// `getTimerSpeed`: twice the speed, held between 8 and 512 (0 when still).
@@ -516,8 +547,7 @@ pub fn should_activate(
     !places_what_is_there && !bucket_fluid_there && !(holding && down_over_transport)
 }
 
-/// The held stack after a recipe used it (`keepHeldItem`, else one less; damage is not
-/// tracked yet).
+/// The held stack after a recipe used it (`keepHeldItem`, else one less).
 pub fn use_held(held: &mut Option<(String, u8)>, recipe: &Recipe) {
     if recipe.keep_held {
         return;
@@ -532,20 +562,22 @@ pub fn use_held(held: &mut Option<(String, u8)>, recipe: &Recipe) {
 
 impl Deployer {
     /// `BeltDeployerCallbacks.activate` after a recipe: unless it keeps its item, a tool
-    /// (`max_damage` > 0) wears by one (`hurtAndBreak`), anything else is used up, leaving its
-    /// crafting remainder in the hand when it was the last. What else is left over (a
-    /// remainder with more of the stack in hand) for the world.
+    /// (`max_damage` > 0) is left as `wear` returns it (`hurtAndBreak(1)`, the game's), anything
+    /// else is used up, leaving its crafting remainder in the hand when it was the last. What else
+    /// is left over (a remainder with more of the stack in hand) for the world.
     pub fn use_for(
         &mut self,
         recipe: &Recipe,
         max_damage: u32,
         remainder: Option<&str>,
+        wear: impl FnOnce(Stack) -> Option<Stack>,
     ) -> Option<String> {
         if recipe.keep_held {
             return None;
         }
         if max_damage > 0 {
-            self.wear(1, max_damage);
+            let worn = self.held_stack().and_then(wear);
+            self.set_held(worn);
             return None;
         }
         use_held(&mut self.held, recipe);
@@ -559,21 +591,6 @@ impl Deployer {
             return None;
         }
         Some(rest)
-    }
-
-    /// `hurtAndBreak(amount)` on the held tool: it breaks at its `max_damage`. Whether it broke.
-    pub fn wear(&mut self, amount: u32, max_damage: u32) -> bool {
-        if max_damage == 0 || self.held.is_none() {
-            return false;
-        }
-        self.held_damage += amount;
-        if self.held_damage >= max_damage {
-            self.held = None;
-            self.held_damage = 0;
-            self.held_components.clear();
-            return true;
-        }
-        false
     }
 }
 
@@ -990,6 +1007,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overflow_goes_after_what_the_slots_hold() {
+        let slots = [(0, None), (2, Some('a')), (5, Some('b')), (6, None)];
+        let (changes, left) = append_overflow(&slots, vec!['c', 'd', 'e']);
+        assert_eq!(
+            changes,
+            [
+                (0, Some('a')),
+                (2, Some('b')),
+                (5, Some('c')),
+                (6, Some('d'))
+            ]
+        );
+        assert_eq!(left, ['e']);
+        // Slots 0 and 1 can't be written, and the ones that stay as they are aren't.
+        let slots = [(2, Some('a')), (3, None), (4, None)];
+        assert_eq!(
+            append_overflow(&slots, vec!['a']),
+            (vec![(3, Some('a'))], vec![])
+        );
+        assert_eq!(append_overflow(&[], vec!['a']), (vec![], vec!['a']));
+    }
+
+    #[test]
     fn a_thrown_drop_starts_below_the_eyes_and_flies_along_the_drawn_angle() {
         // Angle a quarter turn: sin 1, cos ~0 (the table's cos of 90 degrees is a hair above 0).
         let (at, motion) = thrown_drop([4.5, 70.5, -2.5], 1.0, 0.25);
@@ -1152,6 +1192,36 @@ mod tests {
         assert_eq!(moved.len(), 1);
         assert_eq!(moved[0].item, "minecraft:iron_pickaxe");
         assert_eq!(d.inventory, [(1, st("minecraft:dirt", 1))]);
+    }
+
+    #[test]
+    fn a_riding_fake_player_keeps_only_what_its_filter_lets_through() {
+        let st = |item: &str, count: u8| Stack {
+            item: item.into(),
+            count,
+            ..Stack::default()
+        };
+        let mut d = Deployer {
+            inventory: vec![(1, st("minecraft:dirt", 2)), (4, st("minecraft:sand", 1))],
+            ..Deployer::default()
+        };
+        let hoe = Stack {
+            damage: 7,
+            components: vec![1, 2],
+            ..st("minecraft:iron_hoe", 1)
+        };
+        d.set_held(Some(hoe.clone()));
+        let rest = [st("minecraft:dirt", 2), st("minecraft:sand", 1)];
+        assert_eq!(d.dispose_of_excess(true), rest);
+        assert_eq!(d.held_stack(), Some(hoe.clone()));
+        assert!(d.inventory.is_empty());
+        assert_eq!(
+            d.dispose_of_excess(false),
+            [hoe],
+            "with its wear and components"
+        );
+        assert_eq!(d.held_stack(), None);
+        assert_eq!(d.dispose_of_excess(false), []);
     }
 
     #[test]
@@ -1400,25 +1470,35 @@ mod tests {
         let mut d = Deployer {
             held: Some(("minecraft:iron_axe".into(), 1)),
             held_damage: 248,
+            held_components: vec![10, 0],
             ..Deployer::default()
         };
-        assert_eq!(d.use_for(&r, 250, None), None);
+        let worn = |mut s: Stack| {
+            s.damage += 1;
+            (s.damage < 250).then_some(s)
+        };
+        assert_eq!(d.use_for(&r, 250, None, worn), None);
         assert_eq!((d.held.is_some(), d.held_damage), (true, 249));
-        d.use_for(&r, 250, None);
+        assert_eq!(d.use_for(&r, 250, None, Some), None);
+        assert_eq!((d.held.is_some(), d.held_damage), (true, 249), "spared");
+        d.use_for(&r, 250, None, worn);
         assert_eq!(d.held, None, "worn through, it breaks");
+        assert!(d.held_components.is_empty());
+        let not_worn = |_| panic!("not a tool");
         // A water bucket leaves its bucket in the hand; with more held, out in the world.
         let mut d = Deployer {
             held: Some(("minecraft:milk_bucket".into(), 1)),
             ..Deployer::default()
         };
-        assert_eq!(d.use_for(&r, 0, Some("minecraft:bucket")), None);
+        assert_eq!(d.use_for(&r, 0, Some("minecraft:bucket"), not_worn), None);
         assert_eq!(d.held, Some(("minecraft:bucket".into(), 1)));
         let mut d = Deployer {
             held: Some(("minecraft:honey_bottle".into(), 3)),
             ..Deployer::default()
         };
         assert_eq!(
-            d.use_for(&r, 0, Some("minecraft:glass_bottle")).as_deref(),
+            d.use_for(&r, 0, Some("minecraft:glass_bottle"), not_worn)
+                .as_deref(),
             Some("minecraft:glass_bottle")
         );
         assert_eq!(d.held, Some(("minecraft:honey_bottle".into(), 2)));

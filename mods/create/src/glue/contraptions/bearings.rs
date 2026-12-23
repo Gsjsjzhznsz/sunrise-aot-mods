@@ -9,6 +9,7 @@ use super::{
     put_back_blocks, put_back_over, state_of_text, state_with, take_blocks, turned_state,
 };
 use crate::glue::names::Named as _;
+use crate::glue::processing::stacks::item_tagged;
 use crate::platform::{
     BlockClick, BlockPart, BlockUpdateFlags, ClientHost, Compound, InteractionResult,
     OnDestroyedByPlayerEvent, Registrar, ServerHost, Tag, UseItemOnEvent,
@@ -20,6 +21,7 @@ use create_engine::block_use::{self, Answer};
 use create_engine::collider::Pose;
 use create_engine::contraption;
 use create_engine::kinetics::{Axis, Dir};
+use create_engine::piston::Held;
 use create_engine::pos::saturating_sub;
 use create_engine::world::BearingKind;
 use std::cell::RefCell;
@@ -95,6 +97,21 @@ impl BlockPart for ChassisPart {
     }
 }
 
+fn held_kind(host: &dyn crate::platform::Host, held: Option<&str>) -> Held {
+    match held {
+        None => Held::Nothing,
+        Some(id) if item_tagged(host, id, "c:slimeballs") => Held::Slime,
+        Some(_) => Held::Other,
+    }
+}
+
+fn chassis_held(host: &dyn crate::platform::Host, held: Option<&str>) -> Held {
+    match held {
+        Some("create:super_glue") => Held::Slime,
+        _ => held_kind(host, held),
+    }
+}
+
 /// `AbstractChassisBlock.useItemOn` on the client: the click is taken where the server would
 /// change the chassis.
 fn predict_chassis(
@@ -112,7 +129,7 @@ fn predict_chassis(
         props,
         click.hit.face,
         (
-            held.as_deref(),
+            chassis_held(&*host, held.as_deref()),
             crate::glue::items::sneaking(&*host, player),
         ),
         |f| {
@@ -138,7 +155,7 @@ fn use_chassis(
         &name,
         props,
         face,
-        (c.held.as_deref(), c.sneaking),
+        (chassis_held(&*lv.host, c.held.as_deref()), c.sneaking),
         |f| lv.name_props(add(pos, f)),
     )?;
     let p: Vec<(&str, &str)> = props
@@ -174,13 +191,13 @@ fn glued_props(
     name: &str,
     mut props: Vec<(String, String)>,
     face: [i32; 3],
-    (held, sneaking): (Option<&str>, bool),
+    (held, sneaking): (Held, bool),
     beside: impl Fn([i32; 3]) -> Option<(String, Vec<(String, String)>)>,
 ) -> Option<(Vec<(String, String)>, u32)> {
     if !may_build {
         return None;
     }
-    let slime = matches!(held, Some("minecraft:slime_ball" | "create:super_glue"));
+    let slime = held == Held::Slime;
     let axis = prop(&props, "axis").unwrap_or_default().to_owned();
     let radial = name == "create:radial_chassis";
     // getGlueableSide: a linear chassis' end on its axis, sticky_top toward the positive end;
@@ -225,7 +242,7 @@ fn glued_props(
             }
         }
         Some((props, changed))
-    } else if (slime || (sneaking && held.is_none())) && glued != slime && allowed(face) {
+    } else if (slime || (sneaking && held == Held::Nothing)) && glued != slime && allowed(face) {
         set(&mut props, side, if slime { "true" } else { "false" });
         Some((props, 1))
     } else {
@@ -306,7 +323,7 @@ fn use_piston(
     match create_engine::piston::click(
         may_build,
         c.sneaking,
-        c.held.as_deref(),
+        held_kind(&*lv.host, c.held.as_deref()),
         retracted,
         on_front,
         sticky,
@@ -365,7 +382,7 @@ fn predict_piston(
     let answer = create_engine::piston::click(
         player.may_build(&*host) == Some(true),
         crate::glue::items::sneaking(&*host, player),
-        held.as_deref(),
+        held_kind(&*host, held.as_deref()),
         prop(&props, "state") == Some("retracted"),
         Dir::from_offset(click.hit.face) == Some(facing),
         sticky,
@@ -527,7 +544,7 @@ fn disassemble_bearing(
 
 /// `MechanicalBearingBlockEntity.disassemble`: what the bearing at `pos`, which faced `facing` as
 /// it assembled, turns goes back, a windmill's at angle 0. False where it turns nothing.
-fn take_apart(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir) -> bool {
+pub(super) fn take_apart(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir) -> bool {
     let Some(w) = disassemble_bearing(lv, pos) else {
         return false;
     };
@@ -560,8 +577,10 @@ fn land(
     w: create_engine::world::Windmill,
     written: &HashSet<[i32; 3]>,
 ) {
+    // An addon hinge lands by the facing it kept: its block has no Create state to read.
+    let facing = w.hinge.map(|h| h.facing).or(facing);
     match (w.kind, facing) {
-        (BearingKind::Mechanical, Some(facing)) => {
+        (BearingKind::Mechanical | BearingKind::Hinge, Some(facing)) => {
             let quarter = contraption::quarter(w.turn.angle);
             put_back_turned(lv, pos, facing, quarter, w, written);
         }
@@ -599,6 +618,7 @@ fn put_back(
     let place = |o| add(bearing, o);
     let planned: HashSet<[i32; 3]> = blocks.iter().map(|(p, _)| *p).collect();
     actors::expect_back(lv, bearing, place, |p| planned.contains(&p));
+    super::log::touch(lv.dim, [bearing]);
     let landed = put_back_over(lv, &blocks, written);
     let placed = Pose::translated(bearing.map(f64::from));
     colliders::lift_riders(lv, Owner::Anchor(bearing, 0), placed);
@@ -825,11 +845,13 @@ pub(super) fn windmill_turn(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
         clockwise,
         kind: BearingKind::Windmill,
         extras,
+        hinge: None,
     };
     with_world(|world| {
         world.windmill_assembled(dim, pos, state, w);
         world.bearing_ticked(dim, pos, now);
     });
+    super::log::touch(dim, [pos]);
     show_windmill_changes(lv);
 }
 
@@ -843,9 +865,7 @@ fn show_windmill(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
         draw::hide(lv, pos);
         return;
     };
-    let facing = super::create_info(lv.block(pos))
-        .and_then(|(_, i)| i.facing)
-        .unwrap_or(Dir::Up);
+    let facing = super::anchor_facing(lv, pos).unwrap_or(Dir::Up);
     draw::show_turn(lv, pos, &w.blocks, facing.axis(), w.turn);
 }
 
@@ -894,19 +914,29 @@ pub(super) fn tick_bearing_actors(lv: &mut ServerLevel<'_>) {
     }
     let keys: Vec<[i32; 3]> =
         BEARING_CARRIED.with_borrow(|c| c.keys().filter(|k| k.0 == dim).map(|k| k.1).collect());
+    let now = lv.game_time();
     for pos in keys {
-        let facing = super::create_info(lv.block(pos)).and_then(|(_, i)| i.facing);
         let Some(mut carried) = BEARING_CARRIED.with_borrow_mut(|c| c.remove(&(dim, pos))) else {
             continue;
         };
-        // The structure's turn, which the engine keeps for both kinds (`angle`).
-        let turn = with_world(|w| w.dims[dim].windmills.get(&pos).map(|m| m.turn)).flatten();
-        let (Some(facing), Some(turn)) = (facing, turn) else {
+        // The structure's turn, which the engine keeps for every kind (`angle`).
+        let held = with_world(|w| {
+            let m = w.dims[dim].windmills.get(&pos)?;
+            Some((m.kind == BearingKind::Hinge, m.turn))
+        })
+        .flatten();
+        let (Some(facing), Some((hinge, turn))) = (super::anchor_facing(lv, pos), held) else {
             actors::cancel_actors(lv, pos, &mut carried);
             continue;
         };
         let rpm = speed(dim, pos);
-        let deg = f64::from(turn.angle);
+        // A Create bearing's turn steps each tick at its block entity's turn; a hinge's is
+        // only set again when it is asked to turn or stalls, so it stands where it turned to.
+        let deg = if hinge {
+            f64::from(turn.angle_at(now))
+        } else {
+            f64::from(turn.angle)
+        };
         let was = carried.stalled;
         let stalled = actors::tick_turning_actors(lv, pos, &mut carried, pos, facing.axis(), deg);
         carried.stalled = stalled;
@@ -916,7 +946,13 @@ pub(super) fn tick_bearing_actors(lv: &mut ServerLevel<'_>) {
             with_world(|w| {
                 if let Some(m) = w.dims[dim].windmills.get_mut(&pos) {
                     m.stalled = stalled;
-                    m.turn.rpm = if stalled { 0.0 } else { m.angular_speed(rpm) };
+                    let turning = if stalled { 0.0 } else { m.angular_speed(rpm) };
+                    if m.kind == BearingKind::Hinge {
+                        // Held where it stands, and on from there with what is left of its turn.
+                        m.turn.rebase(now, turning);
+                    } else {
+                        m.turn.rpm = turning;
+                    }
                 }
                 w.dims[dim].windmill_changes.push(pos);
             });
@@ -935,7 +971,7 @@ pub(super) fn take_turning(
     let dim = lv.dim;
     let now = lv.game_time();
     let w = with_world(|w| w.dims[dim].windmills.get(&pos).cloned()).flatten()?;
-    let facing = super::create_info(lv.block(pos)).and_then(|(_, i)| i.facing)?;
+    let facing = super::anchor_facing(lv, pos)?;
     let carried = BEARING_CARRIED
         .with_borrow(|c| c.get(&(dim, pos)).cloned())
         .unwrap_or_else(|| {
@@ -1060,8 +1096,10 @@ fn assemble_bearing(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir, rpm: f
             limit: sequence_limit(dim, pos, false),
         },
         stalled: false,
+        hinge: None,
     };
     with_world(|world| world.bearing_assembled(dim, pos, w));
+    super::log::touch(dim, [pos]);
 }
 
 /// `ControlledContraptionEntity.disassemble` with its `StructureTransform`: each block turned
@@ -1092,6 +1130,7 @@ fn put_back_turned(
         .collect();
     let planned: HashSet<[i32; 3]> = turned.iter().map(|(p, _)| *p).collect();
     actors::expect_back(lv, bearing, turn, |p| planned.contains(&p));
+    super::log::touch(lv.dim, [bearing]);
     let landed = put_back_over(lv, &turned, written);
     if axis != Axis::Y && contraption::clockwise_turns(quarter) != 0 {
         super::ropes::tipped(lv, &turned);
@@ -1256,6 +1295,8 @@ pub(super) fn tick_gantries(lv: &mut ServerLevel<'_>) {
     if checks.is_empty() && !moving {
         return;
     }
+    // Their line may end elsewhere now.
+    let anew = !checks.is_empty();
     // Those across a column's border: they may have been told as this column wasn't loaded.
     for pos in checks.clone() {
         if let Some((facing, ..)) = gantry_shaft(lv, pos) {
@@ -1348,7 +1389,7 @@ pub(super) fn tick_gantries(lv: &mut ServerLevel<'_>) {
         };
         match step {
             Step::Move(v) => {
-                if g.per_tick != Some(v) {
+                if g.per_tick != Some(v) || anew {
                     g.per_tick = Some(v);
                     show_gantry(lv, &g);
                 }
@@ -1382,6 +1423,7 @@ pub(super) fn tick_gantries(lv: &mut ServerLevel<'_>) {
                 actors::release(lv, key, at, &mut g.carried, |p| written.contains(&p));
                 draw::hide(lv, gantry_anchor(&g));
                 super::super::persist::mark_pos_unsaved(dim, g.start);
+                super::log::touch(dim, [g.start]);
             }
         }
     }
@@ -1500,6 +1542,7 @@ pub(super) fn gantry_turn(lv: &mut ServerLevel<'_>, c: [i32; 3]) {
     show_gantry(lv, &g);
     super::super::persist::mark_pos_unsaved(dim, c);
     with_world(|w| w.dims[dim].gantries.push(g));
+    super::log::touch(dim, [c]);
 }
 
 /// A cell of the world and the block of a structure, as its offset, that enters it.
@@ -1556,6 +1599,10 @@ pub(super) fn show_gantries_on(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
 
 /// A moving gantry to its clients, gliding along the shaft line from its offset at its speed.
 fn show_gantry(lv: &mut ServerLevel<'_>, g: &create_engine::gantry::Moving) {
+    let reach = g.reach(
+        |p| gantry_shaft(lv, p).map(|(facing, part, _)| (facing, part)),
+        |p| lv.is_loaded(p),
+    );
     let origin = g.carriage_facing.offset();
     draw::show_glide(
         lv,
@@ -1566,7 +1613,7 @@ fn show_gantry(lv: &mut ServerLevel<'_>, g: &create_engine::gantry::Moving) {
             dir: g.shaft_facing.offset(),
             offset: g.offset,
             per_tick: g.per_tick.unwrap_or(0.0),
-            clamp: None,
+            clamp: Some(reach),
             rope: false,
         },
     );
@@ -2028,6 +2075,7 @@ fn assemble_piston(lv: &mut ServerLevel<'_>, pos: [i32; 3], rpm: f32) {
     };
     show_moving_piston(lv, pos, &moving, facing);
     with_world(|w| w.dims[dim].pistons.insert(pos, moving));
+    super::log::touch(dim, [pos]);
 }
 
 /// `tryDisassemble`: the structure goes back into the world at the nearest whole offset; the
@@ -2057,6 +2105,7 @@ fn put_back_piston(
     let grid = m.offset.round() as i32;
     let cells = piston_cells(pos, &m, facing);
     super::load_columns(lv, &cells);
+    super::log::touch(lv.dim, cells.iter().map(|c| c.0).chain([pos]));
     let origin = piston_world(m.anchor, [0; 3], facing, grid);
     let place = |l| add(origin, l);
     let planned: HashSet<[i32; 3]> = cells.iter().map(|(p, _)| *p).collect();
@@ -2135,7 +2184,7 @@ fn show_moving_piston(
             dir: facing.offset(),
             offset: m.offset,
             per_tick,
-            clamp: m.limit.map(|l| (m.offset - l, m.offset + l)),
+            clamp: Some(m.reach()),
             rope: false,
         },
     );
@@ -2265,6 +2314,30 @@ pub(super) fn gantries_save(lv: &ServerLevel<'_>, chunk: [i32; 2], data: &mut Co
     }
 }
 
+/// An addon hinge's own (`hinge`): the facing it kept and the signed speed it turns at.
+fn hinge_to_nbt(h: &bearing::Hinge) -> Compound {
+    Compound::from([
+        ("facing".into(), Tag::Int(h.facing.index())),
+        ("rpm".into(), Tag::Float(h.rpm.to_bits())),
+    ])
+}
+
+/// [`hinge_to_nbt`] read back: None for a damaged one.
+fn hinge_from_nbt(c: &Compound) -> Option<bearing::Hinge> {
+    let Some(Tag::Compound(h)) = c.get(&"hinge".into()) else {
+        return None;
+    };
+    let facing = match h.get(&"facing".into()) {
+        Some(Tag::Int(i)) => Dir::from_index(*i)?,
+        _ => return None,
+    };
+    let rpm = match h.get(&"rpm".into()) {
+        Some(Tag::Float(bits)) => Some(f32::from_bits(*bits)).filter(|v| v.is_finite())?,
+        _ => return None,
+    };
+    Some(bearing::Hinge { facing, rpm })
+}
+
 pub(super) fn windmills_to_nbt(
     lv: &dyn Names,
     all: &[([i32; 3], create_engine::world::Windmill)],
@@ -2285,17 +2358,20 @@ pub(super) fn windmills_to_nbt(
                 // at the save's game time. A windmill's as much as a mechanical bearing's
                 // (`write` saves `Angle` for either). The game time is two words, low then high.
                 turn_numbers(&mut c, w.turn);
-                // Its kind of bearing (`isWindmill`) with its sails; the angle slot is the
-                // `turn` tag's now.
+                // Its kind of bearing: 0 windmill, 1 mechanical bearing, 2 addon hinge
+                // (`sails[3]`, an older save's `isWindmill` bool).
+                let kind = match w.kind {
+                    BearingKind::Windmill => 0,
+                    BearingKind::Mechanical => 1,
+                    BearingKind::Hinge => 2,
+                };
                 c.insert(
                     "sails".into(),
-                    Tag::IntArray(vec![
-                        w.sails as i32,
-                        i32::from(w.clockwise),
-                        0,
-                        i32::from(w.kind == BearingKind::Mechanical),
-                    ]),
+                    Tag::IntArray(vec![w.sails as i32, i32::from(w.clockwise), 0, kind]),
                 );
+                if let Some(h) = &w.hinge {
+                    c.insert("hinge".into(), Tag::Compound(hinge_to_nbt(h)));
+                }
                 Tag::Compound(c)
             })
             .collect(),
@@ -2605,14 +2681,15 @@ pub(super) fn windmills_from_nbt(
                 actors::storage_from_nbt(lv, pos, c.get(&"storage".into()));
             }
             let limit = super::saved_limit(c);
-            // Which bearing it turns on (`isWindmill`). It turns on at the speed it was saved
-            // turning at: a windmill's sails' (`getGeneratedSpeed`), a mechanical bearing's the
-            // `Speed` its block entity loads (`KineticBlockEntity.read`; `getAngularSpeed` reads
-            // `getSpeed`), until an `onSpeedChanged`.
-            let kind = if mechanical == 1 {
-                BearingKind::Mechanical
-            } else {
-                BearingKind::Windmill
+            // Which bearing it turns on (`isWindmill`), or an addon hinge (2) with the facing
+            // and speed it kept, which it needs. It turns on at the speed it was saved turning
+            // at: a windmill's sails' (`getGeneratedSpeed`), a mechanical bearing's the `Speed`
+            // its block entity loads (`KineticBlockEntity.read`; `getAngularSpeed` reads
+            // `getSpeed`), until an `onSpeedChanged`; a hinge's until it is asked again.
+            let (kind, hinge) = match mechanical {
+                1 => (BearingKind::Mechanical, None),
+                2 => (BearingKind::Hinge, Some(hinge_from_nbt(c)?)),
+                _ => (BearingKind::Windmill, None),
             };
             let turn = match saved_turn {
                 Some([angle, lo, hi, rpm]) => {
@@ -2641,6 +2718,7 @@ pub(super) fn windmills_from_nbt(
                     turn,
                     stalled: false,
                     extras: actors::extras_from_nbt(&*lv.host, c),
+                    hinge,
                 },
             ))
         })
@@ -2933,6 +3011,7 @@ mod click_tests {
                     s.join(PLAYER);
                     s.standing = vec![(PLAYER, [0.5, 64.0, 0.5])];
                     s.place(AT, PISTON_EAST);
+                    s.tag_item("c:slimeballs", "minecraft:slime_ball");
                     let player = s.player(PLAYER).unwrap();
 
                     let empty = click_at(AT, None, Dir::East);
@@ -2983,6 +3062,15 @@ mod click_tests {
                     assert_eq!(use_piston(&mut s.level(), &c, &top), None);
                     let (name, _) = s.level().name_props(AT).unwrap();
                     assert_eq!(name, "create:mechanical_piston");
+
+                    // Another mod's ball, by the tag.
+                    let c = clicker_with(player, Some("minecraft:stone"));
+                    assert_eq!(use_piston(&mut s.level(), &c, &slime), None);
+                    s.tag_item("c:slimeballs", "minecraft:stone");
+                    let made = use_piston(&mut s.level(), &c, &slime);
+                    assert_eq!(made, Some(InteractionResult::Success));
+                    let (name, _) = s.level().name_props(AT).unwrap();
+                    assert_eq!(name, "create:sticky_mechanical_piston");
                 });
             },
         );
@@ -3006,6 +3094,7 @@ mod click_tests {
                     s.join(PLAYER);
                     s.standing = vec![(PLAYER, [0.5, 64.0, 0.5])];
                     s.place(AT, LINEAR_CHASSIS_X);
+                    s.tag_item("c:slimeballs", "minecraft:slime_ball");
                     let player = s.player(PLAYER).unwrap();
                     let slime = |s: &TestServer| {
                         s.sounds
@@ -3186,6 +3275,7 @@ mod nbt_tests {
                     },
                     stalled: false,
                     extras: Default::default(),
+                    hinge: None,
                 };
                 let tag = windmills_to_nbt(&lv, &[(key, saved.clone())]);
                 let Tag::List(list) = &tag else {

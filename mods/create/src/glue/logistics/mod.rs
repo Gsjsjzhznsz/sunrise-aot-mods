@@ -831,6 +831,7 @@ fn show_filter_id(lv: &mut ServerLevel<'_>, pos: [i32; 3], id: &str) {
 impl Subsystem for Entities {
     fn world_closed(&self) {
         chute::forget();
+        names::forget_read();
     }
 
     fn block_changed(
@@ -1351,7 +1352,7 @@ pub(crate) fn item_landed(
                 }
                 return;
             }
-            if !depot::depot_items(lv, spot).is_empty() || !arms::ejector_accepts(dim, spot) {
+            if !depot::depot_is_empty(lv, spot) || !arms::ejector_accepts(dim, spot) {
                 return;
             }
             let id = items::id_of(&*lv.host, &s);
@@ -2123,6 +2124,9 @@ fn brass_from_packed(c: &Compound) -> Vec<([i32; 3], create_engine::tunnel::Save
         })
         .collect()
 }
+
+#[cfg(test)]
+mod refused_tests;
 
 #[cfg(test)]
 mod belt_save_tests {

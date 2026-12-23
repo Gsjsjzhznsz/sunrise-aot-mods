@@ -128,7 +128,7 @@ fn output_angle(lv: &ServerLevel<'_>, at: [i32; 3], id: &str) -> i32 {
 fn belt_copy(lv: &ServerLevel<'_>, base: &belt::Item, stack: &ItemStack) -> belt::Item {
     let (id, progress) = logistics::belt_name(&*lv.host, stack);
     let mut out = base.processing_copy();
-    out.item = id;
+    out.item = id.into();
     out.count = stack.count().min(255) as u8;
     out.progress = progress;
     out.fan.clear();
@@ -254,15 +254,11 @@ fn convert_on_depot(
     outputs: Vec<ItemStack>,
 ) {
     let dim = lv.dim;
-    let Some(slots) = lv.slots(pos, depot::SLOTS) else {
+    let Some(buffer) = lv.room_slots(pos, depot::OUTPUTS) else {
         return;
     };
     let host = &*lv.host;
     let name = |s: &ItemStack| (items::key_of(host, s), s.count().min(255) as u8);
-    let buffer: Vec<_> = slots[depot::OUTPUTS]
-        .iter()
-        .map(|s| s.as_ref().map(name))
-        .collect();
     // Pieces of at most the item's stack size, the most the depot's slots hold (Java's depot
     // holds any count). Past its first piece, `held` goes with the outputs.
     let slot = |s: &ItemStack| items::pieces(s, host.max_stack_size(s.item()).unwrap_or(64));
@@ -706,7 +702,7 @@ mod tests {
                             with_world(|w| w.dims[0].belts[&start].items.to_save().items)
                                 .unwrap()
                                 .into_iter()
-                                .map(|i| (i.item, i.count))
+                                .map(|i| (i.item.to_string(), i.count))
                                 .collect();
                         let mut on = on;
                         on.sort();
@@ -986,7 +982,7 @@ mod tests {
                             with_world(|w| w.dims[0].belts[&start].items.to_save().items)
                                 .unwrap()
                                 .into_iter()
-                                .map(|item| (item.item, item.count, item.locked))
+                                .map(|item| (item.item.to_string(), item.count, item.locked))
                                 .collect();
                         assert_eq!(items, [(COAL.to_owned(), 1, false)]);
                     },
@@ -1027,6 +1023,16 @@ mod tests {
                         items::slot(&s.level(), DEPOT, depot::OUTPUTS.start as u32),
                         Some(s.stack(COAL, 1))
                     );
+                    // Past an unknown item in the first output.
+                    let first = (DEPOT, depot::OUTPUTS.start as u32);
+                    s.put_slot(DEPOT, depot::OUTPUTS.start, None);
+                    s.unknown_slots.insert(first);
+                    s.put_slot(DEPOT, 0, Some(s.stack(DIAMOND, 2)));
+                    depot_process(&mut s.level(), DEPOT);
+                    assert_eq!(items::slot(&s.level(), DEPOT, 0), Some(s.stack(DIAMOND, 1)));
+                    let next = items::slot(&s.level(), DEPOT, first.1 + 1);
+                    assert_eq!(next, Some(s.stack(COAL, 1)));
+                    assert!(s.unknown_slots.contains(&first));
                 });
             },
         );
@@ -1091,7 +1097,7 @@ mod tests {
                         let items: Vec<_> = items
                             .unwrap()
                             .into_iter()
-                            .map(|item| (item.item, item.count, item.locked))
+                            .map(|item| (item.item.to_string(), item.count, item.locked))
                             .collect();
                         assert_eq!(items, [(DIAMOND.to_owned(), 2, false)]);
                     },
@@ -1194,7 +1200,7 @@ mod tests {
         let items = with_world(|w| w.dims[0].belts[&start].items.to_save().items).unwrap();
         items
             .into_iter()
-            .map(|i| (i.item, i.count, i.locked))
+            .map(|i| (i.item.to_string(), i.count, i.locked))
             .collect()
     }
 

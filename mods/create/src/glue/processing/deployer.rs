@@ -24,8 +24,8 @@ use crate::glue::owned::LevelLists as _;
 use crate::glue::server::ServerLevel;
 use crate::glue::world::with_world;
 use crate::platform::{
-    BlockClick, BlockHit, Hand, HostBlockStates as _, ItemStack, PlayerAction, PlayerActionSetup,
-    PlayerRef, ServerHost,
+    BlockClick, BlockHit, Hand, HostBlockStates as _, HostTransaction as _, ItemStack,
+    PlayerAction, PlayerActionSetup, PlayerRef, ServerHost,
 };
 use create_engine::Block;
 use create_engine::deployer::{self, Deployer};
@@ -103,10 +103,65 @@ pub fn deployer_above(lv: &ServerLevel<'_>, depot: [i32; 3]) -> Option<(Deployer
     Some((d, lv.speed(above)))
 }
 
-/// The deployer's recipe for `item` with what it holds (`DeployerBlockEntity.getRecipe`): sand
-/// paper polishes first (`SANDPAPER_POLISHING`), then a sequenced assembly's deploying step,
-/// else a deploying or item application recipe.
+/// The recipe the deployer `d` at `at` finds for one of `stack` (`DeployerBlockEntity.getRecipe`):
+/// Create's own ([`own_recipe`]), unless an addon answers its search (`DeployerRecipeSearchEvent`).
+/// Sand paper polishing is not searched for.
 fn recipe_for(
+    lv: &ServerLevel<'_>,
+    at: [i32; 3],
+    d: &Deployer,
+    item: &str,
+    progress: Option<&create_engine::sequenced::Progress>,
+    stack: impl FnOnce() -> Option<ItemStack>,
+) -> (
+    Option<create_engine::sequenced::Assembly>,
+    Option<deployer::Recipe>,
+) {
+    use super::addon_recipes::{self, Found, Searched};
+    let tool = d.held.as_ref().map_or("", |h| &*h.0);
+    if let Some(polishing) = polishing_for(item, tool) {
+        return (None, Some(polishing));
+    }
+    let own = own_recipe(item, progress, tool);
+    if !addon_recipes::searched() {
+        return own;
+    }
+    let (Some(stack), Some(held)) = (stack(), held_of(lv, d)) else {
+        return own;
+    };
+    let found = match &own {
+        (Some(_), _) => Found::Sequenced,
+        (None, Some(_)) => Found::Deploying,
+        (None, None) => Found::Nothing,
+    };
+    match addon_recipes::search(&*lv.host, lv.level, at, &stack, &held, found) {
+        Searched::Kept => own,
+        Searched::Instead(recipe) => (None, Some(recipe)),
+        Searched::Cancelled => (None, None),
+    }
+}
+
+/// `SANDPAPER_POLISHING`, which a deployer holding sand paper looks for first.
+fn polishing_for(item: &str, tool: &str) -> Option<deployer::Recipe> {
+    if !matches!(tool, "create:sand_paper" | "create:red_sand_paper") {
+        return None;
+    }
+    recipes::with(|r| {
+        let id = r.polishing.find_single(item)?;
+        let p = r.polishing.get(id);
+        Some(deployer::Recipe {
+            id: p.id.clone(),
+            target: p.ingredients.first().cloned().unwrap_or_default(),
+            tool: vec![tool.to_owned()],
+            results: p.results.clone(),
+            keep_held: false,
+        })
+    })
+    .flatten()
+}
+
+/// A sequenced assembly's deploying step, else a deploying or item application recipe.
+fn own_recipe(
     item: &str,
     progress: Option<&create_engine::sequenced::Progress>,
     tool: &str,
@@ -114,23 +169,6 @@ fn recipe_for(
     Option<create_engine::sequenced::Assembly>,
     Option<deployer::Recipe>,
 ) {
-    if matches!(tool, "create:sand_paper" | "create:red_sand_paper") {
-        let polishing = recipes::with(|r| {
-            let id = r.polishing.find_single(item)?;
-            let p = r.polishing.get(id);
-            Some(deployer::Recipe {
-                id: p.id.clone(),
-                target: p.ingredients.first().cloned().unwrap_or_default(),
-                tool: vec![tool.to_owned()],
-                results: p.results.clone(),
-                keep_held: false,
-            })
-        })
-        .flatten();
-        if polishing.is_some() {
-            return (None, polishing);
-        }
-    }
     let sequenced = press::sequenced_for(item, progress, "create:deploying", Some(tool));
     let recipe = match &sequenced {
         Some((a, s)) => Some(deployer::Recipe {
@@ -145,7 +183,7 @@ fn recipe_for(
     (sequenced.map(|(a, _)| a), recipe)
 }
 
-/// `RecipeApplier.applyRecipeOn` on one of the stack, `getMaxOutputCount` 4.
+/// `RecipeApplier.applyRecipeOn` on one of the stack.
 fn rolled(lv: &ServerLevel<'_>, at: [i32; 3], r: &deployer::Recipe) -> Vec<(String, u8)> {
     let seed = lv.game_time() as u64 ^ (at[0] as u64).wrapping_mul(0x9E37_79B9);
     let p = processing::Recipe {
@@ -155,9 +193,6 @@ fn rolled(lv: &ServerLevel<'_>, at: [i32; 3], r: &deployer::Recipe) -> Vec<(Stri
         time: 0,
     };
     processing::roll(&p, &mut processing::Rng::new(seed))
-        .into_iter()
-        .take(4)
-        .collect()
 }
 
 /// How far `start`'s ray ([`deployer::start_ray`]) from the deployer at `pos` facing `facing`
@@ -218,9 +253,8 @@ pub fn deployer_on_depot(lv: &mut ServerLevel<'_>, depot: [i32; 3]) {
     if !recipes::ready() {
         return;
     }
-    let tool = d.held.as_ref().map(|h| h.0.clone()).unwrap_or_default();
-    let sequenced = press::sequenced_on_depot(lv, depot, "create:deploying", Some(&tool));
-    let (_, recipe) = recipe_for(&item, stacks::sequenced_progress(&stack).as_ref(), &tool);
+    let progress = stacks::sequenced_progress(&stack);
+    let (sequenced, recipe) = recipe_for(lv, above, &d, &item, progress.as_ref(), || Some(stack));
     match deployer::on_depot(&d, rpm, held.locked, recipe.is_some()) {
         Depot::Pass => held.locked = false,
         Depot::Hold => held.locked = true,
@@ -232,8 +266,8 @@ pub fn deployer_on_depot(lv: &mut ServerLevel<'_>, depot: [i32; 3]) {
             let Some(r) = recipe else {
                 return;
             };
-            held = match &sequenced {
-                Some((a, progress, _)) => {
+            let done = match &sequenced {
+                Some(a) => {
                     press::sequenced_step_on_depot(lv, depot, count, held, a, progress.as_ref())
                 }
                 None => {
@@ -241,9 +275,12 @@ pub fn deployer_on_depot(lv: &mut ServerLevel<'_>, depot: [i32; 3]) {
                     press::results_on_depot(lv, depot, count, held, results)
                 }
             };
+            if let Some(next) = done {
+                held = next;
+                deployer_used(lv, &mut d, &r, above);
+                with_world(|w| w.set_deployer(dim, above, d.clone()));
+            }
             held.locked = true;
-            deployer_used(lv, &mut d, &r, above);
-            with_world(|w| w.set_deployer(dim, above, d.clone()));
         }
     }
     with_world(|w| {
@@ -272,11 +309,19 @@ pub fn deployer_on_belt(
     if !recipes::ready() {
         return Process::Pass;
     }
-    let tool = d.held.as_ref().map(|h| h.0.clone()).unwrap_or_default();
     let (sequenced, recipe) = recipe_for(
+        lv,
+        above,
+        &d,
         crate::glue::logistics::items::base(&item.item),
         item.progress.as_ref(),
-        &tool,
+        || {
+            let mut stack = stacks::stack(&*lv.host, &item.item, item.count.into())?;
+            if let Some(progress) = &item.progress {
+                stacks::mark(&mut stack, progress);
+            }
+            Some(stack)
+        },
     );
     match deployer::on_depot(&d, rpm, locked, recipe.is_some()) {
         Depot::Pass => Process::Pass,
@@ -295,7 +340,7 @@ pub fn deployer_on_belt(
                     .into_iter()
                     .map(|(name, n)| {
                         let mut out = item.processing_copy();
-                        out.item = name;
+                        out.item = name.into();
                         out.count = n;
                         out.progress = None;
                         out
@@ -313,16 +358,31 @@ pub fn deployer_on_belt(
     }
 }
 
-/// The deployer at `pos` after applying `recipe` (`activate`): its tool wears, other items are
-/// used up (`Deployer::use_for`); a crafting remainder that finds no room in the hand goes into
-/// the fake player's inventory (`getInventory().add`).
+/// `hurtAndBreak(1)` on a deployer's `tool`: what is left of it, none when it broke.
+fn worn(lv: &mut ServerLevel<'_>, tool: ItemStack) -> Option<ItemStack> {
+    match tool.hurt_and_break(&mut *lv.host, lv.level, 1, None) {
+        Ok(worn) => worn,
+        Err(e) => {
+            let id = stacks::id(&*lv.host, &tool);
+            log::warn!("create: a deployer's {id} can't wear: {e:?}");
+            Some(tool)
+        }
+    }
+}
+
+/// The deployer at `pos` after applying `recipe` (`activate`): its tool wears as the game wears
+/// any (Unbreaking may spare it), other items are used up (`Deployer::use_for`); a crafting
+/// remainder that finds no room in the hand goes into the fake player's inventory
+/// (`getInventory().add`).
 fn deployer_used(
     lv: &mut ServerLevel<'_>,
     d: &mut Deployer,
     recipe: &deployer::Recipe,
     pos: [i32; 3],
 ) {
-    crate::glue::advancements::deployer_applied(lv, pos, recipe.results.first().map(|o| &*o.item));
+    let made = recipe.results.first();
+    let made = made.map(|o| crate::glue::logistics::items::base(&o.item));
+    crate::glue::advancements::deployer_applied(lv, pos, made);
     let held = held_of(lv, d);
     let host = &*lv.host;
     let max_damage = held
@@ -333,7 +393,13 @@ fn deployer_used(
         .as_ref()
         .and_then(|s| host.item_crafting_remainder(s))
         .map(|s| stacks::id(host, &s));
-    if let Some(rest) = d.use_for(recipe, max_damage, remainder.as_deref())
+    let rest = d.use_for(recipe, max_damage, remainder.as_deref(), |tool| {
+        let Some(held) = held else {
+            return Some(tool);
+        };
+        worn(lv, held).map(|s| engine_stack(&*lv.host, &s))
+    });
+    if let Some(rest) = rest
         && let Some(s) = stacks::stack(&*lv.host, &rest, 1)
     {
         place_back(lv, pos, d, vec![s]);
@@ -478,14 +544,50 @@ pub(crate) fn hand_insert(
     took
 }
 
-/// `DeployerItemHandler.extractItem` from the hand of the deployer at `pos`: up to `amount` of
-/// what it holds, unless its filter names it.
-pub(crate) fn hand_extract(
+/// `DeployerItemHandler.getSlots` of the deployer at `pos`: its overflow's, then the hand.
+pub(crate) fn handler_slots(lv: &ServerLevel<'_>, pos: [i32; 3]) -> usize {
+    overflow(lv, pos).len() + 1
+}
+
+/// Up to `amount` of `stack`, which stands in slot `slot` of the overflow of `e`, taken (`split`).
+/// Only that slot is written: one it empties is no longer in the list ([`overflow_in`]).
+fn take_overflow(
+    host: &mut dyn ServerHost,
+    tx: &crate::platform::TransactionContext,
+    e: crate::platform::BlockEntityRef,
+    (slot, stack): (usize, ItemStack),
+    amount: u32,
+) -> Result<u32, crate::platform::BlockEntityItemError> {
+    let n = amount.min(stack.count());
+    e.set_item_slot(host, tx, slot as u32, stack.shrink(n))?;
+    Ok(n)
+}
+
+/// `DeployerItemHandler.extractItem` from the deployer at `pos`: up to `amount` of its overflow's
+/// stack at `slot`, or, in the slot after those, of what it holds, unless its filter names that.
+pub(crate) fn handler_extract(
     lv: &mut ServerLevel<'_>,
     pos: [i32; 3],
+    slot: usize,
     amount: u8,
     simulate: bool,
 ) -> Option<ItemStack> {
+    let list = overflow(lv, pos);
+    let held_at = list.len();
+    if let Some(from) = list.into_iter().nth(slot) {
+        let n = from.1.count().min(u32::from(amount));
+        let taken = crate::glue::logistics::items::with_count(&from.1, n)?;
+        if !simulate {
+            let e = lv.entity_at(pos)?;
+            lv.host
+                .transaction(|host, tx| take_overflow(host, tx, e, from, n))
+                .ok()?;
+        }
+        return Some(taken);
+    }
+    if slot > held_at {
+        return None;
+    }
     let dim = lv.dim;
     let mut d = with_world(|w| w.dims[dim].deployers.get(&pos).cloned()).flatten()?;
     let held = held_of(lv, &d)?;
@@ -513,13 +615,10 @@ impl DeployerItems {
         host.block_entity(self.level, self.pos)
     }
 
-    fn overflow(&self, host: &dyn crate::platform::Host) -> Vec<ItemStack> {
-        let Some(e) = self.entity(host) else {
-            return Vec::new();
-        };
-        (0..OVERFLOW_SLOTS as u32)
-            .filter_map(|i| e.item_slot(host, i).ok().flatten())
-            .collect()
+    fn overflow(&self, host: &dyn crate::platform::Host) -> Vec<(usize, ItemStack)> {
+        self.entity(host)
+            .map(|e| overflow_in(host, e))
+            .unwrap_or_default()
     }
 
     fn deployer(&self) -> Option<Deployer> {
@@ -552,7 +651,7 @@ impl DeployerItems {
     fn slot(&self, host: &dyn crate::platform::Host, index: usize) -> Option<ItemStack> {
         let overflow = self.overflow(host);
         if index < overflow.len() {
-            return overflow.into_iter().nth(index);
+            return overflow.into_iter().nth(index).map(|(_, s)| s);
         }
         held_stack(&self.deployer()?, stacks::known_stack)
     }
@@ -627,31 +726,17 @@ impl crate::platform::ResourceHandler<crate::platform::ItemResource> for Deploye
         resource: &crate::platform::ItemResource,
         amount: u32,
     ) -> Result<u32, crate::platform::TransactionError<crate::platform::Overanswered>> {
-        let overflow = self.overflow(&*host);
-        if index < overflow.len() {
-            let have = &overflow[index];
-            if !resource.matches(have) {
-                return Ok(0);
-            }
-            let n = amount.min(have.count());
-            let Some(e) = self.entity(&*host) else {
+        if let Some(from) = self.overflow(&*host).into_iter().nth(index) {
+            let Some(e) = self.entity(&*host).filter(|_| resource.matches(&from.1)) else {
                 return Ok(0);
             };
-            // `overflowItems.remove(slot)` when it is emptied: the ones after move up.
-            let mut list = overflow.clone();
-            match list[index].clone().shrink(n) {
-                Some(left) => list[index] = left,
-                None => {
-                    list.remove(index);
+            return match take_overflow(host, tx, e, from, amount) {
+                Ok(n) => Ok(n),
+                Err(crate::platform::BlockEntityItemError::InvalidContext) => {
+                    Err(crate::platform::TransactionError::InvalidContext)
                 }
-            }
-            for i in index..overflow.len() {
-                let write = e.set_item_slot(host, tx, i as u32, list.get(i).cloned());
-                if let Err(crate::platform::BlockEntityItemError::InvalidContext) = write {
-                    return Err(crate::platform::TransactionError::InvalidContext);
-                }
-            }
-            return Ok(n);
+                Err(_) => Ok(0),
+            };
         }
         let Some(mut d) = self.deployer() else {
             return Ok(0);
@@ -876,45 +961,50 @@ fn deployer_activate(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir, d: &m
 /// they hold any. Create's list never grows past eleven (`tick` stops adding at more than ten).
 pub const OVERFLOW_SLOTS: usize = 11;
 
-/// `overflowItems` of the deployer at `pos`, in order.
-fn overflow(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Vec<ItemStack> {
-    lv.slots(pos, OVERFLOW_SLOTS)
-        .unwrap_or_default()
-        .into_iter()
-        .flatten()
+/// The overflow's slots in `e` that are the list's to use, each with its index. One with an item
+/// the game doesn't know (its mod is gone) can't be read, and a write would erase it: it is no
+/// part of the list and stays as it is.
+fn overflow_slots(
+    host: &dyn crate::platform::Host,
+    e: crate::platform::BlockEntityRef,
+) -> Vec<(usize, Option<ItemStack>)> {
+    (0..OVERFLOW_SLOTS)
+        .filter_map(|i| Some((i, e.item_slot(host, i as u32).ok()?)))
         .collect()
+}
+
+/// `overflowItems` in `e`, in order, each with the slot it stands in: there may be gaps.
+fn overflow_in(
+    host: &dyn crate::platform::Host,
+    e: crate::platform::BlockEntityRef,
+) -> Vec<(usize, ItemStack)> {
+    overflow_slots(host, e)
+        .into_iter()
+        .filter_map(|(i, s)| Some((i, s?)))
+        .collect()
+}
+
+/// `overflowItems` of the deployer at `pos` ([`overflow_in`]).
+fn overflow(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Vec<(usize, ItemStack)> {
+    lv.entity_at(pos)
+        .map(|e| overflow_in(&*lv.host, e))
+        .unwrap_or_default()
 }
 
 /// `overflowItems.add` for each of `stacks`: after what it holds, none merged; what finds no slot
 /// drops at the deployer.
-fn add_overflow(lv: &mut ServerLevel<'_>, pos: [i32; 3], stacks_in: Vec<ItemStack>) {
+pub(super) fn add_overflow(lv: &mut ServerLevel<'_>, pos: [i32; 3], stacks_in: Vec<ItemStack>) {
     if stacks_in.is_empty() {
         return;
     }
-    let Some(before) = lv.slots(pos, OVERFLOW_SLOTS) else {
-        for s in stacks_in {
-            lv.spawn_stack(centre(pos), s, [0.0; 3]);
-        }
-        return;
-    };
-    let mut list: Vec<ItemStack> = before.iter().flatten().cloned().collect();
-    let mut added = Vec::new();
-    for s in stacks_in {
-        if list.len() < OVERFLOW_SLOTS {
-            added.push(s.clone());
-            list.push(s);
-        } else {
-            lv.spawn_stack(centre(pos), s, [0.0; 3]);
-        }
-    }
-    let changes: Vec<(usize, Option<ItemStack>)> = (0..OVERFLOW_SLOTS)
-        .map(|i| (i, list.get(i).cloned()))
-        .filter(|(i, s)| before[*i] != *s)
-        .collect();
-    if !changes.is_empty() && !lv.set_slots(pos, &changes) {
-        for s in added {
-            lv.spawn_stack(centre(pos), s, [0.0; 3]);
-        }
+    let slots = lv
+        .entity_at(pos)
+        .map(|e| overflow_slots(&*lv.host, e))
+        .unwrap_or_default();
+    let (changes, left) = deployer::append_overflow(&slots, stacks_in.clone());
+    let kept = changes.is_empty() || lv.set_slots(pos, &changes);
+    for s in if kept { left } else { stacks_in } {
+        lv.spawn_stack(centre(pos), s, [0.0; 3]);
     }
 }
 
@@ -1017,11 +1107,12 @@ fn finish_polishing(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir, d: &mu
     let Some(held) = held_of(lv, d) else {
         return;
     };
-    let Some(done) = crate::glue::items::sandpaper::finish(&*lv.host, &held, true) else {
+    let Some(done) = crate::glue::items::sandpaper::finish(&*lv.host, &held) else {
         return;
     };
     place_back(lv, pos, d, vec![done.result]);
-    set_held_stack(&*lv.host, d, done.paper.as_ref());
+    let paper = worn(lv, done.paper);
+    set_held_stack(&*lv.host, d, paper.as_ref());
     lv.level.play_sound(
         &mut *lv.host,
         "create:sanding_short",

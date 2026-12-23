@@ -222,6 +222,7 @@ fn wrenched(
     }
     if let Some(facing) = facing {
         crate::glue::contraptions::bearing_wrenched(lv, pos, block, facing);
+        crate::glue::contraptions::log::publish_landed(lv);
     }
     InteractionResult::Success
 }
@@ -496,6 +497,7 @@ mod tests {
                             limit: None,
                         },
                         stalled: false,
+                        hinge: None,
                     };
                     w.dims[0].windmills.insert(AT, turning);
                 });

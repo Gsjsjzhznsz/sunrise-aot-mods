@@ -8,7 +8,7 @@
 
 use super::super::server::ServerLevel;
 use super::super::world::with_world;
-use crate::glue::contraptions::{actors, colliders, contacts, footing};
+use crate::glue::contraptions::{actors, colliders, contacts, footing, rejoin};
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use create_engine::actors::Carried;
@@ -154,6 +154,129 @@ fn carriage_actors(
     carried
 }
 
+/// What clients draw carriage `car` of train `train`'s actors by (`actor_draw::carriage_rows`).
+pub(super) fn client_rows(
+    lv: &ServerLevel<'_>,
+    train: u32,
+    car: usize,
+) -> (&'static str, crate::platform::Tag) {
+    let key = super::cargo::key(train, car);
+    CARRIED.with_borrow(|m| {
+        let found;
+        let carried = match m.get(&(lv.dim, train, car)) {
+            Some(carried) => carried,
+            None => {
+                let blocks = super::carriage_blocks(train, car).unwrap_or_default();
+                found = carriage_actors(&*lv.host, train, car, &blocks);
+                &found
+            }
+        };
+        crate::glue::contraptions::actor_draw::carriage_rows(lv.dim, key, carried)
+    })
+}
+
+/// What the carriage kept under `key` carries in level `lv`, taken out to be changed, and where
+/// each of its blocks is now; put back with [`put_carriage_carried`].
+pub(crate) fn take_carriage_carried(
+    lv: &mut ServerLevel<'_>,
+    key: [i32; 3],
+) -> Option<(Carried, actors::Place)> {
+    let (train, car) = super::carriage_of(key)?;
+    let blocks = super::carriage_blocks(train, car)?;
+    let frame = super::controls::frame(lv.dim, train, u16::try_from(car).ok()?)?;
+    let carried = CARRIED
+        .with_borrow_mut(|m| m.remove(&(lv.dim, train, car)))
+        .unwrap_or_else(|| carriage_actors(&*lv.host, train, car, &blocks));
+    let place = move |o: [i32; 3]| {
+        frame
+            .to_world(o.map(|v| f64::from(v) + 0.5))
+            .map(|v| v.floor() as i32)
+    };
+    Some((carried, Box::new(place)))
+}
+
+pub(crate) fn put_carriage_carried(lv: &mut ServerLevel<'_>, key: [i32; 3], carried: Carried) {
+    let Some((train, car)) = super::carriage_of(key) else {
+        return;
+    };
+    super::cargo::set_disabled(lv.dim, key, carried.disabled.clone());
+    CARRIED.with_borrow_mut(|m| m.insert((lv.dim, train, car), carried));
+}
+
+/// The items that turn off the blocks of the carriage kept under `key` (`canBeDisabledVia`), its
+/// interfaces and sliding doors among them, which `cargo` and `doors` run. None for a key that is
+/// no carriage's.
+pub(crate) fn carriage_kinds(
+    host: &dyn crate::platform::Host,
+    key: [i32; 3],
+) -> Option<Vec<String>> {
+    let (train, car) = super::carriage_of(key)?;
+    let blocks = super::carriage_blocks(train, car)?;
+    let actors = actors::structure_actors(host, &blocks, super::car_state).actors;
+    let doors = blocks
+        .iter()
+        .filter_map(|(_, s)| Some(super::car_state(*s)?.block().name(host)))
+        .filter(|name| super::doors::is_sliding_door(name));
+    let kinds = actors.iter().map(|a| a.disabled_via().to_owned());
+    Some(kinds.chain(doors).collect())
+}
+
+/// `ContraptionControlsMovingInteraction` for controls on the carriage kept under `key`, which
+/// turned `filter`'s actors off (`disable`) or on there in level `lv`: so do the carriage's in
+/// any other level it is in, and for a door every carriage's of the train. Create only tells the
+/// other carriages' clients that the door is off; here their own controls know it too.
+pub(crate) fn carriage_switched(
+    lv: &mut ServerLevel<'_>,
+    key: [i32; 3],
+    filter: &create_engine::actors::Filter,
+    disable: bool,
+) {
+    let Some((train, car)) = super::carriage_of(key) else {
+        return;
+    };
+    let doors = filter.as_ref().is_some_and(|f| {
+        crate::glue::processing::stacks::item_tagged(&*lv.host, f.id(), "minecraft:doors")
+    });
+    let cars = with_world(|w| {
+        let t = w.railway.trains.iter().find(|t| t.id == train)?;
+        Some(t.cars.len())
+    });
+    for c in 0..cars.flatten().unwrap_or(0) {
+        if c != car && !doors {
+            continue;
+        }
+        let key = super::cargo::key(train, c);
+        let mut off = super::cargo::disabled(key);
+        if create_engine::actors::stays_disabled(&off, filter) != disable {
+            let kinds = carriage_kinds(&*lv.host, key).unwrap_or_default();
+            let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+            create_engine::actors::toggle(&mut off, filter, &kinds);
+            super::cargo::set_disabled(lv.dim, key, off.clone());
+        }
+        let levels: Vec<usize> = CARRIED.with_borrow(|m| {
+            let of = m.keys().filter(|k| (k.1, k.2) == (train, c));
+            of.map(|k| k.0)
+                .filter(|dim| (*dim, c) != (lv.dim, car))
+                .collect()
+        });
+        for dim in levels {
+            let Some(id) = crate::glue::world::level_id(dim) else {
+                continue;
+            };
+            let Some(mut at) = ServerLevel::new(&mut *lv.host, &id) else {
+                continue;
+            };
+            let Some(mut carried) = CARRIED.with_borrow_mut(|m| m.remove(&(dim, train, c))) else {
+                continue;
+            };
+            carried.disabled.clone_from(&off);
+            let stopped = actors::set_actors_active(&mut at, &mut carried, filter, !disable);
+            CARRIED.with_borrow_mut(|m| m.insert((dim, train, c), carried));
+            stopped(&mut at);
+        }
+    }
+}
+
 /// Train `train` was put elsewhere: the way there hits nobody (`nonDamageTicks`,
 /// `TrainRelocationPacket.java:74`).
 pub fn relocated(train: u32) {
@@ -181,7 +304,8 @@ pub fn disassembled(lv: &mut ServerLevel<'_>, train: u32) {
 /// thrown along the carriage's way and up; one it kills gives the driver `TRAIN_ROADKILL`.
 /// Hurts with Create's `run_over` damage type. One that rides any carriage of the train is spared
 /// (`EntityContraptionInteractionMixin`'s `ContraptionGrounded`), and a player on it lately until
-/// they stand on the level's ground ([`footing::rides`]). So is a rider taken across a portal, who
+/// they stand on the level's ground ([`footing::rides`]), or as long as their client has them on it
+/// ([`rejoin::says_on`]). So is a rider taken across a portal, who
 /// waits on the track for their seat ([`super::riding::crosses`]).
 fn run_over(lv: &mut ServerLevel<'_>, train: u32, car: usize, frame: &Frame) {
     let dim = lv.dim;
@@ -276,15 +400,17 @@ fn run_over(lv: &mut ServerLevel<'_>, train: u32, car: usize, frame: &Frame) {
             if !(on_ground || grounded.contains(&e.id()))
                 || carriers.iter().any(|c| contacts::rides(dim, *c, e))
                 || footing::rides(dim, e.id())
+                || e.uuid(&mut *lv.host)
+                    .is_some_and(|u| carriers.iter().any(|c| rejoin::says_on(u, c.id())))
                 || super::riding::crosses(lv, train, e)
             {
                 continue;
             }
             now_touching.push(e.id());
             let player = e
-                .kind(host)
-                .is_some_and(|k| k.name(host) == "minecraft:player");
-            let mut v = e.delta_movement(host).unwrap_or_default();
+                .kind(&*lv.host)
+                .is_some_and(|k| k.name(&*lv.host) == "minecraft:player");
+            let mut v = e.delta_movement(&*lv.host).unwrap_or_default();
             if player {
                 v = create_engine::trains::unpushed(v, motion);
             }
@@ -346,6 +472,7 @@ mod tests {
     use crate::glue::world::with_test_world;
     use crate::platform::prelude::{PlayersHost as _, PlayersServerHost as _};
     use create_engine::actors::{Controls, Kind};
+    use create_engine::collider::Pose;
 
     #[test]
     fn carriage_actors_are_turned_off_by_the_controls_it_carries() {
@@ -562,6 +689,51 @@ mod tests {
                 });
                 let hurt: Vec<_> = s.hurts.iter().map(|(e, kind, _)| (*e, &**kind)).collect();
                 assert_eq!(hurt, [(people[0], "create:run_over")]);
+            },
+        );
+    }
+
+    #[test]
+    fn whom_a_client_has_on_the_train_is_not_run_over_on_their_way_back_to_it() {
+        isolated_assembly(
+            "glue::trains::actors::tests::whom_a_client_has_on_the_train_is_not_run_over_on_their_way_back_to_it",
+            || {
+                let hurt = |says: bool| {
+                    let (mut s, mut world) = TestServer::with_carts(&[], |_| {});
+                    let id = super::super::riding::tests::one_car_train(&mut world);
+                    let stone = num(s.state(STONE));
+                    world.railway.trains[0].cars = vec![vec![([0, 1, 0], stone)]];
+                    let at = |x: f64| Frame::new([x, 65.0, 0.5], [1.0, 0.0, 0.0], [1, 0]);
+                    s.fake.join(1, 101);
+                    s.standing.push((1, at(21.0).to_world([0.5, 1.2, 0.5])));
+                    let player = s.player(1).unwrap();
+                    s.in_reach = vec![player.entity()];
+                    let owner = colliders::Owner::Carriage(id, 0);
+                    with_test_world(world, || {
+                        let blocks = vec![([0, 1, 0], stone)];
+                        let hash = colliders::blocks_hash(&blocks);
+                        colliders::place(
+                            &mut s.level(),
+                            owner,
+                            colliders::Carrier::Own(colliders::CARRIAGE),
+                            Pose::translated([20.0, 65.0, 0.5]),
+                            hash,
+                            || blocks,
+                            crate::glue::contraptions::unnum,
+                        );
+                        let carrier = colliders::carrier(0, owner).unwrap();
+                        if says {
+                            let word = rejoin::encode(carrier.id(), [0.5, 1.0, 0.5]);
+                            rejoin::said(&s, player, &word);
+                        }
+                        run_over(&mut s.level(), id, 0, &at(20.0));
+                        run_over(&mut s.level(), id, 0, &at(21.0));
+                    });
+                    rejoin::world_closed();
+                    crate::glue::Subsystem::world_closed(&colliders::Colliders);
+                    s.hurts.len()
+                };
+                assert_eq!([hurt(false), hurt(true)], [1, 0]);
             },
         );
     }

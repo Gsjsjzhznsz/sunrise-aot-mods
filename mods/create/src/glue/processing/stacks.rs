@@ -7,8 +7,9 @@ use crate::glue::owned::LevelLists as _;
 use crate::glue::owned::OwnedStack as _;
 use crate::glue::server::ServerLevel;
 use crate::platform::{
-    Compound, EntityRef, Hand, Host, HostTransaction, Identifier, ItemAfterVerticalCollisionEvent,
-    ItemEntityRef, ItemKey, ItemStack, PlayerRef, ServerHost, Tag,
+    BlockEntityItemError, BlockEntityRef, Compound, EntityRef, Hand, Host, HostTransaction,
+    Identifier, ItemAfterVerticalCollisionEvent, ItemEntityRef, ItemKey, ItemStack, PlayerRef,
+    ServerHost, Tag,
 };
 use create_engine::processing::Slot;
 
@@ -319,6 +320,41 @@ pub fn mark_progress(item: &mut Compound, id: &str, step: u32, progress: f32) {
     }
 }
 
+/// Whether slot `slot` of `e` holds an item the game doesn't know (its mod is gone). The game keeps
+/// it, but it can't be read, and a write would erase it.
+pub fn holds_unknown(host: &dyn Host, e: BlockEntityRef, slot: u32) -> bool {
+    matches!(
+        e.item_slot(host, slot),
+        Err(BlockEntityItemError::StackRejected(_))
+    )
+}
+
+/// Whether slot `slot` of `e` can take a stack: it holds nothing, an unknown item
+/// ([`holds_unknown`]) being something.
+pub fn is_free(host: &dyn Host, e: BlockEntityRef, slot: u32) -> bool {
+    match e.item_slot(host, slot) {
+        Ok(held) => held.is_none(),
+        Err(error) => !matches!(error, BlockEntityItemError::StackRejected(_)),
+    }
+}
+
+/// Writes slot `slot` of `e` in `tx`, unless that would erase an unknown item
+/// ([`holds_unknown`]).
+pub fn write_slot(
+    host: &mut dyn ServerHost,
+    tx: &crate::platform::TransactionContext,
+    e: BlockEntityRef,
+    slot: u32,
+    stack: Option<ItemStack>,
+) -> Result<(), ()> {
+    if holds_unknown(&*host, e, slot) {
+        return Err(());
+    }
+    e.set_item_slot(host, tx, slot, stack)
+        .map(|_| ())
+        .map_err(|_| ())
+}
+
 impl ServerLevel<'_> {
     /// The first `n` item slots of the block entity at `pos`; None without a block entity with
     /// slots there.
@@ -331,6 +367,18 @@ impl ServerLevel<'_> {
         Some(out)
     }
 
+    /// The first `n` slots of the block entity at `pos` when they may take some of the stack
+    /// `name` names, before its components are read ([`create_engine::processing::may_take`]).
+    pub fn slots_for(&self, pos: [i32; 3], n: usize, name: &str) -> Option<Vec<Option<ItemStack>>> {
+        let slots = self.slots(pos, n)?;
+        let item = key(&*self.host, items::base(name))?;
+        let held = slots
+            .iter()
+            .map(|s| s.as_ref().map(|s| (s.item(), s.count())));
+        let max = u32::from(limit(&*self.host, name));
+        create_engine::processing::may_take(held, &item, max).then_some(slots)
+    }
+
     /// Slot `slot` of the block entity at `pos`.
     pub fn slot(&self, pos: [i32; 3], slot: usize) -> Option<ItemStack> {
         self.entity_at(pos)?
@@ -339,24 +387,78 @@ impl ServerLevel<'_> {
             .flatten()
     }
 
+    /// Whether slot `slot` of the block entity at `pos` can take a stack ([`is_free`]).
+    pub fn slot_free(&self, pos: [i32; 3], slot: usize) -> bool {
+        self.entity_at(pos)
+            .is_none_or(|e| is_free(&*self.host, e, slot as u32))
+    }
+
+    /// Whether one of `slots` of the block entity at `pos` holds an unknown item
+    /// ([`holds_unknown`]).
+    pub fn unknown_in(&self, pos: [i32; 3], mut slots: std::ops::Range<usize>) -> bool {
+        self.entity_at(pos)
+            .is_some_and(|e| slots.any(|i| holds_unknown(&*self.host, e, i as u32)))
+    }
+
+    /// Slots `slots` of the block entity at `pos` as the engine's, to put stacks into: an unknown
+    /// item ([`holds_unknown`]) is one nothing stacks with. None without a block entity with
+    /// slots there.
+    pub fn room_slots(&self, pos: [i32; 3], slots: std::ops::Range<usize>) -> Option<Vec<Slot>> {
+        let entity = self.entity_at(pos)?;
+        slots
+            .map(|i| match entity.item_slot(&*self.host, i as u32) {
+                Ok(held) => Some(slot_of(&*self.host, &held)),
+                Err(BlockEntityItemError::StackRejected(_)) => Some(Some((String::new(), 64))),
+                Err(_) => None,
+            })
+            .collect()
+    }
+
     /// Writes `changes` (slot, stack) into the block entity at `pos` in one transaction: whether
-    /// it committed. A refused write (or no block entity there) leaves every slot as it was; a
-    /// write of the stack a slot already holds is no refusal.
+    /// it committed. A refused write (or no block entity there) leaves every slot as it was, and
+    /// one over an unknown item ([`holds_unknown`]) is refused; a write of the stack a slot
+    /// already holds is no refusal.
     #[must_use]
     pub fn set_slots(&mut self, pos: [i32; 3], changes: &[(usize, Option<ItemStack>)]) -> bool {
-        let Some(entity) = self.entity_at(pos) else {
-            return false;
-        };
+        let changes: Vec<_> = changes.iter().map(|(i, s)| (pos, *i, s.clone())).collect();
+        self.entity_at(pos).is_some() && self.set_slots_at(&changes)
+    }
+
+    /// [`Self::set_slots`] for slots of several block entities (position, slot, stack): all of
+    /// them, or none.
+    #[must_use]
+    pub fn set_slots_at(&mut self, changes: &[([i32; 3], usize, Option<ItemStack>)]) -> bool {
+        let level = self.level;
         self.host
             .transaction(|host, tx| {
-                for (slot, stack) in changes {
-                    entity
-                        .set_item_slot(host, tx, *slot as u32, stack.clone())
-                        .map_err(|_| ())?;
+                for (pos, slot, stack) in changes {
+                    let entity = host.block_entity(level, *pos).ok_or(())?;
+                    write_slot(host, tx, entity, *slot as u32, stack.clone())?;
                 }
                 Ok::<(), ()>(())
             })
             .is_ok()
+    }
+
+    /// `work` in one transaction: what it wrote to the game's blocks stays when it answers, and
+    /// is undone when it answers None.
+    #[must_use]
+    pub fn atomically<T>(
+        &mut self,
+        work: impl FnOnce(&mut ServerLevel<'_>) -> Option<T>,
+    ) -> Option<T> {
+        let (level, dim, dimension) = (self.level, self.dim, self.dimension);
+        self.host
+            .transaction(|host, _| {
+                work(&mut ServerLevel {
+                    host,
+                    level,
+                    dim,
+                    dimension,
+                })
+                .ok_or(())
+            })
+            .ok()
     }
 
     /// Puts `n` of `stack` onto what slot `slot` of the block entity at `pos` holds, `held`
@@ -402,15 +504,34 @@ impl ServerLevel<'_> {
         }
     }
 
-    /// Gives `stack` to `player` (`Inventory.placeItemBackInInventory`: what doesn't fit drops);
-    /// a refused give is logged. False when refused: a caller that took the stack from a block
-    /// clears it only once this is true.
-    pub fn give(&mut self, player: PlayerRef, stack: ItemStack) -> bool {
-        let given = crate::glue::items::place_back(&mut *self.host, player, stack);
-        if !given {
-            crate::create_log!("[create] a player was refused a stack given back to them");
+    /// Gives `stack` to `player` (`Inventory.placeItemBackInInventory`: what doesn't fit drops).
+    pub fn give(&mut self, player: PlayerRef, stack: ItemStack) {
+        crate::glue::items::give_back(&mut *self.host, player, stack);
+    }
+
+    /// Gives `player` what `slots` of the block at `pos` hold, each slot emptied first; what they
+    /// neither got nor threw goes back into it. Whether any of it left.
+    pub fn give_slots(
+        &mut self,
+        pos: [i32; 3],
+        player: PlayerRef,
+        slots: impl IntoIterator<Item = (usize, ItemStack)>,
+    ) -> bool {
+        let mut any = false;
+        for (slot, stack) in slots {
+            let count = stack.count();
+            if !self.set_slots(pos, &[(slot, None)]) {
+                continue;
+            }
+            let rest = crate::glue::items::place_back(&mut *self.host, player, stack);
+            any |= rest.as_ref().is_none_or(|r| r.count() < count);
+            if let Some(rest) = rest
+                && !self.set_slots(pos, &[(slot, Some(rest.clone()))])
+            {
+                self.drop_at(pos, rest);
+            }
         }
-        given
+        any
     }
 
     /// The stack in `player`'s main hand.

@@ -8,49 +8,24 @@ use crate::schematic::{Mirror, Rotation};
 use crate::track::{STOCK_MATERIAL, curve_material};
 use std::collections::{HashMap, HashSet};
 
-/// `TrackBlock.getRequiredItems`: the block's own `item` (one for the block itself), plus one
-/// more for every two sleeper segments of each primary curve of the block's own material, and
-/// one of the other material's item for each primary curve of another material (as Create
-/// charges a single stack of the other material, whatever its curve's length). Twice the track
-/// cost in metal girders for a curve laid with them, each item in stacks of up to 64.
-/// `item_for_material` maps a curve's material id to the item that pays for it: a curve whose
-/// item is `item` is of the block's own material. The caller decides what an unknown material
-/// pays with (Create's andesite track, as `TrackMaterial.deserialize` falls back to it).
-pub fn required_items(
+/// What the curve `c` adds to its track block `item` (`TrackBlock.getRequiredItems`): one of the
+/// block's own item for every two sleeper segments of a curve of its own material, or one of the
+/// other material's item for a curve of another (as Create charges a single stack of the other
+/// material, whatever its curve's length), and twice the track cost in metal girders for a curve
+/// laid with them. `item_for_material` maps a curve's material id to the item that pays for it.
+/// The caller decides what an unknown material pays with (Create's andesite track, as
+/// `TrackMaterial.deserialize` falls back to it).
+pub fn curve_items(
     item: &str,
-    curves: &[Saved],
+    c: &Saved,
     item_for_material: impl Fn(&str) -> String,
 ) -> Vec<(String, u32)> {
-    let mut own = 1u32;
-    let mut others: Vec<(String, u32)> = Vec::new();
-    let mut girders = 0u32;
-    for c in curves {
-        let cost = (c.curve().segments as u32).div_ceil(2);
-        let paid = item_for_material(&c.material);
-        if paid == item {
-            own = own.saturating_add(cost);
-        } else if let Some(slot) = others.iter_mut().find(|(id, _)| *id == paid) {
-            slot.1 = slot.1.saturating_add(1);
-        } else {
-            others.push((paid, 1));
-        }
-        if c.girder {
-            girders = girders.saturating_add(cost.saturating_mul(2));
-        }
-    }
-    let mut out = Vec::new();
-    let mut push = |item: String, mut n: u32| {
-        while n > 0 {
-            out.push((item.clone(), n.min(64)));
-            n = n.saturating_sub(64);
-        }
-    };
-    push(item.to_owned(), own);
-    for (item, n) in others {
-        push(item, n);
-    }
-    if girders > 0 {
-        push("create:metal_girder".to_owned(), girders);
+    let cost = (c.curve().segments as u32).div_ceil(2);
+    let paid = item_for_material(&c.material);
+    let tracks = if paid == item { cost } else { 1 };
+    let mut out = vec![(paid, tracks)];
+    if c.girder {
+        out.push(("create:metal_girder".to_owned(), cost.saturating_mul(2)));
     }
     out
 }
@@ -86,6 +61,21 @@ pub struct Saved {
 impl Saved {
     pub fn curve(&self) -> Curve {
         Curve::new(self.starts, self.axes, self.normals)
+    }
+
+    /// Whether tracks can be laid along it: a schematic's file may hold any numbers. It joins two
+    /// tracks and starts at them, and neither they nor its handles are further apart than a curve
+    /// can be laid.
+    pub fn can_be_laid(&self) -> bool {
+        let longest = f64::from(crate::track::LONGEST_PLACEMENT);
+        let at = |p: [i32; 3], v: Vec3| (0..3).all(|i| (v[i] - f64::from(p[i])).abs() <= 2.0);
+        let apart = (0..3).map(|i| f64::from(self.to[i]) - f64::from(self.from[i]));
+        self.from != self.to
+            && at(self.from, self.starts[0])
+            && at(self.to, self.starts[1])
+            && apart.map(|d| d * d).sum::<f64>() <= longest * longest
+            && Curve::handle_between(self.starts, self.axes) <= longest
+            && self.normals.iter().flatten().all(|n| n.is_finite())
     }
 
     /// The curve as a track at `pos` reads it: `TrackBlockEntity` saves it from its own place.
@@ -245,6 +235,9 @@ pub struct Curves {
     /// Curves taken up with a track (`removeInboundConnections(dropAndDiscard)`), for the glue
     /// to drop their items (`spawnItems`).
     pub dropped: Vec<Saved>,
+    /// Curves taken up without drops (`cancelDrops`), for the glue to take out of the data of the
+    /// tracks at their ends.
+    pub taken: Vec<Saved>,
     /// Each loaded track block holding a primary curve's `SmartBlockEntity` lazy tick (rate 100,
     /// `TrackBlockEntity`'s `setLazyTickRate`), for `lazyTick`'s fake track.
     pub lazy: HashMap<[i32; 3], SmartBlockEntity>,
@@ -399,6 +392,14 @@ impl Curves {
         others
     }
 
+    /// [`Self::remove_at`] for a plain track put over the one at `pos`: nothing drops.
+    pub fn take_at(&mut self, pos: [i32; 3]) -> Vec<[i32; 3]> {
+        let before = self.dropped.len();
+        let others = self.remove_at(pos);
+        self.taken.extend(self.dropped.drain(before..));
+        others
+    }
+
     /// `TrackBlockEntity.read`: the track at `pos` draws the curves its saved data lists and no
     /// others (`connections.clear()` first). One it no longer lists goes without dropping, its
     /// fake track taken up. The far ends of those that went.
@@ -533,6 +534,15 @@ impl Curves {
                 })
                 .collect()
         })
+    }
+
+    /// The curves another track draws to the one at `pos`.
+    pub fn drawn_to(&self, pos: [i32; 3]) -> Vec<Saved> {
+        let from = self.at.get(&pos).into_iter().flatten();
+        from.filter(|c| !c.primary)
+            .flat_map(|c| self.drawn_from(c.to))
+            .filter(|c| c.to == pos)
+            .collect()
     }
 }
 
@@ -702,6 +712,39 @@ mod tests {
     }
 
     #[test]
+    fn a_curve_no_player_could_lay_is_told_from_the_others() {
+        let up = [0.0, 1.0, 0.0];
+        let quarter = |n: i32| Saved {
+            from: [0, 64, 0],
+            to: [n, 64, n],
+            starts: [[1.0, 64.0, 0.5], [f64::from(n) + 0.5, 64.0, f64::from(n)]],
+            axes: [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0]],
+            normals: [up; 2],
+            girder: false,
+            material: STOCK_MATERIAL.to_owned(),
+        };
+        assert!(quarter(4).can_be_laid() && quarter(90).can_be_laid());
+        assert!(quarter(90).secondary().can_be_laid());
+        assert!(!quarter(2000).can_be_laid() && !quarter(i32::MAX).can_be_laid());
+        let mut away = quarter(8);
+        away.starts[1][0] += 2000.0;
+        assert!(!away.can_be_laid());
+        let mut odd = quarter(4);
+        odd.normals[1][0] = f64::NAN;
+        assert!(!odd.can_be_laid());
+        for (axis, laid) in [
+            ([-1.0, 0.0, 0.0], true),
+            // The two ends' lines meet a very long way off.
+            ([1.0, 0.0, 1.0e-4], false),
+            ([f64::NAN, 0.0, 0.0], false),
+        ] {
+            let mut c = quarter(8);
+            c.axes[1] = axis;
+            assert_eq!(c.can_be_laid(), laid, "{axis:?}");
+        }
+    }
+
+    #[test]
     fn a_curve_s_other_end_holds_it_reversed() {
         let s = laid().secondary();
         assert_eq!((s.from, s.to), ([8, 120, 8], [0, 120, 0]));
@@ -723,48 +766,32 @@ mod tests {
             _ => "create:track".to_owned(),
         };
         assert_eq!(
-            required_items("create:track", &[], item_for),
-            vec![track(1)]
-        );
-        assert_eq!(
-            required_items("create:track", &[laid()], item_for),
-            vec![track(1 + cost)]
+            curve_items("create:track", &laid(), item_for),
+            vec![track(cost)]
         );
         let girders = Saved {
             girder: true,
             ..laid()
         };
-        let both = [laid(), girders.clone()];
-        let want = vec![track(1 + 2 * cost), girder(2 * cost)];
-        assert_eq!(required_items("create:track", &both, item_for), want);
+        assert_eq!(
+            curve_items("create:track", &girders, item_for),
+            vec![track(cost), girder(2 * cost)]
+        );
         // Another material's curve costs one of its item; one its item maps to Create's track
         // is the stock track's own.
-        let mut oak = laid();
-        oak.material = "mymod:oak".to_owned();
-        let mut missing = laid();
-        missing.material = "mymod:missing".to_owned();
-        assert_eq!(
-            required_items(
-                "create:track",
-                &[laid(), oak.clone(), oak.clone(), missing.clone()],
-                item_for
-            ),
-            vec![track(1 + 2 * cost), ("mymod:oak_track".to_owned(), 2)]
-        );
-        assert_eq!(
-            required_items("mymod:oak_track", &[oak.clone(), missing], item_for),
-            vec![("mymod:oak_track".to_owned(), 1 + cost), track(1)]
-        );
-        // In stacks of 64.
-        let many = vec![girders; 64 / cost as usize + 1];
-        let n = many.len() as u32 * cost;
-        let got = required_items("create:track", &many, item_for);
-        let rest = |n: u32| [64, n % 64];
-        let want = [
-            rest(n + 1).map(track).to_vec(),
-            [64, 64, (2 * n) % 64].map(girder).to_vec(),
-        ];
-        assert_eq!(got, want.concat(), "{n}");
+        let of = |material: &str| Saved {
+            material: material.to_owned(),
+            ..laid()
+        };
+        let oak = |n| vec![("mymod:oak_track".to_owned(), n)];
+        for (item, material, want) in [
+            ("create:track", "mymod:oak", oak(1)),
+            ("mymod:oak_track", "mymod:oak", oak(cost)),
+            ("create:track", "mymod:missing", vec![track(cost)]),
+            ("mymod:oak_track", "mymod:missing", vec![track(1)]),
+        ] {
+            assert_eq!(curve_items(item, &of(material), item_for), want, "{item}");
+        }
     }
 
     #[test]

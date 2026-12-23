@@ -43,7 +43,7 @@ const CLOCK: i32 = 2;
 const ELEVATOR: i32 = 3;
 
 /// How far from the camera anchors draw their structures, in blocks.
-const VIEW_DISTANCE: f64 = 256.0;
+pub(super) const VIEW_DISTANCE: f64 = 256.0;
 
 /// Each structure written gets a new number, so a client knows it changed.
 static REVISION: AtomicI32 = AtomicI32::new(1);
@@ -236,7 +236,7 @@ fn carries_movement(key: [i32; 3], c: &Compound) -> bool {
 }
 
 /// Whether `data` holds a structure.
-fn holds_structure(data: &Compound) -> bool {
+pub(super) fn holds_structure(data: &Compound) -> bool {
     structures([0; 3], data).next().is_some()
 }
 
@@ -2084,37 +2084,58 @@ fn submit(
 }
 
 /// The channel a client's click on contraption controls riding a moving structure goes to
-/// the server on: the hand that clicked (one byte, [`encode_hand`]), the structure's key and
+/// the server on: the hand that clicked (one byte, [`Press`]), the structure's key and
 /// the block's offset in it, six ints, and on an elevator the height of the floor its controls
 /// show when it is not the one called (`ElevatorTargetFloorPacket`).
 pub const CONTROLS_CHANNEL: &str = "create:contraption_controls";
 
-/// The hand byte a click starts with (`ContraptionInteractionPacket.hand`).
-pub fn encode_hand(hand: Hand) -> u8 {
-    u8::from(hand == Hand::Off)
+/// The hand that clicked (`ContraptionInteractionPacket.hand`), and whether its client left the
+/// block's sound to the server (`moving_use::Sent::Unheard`): the byte a click starts with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Press {
+    pub hand: Hand,
+    pub unheard: bool,
+}
+
+impl From<Hand> for Press {
+    fn from(hand: Hand) -> Self {
+        Self {
+            hand,
+            unheard: false,
+        }
+    }
+}
+
+impl Press {
+    fn encode(self) -> u8 {
+        u8::from(self.hand == Hand::Off) | (u8::from(self.unheard) << 1)
+    }
+
+    fn decode(byte: u8) -> Option<Self> {
+        (byte < 4).then_some(Self {
+            hand: if byte & 1 == 0 { Hand::Main } else { Hand::Off },
+            unheard: byte & 2 != 0,
+        })
+    }
 }
 
 /// The hand and the ints of a click.
-fn click_ints(data: &[u8]) -> Option<(Hand, Vec<i32>)> {
+fn click_ints(data: &[u8]) -> Option<(Press, Vec<i32>)> {
     let (&h, rest) = data.split_first()?;
-    let hand = match h {
-        0 => Hand::Main,
-        1 => Hand::Off,
-        _ => return None,
-    };
+    let press = Press::decode(h)?;
     let v = rest
         .as_chunks::<4>()
         .0
         .iter()
         .map(|b| i32::from_le_bytes(*b))
         .collect();
-    Some((hand, v))
+    Some((press, v))
 }
 
 /// A click sent on [`CONTROLS_CHANNEL`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Click {
-    pub hand: Hand,
+    pub press: Press,
     pub anchor: [i32; 3],
     pub local: [i32; 3],
     /// An elevator's floor.
@@ -2123,14 +2144,14 @@ pub struct Click {
 
 /// Reads a click sent on [`CONTROLS_CHANNEL`].
 pub fn decode_click(data: &[u8]) -> Option<Click> {
-    let (hand, v) = click_ints(data)?;
+    let (press, v) = click_ints(data)?;
     let (anchor, local, target) = match v[..] {
         [a, b, c, x, y, z] => ([a, b, c], [x, y, z], None),
         [a, b, c, x, y, z, t] => ([a, b, c], [x, y, z], Some(t)),
         _ => return None,
     };
     Some(Click {
-        hand,
+        press,
         anchor,
         local,
         target,
@@ -2160,12 +2181,22 @@ fn ray_box(eye: [f64; 3], target: [f64; 3], min: [f64; 3], max: [f64; 3]) -> Opt
     Some(lo)
 }
 
+/// Where the server finds a structure a client draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum On {
+    /// By its key.
+    Anchor,
+    /// By the entity drawing it, a cart's contraption rider.
+    Cart(u32),
+    /// By the block clicked.
+    Carriage(create_engine::train_controls::Target),
+}
+
 /// The block a client's ray meets on a structure it draws.
 struct Picked {
-    /// What it goes by (`Anchor`); a cart's, where its actors keep their state.
+    /// What it goes by (`Anchor`); a cart's or a carriage's, where its actors keep their state.
     key: [i32; 3],
-    /// The entity drawing it: a cart's contraption rider.
-    cart: Option<u32>,
+    on: On,
     local: [i32; 3],
     /// Whether it is contraption controls.
     controls: bool,
@@ -2182,7 +2213,7 @@ fn pick(host: &dyn ClientHost, controls_only: bool) -> Option<Picked> {
     loop {
         let p = nearest(host, controls_only)?;
         let at = SHOWN.with_borrow(|s| s.get(&p.key).map(|x| x.at));
-        if p.cart.is_some()
+        if p.on != On::Anchor
             || at.is_some_and(|at| still_holds(host, level, at, p.key))
             || !forget_shown(p.key)
         {
@@ -2235,63 +2266,60 @@ fn nearest(host: &dyn ClientHost, controls_only: bool) -> Option<Picked> {
     let now = level.and_then(|l| l.game_time(host)).map(|t| t as f64);
     let mut best: Option<(f64, Picked)> = None;
     // The structure's blocks (offset 0 at `at`), met by the ray in its own frame.
-    let mut consider = |key: [i32; 3],
-                        cart: Option<u32>,
-                        blocks: &[Drawn],
-                        at: [f64; 3],
-                        ray: ([f64; 3], [f64; 3])| {
-        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-        for b in blocks {
-            for i in 0..3 {
-                lo[i] = lo[i].min(at[i] + f64::from(b.at[i]) - 16.0);
-                hi[i] = hi[i].max(at[i] + f64::from(b.at[i]) + 17.0);
-            }
-        }
-        if ray_box(ray.0, ray.1, lo, hi).is_none() {
-            return;
-        }
-        let mut found = None;
-        for b in blocks.iter().filter(|b| !controls_only || is_controls(b)) {
-            let min = [0, 1, 2].map(|i| at[i] + f64::from(b.at[i]));
-            let boxes = if controls_only {
-                vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
-            } else {
-                let Some(level) = level else { continue };
-                let pos = min.map(|v| v.floor() as i32);
-                let kind = crate::platform::BlockShapeKind::Outline;
-                crate::glue::block_shape(level, host, b.state, pos, kind).unwrap_or_default()
-            };
-            for bx in boxes {
-                let lo = [0, 1, 2].map(|i| min[i] + bx[i]);
-                let hi = [0, 1, 2].map(|i| min[i] + bx[i + 3]);
-                if let Some(t) = ray_box(ray.0, ray.1, lo, hi)
-                    && best.as_ref().is_none_or(|x| t < x.0)
-                    && found
-                        .as_ref()
-                        .is_none_or(|x: &(f64, &Drawn, [f64; 3])| t < x.0)
-                {
-                    let hit = [0, 1, 2].map(|i| ray.0[i] + (ray.1[i] - ray.0[i]) * t - min[i]);
-                    found = Some((t, b, hit));
+    let mut consider =
+        |key: [i32; 3], on: On, blocks: &[Drawn], at: [f64; 3], ray: ([f64; 3], [f64; 3])| {
+            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+            for b in blocks {
+                for i in 0..3 {
+                    lo[i] = lo[i].min(at[i] + f64::from(b.at[i]) - 16.0);
+                    hi[i] = hi[i].max(at[i] + f64::from(b.at[i]) + 17.0);
                 }
             }
-        }
-        if let Some((t, b, hit)) = found {
-            best = Some((
-                t,
-                Picked {
-                    key,
-                    cart,
-                    local: b.at.map(|v| v.round() as i32),
-                    controls: is_controls(b),
-                    hit,
-                    blocks: blocks
-                        .iter()
-                        .map(|b| (b.at.map(|v| v.round() as i32), b.state))
-                        .collect(),
-                },
-            ));
-        }
-    };
+            if ray_box(ray.0, ray.1, lo, hi).is_none() {
+                return;
+            }
+            let mut found = None;
+            for b in blocks.iter().filter(|b| !controls_only || is_controls(b)) {
+                let min = [0, 1, 2].map(|i| at[i] + f64::from(b.at[i]));
+                let boxes = if controls_only {
+                    vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+                } else {
+                    let Some(level) = level else { continue };
+                    let pos = min.map(|v| v.floor() as i32);
+                    let kind = crate::platform::BlockShapeKind::Outline;
+                    crate::glue::block_shape(level, host, b.state, pos, kind).unwrap_or_default()
+                };
+                for bx in boxes {
+                    let lo = [0, 1, 2].map(|i| min[i] + bx[i]);
+                    let hi = [0, 1, 2].map(|i| min[i] + bx[i + 3]);
+                    if let Some(t) = ray_box(ray.0, ray.1, lo, hi)
+                        && best.as_ref().is_none_or(|x| t < x.0)
+                        && found
+                            .as_ref()
+                            .is_none_or(|x: &(f64, &Drawn, [f64; 3])| t < x.0)
+                    {
+                        let hit = [0, 1, 2].map(|i| ray.0[i] + (ray.1[i] - ray.0[i]) * t - min[i]);
+                        found = Some((t, b, hit));
+                    }
+                }
+            }
+            if let Some((t, b, hit)) = found {
+                best = Some((
+                    t,
+                    Picked {
+                        key,
+                        on,
+                        local: b.at.map(|v| v.round() as i32),
+                        controls: is_controls(b),
+                        hit,
+                        blocks: blocks
+                            .iter()
+                            .map(|b| (b.at.map(|v| v.round() as i32), b.state))
+                            .collect(),
+                    },
+                ));
+            }
+        };
     // A turn by `angle` about `axis` through the anchor's centre, undone.
     let unturn = |anchor: [i32; 3], axis: Axis, angle: f32| {
         let c = anchor.map(|v| f64::from(v) + 0.5);
@@ -2306,7 +2334,7 @@ fn nearest(host: &dyn ClientHost, controls_only: bool) -> Option<Picked> {
             let anchor = &shown.at;
             match (&shown.shape, shown.drawn_at, shown.turned) {
                 (Shape::Glide { blocks, .. } | Shape::Elevator { blocks, .. }, Some(at), _) => {
-                    consider(*key, None, blocks, at, (eye, target));
+                    consider(*key, On::Anchor, blocks, at, (eye, target));
                 }
                 (
                     Shape::Turn {
@@ -2331,7 +2359,7 @@ fn nearest(host: &dyn ClientHost, controls_only: bool) -> Option<Picked> {
                     let back = unturn(*anchor, axis, angle);
                     consider(
                         *key,
-                        None,
+                        On::Anchor,
                         blocks,
                         anchor.map(f64::from),
                         (back(eye), back(target)),
@@ -2357,7 +2385,7 @@ fn nearest(host: &dyn ClientHost, controls_only: bool) -> Option<Picked> {
                         let back = unturn(*anchor, axis_enum(*axis), here);
                         consider(
                             *key,
-                            None,
+                            On::Anchor,
                             blocks,
                             anchor.map(f64::from),
                             (back(eye), back(target)),
@@ -2381,7 +2409,7 @@ fn nearest(host: &dyn ClientHost, controls_only: bool) -> Option<Picked> {
             };
             consider(
                 anchor,
-                Some(id),
+                On::Cart(id),
                 blocks,
                 [0.0; 3],
                 (back(eye), back(target)),
@@ -2426,102 +2454,111 @@ pub fn use_key(
     event: &mut crate::platform::InteractionKeyMappingTriggeredEvent,
 ) -> crate::platform::Flow {
     use crate::platform::{Flow, InteractionKey};
-    use create_engine::moving_use::Interactor;
     if event.key != InteractionKey::Use || event.cancelled {
         return Flow::Continue;
     }
-    let hand = event.hand;
-    let Some(p) = pick(&*host, false) else {
-        return Flow::Continue;
+    match pick(&*host, false) {
+        Some(p) => use_picked(host, event, &p),
+        None => Flow::Continue,
+    }
+}
+
+/// [`use_key`] for the block `at` of a carriage, whose blocks are `blocks` as this client has them.
+/// A click no block of any other structure answers still goes to the server: only it knows who
+/// conducts or drives the train, and what a wrench picks.
+pub(crate) fn use_carriage(
+    host: &mut dyn ClientHost,
+    event: &mut crate::platform::InteractionKeyMappingTriggeredEvent,
+    at: create_engine::train_controls::Target,
+    blocks: Vec<([i32; 3], BlockState)>,
+) -> crate::platform::Flow {
+    let state = blocks.iter().find(|(o, _)| *o == at.local).map(|b| b.1);
+    let controls = state
+        .and_then(|s| super::super::client_state(&*host, s))
+        .is_some_and(|(b, _)| b == Block::ContraptionControls);
+    let p = Picked {
+        key: super::super::trains::carriage_anchor(at.train, usize::from(at.car)),
+        on: On::Carriage(at),
+        local: at.local,
+        controls,
+        hit: [0.5; 3],
+        blocks,
     };
+    use_picked(host, event, &p)
+}
+
+fn use_picked(
+    host: &mut dyn ClientHost,
+    event: &mut crate::platform::InteractionKeyMappingTriggeredEvent,
+    p: &Picked,
+) -> crate::platform::Flow {
+    use crate::platform::Flow;
+    use create_engine::moving_use::{ClientClick, Sent};
+    let hand = event.hand;
     event.cancelled = true;
-    let send = |host: &mut dyn ClientHost, extra: Option<i32>| {
-        let (channel, ints): (&str, Vec<i32>) = match p.cart {
-            Some(id) => (
+    let send = |host: &mut dyn ClientHost, unheard: bool, extra: Option<i32>| {
+        let (channel, ints): (&str, Vec<i32>) = match p.on {
+            On::Carriage(at) => {
+                return super::super::trains::send_click(host, at, unheard);
+            }
+            On::Cart(id) => (
                 CART_CHANNEL,
                 std::iter::once(id as i32).chain(p.local).collect(),
             ),
-            None => (
+            On::Anchor => (
                 CONTROLS_CHANNEL,
                 p.key.iter().chain(&p.local).copied().chain(extra).collect(),
             ),
         };
-        let data: Vec<u8> = std::iter::once(encode_hand(hand))
+        let data: Vec<u8> = std::iter::once(Press { hand, unheard }.encode())
             .chain(ints.iter().flat_map(|v| v.to_le_bytes()))
             .collect();
         super::super::net::send_to_server(host, channel, &data);
     };
     if !p.controls {
         event.swing_hand = false;
-        // `handlePlayerInteraction` on the client: a seat's click goes to the server unless the
-        // player rides something already.
-        let seat = p
-            .blocks
-            .iter()
-            .find(|(o, _)| *o == p.local)
-            .is_some_and(|(_, s)| super::moving_seats::is_seat(&*host, *s));
+        let state = p.blocks.iter().find(|(o, _)| *o == p.local).map(|b| b.1);
         let me = host.local_player().map(|me| me.entity());
-        let wrench = me
-            .and_then(|me| {
-                crate::glue::owned::OwnedEquipment::hand_item(host.living(me)?, &*host, hand)
-            })
-            .is_some_and(|s| {
-                crate::glue::items::is_wrench_id(&crate::glue::processing::stacks::id(&*host, &s))
-            });
-        if create_engine::moving_use::seat_takes(seat, wrench) {
-            if me.is_some_and(|me| me.vehicle(&*host).is_none()) {
-                send(host, None);
-            }
+        let held = me.and_then(|me| {
+            crate::glue::owned::OwnedEquipment::hand_item(host.living(me)?, &*host, hand)
+        });
+        let item = held.map(|s| crate::glue::processing::stacks::id(&*host, &s));
+        let simple = simple_click(&*host, p.local, &p.blocks);
+        let click = ClientClick {
+            item_use: item
+                .as_deref()
+                .is_some_and(|i| crate::api::contraptions::use_callback(i).is_some()),
+            seat: state.is_some_and(|s| super::moving_seats::is_seat(&*host, s)),
+            wrench: item
+                .as_deref()
+                .is_some_and(crate::glue::items::is_wrench_id),
+            rides: me.is_none_or(|me| me.vehicle(&*host).is_some()),
+            addon: state.is_some_and(|s| super::addon::of(&*host, s).interaction.is_some()),
+            kind: interactor_of(&*host, p.local, &p.blocks),
+            changes: simple.is_some(),
+            opens: state.is_some_and(|s| super::mounted_menu::takes_click(&*host, s)),
+        };
+        let carriage = matches!(p.on, On::Carriage(_)).then_some(Sent::Plain);
+        let Some(sent) = click.sent().or(carriage) else {
             return Flow::Cancel;
-        }
-        if p.blocks
-            .iter()
-            .find(|(offset, _)| *offset == p.local)
-            .is_some_and(|(_, state)| super::addon::of(&*host, *state).interaction.is_some())
+        };
+        if sent == Sent::Heard
+            && let Some((sound, pitch)) = simple.and_then(|o| o.sound)
+            && let Some(feet) = me.and_then(|me| me.position(&*host))
         {
-            send(host, None);
-            return Flow::Cancel;
+            let roll = CLICK_RNG.with_borrow_mut(|r| r.next_float());
+            let at = feet.map(|v| v.floor() + 0.5);
+            let play =
+                crate::platform::SoundPlay::at(sound, crate::platform::SoundSource::Blocks, at)
+                    .with_volume(create_engine::moving_use::VOLUME)
+                    .with_pitch(pitch.value(roll));
+            host.play_local_sound(&play, 0);
         }
-        match interactor_of(&*host, p.local, &p.blocks) {
-            Some(Interactor::Simple(_)) => {
-                if let Some(o) = simple_click(&*host, p.local, &p.blocks) {
-                    if let Some((sound, pitch)) = o.sound
-                        && let Some(feet) = host
-                            .local_player()
-                            .and_then(|me| me.entity().position(&*host))
-                    {
-                        let roll = CLICK_RNG.with_borrow_mut(|r| r.next_float());
-                        let at = feet.map(|v| v.floor() + 0.5);
-                        let play = crate::platform::SoundPlay::at(
-                            sound,
-                            crate::platform::SoundSource::Blocks,
-                            at,
-                        )
-                        .with_volume(create_engine::moving_use::VOLUME)
-                        .with_pitch(pitch.value(roll));
-                        host.play_local_sound(&play, 0);
-                    }
-                    send(host, None);
-                }
-            }
-            Some(Interactor::Deployer | Interactor::Depot) => send(host, None),
-            Some(_) => {}
-            // `MountedStorageManager.handlePlayerStorageInteraction`: carried storage that opens.
-            None => {
-                let opens = p
-                    .blocks
-                    .iter()
-                    .find(|(o, _)| *o == p.local)
-                    .is_some_and(|(_, s)| super::actors::vanilla_storage(&*host, *s).is_some());
-                if opens {
-                    send(host, None);
-                }
-            }
-        }
+        send(host, sent == Sent::Unheard, None);
         return Flow::Cancel;
     }
-    let elevator = p.cart.map_or_else(
-        || {
+    let elevator = (p.on == On::Anchor)
+        .then(|| {
             elevator_of(p.key, |view, _| {
                 actor_draw::with_controls(p.key, p.local, |a| {
                     let sel = view.select(&mut a.index);
@@ -2531,15 +2568,14 @@ pub fn use_key(
                     })
                 })
             })
-        },
-        |_| None,
-    );
+        })
+        .flatten();
     match elevator {
-        Some(Some(y)) => send(host, Some(y)),
-        Some(None) => send(host, None),
+        Some(Some(y)) => send(host, false, Some(y)),
+        Some(None) => send(host, false, None),
         None => {
             actor_draw::with_controls(p.key, p.local, |a| a.press());
-            send(host, None);
+            send(host, false, None);
         }
     }
     event.swing_hand = true;
@@ -2567,10 +2603,10 @@ fn interactor_of(
 pub const CART_CHANNEL: &str = "create:cart_contraption_click";
 
 /// A cart click's hand, rider and offset.
-pub fn decode_cart_click(data: &[u8]) -> Option<(Hand, u32, [i32; 3])> {
-    let (hand, v) = click_ints(data)?;
+pub fn decode_cart_click(data: &[u8]) -> Option<(Press, u32, [i32; 3])> {
+    let (press, v) = click_ints(data)?;
     match v[..] {
-        [id, x, y, z] => Some((hand, id as u32, [x, y, z])),
+        [id, x, y, z] => Some((press, id as u32, [x, y, z])),
         _ => None,
     }
 }
@@ -2885,6 +2921,31 @@ pub(super) fn elevator_turn(facing: Dir) -> f32 {
     180.0 + create_engine::decor::horizontal_angle(facing)
 }
 
+/// Draws the structures the block entity at `event.pos` tells of under `KEY`, as an addon
+/// hinge's part does: its own structure is at its position, and one no longer told of is
+/// forgotten when the server has cleared the key.
+pub(super) fn submit_hinge(host: &dyn ClientHost, event: &mut crate::glue::Submit<'_>) -> bool {
+    let pos = event.pos;
+    let ones: Vec<([i32; 3], Compound, Compound)> = structures(pos, event.entity.nbt())
+        .map(|(key, data, c)| (key, data.clone(), c.clone()))
+        .collect();
+    let mut own = false;
+    for (key, data, c) in &ones {
+        own |= *key == pos;
+        submit(host, event, (*key, data, c), None);
+    }
+    if !own {
+        forget_shown(pos);
+    }
+    own
+}
+
+/// Remembers that a block entity at `dim`/`pos` came with a structure to draw, so the next
+/// level tick hides it when no engine anchor holds it (an addon hinge's part uses this).
+pub(super) fn note_loaded(dim: usize, pos: [i32; 3]) {
+    LOADED.with_borrow_mut(|l| l.push((dim, pos)));
+}
+
 /// The part every Create block entity carries that draws a structure its block anchors.
 struct StructurePart;
 
@@ -3058,34 +3119,38 @@ mod tests {
 
     #[test]
     fn a_click_carries_the_hand_that_clicked() {
-        let ints = |hand: Hand, v: &[i32]| -> Vec<u8> {
-            std::iter::once(encode_hand(hand))
+        let unheard = Press {
+            hand: Hand::Off,
+            unheard: true,
+        };
+        let ints = |press: Press, v: &[i32]| -> Vec<u8> {
+            std::iter::once(press.encode())
                 .chain(v.iter().flat_map(|i| i.to_le_bytes()))
                 .collect()
         };
         assert_eq!(
-            decode_click(&ints(Hand::Off, &[1, 2, 3, 0, 1, 0])),
+            decode_click(&ints(Hand::Off.into(), &[1, 2, 3, 0, 1, 0])),
             Some(Click {
-                hand: Hand::Off,
+                press: Hand::Off.into(),
                 anchor: [1, 2, 3],
                 local: [0, 1, 0],
                 target: None
             })
         );
         assert_eq!(
-            decode_click(&ints(Hand::Main, &[1, 2, 3, 0, 1, 0, 70])),
+            decode_click(&ints(Hand::Main.into(), &[1, 2, 3, 0, 1, 0, 70])),
             Some(Click {
-                hand: Hand::Main,
+                press: Hand::Main.into(),
                 anchor: [1, 2, 3],
                 local: [0, 1, 0],
                 target: Some(70)
             })
         );
         assert_eq!(
-            decode_cart_click(&ints(Hand::Off, &[9, 0, 0, 1])),
-            Some((Hand::Off, 9, [0, 0, 1]))
+            decode_cart_click(&ints(unheard, &[9, 0, 0, 1])),
+            Some((unheard, 9, [0, 0, 1]))
         );
-        assert_eq!(decode_click(&[2, 0, 0, 0, 0]), None);
+        assert_eq!(decode_click(&[4, 0, 0, 0, 0]), None);
         assert_eq!(decode_cart_click(&[]), None);
     }
 
@@ -3293,8 +3358,16 @@ mod carried_draw_tests {
     use crate::glue::trains::test_server::{TestServer, isolated_assembly};
     use crate::glue::world::with_test_world;
 
-    crate::platform::__mod_api_impl_client_host_areas!(TestServer, except(effects, menus, screens));
-    impl ClientHost for TestServer {}
+    crate::platform::__mod_api_impl_client_host_areas!(
+        TestServer,
+        except(client_view, effects, menus, payloads, screens)
+    );
+    impl ClientHost for TestServer {
+        fn client_backend_mut(&mut self) -> Option<crate::platform::ClientBackendMutRef<'_>> {
+            use crate::platform::__private::game::ClientBackendMutRefOf as _;
+            Some(crate::platform::ClientBackendMutRef::of(self))
+        }
+    }
 
     const DOOR: states::tests::Props = &[
         ("facing", &["north", "south", "west", "east"]),

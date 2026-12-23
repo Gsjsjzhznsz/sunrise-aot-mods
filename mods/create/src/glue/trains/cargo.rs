@@ -15,7 +15,7 @@ use super::super::world::with_world;
 use crate::glue::contraptions::{actors, create_info};
 use crate::platform::{Compound, ItemStack, Tag};
 use create_engine::Block;
-use create_engine::actors::Carried;
+use create_engine::actors::{Carried, Filter};
 use create_engine::glue::Glue;
 use create_engine::kinetics::{Axis, Dir};
 use create_engine::pos::{saturating_add, saturating_sub};
@@ -29,11 +29,16 @@ thread_local! {
 }
 
 pub fn forget() {
+    super::doors::forget(|_| true);
     EXTRAS.with_borrow_mut(HashMap::clear);
 }
 
-fn keep_extras(key: [i32; 3], c: Carried) {
-    if !c.glue.is_empty() || !c.controls.is_empty() || !c.rollers.is_empty() {
+pub(super) fn keep_extras(key: [i32; 3], c: Carried) {
+    if !c.glue.is_empty()
+        || !c.controls.is_empty()
+        || !c.rollers.is_empty()
+        || !c.disabled.is_empty()
+    {
         EXTRAS.with_borrow_mut(|m| m.insert(key, c));
     }
 }
@@ -44,6 +49,34 @@ pub(super) fn with_extras(key: [i32; 3], carried: Carried) -> Carried {
     EXTRAS.with_borrow(|m| match m.get(&key) {
         Some(extras) => actors::with_extras(carried, extras),
         None => carried,
+    })
+}
+
+/// The kinds turned off on carriage `key` (`Contraption.disabledActors`).
+pub(super) fn disabled(key: [i32; 3]) -> Vec<Filter> {
+    EXTRAS.with_borrow(|m| m.get(&key).map(|c| c.disabled.clone()).unwrap_or_default())
+}
+
+/// The kinds turned off on carriage `key` are now `off`, saved with its train and shown to its
+/// clients.
+pub(super) fn set_disabled(dim: usize, key: [i32; 3], off: Vec<Filter>) {
+    if disabled(key) == off {
+        return;
+    }
+    EXTRAS.with_borrow_mut(|m| m.entry(key).or_default().disabled = off);
+    actors::tanks_changed(dim, key);
+}
+
+/// Whether the blocks named `name` on carriage `key` are turned off.
+pub(super) fn is_disabled(key: [i32; 3], name: &str) -> bool {
+    EXTRAS.with_borrow(|m| {
+        m.get(&key).is_some_and(|c| {
+            !c.disabled.is_empty()
+                && create_engine::actors::stays_disabled(
+                    &c.disabled,
+                    &Some(create_engine::filter::Filter::item(name)),
+                )
+        })
     })
 }
 
@@ -143,6 +176,7 @@ pub fn release(
     place: impl Fn([i32; 3]) -> [i32; 3],
     placed: impl Fn([i32; 3]) -> bool,
 ) {
+    super::doors::forget(|k| k == key(train, car));
     actors::release_storage(lv, key(train, car), &place, &placed);
     if let Some(mut c) = EXTRAS.with_borrow_mut(|m| m.remove(&key(train, car))) {
         actors::release_extras(lv, &mut c, &place, &placed);
@@ -166,6 +200,7 @@ pub(super) fn abort(
 /// What a carriage carries is forgotten.
 pub(super) fn discard(train: u32, car: usize) {
     let k = key(train, car);
+    super::doors::forget(|other| other == k);
     actors::forget_carried(0, k, |_| true);
     EXTRAS.with_borrow_mut(|m| m.remove(&k));
 }
@@ -202,8 +237,9 @@ pub fn fluids(dim: usize, train: u32, cars: usize) -> Vec<(create_engine::tank::
         .collect()
 }
 
-/// The train's cargo as its save keeps it: each carriage's (`Car`) storage (`Storage`), and
-/// the glue and contraption controls it carries (`Extras`).
+/// The train's cargo as its save keeps it: each carriage's (`Car`) storage (`Storage`), the glue
+/// and contraption controls it carries (`Extras`) and what its sliding doors were last asked
+/// (`Doors`).
 pub fn to_nbt(lv: &ServerLevel<'_>, train: u32, cars: usize) -> Option<Tag> {
     let list: Vec<Tag> = (0..cars)
         .filter_map(|c| {
@@ -215,7 +251,8 @@ pub fn to_nbt(lv: &ServerLevel<'_>, train: u32, cars: usize) -> Option<Tag> {
                     actors::extras_to_nbt(&mut extras, e);
                 }
             });
-            if storage.is_none() && extras.is_empty() {
+            let doors = super::doors::to_nbt(key(train, c));
+            if storage.is_none() && extras.is_empty() && doors.is_none() {
                 return None;
             }
             let mut k = Compound::new();
@@ -225,6 +262,9 @@ pub fn to_nbt(lv: &ServerLevel<'_>, train: u32, cars: usize) -> Option<Tag> {
             }
             if !extras.is_empty() {
                 k.insert("Extras".into(), Tag::Compound(extras));
+            }
+            if let Some(d) = doors {
+                k.insert("Doors".into(), d);
             }
             Some(Tag::Compound(k))
         })
@@ -244,6 +284,7 @@ pub fn from_nbt(lv: &ServerLevel<'_>, train: u32, tag: Option<&Tag>) {
         };
         let car = key(train, usize::try_from(*c).unwrap_or(0));
         actors::storage_from_nbt(lv, car, k.get(&"Storage".into()));
+        super::doors::from_nbt(car, k.get(&"Doors".into()));
         if let Some(Tag::Compound(e)) = k.get(&"Extras".into()) {
             keep_extras(car, actors::extras_from_nbt(&*lv.host, e));
         }
@@ -257,6 +298,7 @@ pub fn prune(lv: &ServerLevel<'_>) {
     let alive: Vec<u32> =
         with_world(|w| w.railway.trains.iter().map(|t| t.id).collect()).unwrap_or_default();
     actors::retain_storage(dim, |k| train_of(k).is_none_or(|t| alive.contains(&t)));
+    super::doors::forget(|k| train_of(k).is_some_and(|t| !alive.contains(&t)));
     EXTRAS.with_borrow_mut(|m| {
         m.retain(|k, _| train_of(*k).is_none_or(|t| alive.contains(&t)));
     });
@@ -281,61 +323,81 @@ fn dir_of(v: [i32; 3]) -> Option<Dir> {
 /// block facing them (`PortableStorageInterfaceMovement.visitNewPosition`, `findInterface`,
 /// `tick`).
 pub fn tick_interfaces(lv: &mut ServerLevel<'_>) {
+    use crate::glue::contraptions::mounted_fluids;
+    use create_engine::mounted_fluids::Interface;
     let dim = lv.dim;
     // Each slow carriage's interfaces: carriage key, world position of the block's centre,
     // facing, and which interface block it is.
-    let found: Vec<([i32; 3], [f64; 3], Dir, Block)> = with_world(|w| {
-        let r = &w.railway;
-        let mut out = Vec::new();
-        for t in r.present_in(dim) {
-            if t.train.running_speed().abs() > 0.25 {
-                continue;
-            }
-            for (c, car) in t.cars.iter().enumerate() {
-                let interfaces: Vec<([i32; 3], Dir, Block)> = car
-                    .iter()
-                    .filter_map(|(o, s)| {
-                        let (block, info) = w.table.get(*s)?;
-                        if !matches!(
-                            block,
-                            Block::PortableStorageInterface | Block::PortableFluidInterface
-                        ) {
-                            return None;
-                        }
-                        Some((*o, info.facing?, block))
-                    })
-                    .collect();
-                if interfaces.is_empty() {
+    let found: Vec<([i32; 3], [f64; 3], Dir, Interface)> = {
+        let host = &*lv.host;
+        with_world(|w| {
+            let r = &w.railway;
+            let mut out = Vec::new();
+            for t in r.present_in(dim) {
+                if t.train.running_speed().abs() > 0.25 {
                     continue;
                 }
-                let Some((pivot, front)) = t.train.level_pose(&r.net.graph, c, dim, t.heading)
-                else {
-                    continue;
-                };
-                let (yaw, _) = create_engine::trains::yaw_pitch(front, t.heading);
-                let quarter = ((yaw / 90.0).round() as i32 * 90).rem_euclid(360);
-                for (o, facing, block) in interfaces {
-                    let turned =
-                        create_engine::contraption::rotate(facing.offset(), quarter, Axis::Y);
-                    let Some(facing) = dir_of(turned) else {
+                for (c, car) in t.cars.iter().enumerate() {
+                    let interfaces: Vec<([i32; 3], Dir, Interface)> = car
+                        .iter()
+                        .filter_map(|(o, s)| {
+                            let (block, info) = w.table.get(*s)?;
+                            let fluid = match block {
+                                Block::PortableStorageInterface => false,
+                                Block::PortableFluidInterface => true,
+                                _ => return None,
+                            };
+                            let item = if fluid {
+                                "create:portable_fluid_interface"
+                            } else {
+                                "create:portable_storage_interface"
+                            };
+                            if is_disabled(key(t.id, c), item) {
+                                return None;
+                            }
+                            let interface = if fluid {
+                                super::car_state(*s)
+                                    .map(|st| mounted_fluids::interface_of_state(host, st, true))
+                                    .unwrap_or(Interface::FLUID)
+                            } else {
+                                Interface::ITEM
+                            };
+                            Some((*o, info.facing?, interface))
+                        })
+                        .collect();
+                    if interfaces.is_empty() {
+                        continue;
+                    }
+                    let Some((pivot, front)) = t.train.level_pose(&r.net.graph, c, dim, t.heading)
+                    else {
                         continue;
                     };
-                    let ro = create_engine::contraption::rotate([o[0], 0, o[2]], quarter, Axis::Y);
-                    // The block's centre where taking the carriage apart would put it.
-                    let centre = [
-                        (pivot[0] + f64::from(ro[0])).floor() + 0.5,
-                        (pivot[1] + f64::from(o[1]) + 1.0).round() + 0.5,
-                        (pivot[2] + f64::from(ro[2])).floor() + 0.5,
-                    ];
-                    out.push((key(t.id, c), centre, facing, block));
+                    let (yaw, _) = create_engine::trains::yaw_pitch(front, t.heading);
+                    let quarter = ((yaw / 90.0).round() as i32 * 90).rem_euclid(360);
+                    for (o, facing, interface) in interfaces {
+                        let turned =
+                            create_engine::contraption::rotate(facing.offset(), quarter, Axis::Y);
+                        let Some(facing) = dir_of(turned) else {
+                            continue;
+                        };
+                        let ro =
+                            create_engine::contraption::rotate([o[0], 0, o[2]], quarter, Axis::Y);
+                        // The block's centre where taking the carriage apart would put it.
+                        let centre = [
+                            (pivot[0] + f64::from(ro[0])).floor() + 0.5,
+                            (pivot[1] + f64::from(o[1]) + 1.0).round() + 0.5,
+                            (pivot[2] + f64::from(ro[2])).floor() + 0.5,
+                        ];
+                        out.push((key(t.id, c), centre, facing, interface));
+                    }
                 }
             }
-        }
-        out
-    })
-    .unwrap_or_default();
-    for (k, centre, facing, block) in found {
-        let Some((p, distance)) = stationary_interface(lv, centre, facing, block) else {
+            out
+        })
+        .unwrap_or_default()
+    };
+    for (k, centre, facing, interface) in found {
+        let Some((p, distance)) = stationary_interface(lv, centre, facing, interface) else {
             continue;
         };
         with_world(|w| {
@@ -370,7 +432,7 @@ fn stationary_interface(
     lv: &ServerLevel<'_>,
     centre: [f64; 3],
     facing: Dir,
-    block: Block,
+    interface: create_engine::mounted_fluids::Interface,
 ) -> Option<([i32; 3], f32)> {
     let f = facing.offset();
     let ahead: [i32; 3] = std::array::from_fn(|a| {
@@ -378,8 +440,19 @@ fn stationary_interface(
     });
     (0..2).find_map(|i| {
         let p = saturating_add(ahead, f.map(|c| c * i));
+        let state = lv.block_state(p)?;
         let (found, info) = create_info(lv.block(p))?;
-        if found != block || info.facing != Some(facing.opposite()) {
+        let fluid = match found {
+            Block::PortableStorageInterface => false,
+            Block::PortableFluidInterface => true,
+            _ => return None,
+        };
+        if info.facing != Some(facing.opposite()) {
+            return None;
+        }
+        let stationary =
+            crate::glue::contraptions::mounted_fluids::interface_of_state(&*lv.host, state, fluid);
+        if stationary != interface {
             return None;
         }
         if !with_world(|w| w.dims[lv.dim].psis.get(&p).is_some_and(|s| !s.powered))? {
@@ -723,7 +796,7 @@ mod tests {
                             &lv,
                             centre,
                             Dir::South,
-                            Block::PortableFluidInterface,
+                            create_engine::mounted_fluids::Interface::FLUID,
                         )
                         .unwrap();
                         assert_eq!(p, fluid);
@@ -734,7 +807,7 @@ mod tests {
                                 &lv,
                                 centre,
                                 Dir::South,
-                                Block::PortableStorageInterface
+                                create_engine::mounted_fluids::Interface::ITEM
                             ),
                             None
                         );
@@ -747,7 +820,7 @@ mod tests {
                             &lv,
                             centre,
                             Dir::South,
-                            Block::PortableFluidInterface
+                            create_engine::mounted_fluids::Interface::FLUID
                         ),
                         None
                     );
@@ -756,7 +829,7 @@ mod tests {
                             &lv,
                             centre,
                             Dir::South,
-                            Block::PortableStorageInterface
+                            create_engine::mounted_fluids::Interface::ITEM
                         )
                         .map(|f| f.0),
                         Some(item)
@@ -792,11 +865,92 @@ mod tests {
                             &lv,
                             centre,
                             Dir::South,
-                            Block::PortableFluidInterface
+                            create_engine::mounted_fluids::Interface::FLUID
                         )
                         .map(|f| f.0),
                         Some(far)
                     );
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_fuel_tank_survives_a_trains_save_and_load() {
+        use crate::glue::contraptions::actors as a;
+        use crate::glue::contraptions::mounted_fluids::fixture::{self, TANK, with_server};
+        use crate::glue::world::with_test_world;
+        use create_engine::tank::Fluid;
+
+        with_server(
+            "glue::trains::cargo::tests::a_fuel_tank_survives_a_trains_save_and_load",
+            |mut s, world| {
+                with_test_world(world, || {
+                    let lv = s.level();
+                    let saved_from = key(5, 0);
+                    a::storage_from_nbt(
+                        &lv,
+                        saved_from,
+                        Some(&fixture::mixed_carried(4_000, 1_000)),
+                    );
+                    let saved = to_nbt(&lv, 5, 1).expect("the carriage has cargo");
+                    let storage = match &saved {
+                        Tag::List(list) => match &list[0] {
+                            Tag::Compound(k) => k.get(&"Storage".into()).cloned().unwrap(),
+                            _ => panic!("a carriage entry"),
+                        },
+                        _ => panic!("a carriage list"),
+                    };
+                    let back = a::held_carried_tanks(Some(&storage));
+                    assert_eq!(back.len(), 2);
+                    assert_eq!(back[0].mounted().tank.fluid, Some(Fluid::Water));
+                    assert_eq!(back[0].mounted().tank.amount, 4_000);
+                    assert_eq!(back[1].mounted().tank.fluid, Some(Fluid::Lava));
+                    assert_eq!(back[1].mounted().tank.amount, 1_000);
+                    assert_eq!(back[1].block(), Some(TANK));
+
+                    from_nbt(&lv, 9, Some(&saved));
+                    let loaded = a::carried_tanks(0, key(9, 0));
+                    assert_eq!(loaded.len(), 2);
+                    assert_eq!(loaded[0].mounted().tank.fluid, Some(Fluid::Water));
+                    assert_eq!(loaded[1].mounted().tank.fluid, Some(Fluid::Lava));
+                    assert_eq!(loaded[1].mounted().tank.amount, 1_000);
+                    // Create's own mounted fluids (a train's fluid condition) leave fuel tanks
+                    // to their registered interfaces.
+                    assert_eq!(fluids(0, 9, 1), [(Fluid::Water, 4_000)]);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_default_kind_tank_is_read_by_a_trains_fluid_condition() {
+        use crate::glue::contraptions::actors as a;
+        use crate::glue::contraptions::mounted_fluids::fixture::{self, DEFAULT_TANK, with_server};
+        use crate::glue::world::with_test_world;
+        use create_engine::tank::Fluid;
+
+        with_server(
+            "glue::trains::cargo::tests::a_default_kind_tank_is_read_by_a_trains_fluid_condition",
+            |mut s, world| {
+                with_test_world(world, || {
+                    let origin = [5, 64, 5];
+                    let cargo = key(9, 0);
+                    fixture::place_tank_entries(
+                        &mut s,
+                        origin,
+                        DEFAULT_TANK,
+                        &[("minecraft:water", 3_000)],
+                        &[8_000],
+                    );
+                    let state = crate::glue::contraptions::num(s.state(DEFAULT_TANK));
+                    let blocks = vec![([0, 0, 0], state)];
+                    {
+                        let mut lv = s.level();
+                        let (taken, failed) = a::carry_storage(&mut lv, cargo, origin, &blocks);
+                        assert!(taken.is_empty() && failed.is_empty());
+                    }
+                    assert_eq!(fluids(0, 9, 1), [(Fluid::Water, 3_000)]);
                 });
             },
         );

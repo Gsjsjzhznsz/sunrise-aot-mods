@@ -104,7 +104,11 @@ fn breaker_turn(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
                 lv.spawn_stack(centre, s, [0.0; 3]);
             }
             if saw {
-                fell(lv, pos, at, broken);
+                // `dropItemFromCutTree`: flung on the way the saw faces.
+                let way = [at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]].map(f64::from);
+                fell(lv, at, broken, |lv, from, s| {
+                    lv.spawn_stack(from, s, tree::flung(way, centre, from));
+                });
             }
             // The blocks that went arm this drill too (`DrillBlock.neighborChanged`): its
             // rest comes after them.
@@ -157,7 +161,7 @@ fn destroy_collect(lv: &mut ServerLevel<'_>, at: [i32; 3]) -> Vec<ItemStack> {
 
 /// `SawBlockEntity.isSawable`: logs, leaves, roots, bamboo, cactus, sugar cane, kelp, chorus
 /// plants and `create:solid_crops` (pumpkins, melons); not saplings.
-fn sawable(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
+pub(crate) fn sawable(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
     if lv.block_tagged(at, "minecraft:saplings") {
         return false;
     }
@@ -171,7 +175,7 @@ fn sawable(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
 }
 
 /// What `TreeCutter` reads of the block at `p`.
-fn cell(lv: &ServerLevel<'_>, p: [i32; 3]) -> tree::Cell {
+pub(crate) fn cell(lv: &ServerLevel<'_>, p: [i32; 3]) -> tree::Cell {
     let name = lv.block_name(p).unwrap_or_default();
     let leaf = if name == "minecraft:scaffolding" {
         None
@@ -208,10 +212,14 @@ fn cell(lv: &ServerLevel<'_>, p: [i32; 3]) -> tree::Cell {
     }
 }
 
-/// `TreeCutter.findTree(..).destroyBlocks(.., dropItemFromCutTree)`: what stood on the block the
-/// saw at `saw` cut at `at` falls, each block's drops flying on from its middle the way the saw
-/// faces, the faster the farther it was.
-fn fell(lv: &mut ServerLevel<'_>, saw: [i32; 3], at: [i32; 3], broken: tree::Cell) {
+/// `TreeCutter.findTree(..).destroyBlocks(.., drop)`: what stood on the block a saw cut at `at`
+/// falls, `drop` taking each stack a block leaves with that block's middle.
+pub(crate) fn fell(
+    lv: &mut ServerLevel<'_>,
+    at: [i32; 3],
+    broken: tree::Cell,
+    mut drop: impl FnMut(&mut ServerLevel<'_>, [f64; 3], ItemStack),
+) {
     let (min_y, height) = lv.level.height(&*lv.host).unwrap_or((-64, 384));
     let top = min_y + height;
     let found = tree::find(at, broken, height, |p| {
@@ -223,19 +231,13 @@ fn fell(lv: &mut ServerLevel<'_>, saw: [i32; 3], at: [i32; 3], broken: tree::Cel
         }
         cell(lv, p)
     });
-    let push = [at[0] - saw[0], at[1] - saw[1], at[2] - saw[2]].map(f64::from);
     for (p, _) in found.blocks() {
         if lv.is_air(p) {
             continue;
         }
-        let distance = (0..3)
-            .map(|i| f64::from(p[i] - at[i]).powi(2))
-            .sum::<f64>()
-            .sqrt();
         let centre = p.map(|v| f64::from(v) + 0.5);
-        let v = push.map(|c| c * distance / 20.0);
         for s in destroy_collect(lv, p) {
-            lv.spawn_stack(centre, s, v);
+            drop(lv, centre, s);
         }
     }
 }
@@ -292,7 +294,7 @@ fn take_in(
     // `recipeIndex` stays with the saw between items.
     s.index = SAW_INDEX.with_borrow(|m| m.get(&(dim, pos)).copied().unwrap_or(0));
     let stack = Stack {
-        item: item.to_owned(),
+        item: item.into(),
         count: 1,
         progress,
     };
@@ -344,7 +346,7 @@ pub struct SawItems {
 }
 
 /// `s` as the game's stack.
-fn game_stack(host: &dyn crate::platform::Host, s: &Stack) -> Option<ItemStack> {
+pub(super) fn game_stack(host: &dyn crate::platform::Host, s: &Stack) -> Option<ItemStack> {
     stacks::whole(s, |id, n| stacks::stack(host, id, n))
 }
 
@@ -513,8 +515,7 @@ fn tick_saw(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> Option<Step> {
         return Some(Step::Wait);
     }
     let speed = lv.speed(pos);
-    // Copied only when it does something (an item's name can be long), and full to others until
-    // it is done.
+    // Copied, so it is full to others until it is done; copies share the items' names.
     let (mut step, saw) = with_world(|w| {
         let saw = w.dims[dim].saws.get_mut(&pos)?;
         let step = saw.tick(speed);
@@ -572,7 +573,7 @@ fn cut(lv: &mut ServerLevel<'_>, pos: [i32; 3], saw: &mut saw::Saw) {
         let contents = contents.iter().flatten().map(|s| {
             let (item, progress) = stacks::name_of(host, s);
             Stack {
-                item,
+                item: item.into(),
                 count: s.count().min(255) as u8,
                 progress,
             }
@@ -646,18 +647,19 @@ fn let_out(lv: &mut ServerLevel<'_>, pos: [i32; 3], saw: &mut saw::Saw, m: [i32;
         if !crate::glue::logistics::direct_input_accepts(lv, next, facing) {
             return false;
         }
+        let mut moved = false;
         let mut left = Vec::new();
-        let held = saw.slots.clone();
         for stack in std::mem::take(&mut saw.slots) {
             let up = upright(&*lv.host, &stack.item);
-            let mut one = belt::Item::new(&stack.item, stack.count, random_angle(lv, pos), up);
+            let angle = random_angle(lv, pos);
+            let mut one = belt::Item::new(stack.item.clone(), stack.count, angle, up);
             one.progress = stack.progress.clone();
             let count = insert_into_from(lv, next, facing, &one, false).unwrap_or(stack.count);
+            moved |= count != stack.count;
             if count > 0 {
                 left.push(Stack { count, ..stack });
             }
         }
-        let moved = left != held;
         if left.is_empty() {
             saw.clear();
         } else {
@@ -965,6 +967,11 @@ pub(super) fn saw_from(slots: Vec<Stack>, remaining: f32, applied: bool, index: 
     }
 }
 
+/// The stacks in a saw's saved fields `tag`.
+pub(super) fn stacks_of(tag: &Compound) -> Vec<Stack> {
+    saw_of(tag).0.map(|s| s.slots).unwrap_or_default()
+}
+
 /// `SawBlockEntity.read` of saved fields `tag`: the saw, when it holds stacks, its
 /// `recipeIndex` and its `recipeDuration`.
 fn saw_of(tag: &Compound) -> (Option<saw::Saw>, usize, f32) {
@@ -1002,7 +1009,7 @@ pub(super) fn saw_of_inventory(inventory: &Compound, index: i32) -> (Option<saw:
                 };
                 let progress = stacks::take_progress(&mut item);
                 let stack = Stack {
-                    item: names::from_nbt(&item),
+                    item: names::from_nbt(&item).into(),
                     count: n,
                     progress,
                 };
