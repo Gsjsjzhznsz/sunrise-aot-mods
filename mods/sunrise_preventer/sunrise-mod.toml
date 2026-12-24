@@ -1,6 +1,6 @@
 id = "sunrise_preventer"
 name = "Preventer"
-version = "0.1.2"
+version = "0.1.3"
 description = "Stops accidental block breaks, tool use and mob hits (alpha)."
 authors = ["brysmax"]
 license = "MIT"

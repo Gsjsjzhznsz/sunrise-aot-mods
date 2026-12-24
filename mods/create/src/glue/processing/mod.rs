@@ -28,13 +28,14 @@ pub(crate) mod addon;
 pub(crate) mod addon_recipes;
 mod air;
 mod application;
+pub(crate) mod assembly_steps;
 pub(crate) mod basin;
 pub(crate) mod burner_draw;
 mod carried;
 pub(crate) mod client;
 mod containers;
 pub(super) use containers::deployer_overflow;
-mod crafter;
+pub(crate) mod crafter;
 pub(crate) mod crusher;
 #[cfg(test)]
 mod data_tests;
@@ -50,9 +51,10 @@ pub(crate) mod fx;
 mod millstone;
 mod operator;
 pub(crate) mod persist;
-mod press;
+pub(in crate::glue) mod press;
 pub mod recipes;
 pub(crate) mod saw;
+pub(crate) mod sequenced_api;
 mod spoutput;
 pub(crate) mod stacks;
 pub(crate) mod toolbelt;
@@ -93,7 +95,7 @@ pub(crate) use spoutput::{route as put_spout, take_spout, waiting_at_spout};
 // What the other subsystems call: fluids (the spout on a belt
 // or depot runs a sequenced assembly's filling step, pumps reach basins' tanks), logistics (a
 // stack's sequenced progress onto and off a belt).
-pub use press::{sequenced_for, sequenced_on_belt, sequenced_on_depot, sequenced_step_on_depot};
+pub use press::{sequenced_on_belt, sequenced_step_on_depot};
 pub use stacks::name_of;
 
 use super::logistics::belt_stack;
@@ -380,6 +382,19 @@ fn throw_out(
 pub struct Processing;
 
 impl Subsystem for Processing {
+    /// `KineticBlockEntity.sendData` sends a machine whole as its speed changes.
+    fn speed_changed(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], _speed: f32) {
+        with_world(|w| {
+            let d = &mut w.dims[lv.dim];
+            if d.presses.contains_key(&pos) {
+                d.press_changes.push(pos);
+            }
+            if d.deployers.contains_key(&pos) {
+                d.deployer_changes.push(pos);
+            }
+        });
+    }
+
     fn draw_carried(
         &self,
         host: &dyn crate::platform::ClientHost,
@@ -613,6 +628,7 @@ impl Subsystem for Processing {
         basin::clear();
         spoutput::clear();
         crafter::clear();
+        persist::forget_crafter_cuts();
         deployer::clear();
     }
 
@@ -699,8 +715,14 @@ impl Subsystem for Processing {
     /// Its machines' saved data, and other mods' air sources with a block entity there, asked
     /// for their current again.
     fn chunk_load(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compound) {
+        persist::load_crafter_cuts(&*lv.host, lv.dim);
         persist::load(lv.dim, data);
         fan::air_sources_loaded(lv, chunk);
+    }
+
+    /// Crafter chains cut whose other part was not loaded.
+    fn world_save_start(&self, overworld: &mut ServerLevel<'_>) {
+        persist::save_crafter_cuts(&*overworld.host);
     }
 
     /// A column's basins take their `recipeBackupCheck` with them: it is not saved, so a block
@@ -708,6 +730,7 @@ impl Subsystem for Processing {
     fn chunk_unload(&self, dim: usize, chunk: [i32; 2]) {
         basin::forget_backups(dim);
         fan::air_sources_unloaded(dim, chunk);
+        persist::column_left();
     }
 
     fn save_entities(
@@ -770,6 +793,7 @@ impl Subsystem for Processing {
     /// themselves work at their own turns in logistics' block-entity walk.
     fn level_tick(&self, lv: &mut ServerLevel<'_>) {
         THROWN.with_borrow_mut(Vec::clear);
+        persist::save_left_cuts(&*lv.host);
         drop_left(lv);
         with_world(|w| {
             let d = &mut w.dims[lv.dim];
@@ -844,9 +868,22 @@ impl Subsystem for Processing {
 
     fn player_entered_level(&self, host: &mut dyn ServerHost, player: PlayerRef) {
         toolbelt::player_entered_level(host, player);
-        press::send_level_presses(host, player);
-        deployer::send_level_deployers(host, player);
-        fan::send_level_currents(host, player);
+    }
+
+    fn show_columns(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        player: PlayerRef,
+        columns: &crate::glue::nearby::Columns,
+    ) {
+        press::show_presses(lv, player, columns);
+        deployer::show_deployers(lv, player, columns);
+        fan::show_currents(lv, player, columns);
+    }
+
+    fn forget_columns(&self, columns: &crate::glue::nearby::Columns) {
+        client::forget_columns(columns);
+        air::forget_columns(columns);
     }
 
     fn server_message(&self, host: &mut dyn ClientHost, channel: &str, data: &[u8]) -> bool {

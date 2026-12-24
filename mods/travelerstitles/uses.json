@@ -335,6 +335,54 @@
       "hash": "9d58988fc112b3fd5ec232047b71249c"
     },
     {
+      "id": "handle:LoadedMods::display_name",
+      "hash": "4c1700da3340be22b8e8579aae76e595"
+    },
+    {
+      "id": "handle:LoadedMods::get",
+      "hash": "2f30a0d0249a9a45fefcd89ef700a100"
+    },
+    {
+      "id": "handle:LoadedMods::iter",
+      "hash": "197be8e375c0ab8bc385831986480652"
+    },
+    {
+      "id": "handle:PackageDependency::id",
+      "hash": "d6a6d280607433fffb6921e12d71bedb"
+    },
+    {
+      "id": "handle:PackageDependency::kind",
+      "hash": "14bb62fb2b507257a571da2321612d61"
+    },
+    {
+      "id": "handle:PackageDependency::new",
+      "hash": "d153b37525f6fccd6ecba16002237332"
+    },
+    {
+      "id": "handle:PackageDependency::side",
+      "hash": "bc338a05b0078aaa216445f5bba0a93a"
+    },
+    {
+      "id": "handle:PackageInfo::id",
+      "hash": "fe5086a98f8e971f495d10edf09de320"
+    },
+    {
+      "id": "handle:PackageInfo::kind",
+      "hash": "3f6166f8f73809a639581f987dcb9d0a"
+    },
+    {
+      "id": "handle:PackageInfo::name",
+      "hash": "aa719f770fe54272035053a3c43204db"
+    },
+    {
+      "id": "handle:PackageInfo::new",
+      "hash": "b7e1063f43d0b85e5777db0be97cce52"
+    },
+    {
+      "id": "handle:PackageInfo::side",
+      "hash": "69f6110b438138f704bb08a6c43065e0"
+    },
+    {
       "id": "handle:PlayerRef::dimension",
       "hash": "9294280172a2ea2b6b70e276c7c7bb4d"
     },
@@ -349,6 +397,10 @@
     {
       "id": "handle:PlayerRef::name",
       "hash": "58ea0a676ab126023f464f7a01092257"
+    },
+    {
+      "id": "handle:RegistrationContext::mods",
+      "hash": "e3580bb0c0571bbe2f2f310b944c9993"
     },
     {
       "id": "handle:RegistrationContext::registry",
@@ -673,6 +725,15 @@
     {
       "id": "method:prelude::ConfigHost::dimension",
       "hash": "96f5dceb7e7b2a1997a02d769854498a",
+      "reached_from": [
+        "trait:ClientHost",
+        "trait:Host",
+        "trait:ServerHost"
+      ]
+    },
+    {
+      "id": "method:prelude::ConfigHost::mods",
+      "hash": "9d647a246c12d9a8d76bf0bf404ba9c3",
       "reached_from": [
         "trait:ClientHost",
         "trait:Host",
@@ -1196,6 +1257,35 @@
       "built": "none"
     },
     {
+      "id": "type:DependencyKind",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
+    },
+    {
+      "id": "type:DependencyOrder",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Default",
+        "Deserialize",
+        "Eq",
+        "PartialEq",
+        "Serialize"
+      ]
+    },
+    {
+      "id": "type:DependencyOrder.None",
+      "hash": "a9e5fe0132d866176a7210c87554deb8"
+    },
+    {
       "id": "type:DimensionKey",
       "hash": "4ea2ff897957788f427a70b5ebcd6910",
       "impls": [
@@ -1350,7 +1440,7 @@
         "z",
         "block"
       ],
-      "built_at": "src/api.rs:127"
+      "built_at": "src/api.rs:151"
     },
     {
       "id": "type:Hit.x",
@@ -1457,6 +1547,14 @@
       "built": "none"
     },
     {
+      "id": "type:LoadedMods",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone"
+      ],
+      "built": "none"
+    },
+    {
       "id": "type:MobCategory",
       "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
       "impls": [
@@ -1493,6 +1591,36 @@
         "PartialEq"
       ],
       "built": "none"
+    },
+    {
+      "id": "type:PackageDependency",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:PackageInfo",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:PackageKind",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ]
     },
     {
       "id": "type:PlayerRef",
@@ -1673,6 +1801,20 @@
         "Copy",
         "Debug",
         "PartialEq"
+      ]
+    },
+    {
+      "id": "type:Side",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Default",
+        "Deserialize",
+        "Eq",
+        "PartialEq",
+        "Serialize"
       ]
     },
     {

@@ -2988,6 +2988,10 @@
       "hash": "72718295a2c8efd691e7bf583b2fd635"
     },
     {
+      "id": "handle:LevelRef::dispense_default",
+      "hash": "dd060198af4d48f4fbc1cdcddcb98a67"
+    },
+    {
       "id": "handle:LevelRef::drop_resources",
       "hash": "a7aed9e8de31e53edd9c64427b01a593"
     },
@@ -6811,6 +6815,19 @@
       "hash": "d5f1b66f9a18f44230a22657071cedfe"
     },
     {
+      "id": "hook:datapack_sync",
+      "hash": "685eb71bca4bdab0858eca2af5b47981",
+      "version": 2
+    },
+    {
+      "id": "hook:datapack_sync.player",
+      "hash": "b343a11743040d82a17bbadb3c3ac431"
+    },
+    {
+      "id": "hook:datapack_sync.recipe_types",
+      "hash": "b7081a9eea823123cdb0ff1b7e119628"
+    },
+    {
       "id": "hook:destroy_progress",
       "hash": "bba59672ffc07109c6b293af60d33c8b",
       "version": 1
@@ -6826,6 +6843,27 @@
     {
       "id": "hook:destroy_progress.state",
       "hash": "0a6319716bcc27bc41ee86ab2721af58"
+    },
+    {
+      "id": "hook:dispense_item",
+      "hash": "e99c1c5ab379268fbae2fac2b910d3f1",
+      "version": 4
+    },
+    {
+      "id": "hook:dispense_item.dimension",
+      "hash": "f76ce9ce7b480bd99817f6dc21e44deb"
+    },
+    {
+      "id": "hook:dispense_item.facing",
+      "hash": "259c3d44fdd0a02744003fc4db3b8d9f"
+    },
+    {
+      "id": "hook:dispense_item.pos",
+      "hash": "03a397a6ca81960ea5f341847e661de9"
+    },
+    {
+      "id": "hook:dispense_item.stack",
+      "hash": "f593d1644db6e363b22fb6b4654e9946"
     },
     {
       "id": "hook:enchanted_entity_loot",
@@ -10795,6 +10833,10 @@
       "hash": "fc0ce47985120e59698fb1807e06a49b"
     },
     {
+      "id": "method:Hooks::datapack_sync",
+      "hash": "b7b13cd388424ab0b5bf377a2027cc0b"
+    },
+    {
       "id": "method:Hooks::enchanted_entity_loot",
       "hash": "183431b2236120b63799130609bfdb54"
     },
@@ -11283,6 +11325,10 @@
     {
       "id": "method:ItemPart::can_fit_inside_container_items",
       "hash": "76d5b23d20488419c6075642ec3fe113"
+    },
+    {
+      "id": "method:ItemPart::dispense_item",
+      "hash": "390f37f107bddf541540ba85b01c238b"
     },
     {
       "id": "method:ItemPart::item_bar",
@@ -14670,6 +14716,10 @@
       "hash": "b5980cdcbf39f194e39ce63858008488"
     },
     {
+      "id": "type:AttachmentError.MissingHolder",
+      "hash": "b5980cdcbf39f194e39ce63858008488"
+    },
+    {
       "id": "type:AttachmentError.TypeMismatch",
       "hash": "b5980cdcbf39f194e39ce63858008488"
     },
@@ -15700,7 +15750,7 @@
         "outline",
         "collision"
       ],
-      "built_at": "src/glue/stock/gauge.rs:600"
+      "built_at": "src/glue/stock/gauge.rs:634"
     },
     {
       "id": "type:BlockEntityShapes.collision",
@@ -16548,7 +16598,7 @@
         "projection",
         "dimension"
       ],
-      "built_at": "src/glue/contraptions/draw.rs:3300"
+      "built_at": "src/glue/contraptions/draw.rs:3359"
     },
     {
       "id": "type:Camera.dimension",
@@ -17657,7 +17707,7 @@
         "inside",
         "world_border"
       ],
-      "built_at": "src/glue/stock/mod.rs:3637"
+      "built_at": "src/glue/stock/mod.rs:3645"
     },
     {
       "id": "type:ClipHit.block",
@@ -17721,7 +17771,7 @@
         "game_time",
         "day_time"
       ],
-      "built_at": "src/api/kinetics.rs:845"
+      "built_at": "src/api/kinetics.rs:843"
     },
     {
       "id": "type:Clock.day_time",
@@ -18385,6 +18435,19 @@
       "hash": "b42960584418b18364246f92b908c088"
     },
     {
+      "id": "type:DatapackSyncEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:DatapackSyncEvent.player",
+      "hash": "97429150450edbd50f2587462d07d322"
+    },
+    {
+      "id": "type:DatapackSyncEvent.recipe_types",
+      "hash": "9467011ef92299ea5fe9d177e367b368"
+    },
+    {
       "id": "type:DatapackValue",
       "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
       "impls": [
@@ -18647,6 +18710,31 @@
     {
       "id": "type:DisconnectError.Unavailable",
       "hash": "e35e06d718e1b8ca55f01ac28c8e6a98"
+    },
+    {
+      "id": "type:DispenseItemEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:DispenseItemEvent.dimension",
+      "hash": "32e72b524fb8af8cb7ad75a7a44f8306"
+    },
+    {
+      "id": "type:DispenseItemEvent.facing",
+      "hash": "fae9b7ea0f52d121d7a216e09f27dd90"
+    },
+    {
+      "id": "type:DispenseItemEvent.pos",
+      "hash": "7b6ca4863f9691bdae05eeba25f4154c"
+    },
+    {
+      "id": "type:DispenseItemEvent.stack",
+      "hash": "e95c94cea42872c52efe0566d3512a8c"
+    },
+    {
+      "id": "type:Dispensed",
+      "hash": "a141c046dcc462956d53ade0381f929d"
     },
     {
       "id": "type:DisplayKind",
@@ -19204,7 +19292,7 @@
       "fields": [
         "0"
       ],
-      "built_at": "src/glue/trains/carts.rs:1734"
+      "built_at": "src/glue/trains/carts.rs:1748"
     },
     {
       "id": "type:EntityUuid.0",
@@ -23948,7 +24036,7 @@
         "insert_rules",
         "menu"
       ],
-      "built_at": "src/glue/logistics/mod.rs:141"
+      "built_at": "src/glue/logistics/mod.rs:142"
     },
     {
       "id": "type:ModContainer.faces",
@@ -29281,7 +29369,7 @@
         "count",
         "components"
       ],
-      "built_at": "src/engine/src/crafter.rs:200"
+      "built_at": "src/engine/src/crafter.rs:246"
     },
     {
       "id": "type:Stack.components",
@@ -29596,7 +29684,7 @@
         "pos",
         "slot"
       ],
-      "built_at": "src/glue/contraptions/actors.rs:9180"
+      "built_at": "src/glue/contraptions/actors.rs:9204"
     },
     {
       "id": "type:StorageSlot.level",
@@ -31599,7 +31687,7 @@
         "items",
         "data"
       ],
-      "built_at": "src/glue/processing/toolbelt.rs:2685"
+      "built_at": "src/glue/processing/toolbelt.rs:2703"
     },
     {
       "id": "type:item::containers::ModBlockEntityFields.data",

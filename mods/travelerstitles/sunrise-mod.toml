@@ -1,13 +1,14 @@
 # Traveler's Titles for Sunrise: biome and dimension titles on the HUD.
 id = "travelerstitles"
 name = "Traveler's Titles"
-version = "0.6.0"
+version = "0.7.0"
 description = "Epic, RPG-like titles when entering biomes and dimensions."
 authors = ["Sunrise port: Joeypc6", "YUNGNICKYOUNG", "arismoko"]
 license = "LGPL-3.0-only"
 credits = "Original mod by YUNG (YUNG-GANG); ported to Sunrise by arismoko; maintained by Joeypc6."
 homepage = "https://github.com/Joeypc6/TravelersTitles-Sunrise"
 side = "client"
+game = "26.3"
 api = "0.2"
 capabilities = ["registries"]
 

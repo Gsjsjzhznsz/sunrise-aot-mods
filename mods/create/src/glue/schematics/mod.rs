@@ -585,7 +585,9 @@ impl Subsystem for Schematics {
             return;
         }
         let own = super::entity_data::join(tag, pos, "Pos", &SAVED);
-        if !own.is_empty() {
+        if own.is_empty() {
+            emptied(lv, pos);
+        } else {
             chunk_load(lv, &own);
         }
     }
@@ -3663,6 +3665,25 @@ fn chunk_load(lv: &ServerLevel<'_>, data: &Compound) {
     });
 }
 
+/// The cannon at `pos` read data without what it saves (`read`): it stands as a new one does, but
+/// the blocks in flight and the printer stay.
+fn emptied(lv: &ServerLevel<'_>, pos: [i32; 3]) {
+    let now = now(lv);
+    with(lv.dim, |d| {
+        let Some(was) = d.cannons.remove(&pos) else {
+            return;
+        };
+        let mut cannon = Cannon::new(pos, Options::default());
+        cannon.place = was.place();
+        cannon.flying = was.flying;
+        cannon.only_play = true;
+        cannon.last = now;
+        d.cannons.insert(pos, cannon);
+        d.sent.remove(&pos);
+        d.wake(pos, now);
+    });
+}
+
 /// A paused cannon with fuel, options of its own and a block in flight, for tests.
 #[cfg(test)]
 pub(super) fn fill_cannon(pos: [i32; 3]) {
@@ -3957,6 +3978,35 @@ mod hardening_tests {
                             assert!(stays || !d.wake_of.contains_key(&pos));
                         });
                     }
+                });
+            },
+        );
+    }
+
+    /// `/data remove` of what a cannon saves: `read` finds no settings, so it has a new one's.
+    #[test]
+    fn a_cannon_whose_data_was_taken_stands_as_a_new_one() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        isolated_assembly(
+            "glue::schematics::hardening_tests::a_cannon_whose_data_was_taken_stands_as_a_new_one",
+            || {
+                const CANNON: &str = "create:schematicannon";
+                let pos = [3, 64, 5];
+                let (mut s, world) = TestServer::with_extra_states(&[], &[(CANNON, 0)], |_| {});
+                crate::glue::world::with_test_world(world, || {
+                    s.place(pos, CANNON);
+                    fill_cannon(pos);
+                    let none = Compound::new();
+                    Schematics.load_entity(&mut s.level(), pos, Block::Schematicannon, &none);
+                    with(0, |d| {
+                        let c = &d.cannons[&pos];
+                        let new = Cannon::new(pos, Options::default());
+                        assert_eq!((c.state, c.fuel), (new.state, 0));
+                        assert_eq!(c.options, new.options);
+                        assert!(c.missing.is_none() && c.blocks_placed == 0);
+                        // Create's `read` leaves these when the data has none.
+                        assert!(c.flying.len() == 1 && c.place.is_some());
+                    });
                 });
             },
         );
@@ -5416,6 +5466,67 @@ mod hardening_tests {
                     let odd = Tag::List(vec![item("minecraft:diamond", 64)]);
                     assert_eq!(print(PANEL, odd), Compound::new());
                     assert_eq!(print(OTHER, Tag::Int(7)), Compound::new());
+                });
+            },
+        );
+    }
+
+    /// A kinetic part's figures go by the scroll value it was printed with (its block entity's
+    /// `initialize` after `loadWithComponents`): never by its default first, which would break it
+    /// beside a line running the other way.
+    #[test]
+    fn a_printed_part_turns_at_its_printed_setting() {
+        use crate::api::kinetics::{Axis, KineticPart, engine_part, register_part};
+        use crate::glue::interaction::addon_settings::{ScrollValueSpec, register_scroll_value};
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        const MOTOR: &str = "setprobe:motor";
+        fn spec() -> ScrollValueSpec {
+            ScrollValueSpec::kinetic("Speed", -256, 256, 16)
+        }
+        isolated_assembly(
+            "glue::schematics::hardening_tests::a_printed_part_turns_at_its_printed_setting",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(&[], &[(MOTOR, 0)], |r| {
+                    crate::glue::kinetics::register_kinetics(r);
+                    r.block_key(MOTOR);
+                    let kind = r.block_entity_type(MOTOR).blocks(&[MOTOR]).build();
+                    register_part(r, MOTOR, &kind, |q| {
+                        let speed = spec().value_in(q.data) as f32;
+                        Some(KineticPart::shaft(Axis::X).generating(speed, 8.0))
+                    })
+                    .unwrap();
+                    register_scroll_value(r, MOTOR, &kind, spec()).unwrap();
+                });
+                let kind = crate::glue::kinetics::kind().unwrap();
+                with_test_world(world, || {
+                    let pos = [1, 64, 0];
+                    s.with_entity(pos, MOTOR, kind, Compound::new());
+                    let state = s.state(MOTOR);
+                    let speed = || {
+                        crate::glue::world::with_world(|w| {
+                            w.dims[0].kinetics.solve(&mut Vec::new());
+                            w.dims[0].kinetics.speed(pos)
+                        })
+                        .flatten()
+                    };
+                    crate::glue::world::note_level(s.level().level, 0);
+                    let line = KineticPart::shaft(Axis::X).generating(-16.0, 8.0);
+                    crate::glue::world::with_world(|w| {
+                        w.set_addon_part(0, [0, 64, 0], Some(engine_part(line)));
+                    });
+                    assert_eq!(speed(), None);
+                    let file = nbt(&[("ScrollValue", Tag::Int(-64))]);
+                    merge_block_data(&mut s.level(), pos, state, &engine(&file));
+                    // The game tells of the block as it was placed, then of its block entity.
+                    let printed = s.entity_data.insert(pos, Compound::new()).unwrap();
+                    let empty = s.state("minecraft:air");
+                    let view = s.level_view();
+                    crate::glue::addon_parts::placed(&view, 0, pos, empty, state, place_flags());
+                    s.entity_data.insert(pos, printed);
+                    let lv = s.level();
+                    let entity = lv.host.block_entity(lv.level, pos).unwrap();
+                    crate::glue::addon_parts::entity_came(&mut *lv.host, entity);
+                    assert_eq!(speed(), Some(-64.0));
                 });
             },
         );

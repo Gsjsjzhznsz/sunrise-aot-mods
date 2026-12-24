@@ -114,9 +114,10 @@ pub fn chain(
 ) -> Option<Vec<[i32; 3]>> {
     let mut frontier = std::collections::VecDeque::from([(root, None)]);
     let mut chain: Vec<[i32; 3]> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let (mut empty, mut all_empty) = (false, true);
     while let Some((current, last)) = frontier.pop_front() {
-        if chain.contains(&current) {
+        if !seen.insert(current) {
             return None;
         }
         if test(current) {
@@ -137,6 +138,51 @@ pub fn chain(
         }
     }
     (!(empty && !all || all_empty)).then_some(chain)
+}
+
+/// Where a chain was thrown out and the cell beside one of its crafters was not loaded: what of the
+/// chain is there goes the same way once it is ([`crate::world::CreateWorld::cut_chains_came`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Cut {
+    pub from: [i32; 3],
+    /// From `from` to the cell beside it.
+    pub toward: Dir,
+    pub facing: Dir,
+    /// `from` pointed at that cell; else a crafter there is of the chain if it points at `from`.
+    pub points: bool,
+    /// What waits in the slots goes too.
+    pub slots: bool,
+}
+
+impl Cut {
+    pub fn next(&self) -> [i32; 3] {
+        step(self.from, self.toward)
+    }
+
+    /// Whether the crafter in the other cell, facing and pointing so, is of the chain.
+    pub fn joins(&self, (facing, pointing): (Dir, Pointing)) -> bool {
+        facing == self.facing && (self.points || target(facing, pointing) == self.toward.opposite())
+    }
+
+    pub fn to_ints(self) -> [i32; 4] {
+        let index = |d: Dir| Dir::ALL.iter().position(|a| *a == d).unwrap_or(0) as i32;
+        let flags = index(self.toward)
+            | index(self.facing) << 3
+            | i32::from(self.points) << 6
+            | i32::from(self.slots) << 7;
+        let [x, y, z] = self.from;
+        [x, y, z, flags]
+    }
+
+    pub fn from_ints([x, y, z, flags]: [i32; 4]) -> Option<Cut> {
+        Some(Cut {
+            from: [x, y, z],
+            toward: *Dir::ALL.get((flags & 7) as usize)?,
+            facing: *Dir::ALL.get((flags >> 3 & 7) as usize)?,
+            points: flags & 64 != 0,
+            slots: flags & 128 != 0,
+        })
+    }
 }
 
 /// `MechanicalCrafterBlockEntity.Phase`.
@@ -568,6 +614,26 @@ pub fn axis(facing: Dir) -> Axis {
 /// `maxFireworkIngredientsInCrafter` at its default (`CRecipes`): the port reads no server config.
 pub const MAX_FIREWORK_INGREDIENTS: usize = 9;
 
+/// `CrafterUnpackingHandler.unpack`: how a package of `counts` (each stack's count) fills `slots`
+/// crafters in their group's order, one item each: crafter and stack, by index. The first stack a
+/// crafter `takes` (its place in the ordered recipe names it, and it has room) goes in. None when
+/// something of the package is left.
+pub fn unpack_order(
+    slots: usize,
+    counts: &[u32],
+    takes: impl Fn(usize, usize) -> bool,
+) -> Option<Vec<(usize, usize)>> {
+    let mut left = counts.to_vec();
+    let mut placed = Vec::new();
+    for slot in 0..slots {
+        if let Some(stack) = (0..left.len()).find(|&i| left[i] > 0 && takes(slot, i)) {
+            left[stack] -= 1;
+            placed.push((slot, stack));
+        }
+    }
+    left.iter().all(|&n| n == 0).then_some(placed)
+}
+
 /// `RecipeGridHandler.isRecipeAllowed`: whether a crafter may use the crafting recipe `id` the
 /// grid matched, `items` its filled cells. A firework rocket of more ingredients than allowed is
 /// refused, as is a recipe for hands only.
@@ -583,6 +649,25 @@ pub fn crafting_allowed(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ordered_recipe_fills_its_own_slots() {
+        // A pickaxe: three ingots, a stick below, another below that; the package holds the
+        // sticks first.
+        let recipe = ["iron", "iron", "iron", "", "stick", "", "", "stick", ""];
+        let package = ["stick", "iron"];
+        let fits = |slot: usize, i: usize| recipe[slot] == package[i];
+        assert_eq!(
+            unpack_order(9, &[2, 3], fits),
+            Some(vec![(0, 1), (1, 1), (2, 1), (4, 0), (7, 0)])
+        );
+        // One item too many, a crafter too few, or one that is taken.
+        assert_eq!(unpack_order(9, &[2, 4], fits), None);
+        assert_eq!(unpack_order(7, &[2, 3], fits), None);
+        assert_eq!(unpack_order(9, &[2, 3], |s, i| s != 4 && fits(s, i)), None);
+        // Fewer items than the recipe names go in as far as they reach.
+        assert_eq!(unpack_order(9, &[0, 1], fits), Some(vec![(0, 1)]));
+    }
 
     #[test]
     fn a_crafter_skips_hand_only_recipes_and_fireworks_of_too_many_ingredients() {

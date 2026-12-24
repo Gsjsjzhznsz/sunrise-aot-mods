@@ -39,13 +39,15 @@ mod inv;
 pub(crate) mod port_screen;
 pub(crate) mod riding;
 mod station_ports;
+pub(crate) mod unpacking;
 
 use super::kept::{Kept, MAX_PLACES};
+use super::processing::basin::PackagerMode;
 use super::server::{ServerLevel, UPDATE_CLIENTS};
 use super::states;
 use super::subsystem::Subsystem;
 use super::world::{level_index, with_world};
-use super::{net, persist, stock};
+use super::{nearby, net, persist, stock};
 use crate::glue::names::Named as _;
 use crate::glue::owned::OwnedInventory as _;
 use crate::glue::subsystem::CommandCall;
@@ -65,6 +67,7 @@ use create_engine::pos::saturating_add as add;
 use inv::Inv;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use unpacking::Own;
 
 pub type Pk = Packaging<ItemStack>;
 
@@ -116,7 +119,7 @@ thread_local! {
     static FRAME: Cell<f64> = const { Cell::new(0.0) };
     /// Conveyors whose packages are all gone: drawn once more without them.
     static CLEARED: RefCell<Vec<[i32; 3]>> = const { RefCell::new(Vec::new()) };
-    /// Whether this client asked the server for what it draws (`sync`).
+    /// Whether this client told the server it is there (`sync`, which `riding` answers).
     static SYNCED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -787,25 +790,23 @@ impl Subsystem for Packages {
         if channel == create_engine::client::CHANNEL && data == b"sync" {
             riding::greet(host, player);
         }
-        if channel != create_engine::client::CHANNEL || data != b"sync" || !present() {
-            return false;
-        }
-        let Some(dim) = player
-            .dimension(&*host)
-            .and_then(|d| level_index(&d.to_string()))
-        else {
-            return false;
-        };
-        let conveyors: Vec<[i32; 3]> = with(dim, |pk| {
-            pk.chains
-                .conveyors
-                .iter()
-                .filter(|(_, c)| !c.is_empty())
-                .map(|(p, _)| *p)
-                .collect()
-        });
-        send_chains(host, &[player], dim, &conveyors);
         false
+    }
+
+    fn show_columns(&self, lv: &mut ServerLevel<'_>, player: PlayerRef, columns: &nearby::Columns) {
+        if !present() {
+            return;
+        }
+        let dim = lv.dim;
+        let carrying = with(dim, |pk| {
+            let carrying = pk.chains.conveyors.iter().filter(|(_, c)| !c.is_empty());
+            nearby::within(columns, carrying.map(|(p, _)| p))
+        });
+        send_chains(lv.host, &[player], dim, &carrying);
+    }
+
+    fn forget_columns(&self, columns: &nearby::Columns) {
+        SHOWN.with_borrow_mut(|s| s.forget_columns(columns));
     }
 
     fn server_message(&self, host: &mut dyn ClientHost, channel: &str, data: &[u8]) -> bool {
@@ -1567,9 +1568,18 @@ fn unwrap(
     if items.is_empty() {
         return true;
     }
-    let Some((_, inv)) = behind_inv(lv, dim, pos) else {
+    // The block behind may unpack its own way (`UnpackingHandler.REGISTRY`).
+    if let Some(own) = unpacking::unpack(lv, pos, stack, &items, simulate) {
+        if own == Own::Unpacked && !simulate {
+            slid_in(lv, dim, pos, stack);
+        }
+        return own != Own::Refused;
+    }
+    let Some((at, inv)) = behind_inv(lv, dim, pos) else {
         return false;
     };
+    let basin = lv.block_state(at).map(|s| s.block()) == Some(states::key(Block::Basin));
+    let _mode = basin.then(PackagerMode::on);
     if simulate {
         return match &inv {
             Inv::Packager(_) => false,
@@ -1589,12 +1599,41 @@ fn unwrap(
             drop_stack(lv, center(pos), left.stack);
         }
     }
+    slid_in(lv, dim, pos, stack);
+    true
+}
+
+/// The tray of the packager at `pos` slides in with package `stack`, now unpacked.
+fn slid_in(lv: &ServerLevel<'_>, dim: usize, pos: [i32; 3], stack: &ItemStack) {
     box_draw::unwrapped(dim, pos, body::item_id(&*lv.host, stack));
     with(dim, |pk| {
         pk.packager(pos).unwrapped();
         pk.activate(pos);
     });
-    true
+}
+
+/// Whether the block behind the packager at `pos` unpacks its own way and has no room for package
+/// `stack` any more. Java asks and unpacks in one go; a package other blocks' automation puts in
+/// is unpacked once the whole transfer is settled, and what came before may have filled the block.
+fn no_longer_fits(lv: &mut ServerLevel<'_>, dim: usize, pos: [i32; 3], stack: &ItemStack) -> bool {
+    if with(dim, |pk| pk.packager(pos).repackager) {
+        return false;
+    }
+    let items: Vec<ItemStack> = body::contents(&*lv.host, stack)
+        .into_iter()
+        .flatten()
+        .collect();
+    !items.is_empty() && unpacking::unpack(lv, pos, stack, &items, true) == Some(Own::Refused)
+}
+
+/// Package `stack`, taken in by the packager at `pos` after it said it unpacks, is unpacked. One
+/// that doesn't go in after all, by no word of an addon's block, drops.
+fn unwrap_taken(lv: &mut ServerLevel<'_>, dim: usize, pos: [i32; 3], stack: &ItemStack) -> bool {
+    let went = unwrap(lv, dim, pos, stack, false);
+    if !went {
+        drop_stack(lv, center(pos), stack.clone());
+    }
+    went
 }
 
 /// `RepackagerBlockEntity.unwrapBox`: the package goes into the inventory behind as it is, when
@@ -1624,11 +1663,7 @@ fn unwrap_whole(
     if let Some(left) = inv::insert(lv, dim, &inv, parcel(stack.clone())) {
         drop_stack(lv, center(pos), left.stack);
     }
-    box_draw::unwrapped(dim, pos, body::item_id(&*lv.host, stack));
-    with(dim, |pk| {
-        pk.packager(pos).unwrapped();
-        pk.activate(pos);
-    });
+    slid_in(lv, dim, pos, stack);
     true
 }
 
@@ -2074,7 +2109,7 @@ fn use_packager(
         if !super::items::shrink_held(&mut *lv.host, player, click.hand, 1) {
             return Some(InteractionResult::Success);
         }
-        unwrap(&mut lv, dim, pos, &stack, false);
+        unwrap_taken(&mut lv, dim, pos, &stack);
         automation::sync(&mut lv);
         stock::stock_check(&mut lv, dim, pos);
         let (sound, volume, pitch) = create_engine::moving_use::DEPOT_PLOP;
@@ -2118,7 +2153,7 @@ pub fn arm_insert(
         return false;
     }
     if !simulate {
-        unwrap(lv, dim, pos, stack, false);
+        unwrap_taken(lv, dim, pos, stack);
         stock::stock_check(lv, dim, pos);
     }
     true
@@ -2891,8 +2926,9 @@ fn flush_chains(lv: &mut ServerLevel<'_>) -> Vec<[i32; 3]> {
         mine
     }));
     if !changed.is_empty() {
-        let players = lv.players();
-        send_chains(lv.host, &players, dim, &changed);
+        for (players, seen) in nearby::by_watchers(lv, &changed) {
+            send_chains(lv.host, &players, dim, &seen);
+        }
         sync_chains(lv, &changed);
     }
     changed

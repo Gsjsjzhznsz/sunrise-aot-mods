@@ -97,18 +97,19 @@ impl Key {
 }
 
 fn order_key(o: &Order<ItemStack>) -> Order<Key> {
-    let list = |l: &[(ItemStack, u32)]| l.iter().map(|(s, n)| (Key::of(s), *n)).collect();
+    let grid = |p: &[Option<ItemStack>]| p.iter().map(|s| s.as_ref().map(Key::of)).collect();
     Order {
-        stacks: list(&o.stacks),
-        crafts: o.crafts.iter().map(|(p, n)| (list(p), *n)).collect(),
+        stacks: o.stacks.iter().map(|(s, n)| (Key::of(s), *n)).collect(),
+        crafts: o.crafts.iter().map(|(p, n)| (grid(p), *n)).collect(),
     }
 }
 
 fn order_stack(o: &Order<Key>) -> Order<ItemStack> {
-    let list = |l: &[(Key, u32)]| l.iter().map(|(k, n)| (k.0.clone(), *n)).collect();
+    let stack = |k: &Key| k.0.clone();
+    let grid = |p: &[Option<Key>]| p.iter().map(|k| k.as_ref().map(stack)).collect();
     Order {
-        stacks: list(&o.stacks),
-        crafts: o.crafts.iter().map(|(p, n)| (list(p), *n)).collect(),
+        stacks: o.stacks.iter().map(|(k, n)| (stack(k), *n)).collect(),
+        crafts: o.crafts.iter().map(|(p, n)| (grid(p), *n)).collect(),
     }
 }
 
@@ -172,6 +173,8 @@ struct Net {
     requesters: HashMap<[i32; 3], Req>,
     /// Factory gauges' active panels (network 0: none set).
     gauges: HashMap<PanelPos, Panel<Key>>,
+    /// What panels were saved with of items the game does not know now.
+    unknown: HashMap<PanelPos, gauge::Unknown>,
     /// Panels with an item, and the tick each is looked at next; the earliest of them.
     due: HashMap<PanelPos, u64>,
     /// Gauges whose panels changed, sent to their clients in the level's tick.
@@ -1179,6 +1182,10 @@ impl Subsystem for Stock {
             shop::load(lv, &cloths);
         }
         let own = super::entity_data::join(tag, pos, "Pos", saved_of(block));
+        if block == Block::FactoryGauge && present() {
+            let listed: Vec<u8> = list(&own, "gauges").iter().map(gauge::slot_of).collect();
+            with(lv.dim, |n| gauge::keep_only(n, pos, &listed));
+        }
         if !own.is_empty() {
             chunk_load(lv, &own);
         }
@@ -3123,6 +3130,7 @@ fn chunk_unload(dim: usize, chunk: [i32; 2]) {
         n.tickers.retain(|p, _| !inside(p));
         n.requesters.retain(|p, _| !inside(p));
         n.gauges.retain(|p, _| !inside(&p.0));
+        n.unknown.retain(|p, _| !inside(&p.0));
         n.due.retain(|p, _| !inside(&p.0));
         n.gauge_lazy.retain(|p, _| !inside(p));
         n.panel_lazy.retain(|p, _| !inside(&p.0));
@@ -4053,7 +4061,8 @@ mod named_tests {
                 let mut m = at(vec![b'K']);
                 m.push(0);
                 put_str(&mut m, "home");
-                m.extend([0, 1]);
+                // No inputs; an empty cell, then the item's.
+                m.extend([0, 2, 0, 1]);
                 assert!(put_named(s, &mut m, item, 1));
                 put_i32(&mut m, 1);
                 put_i32(&mut m, -1);
@@ -4061,7 +4070,12 @@ mod named_tests {
                 m
             },
             gauge_screen::client_message,
-            |_, _| with(0, |n| Some(n.gauges[&(POS, 0)].craft.first()?.0.clone())),
+            |_, _| {
+                with(0, |n| match n.gauges[&(POS, 0)].craft.as_slice() {
+                    [None, Some(item)] => Some(item.0.clone()),
+                    _ => None,
+                })
+            },
         );
     }
 }

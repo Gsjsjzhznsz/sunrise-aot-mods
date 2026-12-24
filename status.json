@@ -225,7 +225,7 @@
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:16.315419+00:00"
+   "at": "2026-12-24T23:52:25.671038+00:00"
   },
   "sooty-chimneys": {
    "site": "sunrise",
@@ -287,7 +287,7 @@
    "files": 10,
    "sha256": "3510ff788b5dcfd44ee782b7d3f969d4ab68285a223d83eeb9797e556a14056a",
    "bytes": 101955,
-   "fetched_at": "2026-12-23T23:56:17.079400+00:00"
+   "fetched_at": "2026-12-24T23:52:25.894664+00:00"
   },
   "storagedrawers": {
    "site": "horizon",
@@ -300,7 +300,7 @@
    "files": 1483,
    "sha256": "5b48e3cdfd07dc3e65a512c2b73b1ee909c6c7ba30b417d57e470bdd5e02f3fc",
    "bytes": 720579,
-   "fetched_at": "2026-12-23T23:56:17.194696+00:00"
+   "fetched_at": "2026-12-24T23:52:26.275473+00:00"
   },
   "safe-spawn": {
    "site": "sunrise",
@@ -517,7 +517,7 @@
    "files": 197,
    "sha256": "f17dcbc7f3f4df8aec1392fef3cb40af93bff7d4ba1e80df8317ea3a7048de0e",
    "bytes": 139378,
-   "fetched_at": "2026-12-23T23:56:16.328846+00:00"
+   "fetched_at": "2026-12-24T23:52:25.656797+00:00"
   },
   "jade": {
    "site": "sunrise",
@@ -563,7 +563,7 @@
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:16.504502+00:00"
+   "at": "2026-12-24T23:52:25.807689+00:00"
   },
   "curios": {
    "site": "sunrise",
@@ -655,7 +655,7 @@
    "files": 8,
    "sha256": "4a38d9526789de56bb6ac113c0c5e452eebf8d2bed424da4064bc57d287b2290",
    "bytes": 33613,
-   "fetched_at": "2026-12-23T23:56:15.901644+00:00"
+   "fetched_at": "2026-12-24T23:52:25.292579+00:00"
   },
   "badwithernocookie": {
    "site": "sunrise",
@@ -786,7 +786,7 @@
    "files": 21,
    "sha256": "1bec3751abbdd259ada3e9cc10f1f02b1618209cd971e50b6c5a9e9293196bb9",
    "bytes": 39557,
-   "fetched_at": "2026-12-23T23:56:16.188519+00:00"
+   "fetched_at": "2026-12-24T23:52:25.521710+00:00"
   },
   "mythic-upgrades": {
    "site": "sunrise",
@@ -1107,7 +1107,7 @@
    "files": 54,
    "sha256": "8843ad1134f20f53917ad45fc873348b1cdf65cc4a260442ca09d65ee603c432",
    "bytes": 64607,
-   "fetched_at": "2026-12-23T23:56:16.241393+00:00"
+   "fetched_at": "2026-12-24T23:52:25.628932+00:00"
   },
   "storm_spirits": {
    "site": "sunrise",
@@ -1397,7 +1397,7 @@
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:16.726594+00:00"
+   "at": "2026-12-24T23:52:25.835966+00:00"
   },
   "owo": {
    "site": "sunrise",
@@ -1426,7 +1426,7 @@
    "files": 72,
    "sha256": "d936bfc5627f5030d659d221310fe1bb9b555356a10239ab2b055ba77a5df8f0",
    "bytes": 34008,
-   "fetched_at": "2026-12-23T23:56:16.792219+00:00"
+   "fetched_at": "2026-12-24T23:52:25.934981+00:00"
   },
   "botania": {
    "site": "horizon",
@@ -1439,7 +1439,7 @@
    "files": 43,
    "sha256": "55a86bcfdab8b04a188664e42302db4e29c2a0bfe3882bb616eeef2e839b73b5",
    "bytes": 40928,
-   "fetched_at": "2026-12-23T23:56:15.938709+00:00"
+   "fetched_at": "2026-12-24T23:52:25.410141+00:00"
   },
   "block-runner": {
    "site": "sunrise",
@@ -1535,7 +1535,7 @@
    "files": 105,
    "sha256": "79e7f018569a0a94b61049eaf95a9ad7a4bfbe52aa5cdf09d4840a8fc226ec74",
    "bytes": 468517,
-   "fetched_at": "2026-12-23T23:56:16.761998+00:00"
+   "fetched_at": "2026-12-24T23:52:25.665674+00:00"
   },
   "jellyfish": {
    "site": "sunrise",
@@ -1783,7 +1783,7 @@
    "files": 6,
    "sha256": "43af825f42673998c648483b5d8b74984f60c7f0b84f4df23b332aafe09f7929",
    "bytes": 2905828,
-   "fetched_at": "2026-12-23T23:56:16.176188+00:00"
+   "fetched_at": "2026-12-24T23:52:25.550036+00:00"
   },
   "preferred-gamerules": {
    "site": "sunrise",
@@ -1838,14 +1838,14 @@
    "site": "sunrise",
    "mod_id": "fast_totem",
    "state": "fetched",
-   "version": "v1.0.2",
-   "source_url": "https://github.com/brysmax/sunrise-fast-totem/releases/download/v1.0.2/fast_totem-1.0.2.smod",
+   "version": "v1.0.3",
+   "source_url": "https://github.com/brysmax/sunrise-fast-totem/releases/download/v1.0.3/fast_totem-1.0.3.smod",
    "repository": "brysmax/sunrise-fast-totem",
    "repo_path": ".",
    "files": 9,
-   "sha256": "27779b306c9db927b18dbcfe42ea50b3988162aef3c2da8183c62a289968da28",
-   "bytes": 234056,
-   "fetched_at": "2026-12-23T23:56:00.475585+00:00"
+   "sha256": "1f93fae78fe0a409084f74bf8e8630e3dacec550040803b5a00d050dc778b851",
+   "bytes": 234057,
+   "fetched_at": "2026-12-24T23:52:13.652887+00:00"
   },
   "autologin": {
    "site": "horizon",
@@ -1858,7 +1858,7 @@
    "files": 8,
    "sha256": "46955524fe0488719bdca5edab5b7e2345b1d83ed246e13b27a850b31d7902cb",
    "bytes": 119368,
-   "fetched_at": "2026-12-23T23:56:15.951170+00:00"
+   "fetched_at": "2026-12-24T23:52:25.351609+00:00"
   },
   "ladybugs": {
    "site": "sunrise",
@@ -1910,7 +1910,7 @@
    "files": 165,
    "sha256": "bc86c31e60c7f540329ed01dbf3bf03c2a920b822084ba3763e59780e9fc6f06",
    "bytes": 59244,
-   "fetched_at": "2026-12-23T23:56:16.086502+00:00"
+   "fetched_at": "2026-12-24T23:52:25.489523+00:00"
   },
   "sunrise_zoom": {
    "site": "sunrise",
@@ -2098,7 +2098,7 @@
    "files": 7,
    "sha256": "f5c54cd4aeb5e41de7812b78b045857d51ce4317c73e0818ac290ce9fdbb4173",
    "bytes": 2916996,
-   "fetched_at": "2026-12-23T23:56:16.040316+00:00"
+   "fetched_at": "2026-12-24T23:52:25.515278+00:00"
   },
   "silents-gems": {
    "site": "sunrise",
@@ -2184,13 +2184,13 @@
    "files": 279,
    "sha256": "b817a10f7c01473cbd3a236e6e3e4ed8c4d72271f551ab723b7003999817eb69",
    "bytes": 300207,
-   "fetched_at": "2026-12-23T23:56:16.866532+00:00"
+   "fetched_at": "2026-12-24T23:52:26.001734+00:00"
   },
   "pipes": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:16.467598+00:00"
+   "at": "2026-12-24T23:52:25.731068+00:00"
   },
   "overflowing-bars": {
    "site": "sunrise",
@@ -2242,7 +2242,7 @@
    "files": 12280,
    "sha256": "0e19834ba685dbd26b191414b931d5e392f887a827f0e7b4b8c508a3174bea23",
    "bytes": 5351694,
-   "fetched_at": "2026-12-23T23:56:20.283382+00:00"
+   "fetched_at": "2026-12-24T23:52:28.388850+00:00"
   },
   "yungs-extras": {
    "site": "sunrise",
@@ -2288,7 +2288,7 @@
    "files": 7,
    "sha256": "fa7e6a0fec531f1afed4bc187c6f2495ee41f847775536660b263e302460e17e",
    "bytes": 7843,
-   "fetched_at": "2026-12-23T23:56:15.909231+00:00"
+   "fetched_at": "2026-12-24T23:52:25.401889+00:00"
   },
   "easy-anvils": {
    "site": "sunrise",
@@ -2510,7 +2510,7 @@
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:16.580873+00:00"
+   "at": "2026-12-24T23:52:25.834915+00:00"
   },
   "accel_torch": {
    "site": "horizon",
@@ -3067,7 +3067,7 @@
    "files": 22,
    "sha256": "88bf321c3f88e46df8a2d8b93227ef572140a9a0744360c1078a0e9ae0de3013",
    "bytes": 49921,
-   "fetched_at": "2026-12-23T23:56:15.973127+00:00"
+   "fetched_at": "2026-12-24T23:52:25.401270+00:00"
   },
   "centered_crosshair": {
    "site": "horizon",
@@ -5144,7 +5144,7 @@
    "files": 181,
    "sha256": "637258ae3f0844c849e4d182b9a24075f03e3a66edafc95a30906924820c7217",
    "bytes": 92210,
-   "fetched_at": "2026-12-23T23:56:16.762756+00:00"
+   "fetched_at": "2026-12-24T23:52:25.723679+00:00"
   },
   "mysticalagriculture": {
    "site": "horizon",
@@ -5157,7 +5157,7 @@
    "files": 49,
    "sha256": "bdb1fb31d9b6d5db40e8057626cfdd0541b01418ef7345be33badbce432e38d1",
    "bytes": 30400,
-   "fetched_at": "2026-12-23T23:56:16.486475+00:00"
+   "fetched_at": "2026-12-24T23:52:25.701915+00:00"
   },
   "mythicupgrades": {
    "site": "horizon",
@@ -6999,14 +6999,14 @@
    "site": "sunrise",
    "mod_id": "create",
    "state": "fetched",
-   "version": "create/v6.0.11-0.2.8",
-   "source_url": "https://github.com/OlaHulleberg/create-sunrise/releases/download/create/v6.0.11-0.2.8/create-6.0.11-0.2.8.smod",
+   "version": "create/v6.0.11-0.2.9",
+   "source_url": "https://github.com/OlaHulleberg/create-sunrise/releases/download/create/v6.0.11-0.2.9/create-6.0.11-0.2.9.smod",
    "repository": "OlaHulleberg/create-sunrise",
    "repo_path": "create",
-   "files": 6930,
-   "sha256": "27497373cbdc9b85039bf0883c30cfa7158f1d429ffac57294f720cdb53f74fa",
-   "bytes": 7092971,
-   "fetched_at": "2026-12-23T23:56:04.435452+00:00"
+   "files": 6937,
+   "sha256": "b11b2785d03243ba47a7d531f988502ecc55de62c8e27b500a4e947641944b2f",
+   "bytes": 7160236,
+   "fetched_at": "2026-12-24T23:52:16.243331+00:00"
   },
   "daybreak": {
    "site": "sunrise",
@@ -7025,19 +7025,19 @@
    "site": "sunrise",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:55:57.696185+00:00"
+   "at": "2026-12-24T23:52:11.321300+00:00"
   },
   "gunworks": {
    "site": "sunrise",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:55:57.693313+00:00"
+   "at": "2026-12-24T23:52:11.356924+00:00"
   },
   "helicopters": {
    "site": "sunrise",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:55:57.737600+00:00"
+   "at": "2026-12-24T23:52:11.311624+00:00"
   },
   "no_way": {
    "site": "sunrise",
@@ -7056,14 +7056,14 @@
    "site": "sunrise",
    "mod_id": "travelerstitles",
    "state": "fetched",
-   "version": "v0.6.0",
-   "source_url": "https://github.com/Joeypc6/TravelersTitles-Sunrise/releases/download/v0.6.0/travelerstitles-0.6.0.smod",
+   "version": "v0.7.0",
+   "source_url": "https://github.com/Joeypc6/TravelersTitles-Sunrise/releases/download/v0.7.0/travelerstitles-0.7.0.smod",
    "repository": "Joeypc6/TravelersTitles-Sunrise",
    "repo_path": ".",
    "files": 26,
-   "sha256": "3633ea701070078d5170b413cf9d217f768345b04bec3af4808166e8ce78b2bf",
-   "bytes": 1856764,
-   "fetched_at": "2026-12-18T17:31:52.730985+00:00"
+   "sha256": "bc1e435df943cc801c01a2f80cc38eff4c6ca5c5f6d5b8b427a0e9db6901fdbb",
+   "bytes": 1858995,
+   "fetched_at": "2026-12-24T23:52:14.812598+00:00"
   },
   "durability_ping": {
    "site": "sunrise",
@@ -7082,181 +7082,181 @@
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.115532+00:00"
+   "at": "2026-12-24T23:52:24.084856+00:00"
   },
   "appleskin_plus": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.095162+00:00"
+   "at": "2026-12-24T23:52:24.082638+00:00"
   },
   "ars_nouveau": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "sites.json 无此 horizon 项目",
-   "at": "2026-12-23T23:56:13.772213+00:00"
+   "at": "2026-12-24T23:52:23.802083+00:00"
   },
   "betteradvancedtooltips": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.134886+00:00"
+   "at": "2026-12-24T23:52:24.078838+00:00"
   },
   "bobby_horizon": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.088011+00:00"
+   "at": "2026-12-24T23:52:24.059305+00:00"
   },
   "bodymotion": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.096915+00:00"
+   "at": "2026-12-24T23:52:24.086690+00:00"
   },
   "calc_is_short_for_calculator": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.105291+00:00"
+   "at": "2026-12-24T23:52:24.083997+00:00"
   },
   "chunkmap": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.079289+00:00"
+   "at": "2026-12-24T23:52:24.071430+00:00"
   },
   "cobblemon": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.099821+00:00"
+   "at": "2026-12-24T23:52:24.058651+00:00"
   },
   "craftorio_idols": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.352292+00:00"
+   "at": "2026-12-24T23:52:24.233112+00:00"
   },
   "crystal_visuals": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.349247+00:00"
+   "at": "2026-12-24T23:52:24.233624+00:00"
   },
   "deeperdarker": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.339366+00:00"
+   "at": "2026-12-24T23:52:24.246269+00:00"
   },
   "durabilityviewer": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.363628+00:00"
+   "at": "2026-12-24T23:52:24.240966+00:00"
   },
   "effortless": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.475251+00:00"
+   "at": "2026-12-24T23:52:24.266355+00:00"
   },
   "elitex": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.387966+00:00"
+   "at": "2026-12-24T23:52:24.265962+00:00"
   },
   "ench_desc": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.385458+00:00"
+   "at": "2026-12-24T23:52:24.276436+00:00"
   },
   "enemy_target_lock": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.398580+00:00"
+   "at": "2026-12-24T23:52:24.294309+00:00"
   },
   "galaxy_physics": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.602826+00:00"
+   "at": "2026-12-24T23:52:24.417422+00:00"
   },
   "gearbox_veinminer": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.627217+00:00"
+   "at": "2026-12-24T23:52:24.417675+00:00"
   },
   "gearbox_waila": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.633878+00:00"
+   "at": "2026-12-24T23:52:24.418068+00:00"
   },
   "gui_tween": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.606659+00:00"
+   "at": "2026-12-24T23:52:24.438916+00:00"
   },
   "hp_bar": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.633290+00:00"
+   "at": "2026-12-24T23:52:24.469680+00:00"
   },
   "ironfurnaces_foundry": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.680233+00:00"
+   "at": "2026-12-24T23:52:24.462185+00:00"
   },
   "jei_hzn": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.002548+00:00"
+   "at": "2026-12-24T23:52:24.451003+00:00"
   },
   "keybindbundles": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.737949+00:00"
+   "at": "2026-12-24T23:52:24.480854+00:00"
   },
   "keybindspurger": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.857506+00:00"
+   "at": "2026-12-24T23:52:24.595770+00:00"
   },
   "login_guard": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.880035+00:00"
+   "at": "2026-12-24T23:52:24.621379+00:00"
   },
   "lootr": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.884730+00:00"
+   "at": "2026-12-24T23:52:24.608325+00:00"
   },
   "mns": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.906362+00:00"
+   "at": "2026-12-24T23:52:24.629957+00:00"
   },
   "mocreatures_horizon": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.876567+00:00"
+   "at": "2026-12-24T23:52:24.633012+00:00"
   },
   "momawds_optimization": {
    "site": "horizon",
@@ -7275,127 +7275,127 @@
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.929281+00:00"
+   "at": "2026-12-24T23:52:24.648604+00:00"
   },
   "mss": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:14.994998+00:00"
+   "at": "2026-12-24T23:52:24.647183+00:00"
   },
   "musica": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.122207+00:00"
+   "at": "2026-12-24T23:52:24.677293+00:00"
   },
   "navis_camera": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.125930+00:00"
+   "at": "2026-12-24T23:52:24.762239+00:00"
   },
   "navis_hotbar_keys": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.146564+00:00"
+   "at": "2026-12-24T23:52:24.807551+00:00"
   },
   "navis_shulker_tooltips": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.152149+00:00"
+   "at": "2026-12-24T23:52:24.804761+00:00"
   },
   "navis_voice_chat": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.165416+00:00"
+   "at": "2026-12-24T23:52:24.846451+00:00"
   },
   "nismos_better_double_doors": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.191646+00:00"
+   "at": "2026-12-24T23:52:24.817355+00:00"
   },
   "nismos_creative_flight": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.273838+00:00"
+   "at": "2026-12-24T23:52:24.857469+00:00"
   },
   "nismos_night_vision": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.250948+00:00"
+   "at": "2026-12-24T23:52:24.831283+00:00"
   },
   "nofog": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.402231+00:00"
+   "at": "2026-12-24T23:52:24.848431+00:00"
   },
   "pluto_lib": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.444552+00:00"
+   "at": "2026-12-24T23:52:24.930477+00:00"
   },
   "pluto_lib_pack": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.411720+00:00"
+   "at": "2026-12-24T23:52:25.310968+00:00"
   },
   "refined_storage_horizon": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.418191+00:00"
+   "at": "2026-12-24T23:52:24.972075+00:00"
   },
   "smithingtemplateviewer": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.434619+00:00"
+   "at": "2026-12-24T23:52:25.066693+00:00"
   },
   "smooth_scrolling": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.437017+00:00"
+   "at": "2026-12-24T23:52:24.998106+00:00"
   },
   "spatial_gui": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.510385+00:00"
+   "at": "2026-12-24T23:52:25.020264+00:00"
   },
   "tectonic": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.545816+00:00"
+   "at": "2026-12-24T23:52:25.036435+00:00"
   },
   "the_bumblezone": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.660326+00:00"
+   "at": "2026-12-24T23:52:25.033955+00:00"
   },
   "the_lost_cities": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.679792+00:00"
+   "at": "2026-12-24T23:52:25.109807+00:00"
   },
   "third_person_camera": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.675805+00:00"
+   "at": "2026-12-24T23:52:25.135461+00:00"
   },
   "toastcontrol": {
    "site": "horizon",
@@ -7414,37 +7414,37 @@
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.692645+00:00"
+   "at": "2026-12-24T23:52:25.161751+00:00"
   },
   "underground_villages": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.676302+00:00"
+   "at": "2026-12-24T23:52:25.197659+00:00"
   },
   "useful_armory": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.717899+00:00"
+   "at": "2026-12-24T23:52:25.212079+00:00"
   },
   "utilityvest": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.777455+00:00"
+   "at": "2026-12-24T23:52:25.230115+00:00"
   },
   "vanish": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.787010+00:00"
+   "at": "2026-12-24T23:52:25.267472+00:00"
   },
   "visuality": {
    "site": "horizon",
    "state": "fetch-failed",
    "error": "HTTP Error 404: Not Found",
-   "at": "2026-12-23T23:56:15.942261+00:00"
+   "at": "2026-12-24T23:52:25.288620+00:00"
   },
   "auto_elytra": {
    "site": "sunrise",
@@ -7463,14 +7463,14 @@
    "site": "sunrise",
    "mod_id": "sunrise_preventer",
    "state": "fetched",
-   "version": "v0.1.2",
-   "source_url": "https://github.com/brysmax/sunrise-preventer/releases/download/v0.1.2/sunrise_preventer-0.1.2.smod",
+   "version": "v0.1.3",
+   "source_url": "https://github.com/brysmax/sunrise-preventer/releases/download/v0.1.3/sunrise_preventer-0.1.3.smod",
    "repository": "brysmax/sunrise-preventer",
    "repo_path": ".",
    "files": 7,
-   "sha256": "7fde266eb2ae5fb9c57f8928e48db832568f811903e14f510beb702e11269dba",
-   "bytes": 15412,
-   "fetched_at": "2026-12-23T23:56:01.975865+00:00"
+   "sha256": "ab50d0d9589139875b2b1255ddcee0097b55ff7456971f75d481563b388808f8",
+   "bytes": 15413,
+   "fetched_at": "2026-12-24T23:52:14.456455+00:00"
   }
  }
 }
