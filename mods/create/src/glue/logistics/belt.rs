@@ -650,7 +650,9 @@ pub fn handle_insertion(
         if with_world(|w| w.block_at(lv.dim, next)) == Some(Some(create_engine::Block::Belt)) {
             return Some(item.count);
         }
-        return None;
+        // Another mod's block (`create::api::belt_input`).
+        let input = super::belt_inputs::at(lv, next)?;
+        return Some(input.insert(lv, side, item, simulate));
     };
     if !seg2.transports() {
         return Some(item.count);
@@ -716,7 +718,7 @@ pub fn handle_insertion(
 
 /// Whether something at `pos` takes items straight from a belt's end
 /// (`DirectBeltInputBehaviour`, `resolveEnding`'s `INSERT`): a depot, a belt, an item drain, a
-/// funnel or a chute. Only a floor funnel and a chute that may take items accept them; at the
+/// funnel, a chute or another mod's registered block. Only a floor funnel and a chute that may take items accept them; at the
 /// others the items wait.
 pub fn direct_input_at(lv: &ServerLevel<'_>, pos: [i32; 3]) -> bool {
     let dim = lv.dim;
@@ -732,11 +734,12 @@ pub fn direct_input_at(lv: &ServerLevel<'_>, pos: [i32; 3]) -> bool {
         || funnel_at(lv, pos).is_some()
         || super::chute::chute_at(lv, pos).is_some()
         || super::super::processing::belt_input_side(lv, pos).is_some()
+        || super::belt_inputs::at(lv, pos).is_some()
 }
 
 /// `DirectBeltInputBehaviour.canInsertFromSide` of what takes items at `pos`, for an item moving
 /// toward `side`: a belt turning, not against it; a floor funnel inserting; a chute that may take
-/// items (`canDirectlyInsert`); a depot or drain always.
+/// items (`canDirectlyInsert`); another mod's block as it says; a depot or drain always.
 pub fn direct_input_accepts(lv: &ServerLevel<'_>, pos: [i32; 3], side: Dir) -> bool {
     if let Some(f) = funnel_at(lv, pos) {
         return f.belt.is_none() && !f.extracting && f.facing == Dir::Up;
@@ -761,7 +764,7 @@ pub fn direct_input_accepts(lv: &ServerLevel<'_>, pos: [i32; 3], side: Dir) -> b
     if let Some(only) = super::super::processing::belt_input_side(lv, pos) {
         return only.is_none_or(|d| d == side);
     }
-    true
+    super::belt_inputs::at(lv, pos).is_none_or(|input| input.can_insert(lv, side))
 }
 
 /// `FunnelBlockEntity`'s `DirectBeltInputBehaviour`: only an inserting floor funnel
@@ -801,9 +804,9 @@ fn funnel_direct_input(
     left
 }
 
-/// `ChuteBlockEntity`'s `DirectBeltInputBehaviour`: while it may take items
-/// (`canDirectlyInsert`) its handler takes the whole stack when empty (`ChuteItemHandler.insertItem`),
-/// of a larger one as much as its slot holds. The count left.
+/// `ChuteBlockEntity`'s `DirectBeltInputBehaviour`: its handler takes the whole stack when empty
+/// (`ChuteItemHandler.insertItem`), of a larger one as much as its slot holds. Whether it may
+/// (`canDirectlyInsert`) is for the caller to ask, as in Create. The count left.
 fn chute_direct_input(
     lv: &mut ServerLevel<'_>,
     pos: [i32; 3],
@@ -812,9 +815,6 @@ fn chute_direct_input(
     item: &belt::Item,
     simulate: bool,
 ) -> u8 {
-    if !super::chute::can_directly_insert(lv, pos) {
-        return item.count;
-    }
     let part = slot_part(&*lv.host, item);
     let Some(stack) = belt_stack(lv, &part) else {
         return item.count;
@@ -830,6 +830,10 @@ fn chute_direct_input(
         };
     }
     if super::chute::chute_take(lv, pos, &stack) {
+        // `setItem`: from the bottom unless it leads down.
+        if super::chute::chute_motion(lv, pos) >= 0.0 {
+            with_world(|w| w.set_chute_position(lv.dim, pos, 0.0));
+        }
         item.count - part.count
     } else {
         item.count
@@ -1236,7 +1240,7 @@ pub fn tick_transport(lv: &mut ServerLevel<'_>) {
         publish_belts(lv, &changed);
         // A belt that starts carrying is drawn again (its drawing was kept while empty).
         for c in changed {
-            let records = with_world(|w| w.belt_records(dim, c)).unwrap_or_default();
+            let records = with_world(|w| w.take_belt_records(dim, c)).unwrap_or_default();
             for (pos, saved) in records {
                 let fields = saved.map_or_else(crate::platform::Compound::new, |saved| {
                     crate::platform::Compound::from([
@@ -1248,11 +1252,41 @@ pub fn tick_transport(lv: &mut ServerLevel<'_>) {
                         ("Length".into(), crate::platform::Tag::Int(saved.length)),
                     ])
                 });
-                lv.write_entity_field(pos, crate::glue::kinetics::BELT_STATE, fields);
+                if !lv.write_entity_field(pos, crate::glue::kinetics::BELT_STATE, fields) {
+                    with_world(|w| w.belt_record_read(dim, pos, None));
+                }
             }
         }
     }
     crate::glue::fluids::pipes::finish_ticks(lv);
+}
+
+/// The items' part of the turn of the belt at `c`, as if it turned at `rpm`.
+#[cfg(test)]
+pub(super) fn turn_for_test(lv: &mut ServerLevel<'_>, c: [i32; 3], rpm: f32) {
+    let dim = lv.dim;
+    let belt = |w: &mut create_engine::world::CreateWorld| {
+        let b = w.dims[dim].belts.get_mut(&c).unwrap();
+        (
+            b.segment,
+            b.chain.len() as i32,
+            std::mem::take(&mut b.items),
+        )
+    };
+    let (segment, length, mut items) = with_world(belt).unwrap();
+    let speed = belt::direction_aware_speed(rpm, segment.facing);
+    let mut side = BeltSide {
+        lv,
+        controller: c,
+        segment,
+        length,
+        rpm,
+        positive: speed > 0.0,
+    };
+    let horizontal = segment.slope == belt::Slope::Horizontal;
+    let ticked = items.tick(length, speed, horizontal, &mut side);
+    assert!(ticked.ejected.is_empty());
+    with_world(|w| w.dims[dim].belts.get_mut(&c).unwrap().items = items);
 }
 
 thread_local! {
@@ -1439,6 +1473,9 @@ impl belt::Surroundings for BeltSide<'_, '_> {
 
     fn insert(&mut self, item: &belt::Item) -> Option<u8> {
         let (next, side) = (self.past_end(), self.movement());
+        if !direct_input_accepts(self.lv, next, side) {
+            return Some(item.count);
+        }
         let left = insert_into(self.lv, next, side, item);
         if left.is_some_and(|l| l != item.count) {
             let last = self.at(if self.positive { self.length - 1 } else { 0 });

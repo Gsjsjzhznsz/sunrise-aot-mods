@@ -296,6 +296,9 @@ pub struct Dimension {
     /// walks at its controller, and the rest keep what they had (a belt joined from the side
     /// leaves its old controller running a belt of its own).
     belt_stale: HashMap<[i32; 3], crate::belt::SavedSegment>,
+    /// What each segment's block entity is known to hold of its chain (none: an empty record), so
+    /// that only another one is written.
+    belt_written: HashMap<[i32; 3], Option<crate::belt::SavedSegment>>,
     /// The controllers whose saved chain is not whole here, each behind the cell it stops at.
     belt_awaited: std::collections::BTreeSet<([i32; 3], [i32; 3])>,
     /// Those of them whose chain may go on since: the next segment restored tries them.
@@ -2910,6 +2913,9 @@ impl CreateWorld {
             self.diode_removed(dim, pos);
         }
         self.block_entity_removed(dim, pos, old, new);
+        if self.table.is_kinetic(old) && old_block != new_block {
+            self.dims[dim].kinetics.gone_unread(pos);
+        }
         if is {
             if new_block.is_some_and(follows_power) && old_block != new_block {
                 self.dims[dim].redstone.push(pos);
@@ -3516,6 +3522,7 @@ impl CreateWorld {
                 d.generator_changes.extend(told);
             }
             None => {
+                d.kinetics.gone_unread(pos);
                 d.kinetics.remove(pos);
                 d.block_entities.remove(pos);
                 d.moved.remove(&pos);
@@ -3802,6 +3809,8 @@ impl CreateWorld {
             d.belt_cuts
                 .retain(|(cut, _)| (cut[0] >> 4, cut[2] >> 4) != (cx, cz));
             d.belt_stale
+                .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
+            d.belt_written
                 .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
             d.belt_awaited
                 .retain(|(_, c)| (c[0] >> 4, c[2] >> 4) != (cx, cz));
@@ -5140,6 +5149,7 @@ impl CreateWorld {
         let d = &mut self.dims[dim];
         d.belt_waiting.remove(&pos);
         d.belt_stale.remove(&pos);
+        d.belt_written.remove(&pos);
         d.belt_hidden.remove(&pos);
         let refused = d.belt_landed.remove(&pos);
         if d.belt_quiet.remove(&pos) {
@@ -5923,10 +5933,10 @@ impl CreateWorld {
 
     /// The segments whose `BeltBlockEntity.write` of `Controller`, `Index` and `Length` a change
     /// of the belt at `controller` touches, each with what it writes now (none: the segment is
-    /// in no chain, `beltLength` 0): the controller, its chain, and the segments that still
-    /// name it from before.
-    pub fn belt_records(
-        &self,
+    /// in no chain, `beltLength` 0) where its block entity isn't known to hold that: the
+    /// controller, its chain, and the segments that still name it from before.
+    pub fn take_belt_records(
+        &mut self,
         dim: usize,
         controller: [i32; 3],
     ) -> Vec<([i32; 3], Option<crate::belt::SavedSegment>)> {
@@ -5942,7 +5952,7 @@ impl CreateWorld {
             .map(|(p, _)| *p)
             .collect();
         cells.extend(stale);
-        cells
+        let records: Vec<_> = cells
             .into_iter()
             .filter(|p| {
                 d.states
@@ -5951,7 +5961,51 @@ impl CreateWorld {
                     .is_some()
             })
             .map(|p| (p, self.saved_belt_segment(dim, p)))
-            .collect()
+            .filter(|(p, now)| d.belt_written.get(p) != Some(now))
+            .collect();
+        self.dims[dim].belt_written.extend(records.iter().copied());
+        records
+    }
+
+    /// The kinetic parts whose block entities have fields to write: a part that came in and is as
+    /// it was saved has none, unless its block keeps more than the part.
+    pub fn take_kinetic_changes(&mut self, dim: usize) -> std::collections::HashSet<[i32; 3]> {
+        let k = &mut self.dims[dim].kinetics;
+        let (mut changed, unchanged) = (k.take_saved_changes(), k.take_unchanged());
+        changed.retain(|p| {
+            !unchanged.contains(p)
+                || matches!(
+                    self.block_at(dim, *p),
+                    Some(Block::WaterWheel | Block::LargeWaterWheel | Block::PoweredShaft)
+                )
+                || self.saved_valve_pointer(dim, *p).is_some()
+                || self.saved_chain_signal(dim, *p).is_some()
+        });
+        changed
+    }
+
+    /// The block entity at `pos` was given data the world did not read.
+    pub fn data_given(&mut self, dim: usize, pos: [i32; 3]) {
+        if let Some(d) = self.dims.get_mut(dim) {
+            d.belt_written.remove(&pos);
+            d.kinetics.forget_restored(pos);
+        }
+    }
+
+    /// The block entity of the segment at `pos` holds `record` of its chain; none: what it holds
+    /// is not known.
+    pub fn belt_record_read(
+        &mut self,
+        dim: usize,
+        pos: [i32; 3],
+        record: Option<crate::belt::SavedSegment>,
+    ) {
+        if let Some(d) = self.dims.get_mut(dim) {
+            match record {
+                Some(record) => d.belt_written.insert(pos, Some(record)),
+                None => d.belt_written.remove(&pos),
+            };
+        }
     }
 
     /// `BeltBlockEntity.write`: save membership even for empty inventories.
@@ -7033,7 +7087,10 @@ impl CreateWorld {
                 if (p[0] >> 4, p[2] >> 4) != (cx, cz) {
                     return None;
                 }
-                let saved = b.to_saved();
+                let saved = match self.tx_committed(dim, crate::journal::Store::Tunnel, *p) {
+                    Some(crate::journal::Image::Tunnel(b)) => b.to_saved(),
+                    _ => b.to_saved(),
+                };
                 (!saved.is_default()).then_some((*p, saved))
             })
             .collect();
@@ -9348,6 +9405,55 @@ mod tests {
         w
     }
 
+    /// A shaft goes before the mod reads the column it came with: what it turned stops in the same
+    /// tick, in that column and in one read before, however the rest is read.
+    #[test]
+    fn a_line_cut_before_it_is_read_stops_at_once() {
+        use crate::kinetics::Dir;
+        let motor = generator(Dir::East, 16.0, 8.0);
+        let line: Vec<[i32; 3]> = (11..20).map(|x| [x, 64, 0]).collect();
+        let mut before = world();
+        before.column_loaded(0, 0, 0);
+        before.column_loaded(0, 1, 0);
+        before.set_addon_part(0, [10, 64, 0], Some(motor));
+        for p in &line {
+            before.block_changed(0, *p, 0, 2);
+        }
+        addon_ticks(&mut before, 4);
+        let saved = |p: [i32; 3]| before.dims[0].kinetics.saved_state(p).unwrap();
+        for cut in [13, 15] {
+            for forward in [true, false] {
+                let mut w = world();
+                let read = |w: &mut CreateWorld, column: i32| {
+                    let there = line.iter().filter(|p| p[0] >> 4 == column && p[0] != cut);
+                    let mut there: Vec<_> = there.collect();
+                    if !forward {
+                        there.reverse();
+                    }
+                    for p in there {
+                        w.block_loaded(0, *p, 2);
+                        assert!(w.restore_kinetic_state(0, *p, saved(*p)));
+                    }
+                };
+                w.column_loaded(0, 1, 0);
+                read(&mut w, 1);
+                assert_eq!(addon_ticks(&mut w, 4), NO_BREAKS);
+                assert_eq!(w.dims[0].kinetics.speed([19, 64, 0]), Some(16.0));
+                w.block_changed(0, [cut, 64, 0], 2, 0);
+                w.column_loaded(0, 0, 0);
+                let motor_saved = addon_save(&before, [10, 64, 0]);
+                load_addon(&mut w, [10, 64, 0], motor, motor_saved);
+                read(&mut w, 0);
+                assert_eq!(addon_tick(&mut w), NO_BREAKS);
+                for p in line.iter().filter(|p| p[0] != cut) {
+                    let want = if p[0] < cut { 16.0 } else { 0.0 };
+                    let speed = w.dims[0].kinetics.speed(*p);
+                    assert_eq!(speed, Some(want), "{p:?} cut at {cut}, {forward}");
+                }
+            }
+        }
+    }
+
     fn addon_load(impact: f32) -> crate::kinetics::Part {
         crate::kinetics::Part {
             impact,
@@ -10403,6 +10509,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_belts_records_are_written_once_and_only_where_the_block_entity_lacks_them() {
+        let belt = SavedBelt::new("horizontal");
+        let c = belt.controller();
+        let mut w = SavedBelt::world("horizontal");
+        for cx in 0..3 {
+            belt.load(&mut w, cx);
+        }
+        let (fourth, state, record) = belt.records[3];
+        for &(p, _, saved) in &belt.records {
+            w.belt_record_read(0, p, saved.filter(|_| p != fourth));
+        }
+        assert_eq!(w.take_belt_records(0, c), [(fourth, record)]);
+        assert_eq!(w.take_belt_records(0, c), []);
+        // Data given to it by a command, and another block entity in its place.
+        w.belt_record_read(0, fourth, None);
+        assert_eq!(w.take_belt_records(0, c), [(fourth, record)]);
+        w.block_changed(0, fourth, state, 0);
+        run_breaks(&mut w);
+        assert!(w.dims[0].belt_written.is_empty());
     }
 
     #[test]
@@ -16367,6 +16495,9 @@ mod tests {
             Some((256.0, 1)),
             "the saved member is not counted twice"
         );
+        // Its flow score is no part of the kinetic state, so it is written though that is as saved.
+        assert_eq!(reloaded, saved);
+        assert!(w.take_kinetic_changes(0).contains(&wheel));
     }
 
     #[test]

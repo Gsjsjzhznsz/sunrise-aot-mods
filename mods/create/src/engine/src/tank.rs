@@ -49,10 +49,9 @@ pub struct Facts {
     pub milk: bool,
 }
 
-/// How many fluids with components of their own are kept apart before more are refused
-/// (handlers then take none of them), so no stream of component patches grows memory without
-/// end. Plain ids are not bounded here: any well-formed id met in a save, a packet or a filter
-/// is kept.
+/// How many fluids with components of their own are kept apart before a handler takes no new one
+/// ([`Fluid::offered`]), so no stream of component patches grows memory without end. What a save
+/// holds is always kept ([`Fluid::of_key`]).
 pub const MAX_PATCHED: usize = 4096;
 
 /// Whether a new key with component hex `hex` is kept, `patched` such keys being kept already.
@@ -403,6 +402,16 @@ impl Fluid {
         }
         Fluid::named(id)
     }
+    /// Fluid `key` ([`Fluid::of_key`]) as something outside offers it: none for one more with
+    /// components of its own than are kept apart.
+    pub fn offered(key: &str) -> Option<Fluid> {
+        let (_, hex) = key.split_once('#').unwrap_or((key, ""));
+        let known = {
+            let all = others();
+            all.contains(key) || admits(all.iter().filter(|k| k.contains('#')).count(), hex)
+        };
+        known.then(|| Fluid::of_key(key)).flatten()
+    }
     /// Fluid `key` ([`Other::key`]): one of the named fluids when it is one without
     /// components, else interned as [`Fluid::Other`].
     fn named(key: &str) -> Option<Fluid> {
@@ -427,9 +436,6 @@ impl Fluid {
         let key = match all.get(key) {
             Some(k) => *k,
             None => {
-                if !admits(all.iter().filter(|k| k.contains('#')).count(), hex) {
-                    return None;
-                }
                 let k: &'static str = Box::leak(key.to_owned().into_boxed_str());
                 all.insert(k);
                 k
@@ -980,6 +986,26 @@ impl Tanks {
     pub fn get(&self, p: [i32; 3]) -> Option<([i32; 3], &Multi)> {
         let c = self.controller(p)?;
         Some((c, self.multis.get(&c)?))
+    }
+
+    /// Of the blocks `cells` of a tank that lands, those that do now (`lands`) and those of it that
+    /// stand there already, as a crash between the writes of two columns leaves some.
+    pub fn whole_again(
+        &self,
+        cells: &[[i32; 3]],
+        lands: impl Fn([i32; 3]) -> bool,
+    ) -> Vec<[i32; 3]> {
+        let corner = cells
+            .iter()
+            .copied()
+            .reduce(|a, b| std::array::from_fn(|i| a[i].min(b[i])));
+        let stands = |p| {
+            self.parts
+                .get(&p)
+                .is_some_and(|s| Some(s.controller) == corner)
+        };
+        let there = |p: &[i32; 3]| lands(*p) || stands(*p);
+        cells.iter().copied().filter(there).collect()
     }
 
     pub fn get_mut(&mut self, p: [i32; 3]) -> Option<([i32; 3], &mut Multi)> {
@@ -1954,6 +1980,16 @@ mod tests {
         assert!(admits(MAX_PATCHED - 1, "0a00"));
         assert!(!admits(MAX_PATCHED, "0a00"));
         assert!(admits(MAX_PATCHED, ""));
+        // What a save holds is kept beyond it, and from then on known.
+        for i in 0..MAX_PATCHED {
+            Fluid::of_key(&format!("lane_test:many#{i:08x}")).unwrap();
+        }
+        let more = "lane_test:many#ffff0000";
+        assert_eq!(Fluid::offered(more), None);
+        assert!(Fluid::offered("lane_test:plain_after_many").is_some());
+        let saved = Fluid::of_key(more).unwrap();
+        assert_eq!(saved.key(), more);
+        assert_eq!(Fluid::offered(more), Some(saved));
     }
 
     #[test]

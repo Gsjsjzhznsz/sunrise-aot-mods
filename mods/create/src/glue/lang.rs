@@ -24,6 +24,12 @@ pub(crate) const SCHEDULE_CANNOT_RUN: &str = "create.schedule.cannot_run";
 /// (`names::whole`).
 pub(crate) const UNKNOWN_ITEM: &str = "create.gui.unknown_item";
 
+/// A package that no inventory can hold (`packages::entity::too_big`).
+pub(crate) const PACKAGE_TOO_BIG: &str = "create.gui.package_too_big";
+
+/// A train that went back into the world, as the railway's file can't be written.
+pub(crate) const NOT_SAVED: &str = "create.train_assembly.not_saved";
+
 static SET: AtomicBool = AtomicBool::new(false);
 
 /// Sets the port's own English entries, once. The game applies them again after each reload.
@@ -60,9 +66,18 @@ pub(crate) fn install(host: &dyn ClientHost) {
                 "Schedule cannot run: unknown schedule data".to_owned(),
             ),
             (
+                PACKAGE_TOO_BIG.to_owned(),
+                "This package holds too much data to be carried. Break it, or unpack it with a Packager"
+                    .to_owned(),
+            ),
+            (
                 UNKNOWN_ITEM.to_owned(),
                 "Not changed: the server no longer knows one of the items. Choose it again"
                     .to_owned(),
+            ),
+            (
+                NOT_SAVED.to_owned(),
+                "The game can't save the train. Is the disk full? The log says more".to_owned(),
             ),
         ],
     );
@@ -84,6 +99,7 @@ mod tests {
             super::SCHEDULE_REMOVE_UNKNOWN_CONDITION,
             super::SCHEDULE_DUPLICATE_UNKNOWN,
             super::SCHEDULE_CANNOT_RUN,
+            super::NOT_SAVED,
         ] {
             assert!(key.starts_with("create."), "{key}");
         }

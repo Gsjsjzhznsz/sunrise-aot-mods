@@ -14683,7 +14683,7 @@
         "encode",
         "decode"
       ],
-      "built_at": "src/glue/contraptions/colliders.rs:151"
+      "built_at": "src/glue/contraptions/colliders.rs:156"
     },
     {
       "id": "type:AttachmentCodec.decode",
@@ -16598,7 +16598,7 @@
         "projection",
         "dimension"
       ],
-      "built_at": "src/glue/contraptions/draw.rs:3359"
+      "built_at": "src/glue/contraptions/draw.rs:3425"
     },
     {
       "id": "type:Camera.dimension",
@@ -17771,7 +17771,7 @@
         "game_time",
         "day_time"
       ],
-      "built_at": "src/api/kinetics.rs:843"
+      "built_at": "src/api/kinetics.rs:846"
     },
     {
       "id": "type:Clock.day_time",
@@ -17851,7 +17851,7 @@
         "min",
         "max"
       ],
-      "built_at": "src/glue/contraptions/colliders.rs:861"
+      "built_at": "src/glue/contraptions/colliders.rs:866"
     },
     {
       "id": "type:ColliderBox.max",
@@ -19618,10 +19618,6 @@
     {
       "id": "type:FaceRule.facts",
       "hash": "b5ba16c039977fb15b5a1f8321cbbd13"
-    },
-    {
-      "id": "type:FaceRule.neighbor",
-      "hash": "4fc5dca04b03fc476237d4d49f763550"
     },
     {
       "id": "type:FaceRule.same",
@@ -24036,7 +24032,7 @@
         "insert_rules",
         "menu"
       ],
-      "built_at": "src/glue/logistics/mod.rs:142"
+      "built_at": "src/glue/logistics/mod.rs:143"
     },
     {
       "id": "type:ModContainer.faces",
@@ -24538,7 +24534,7 @@
         "PartialEq"
       ],
       "built": "base",
-      "built_at": "src/glue/contraptions/contacts.rs:2075"
+      "built_at": "src/glue/contraptions/contacts.rs:2084"
     },
     {
       "id": "type:MovementInput.key_presses",
@@ -28807,6 +28803,10 @@
       ]
     },
     {
+      "id": "type:SettingValue.Choice",
+      "hash": "d4f81ab522d3a7b4fdfef53fb7fc1931"
+    },
+    {
       "id": "type:SettingValue.Color",
       "hash": "ca822c9958cbfb074bfb9c23fb72df93"
     },
@@ -29684,7 +29684,7 @@
         "pos",
         "slot"
       ],
-      "built_at": "src/glue/contraptions/actors.rs:9204"
+      "built_at": "src/glue/contraptions/actors.rs:9337"
     },
     {
       "id": "type:StorageSlot.level",
