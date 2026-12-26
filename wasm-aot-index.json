@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-25T23:40:12.033890+00:00",
-  "engine_commit": "a5efc8d58d20",
-  "engine_commit_full": "a5efc8d58d2090fddc505e6c142299f5c8eea2d0",
+  "updated_at": "2026-12-26T23:16:04.784440+00:00",
+  "engine_commit": "0b8fa8e00c40",
+  "engine_commit_full": "0b8fa8e00c40393010f3f792b46bce99adec895c",
   "release_tag": "wasm-aot-latest",
   "repo": "Gsjsjzhznsz/sunrise-aot-mods",
   "total": 88,

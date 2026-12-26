@@ -104,6 +104,28 @@
       ]
     ]
   },
+  "collision_context_shapes": {
+    "player": {
+      "default": [
+        [
+          0.25,
+          0.0,
+          0.25,
+          0.75,
+          0.125,
+          0.75
+        ],
+        [
+          0.3125,
+          0.125,
+          0.3125,
+          0.6875,
+          0.875,
+          0.6875
+        ]
+      ]
+    }
+  },
   "components": {
     "!minecraft:cooking_fuel": {}
   }

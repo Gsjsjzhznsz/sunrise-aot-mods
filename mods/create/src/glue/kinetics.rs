@@ -432,7 +432,11 @@ impl Subsystem for Kinetics {
         let watched = with_world(|w| {
             if !taken {
                 let known_shape = flags.contains(crate::platform::BlockUpdateFlags::KNOWN_SHAPE);
-                if super::keeps_contents(old, new, flags) {
+                if super::keeps_contents(old, new, flags)
+                    && flags.contains(crate::platform::BlockUpdateFlags::INVISIBLE)
+                {
+                    w.structure_clears(dim, pos);
+                } else if super::keeps_contents(old, new, flags) {
                     let drops = !flags.contains(crate::platform::BlockUpdateFlags::SUPPRESS_DROPS);
                     if !drops {
                         w.moved_away(dim, pos);
@@ -1318,6 +1322,7 @@ fn tick_solve(lv: &mut ServerLevel<'_>) {
         set_speeds(lv, pos, None, Some((0.0, false)));
     }
     apply_events(lv, events);
+    super::contraptions::actors::stop_turned(lv);
 }
 
 /// The breaks of a turn in the level's walk, destroyed before the next entity's turn.
