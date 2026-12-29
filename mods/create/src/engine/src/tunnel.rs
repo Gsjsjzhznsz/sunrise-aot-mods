@@ -329,6 +329,11 @@ impl Brass {
         }
     }
 
+    /// Whether it is connected on its left and on its right.
+    pub fn connected(&self) -> [bool; 2] {
+        [self.connected_left, self.connected_right]
+    }
+
     /// Restores a brass tunnel from its saved state (`BrassTunnelBlockEntity.read`).
     pub fn from_saved(saved: SavedBrass) -> Brass {
         Brass {
@@ -419,23 +424,23 @@ impl Brass {
     }
 
     /// `BrassTunnelBlockEntity.tick` (`:165-195`).
-    pub fn gathered(&mut self, targets: Targets) -> bool {
+    pub fn gathered(&mut self, targets: Targets, timer: i32) -> bool {
         self.targets = targets;
         if self.targets.is_empty() {
             return false;
         }
-        self.schedule_distribution();
+        self.schedule_distribution(timer);
         true
     }
 
     /// `BrassTunnelBlockEntity.tick` (`:186-195`): schedules the next distribution once targets
     /// were found.
-    fn schedule_distribution(&mut self) {
+    fn schedule_distribution(&mut self, timer: i32) {
         if self.new_item {
             self.new_item = false;
             self.progress = 2;
         } else if self.mode != Mode::Synchronize || self.synced {
-            self.progress = BRASS_TIMER;
+            self.progress = timer;
         }
     }
 }
@@ -483,15 +488,15 @@ pub fn adjacent_pos(pos: [i32; 3], axis: Axis, left: bool) -> [i32; 3] {
 pub fn chain_group(
     pos: [i32; 3],
     axis: Axis,
-    tunnels: &std::collections::HashMap<[i32; 3], Brass>,
+    sides: impl Fn([i32; 3]) -> Option<[bool; 2]>,
 ) -> Option<[i32; 3]> {
-    let b = tunnels.get(&pos)?;
-    if !b.connected_left && !b.connected_right {
+    let [left, right] = sides(pos)?;
+    if !left && !right {
         return None;
     }
     let mut end = pos;
     for _ in 0..1024 {
-        if !tunnels.get(&end).is_some_and(|b| b.connected_left) {
+        if !sides(end).is_some_and(|[left, _]| left) {
             break;
         }
         end = adjacent_pos(end, axis, true);
@@ -585,9 +590,6 @@ pub fn filter_slot(axis: Axis, shape: Shape, side: Dir) -> Option<[f64; 3]> {
         .contains(&side)
         .then(|| crate::board::sided_offset([0.5, 13.0 / 16.0, 15.5 / 16.0], side))
 }
-
-/// `brassTunnelTimer`: ticks between distributions.
-pub const BRASS_TIMER: i32 = 10;
 
 /// `BrassTunnelBlockEntity.distribute`: hands `count` items out to `targets` outputs from
 /// `previous_output` (a randomizing tunnel from `random`, any number), as the mode says;
@@ -724,11 +726,12 @@ mod tests {
             );
         }
         tunnels.insert([0, 0, 5], Brass::default());
+        let sides = |p| Some(tunnels.get(&p)?.connected());
         for p in row {
-            assert_eq!(chain_group(p, Axis::X, &tunnels), Some([0, 0, 0]));
+            assert_eq!(chain_group(p, Axis::X, sides), Some([0, 0, 0]));
         }
-        assert_eq!(chain_group([0, 0, 5], Axis::X, &tunnels), None);
-        assert_eq!(chain_group([9, 9, 9], Axis::X, &tunnels), None);
+        assert_eq!(chain_group([0, 0, 5], Axis::X, sides), None);
+        assert_eq!(chain_group([9, 9, 9], Axis::X, sides), None);
     }
 
     #[test]
@@ -816,8 +819,8 @@ mod tests {
             filtered: Vec::new(),
             plain: vec![(t, Dir::East), (t, Dir::North)],
         };
-        assert!(b.gathered(gathered));
-        assert_eq!(b.progress, BRASS_TIMER);
+        assert!(b.gathered(gathered, 10));
+        assert_eq!(b.progress, 10);
         for _ in 283..292 {
             assert_eq!(b.begin_tick(true), BrassPhase::Wait);
         }
@@ -830,7 +833,7 @@ mod tests {
             stack: Some(("minecraft:gold_ingot".into(), 16)),
             ..Default::default()
         };
-        assert!(!idle.gathered(Targets::default()));
+        assert!(!idle.gathered(Targets::default(), 10));
         assert_eq!(idle.progress, -1);
     }
 
@@ -1016,7 +1019,7 @@ mod tests {
         assert_eq!(b.begin_tick(true), BrassPhase::Gather);
         let (_, can_gather) = b.gather_sync(&[true]);
         assert!(can_gather);
-        b.schedule_distribution();
+        b.schedule_distribution(10);
         assert_eq!((b.progress, b.synced, b.new_item), (2, true, false));
 
         // Tick 42: counts down to 1.
@@ -1111,7 +1114,7 @@ mod tests {
         reloaded.stack = Some(("minecraft:gold_ingot".into(), 1));
         reloaded.new_item = true;
         assert_eq!(reloaded.begin_tick(true), BrassPhase::Gather);
-        reloaded.schedule_distribution();
+        reloaded.schedule_distribution(10);
         assert_eq!(reloaded.progress, 2);
         assert_eq!(reloaded.begin_tick(true), BrassPhase::Wait);
         assert_eq!(reloaded.begin_tick(true), BrassPhase::Distribute);

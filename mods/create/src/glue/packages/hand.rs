@@ -5,7 +5,7 @@
 use super::super::items;
 use super::super::net;
 use super::super::server::ServerLevel;
-use super::{FRAME, MAX_CHAIN_LENGTH, SHOWN, block_of, with};
+use super::{FRAME, SHOWN, block_of, max_chain_length, with};
 use crate::glue::names::Named as _;
 use crate::platform::{
     ClientHost, CrosshairTarget, Flow, Hand, InteractionKey, InteractionKeyMappingTriggeredEvent,
@@ -35,9 +35,11 @@ pub(super) fn interaction_key(
     if postbox_on_station(host, name(Hand::Main).as_deref()) {
         return Flow::Continue;
     }
-    if name(event.hand).as_deref().is_some_and(|id| {
-        matches!(id, "minecraft:iron_chain" | "create:package_frogport")
-            || crate::glue::items::is_wrench_id(id)
+    if items::held(&*host, player, event.hand).is_some_and(|s| {
+        matches!(
+            s.item().name(&*host).as_str(),
+            "minecraft:iron_chain" | "create:package_frogport"
+        ) || items::is_tagged(&*host, &s)
     }) {
         return Flow::Continue;
     }
@@ -175,7 +177,7 @@ pub(super) fn client_message(host: &mut dyn ServerHost, player: PlayerRef, data:
     else {
         return;
     };
-    let Some(dimension) = net::configurable(&*host, player, pos, MAX_CHAIN_LENGTH + 16.0) else {
+    let Some(dimension) = net::configurable(&*host, player, pos, max_chain_length() + 16.0) else {
         return;
     };
     let dim = {

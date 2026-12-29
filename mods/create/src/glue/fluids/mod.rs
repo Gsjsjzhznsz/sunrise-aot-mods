@@ -42,6 +42,7 @@
 //! an open end to them, which draws a full one and fills none (`VanillaFluidTargets`).
 
 mod carried;
+pub(crate) use carried::creative_fluid as carried_creative;
 pub(crate) mod clicks;
 pub(crate) mod client;
 mod drawn;
@@ -227,6 +228,10 @@ pub const HOSE: &str = "Hose";
 pub struct Fluids;
 
 impl Subsystem for Fluids {
+    fn draws_itself(&self, _block: Block, part: &create_engine::client::Draw) -> bool {
+        matches!(part.model, create_engine::client::Model::HoseCoil(_))
+    }
+
     fn tags_updated(&self, _cx: &dyn crate::platform::ReloadContext) {
         handler::relearn();
         clicks::forget_told();
@@ -268,11 +273,13 @@ impl Subsystem for Fluids {
 
     fn models_baked(&self, host: &mut dyn crate::platform::ClientHost) {
         client::models_baked(&*host);
+        flows::models_baked(&*host);
     }
 
-    /// The tea's and the potion's sprites in one model, so the block sprites hold them.
+    /// The fluids' sprites in one model, what runs in a glass pipe, and milk's box.
     fn standalone_models(&self, models: &mut Vec<String>) {
         models.push("create:block/fluid_sprites".to_owned());
+        models.extend(flows::MODELS.map(str::to_owned));
     }
 
     fn carry_out(
@@ -977,7 +984,7 @@ fn replaceable(lv: &ServerLevel<'_>, pos: [i32; 3]) -> bool {
 
 /// The fluid in the block at `pos`: water, lava, honey or chocolate, and whether it is a
 /// source. None for no fluid or another.
-fn world_fluid(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<(Fluid, bool)> {
+pub(crate) fn world_fluid(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<(Fluid, bool)> {
     let f = lv.level.fluid_state(&*lv.host, pos)?;
     if f.is_empty() {
         return None;

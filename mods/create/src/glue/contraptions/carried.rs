@@ -35,7 +35,7 @@ impl Source {
 
     /// The key its items and tanks are under now; None for a cart, which keeps its own unless
     /// they are lent to the tick's logistics.
-    fn key(self) -> Option<(usize, [i32; 3])> {
+    pub(super) fn key(self) -> Option<(usize, [i32; 3])> {
         match self {
             Source::Anchored { dim, key } => Some((dim, key)),
             Source::Cart { rider } => crate::glue::trains::cart_lent(rider),
@@ -200,8 +200,11 @@ impl SnapshotJournal for ItemJournal {
         }
     }
 
-    fn on_root_commit(&self, _original: Option<Mounted>, host: &mut dyn ServerHost) {
+    fn on_root_commit(&self, original: Option<Mounted>, host: &mut dyn ServerHost) {
         mark_unsaved(self.source);
+        if let Some(((dim, key), was)) = self.source.key().zip(original) {
+            actors::depots_changed(dim, key, &was);
+        }
         if let Source::Cart { rider } = self.source
             && let Some(s) = ITEMS.with_borrow_mut(|p| p.remove(&rider))
         {

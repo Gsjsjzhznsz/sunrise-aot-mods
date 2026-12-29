@@ -536,46 +536,52 @@ fn egg(host: &dyn Host, stack: &ItemStack) -> Option<Egg> {
     })
 }
 
-/// `EntityType.spawn(level, stack, ..., SPAWN_EGG)` of a spawn egg let out of a box, at the bottom
-/// middle of `pos`: one of the stack becomes the mob, named as the stack is
-/// (`appendCustomNameConfig`) and given its data (`updateCustomEntityTag`). What is left of the
-/// stack.
+/// Whether `stack` is a spawn egg.
+pub(crate) fn is_egg(host: &dyn Host, stack: &ItemStack) -> bool {
+    egg(host, stack).is_some()
+}
+
+/// `EntityType.spawn(level, stack, ..., reason)`: the mob of the spawn egg `stack` at the bottom
+/// middle of `pos`, named as the stack is (`appendCustomNameConfig`) and given its data
+/// (`updateCustomEntityTag`).
+pub(crate) fn spawn_from_egg(
+    host: &mut dyn ServerHost,
+    level: crate::platform::LevelRef,
+    pos: [i32; 3],
+    reason: crate::platform::SpawnReason,
+    stack: &ItemStack,
+) -> Option<EntityRef> {
+    let egg = egg(&*host, stack)?;
+    let at = [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]),
+        f64::from(pos[2]) + 0.5,
+    ];
+    let mob = level.spawn_mob(host, &egg.kind, at, reason)?;
+    if let Some(name) = egg.name.and_then(|t| host.text_from_nbt(&t).ok().flatten()) {
+        let _ = mob.set_custom_name(host, Some(name));
+    }
+    if let Some(mut data) = egg.data {
+        data.remove(&"id".into());
+        data.remove(&"UUID".into());
+        if !data.is_empty() {
+            mob.merge_nbt(host, data);
+        }
+    }
+    Some(mob)
+}
+
+/// A spawn egg let out of a box makes its mob; any other stack stays. What is left of the stack.
 fn hatch(
     host: &mut dyn ServerHost,
     level: crate::platform::LevelRef,
     pos: [i32; 3],
     stack: ItemStack,
 ) -> Option<ItemStack> {
-    let Some(egg) = egg(&*host, &stack) else {
-        return Some(stack);
-    };
-    let at = [
-        f64::from(pos[0]) + 0.5,
-        f64::from(pos[1]),
-        f64::from(pos[2]) + 0.5,
-    ];
-    let mob = level.spawn_mob(
-        host,
-        &egg.kind,
-        at,
-        crate::platform::SpawnReason::SpawnItemUse,
-    );
-    if let Some(mob) = mob {
-        if let Some(name) = egg.name.and_then(|t| host.text_from_nbt(&t).ok().flatten()) {
-            let _ = mob.set_custom_name(host, Some(name));
-        }
-        if let Some(mut data) = egg.data {
-            data.remove(&"id".into());
-            data.remove(&"UUID".into());
-            if !data.is_empty() {
-                mob.merge_nbt(host, data);
-            }
-        }
-    }
-    if mob.is_some() {
-        stack.shrink(1)
-    } else {
-        Some(stack)
+    let reason = crate::platform::SpawnReason::SpawnItemUse;
+    match spawn_from_egg(host, level, pos, reason, &stack) {
+        Some(_) => stack.shrink(1),
+        None => Some(stack),
     }
 }
 
@@ -1611,7 +1617,7 @@ fn open_particles(
     player: PlayerRef,
     stack: &ItemStack,
 ) {
-    let Some(key) = ITEM_PARTICLE.get() else {
+    let Some(options) = host.item_particle_options(stack) else {
         return;
     };
     let e = player.entity();
@@ -1624,7 +1630,6 @@ fn open_particles(
         at[1] + 0.5 + look[1] * 0.5,
         at[2] + look[2] * 0.5,
     ];
-    let options = ParticleOptions::item_stack(*key, stack.clone());
     for _ in 0..10 {
         let draws: [f32; 3] = OPEN_RNG.with_borrow_mut(|r| std::array::from_fn(|_| r.next_float()));
         let (from, motion) = pe::crumb(centre, draws);
@@ -1671,6 +1676,35 @@ mod tests {
     use crate::glue::trains::test_server::{TestServer, isolated_assembly};
 
     const BOX: &str = "create:cardboard_package_12x12";
+
+    impl crate::platform::prelude::ItemParticlesClientHost for TestServer {
+        fn item_particle_options(&self, stack: &ItemStack) -> Option<ParticleOptions> {
+            let layers = vec![stack.item().name(self)];
+            Some(ParticleOptions::item(*ITEM_PARTICLE.get()?, layers))
+        }
+    }
+
+    /// A client draws an item's crumbs only by its sprites: a stack is for a server to send.
+    #[test]
+    fn who_opens_a_package_sees_ten_crumbs_of_it() {
+        use crate::platform::prelude::PlayersHost as _;
+        isolated_assembly(
+            "glue::packages::entity::tests::who_opens_a_package_sees_ten_crumbs_of_it",
+            || {
+                let (mut s, _world) = TestServer::with_create(&[], &[BOX]);
+                s.join(7);
+                s.standing.push((7, [2.5, 65.0, 0.5]));
+                let player = s.player(7).unwrap();
+                s.rotations = vec![(player.entity(), [0.0, 0.0])];
+                let stack = s.stack(BOX, 1);
+                open_particles(&mut s, player, &stack);
+                assert_eq!(s.thrown.len(), 10);
+                for (crumb, _) in &s.thrown {
+                    assert_eq!(crumb.item.as_deref(), Some(&[BOX.to_owned()][..]));
+                }
+            },
+        );
+    }
 
     /// A package of nine things of `each` bytes, as it is saved.
     fn saved(each: usize) -> Compound {

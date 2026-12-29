@@ -110,11 +110,19 @@
     },
     {
       "type": "minecraft:single",
+      "resource": "create:special/selection"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "create:gui/icons"
     },
     {
       "type": "minecraft:single",
       "resource": "create:fluid/milk_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/milk_flow"
     },
     {
       "type": "minecraft:single",
@@ -179,6 +187,10 @@
     {
       "type": "minecraft:single",
       "resource": "create:block/copper_casing_connected"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:block/crafter_side_connected"
     },
     {
       "type": "minecraft:single",

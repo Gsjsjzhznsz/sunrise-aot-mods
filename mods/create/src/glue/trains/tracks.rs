@@ -20,6 +20,8 @@ use super::super::server::{ServerLevel, is_water_source, update_all, with_waterl
 use super::super::states;
 use super::super::world::{level_index, with_world};
 use super::saved;
+use crate::glue::clients::PerClient;
+use crate::glue::config;
 use crate::glue::items;
 use crate::glue::names::Named as _;
 use crate::platform::world::snapshots::PlacementSource;
@@ -40,7 +42,8 @@ use create_engine::track_render::{Mat4, Piece, girder_parts, segment_parts};
 use create_engine::track_target::OverlayPose;
 use create_engine::trains::SignalState;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::collections::HashSet;
 
 /// The key in a track block entity's data holding the curves drawn from it.
 pub const CURVES: &str = "Curves";
@@ -53,32 +56,37 @@ pub const CONNECTED: &str = "Connected";
 pub const TILTED: &str = "Tilted";
 /// The key in a signal's block entity data: 1 while it shows red.
 pub const LIGHT: &str = "Light";
+/// How often the light near a track's curves changed ([`relit`]), for its clients.
+pub(in crate::glue) const RELIT: &str = "create:relit";
 
 thread_local! {
     /// Track and signal block entities that came into a level, by level: their data is set
     /// from the railway at the level's next tick.
     static LOADED: RefCell<Vec<(usize, [i32; 3])>> = const { RefCell::new(Vec::new()) };
     /// The pick a player's signal click is placing with (`useOn` sets the block entity data
-    /// before `BlockItem.useOn` places it), by player: its level and the pick.
-    static PLACING: RefCell<HashMap<u128, (usize, Target)>> = RefCell::new(HashMap::new());
+    /// before `BlockItem.useOn` places it).
+    static PLACING: PerClient<Target> = PerClient::default();
+    /// How often the light near the curves a track draws changed.
+    static RELITS: RefCell<HashMap<[i32; 3], i32>> = RefCell::default();
     /// The players whose next join is laid as wide as it fits (`TRACK_EXTENDED_CURVE`).
-    static EXTENDED: RefCell<HashSet<crate::platform::PlayerRef>> = RefCell::new(HashSet::new());
+    static EXTENDED: PerClient<()> = PerClient::default();
 }
 
 /// The world closed.
 pub fn forget() {
     LOADED.with_borrow_mut(Vec::clear);
-    PLACING.with_borrow_mut(HashMap::clear);
-    EXTENDED.with_borrow_mut(HashSet::clear);
+    RELITS.take();
+}
+
+/// How often the light near the curves of the track at `pos` changed: a new number makes clients
+/// draw them again.
+pub(in crate::glue) fn relit(pos: [i32; 3]) -> Option<i32> {
+    RELITS.with_borrow(|r| r.get(&pos).copied())
 }
 
 #[cfg(test)]
 pub fn note_loaded(dim: usize, pos: [i32; 3]) {
     LOADED.with_borrow_mut(|l| l.push((dim, pos)));
-}
-
-pub fn player_logged_out(player: u128) {
-    EXTENDED.with_borrow_mut(|e| e.retain(|p| p.uuid() != player));
 }
 
 pub fn register(r: &mut dyn Registrar) {
@@ -368,7 +376,7 @@ pub fn extend_message(host: &dyn Host, player: crate::platform::PlayerRef, data:
         is_track_item(host, &s) && items::custom(&s).contains_key(&SELECTION.into())
     };
     if data.is_empty() && items::held(host, player, Hand::Main).is_some_and(picking) {
-        EXTENDED.with_borrow_mut(|e| e.insert(player));
+        EXTENDED.with(|e| e.set(player, ()));
     }
 }
 
@@ -402,7 +410,7 @@ fn use_track(
     face: [i32; 3],
     stack: &crate::platform::ItemStack,
 ) -> bool {
-    let extended = EXTENDED.with_borrow_mut(|e| e.remove(&player));
+    let extended = EXTENDED.with(|e| e.remove(player.uuid())).is_some();
     let entity = player.entity();
     let Some(look) = entity.view_vector(&*lv.host) else {
         return false;
@@ -515,7 +523,13 @@ pub(super) struct Second<'a> {
 
 /// `TrackPlacement.tryConnect` from end `from` to `to`, on either side. None when either is no
 /// track.
-pub(super) fn join(host: &dyn Host, level: LevelRef, from: End, to: &Second<'_>) -> Option<Join> {
+pub(super) fn join(
+    host: &dyn Host,
+    level: LevelRef,
+    from: End,
+    to: &Second<'_>,
+    longest: i32,
+) -> Option<Join> {
     let shape2 = shape_of(host, to.state)?;
     // A material whose block is missing or inactive lays nothing (never stock in its place).
     super::track_materials::block_default(host, &to.material)?;
@@ -526,7 +540,7 @@ pub(super) fn join(host: &dyn Host, level: LevelRef, from: End, to: &Second<'_>)
         Request {
             original_present: shape_of(host, state1).is_some(),
             second_tilted: to.tilted,
-            max_length: track::MAX_PLACEMENT_LENGTH,
+            max_length: longest,
             maximise_turn: to.extended,
             preview: to.preview,
         },
@@ -627,7 +641,8 @@ pub(super) fn lay_track(
     from: End,
     to: &Second<'_>,
 ) -> Result<Option<Failure>, Option<Failure>> {
-    let Some(join) = join(&*lv.host, lv.level, from, to) else {
+    let longest = config::rules().max_track_placement_length;
+    let Some(join) = join(&*lv.host, lv.level, from, to, longest) else {
         return Err(None);
     };
     let Join {
@@ -1170,11 +1185,41 @@ fn pay_tracks(
     pay_item(lv, player, item, need)
 }
 
+/// A block at `pos` near curves gives or stops another light than the one before it.
+pub fn light_changed(
+    level: &dyn LevelHost,
+    dim: usize,
+    pos: [i32; 3],
+    old: BlockState,
+    new: BlockState,
+) {
+    let curved = with_world(|w| {
+        w.dims
+            .get(dim)
+            .is_some_and(|d| !d.track_curves.at.is_empty())
+    });
+    if curved != Some(true) || old == new {
+        return;
+    }
+    let states = level.block_states();
+    let light = |s| (states.light_emission(s), states.light_dampening(s));
+    if light(old) != light(new) {
+        with_world(|w| w.dims[dim].track_curves.lit.insert(pos.map(|v| v >> 4)));
+    }
+}
+
 /// Curves that changed since the last tick: a track left with none is no longer `turn`
 /// (`HAS_BE`), and each track's block entity carries what it draws now; then the track and
 /// signal block entities that came in get their data.
 pub fn sync(lv: &mut ServerLevel<'_>) {
     let dim = lv.dim;
+    // A kept draw's light is read anew only as its block entity comes to the client again.
+    for pos in with_world(|w| w.dims[dim].track_curves.relit()).unwrap_or_default() {
+        if let Some(entity) = lv.host.block_entity(lv.level, pos) {
+            RELITS.with_borrow_mut(|r| *r.entry(pos).or_default() += 1);
+            let _ = entity.sync(&mut *lv.host);
+        }
+    }
     let tracks: Vec<[i32; 3]> =
         with_world(|w| w.dims[dim].track_curves.at.keys().copied().collect()).unwrap_or_default();
     let loaded: std::collections::HashSet<[i32; 3]> =
@@ -1716,7 +1761,7 @@ fn could_be_picked(t: &Target) -> bool {
         let ways = ways.map(|(a, b)| (i64::from(a) - i64::from(b)).abs());
         ways.max().unwrap_or(0)
     };
-    within_reach(t, [0; 3])
+    within_reach(t, [0; 3], track::LONGEST_PLACEMENT)
         && t.bezier
             .as_ref()
             .is_none_or(|b| apart(b) <= FURTHEST && (0..=FURTHEST * 4).contains(&b.segment.into()))
@@ -1817,9 +1862,9 @@ fn click_sound(lv: &mut ServerLevel<'_>, pos: [i32; 3], id: &str, volume: f32, p
 }
 
 /// `selectedPos.closerThan(placedPos, reach)`: 16, or on a curve `maxTrackPlacementLength + 16`.
-fn within_reach(target: &Target, placed: [i32; 3]) -> bool {
+fn within_reach(target: &Target, placed: [i32; 3], longest: i32) -> bool {
     let reach = if target.bezier.is_some() {
-        i64::from(track::MAX_PLACEMENT_LENGTH) + 16
+        i64::from(longest) + 16
     } else {
         16
     };
@@ -1924,12 +1969,11 @@ fn use_targeting(
     let Some(placed) = clicked_pos(lv, here, pos, event.face) else {
         return Some(InteractionResult::Fail);
     };
-    if !within_reach(&target, placed) {
+    if !within_reach(&target, placed, config::rules().max_track_placement_length) {
         say_target(lv, player, "too_far", Some("red"));
         return Some(InteractionResult::Fail);
     }
-    let dim = lv.dim;
-    PLACING.with_borrow_mut(|m| m.insert(player.uuid(), (dim, target)));
+    PLACING.with(|m| m.set(player, target));
     None
 }
 
@@ -1986,7 +2030,7 @@ pub fn curve_pick_message(
     let Some((pos, key, front, segment, slot)) = decode_curve_pick(data) else {
         return;
     };
-    let reach = f64::from(track::MAX_PLACEMENT_LENGTH + 16);
+    let reach = f64::from(config::rules().max_track_placement_length + 16);
     let Some(dimension) = crate::glue::net::configurable(&*host, player, pos, reach) else {
         return;
     };
@@ -2098,7 +2142,7 @@ pub fn curve_dig_message(
     if !r.rest().is_empty() {
         return;
     }
-    let reach = f64::from(track::MAX_PLACEMENT_LENGTH + 16);
+    let reach = f64::from(config::rules().max_track_placement_length + 16);
     let Some(dimension) = crate::glue::net::configurable(&*host, player, pos, reach) else {
         return;
     };
@@ -2188,7 +2232,7 @@ pub fn curve_destroy_message(
     let Some((pos, key, sound, wrench)) = decode_curve_destroy(data) else {
         return;
     };
-    let reach = f64::from(track::MAX_PLACEMENT_LENGTH + 16);
+    let reach = f64::from(config::rules().max_track_placement_length + 16);
     let Some(dimension) = crate::glue::net::configurable(&*host, player, pos, reach) else {
         return;
     };
@@ -2395,7 +2439,7 @@ pub fn target_check_message(
     let Some((kind, target)) = decode_target_check(data) else {
         return;
     };
-    let reach = f64::from(track::MAX_PLACEMENT_LENGTH + 16);
+    let reach = f64::from(config::rules().max_track_placement_length + 16);
     let Some(dimension) = crate::glue::net::configurable(&*host, player, target.track, reach)
     else {
         return;
@@ -2461,7 +2505,7 @@ impl ItemPart for TargetingItem {
                 return (!picked).then_some(InteractionResult::Fail);
             }
         };
-        PLACING.with_borrow_mut(|m| m.remove(&event.player));
+        PLACING.with(|m| m.remove(event.player));
         let player = crate::glue::player_of(&*host, event.player)?;
         let dimension = player
             .level(&*host)?
@@ -2479,7 +2523,7 @@ impl ItemPart for TargetingItem {
         let Some(player) = event.placer else {
             return;
         };
-        let Some((dim, target)) = PLACING.with_borrow_mut(|m| m.remove(&player.uuid())) else {
+        let Some(target) = PLACING.with(|m| m.remove(player.uuid())) else {
             return;
         };
         let Some(&(_, block, _)) = TARGETING.iter().find(|t| t.0 == self.0) else {
@@ -2494,10 +2538,7 @@ impl ItemPart for TargetingItem {
         let Some(mut lv) = ServerLevel::new(host, &dimension) else {
             return;
         };
-        if lv.dim != dim {
-            return;
-        }
-        let pos = event.pos;
+        let (dim, pos) = (lv.dim, event.pos);
         let Some(entity) = lv.host.block_entity(lv.level, pos) else {
             return;
         };
@@ -2855,6 +2896,9 @@ pub(super) fn draw_curves(
     track: [Option<BlockState>; 3],
     girders: [Option<BlockState>; 3],
 ) {
+    // `ShaderLightVisual`: each piece by the light where it lies, read as the track is drawn anew.
+    // Under a spin that stands still it would be read each frame: 30 curves took 1 to 2 ms.
+    draw.level_light();
     for s in curves {
         let curve = s.curve();
         let mut pieces = if s.girder {
@@ -3299,15 +3343,15 @@ mod tests {
             front: false,
             bezier: None,
         };
-        assert!(!within_reach(&straight([i32::MAX; 3]), [i32::MIN; 3]));
+        assert!(!within_reach(&straight([i32::MAX; 3]), [i32::MIN; 3], 32));
         for track in [[16, 0, 0], [10, 10, 8]] {
-            assert!(!within_reach(&straight(track), [0; 3]));
+            assert!(!within_reach(&straight(track), [0; 3], 32));
         }
         for track in [[15, 0, 0], [9, 9, 9]] {
-            assert!(within_reach(&straight(track), [0; 3]));
+            assert!(within_reach(&straight(track), [0; 3], 32));
         }
         // A curve point reaches `maxTrackPlacementLength + 16`.
-        let reach = create_engine::track::MAX_PLACEMENT_LENGTH + 16;
+        let reach = 32 + 16;
         let curve = |track| create_engine::network::Target {
             bezier: Some(create_engine::network::Bezier {
                 key: [0; 3],
@@ -3315,8 +3359,8 @@ mod tests {
             }),
             ..straight(track)
         };
-        assert!(within_reach(&curve([reach - 1, 0, 0]), [0; 3]));
-        assert!(!within_reach(&curve([reach, 0, 0]), [0; 3]));
+        assert!(within_reach(&curve([reach - 1, 0, 0]), [0; 3], 32));
+        assert!(!within_reach(&curve([reach, 0, 0]), [0; 3], 32));
     }
 
     #[test]
@@ -3438,7 +3482,7 @@ mod tests {
             tilted: false,
         };
         let from = End::select(from, from_shape, look);
-        let asked = super::join(&*lv.host, lv.level, from, &second).unwrap();
+        let asked = super::join(&*lv.host, lv.level, from, &second, 32).unwrap();
         assert_eq!(super::lay_track(&mut lv, from, &second), Ok(None));
         (asked.tracks, 64 - s.carried(PLAYER)[0].1)
     }
@@ -3594,6 +3638,41 @@ mod tests {
                 let wet = s.state("create:track[shape=xo,turn=false,waterlogged=true]");
                 assert_eq!(s.blocks[&[0, 64, 20]], wet);
                 assert_eq!(s.blocks[&[1, 64, 20]], s.state(&track("xo", false)));
+            },
+        );
+    }
+
+    /// `TrackVisual.collectLightSections`: a lamp beside a curve, its light spread.
+    #[test]
+    fn a_curve_s_track_is_sent_again_after_the_light_near_it_changed() {
+        run(
+            "glue::trains::tracks::tests::a_curve_s_track_is_sent_again_after_the_light_near_it_changed",
+            TRACKS,
+            &[TRACK],
+            |s| {
+                let ends = [[0, 64, 0], [8, 64, 8]];
+                place(s, ends[0], &track("xo", false));
+                lay(
+                    s,
+                    (ends[0], TrackShape::Xo),
+                    (ends[1], &track("zo", false)),
+                    [0.7, 0.0, 0.7],
+                );
+                for e in ends {
+                    s.set_entity_kind(e, crate::glue::kinetics::kind().unwrap());
+                }
+                let sent = |s: &mut TestServer| {
+                    s.data_sent.clear();
+                    (0..20).for_each(|_| super::sync(&mut s.level()));
+                    let sent = ends.map(|e| s.data_sent.iter().filter(|p| **p == e).count());
+                    (sent[0] + sent[1], sent[0].max(sent[1]))
+                };
+                sent(s);
+                assert_eq!(sent(s), (0, 0));
+                with_world(|w| w.dims[0].track_curves.lit.insert([0, 4, 0]));
+                assert_eq!(super::relit(ends[0]).or(super::relit(ends[1])), None);
+                assert_eq!(sent(s), (1, 1), "the one that draws it");
+                assert_eq!(super::relit(ends[0]).or(super::relit(ends[1])), Some(1));
             },
         );
     }

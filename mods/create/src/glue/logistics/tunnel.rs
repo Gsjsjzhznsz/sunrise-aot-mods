@@ -6,6 +6,7 @@ use super::super::server::{ServerLevel, update_all};
 use super::super::world::with_world;
 use super::belt::{belt_segment, handle_insertion};
 use super::info_at;
+use crate::glue::config;
 use crate::platform::HostBlockStates;
 use create_engine::Block;
 use create_engine::belt::Slope;
@@ -523,7 +524,12 @@ fn update_brass_connections(lv: &mut ServerLevel<'_>, roots: Vec<[i32; 3]>) {
         let d = &w.dims[dim];
         brass_info
             .iter()
-            .map(|(&p, &(axis, _))| (p, tunnel::chain_group(p, axis, &d.brass)))
+            .map(|(&p, &(axis, _))| {
+                (
+                    p,
+                    tunnel::chain_group(p, axis, |p| Some(d.brass.get(&p)?.connected())),
+                )
+            })
             .collect()
     })
     .unwrap_or_default();
@@ -936,7 +942,7 @@ pub(super) fn tick_brass(lv: &mut ServerLevel<'_>, t: [i32; 3]) {
                 }
             }
         }
-        b.gathered(targets);
+        b.gathered(targets, config::rules().brass_tunnel_timer);
         save(&b);
         return;
     }

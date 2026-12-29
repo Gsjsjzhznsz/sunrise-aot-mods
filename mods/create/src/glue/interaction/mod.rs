@@ -21,6 +21,7 @@ mod commands;
 mod crank;
 mod filter_slots;
 mod ghost;
+pub(crate) mod helpers;
 mod hover;
 mod hud;
 mod item_use_overrides;
@@ -30,7 +31,9 @@ pub(crate) mod value_text;
 pub(crate) mod values;
 
 pub(crate) use board::is_open as board_open;
+pub(crate) use filter_slots::{CLICK_TO_REPLACE, CLICK_TO_SET};
 pub(crate) use hover::begin_tick;
+pub(in crate::glue) use hud::overlay_box;
 #[cfg(test)]
 pub(in crate::glue) use hud::tests::TestClient;
 pub(crate) use hud::{block_name, tooltip_box};
@@ -63,6 +66,7 @@ pub(crate) fn register_pipelines(event: &mut crate::platform::RegisterRenderPipe
 impl Subsystem for Interaction {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
         crank::register(r);
+        helpers::register(r);
     }
 
     fn client_reset(&self) {

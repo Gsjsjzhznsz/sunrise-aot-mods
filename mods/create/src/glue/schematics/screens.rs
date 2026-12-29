@@ -4,10 +4,13 @@
 //! comes in the block entity's data (`data`), sent by the server as the cannon's ticks change it;
 //! its buttons are menu buttons (`ConfigureSchematicannonPacket`).
 
+use crate::glue::config;
+use crate::glue::items::gadget_gui::{scroll, selection_tooltip};
 use crate::platform::{
     ClientHost, DrawContext, ItemStack, MenuScreenLayout, Text, text::TextStyle,
 };
-use create_engine::schematicannon::{Cannon, Configure, SHOTS_PER_GUNPOWDER, State, Status};
+use create_engine::schematicannon::{Cannon, Configure, State, Status};
+use create_engine::scroll_input::ScrollInput;
 use std::cell::Cell;
 
 const TEX: &str = "create:gui/schematics_2";
@@ -222,7 +225,7 @@ pub(super) fn draw_cannon(
             None,
         );
     } else {
-        let fuel = (get(data, 5) as f32 / SHOTS_PER_GUNPOWDER as f32).clamp(0.0, 1.0);
+        let fuel = (get(data, 5) as f32 / shots_per_gunpowder() as f32).clamp(0.0, 1.0);
         let w = (47.0 * fuel).floor();
         draw.sprite(
             TEX,
@@ -259,6 +262,12 @@ pub(super) fn draw_cannon(
         0xFFDD_EEFF,
         true,
     );
+    if status == Status::SchematicErrored {
+        let key = "create.schematicannon.status.schematicErroredCheckLogs";
+        let logs = host.translate(key).unwrap_or_else(|| key.into());
+        let at = [x + 103.0 - (mw / 2.0).floor(), y + 65.0];
+        draw.text(&logs, at, 0xFFDD_EEFF, true);
+    }
     if let Some(cannon) = crate::platform::Identifier::parse("create:schematicannon")
         .ok()
         .and_then(|i| host.item_key(&i))
@@ -338,79 +347,116 @@ pub(super) fn over_missing(at: [f32; 2]) -> bool {
     inside(at, [MISSING_AT[0], MISSING_AT[1], 16.0, 16.0])
 }
 
-/// The tooltips of the buttons, the fuel bar and the empty slots.
-pub(super) fn tooltip_cannon(data: &[i32], at: [f32; 2], lines: &mut Vec<(Text, u32)>) {
+/// `FontHelper.Palette`s of `renderForeground` and `fillToolTip`.
+const GRAY_AND_BLUE: [&str; 2] = ["gray", "blue"];
+const ALL_GRAY: [&str; 2] = ["gray", "gray"];
+
+/// `text` in `color`, for a tooltip.
+fn tinted(text: Text, color: &str) -> (Text, u32) {
+    let mut style = TextStyle::default();
+    style.color = Some(color.into());
+    (text.with_style(style), u32::MAX)
+}
+
+fn shots_per_gunpowder() -> i32 {
+    config::told().schematicannon_shots_per_gunpowder
+}
+
+/// `getFuelLevelTooltip`, with `backup` gunpowder in its slot.
+fn fuel_tooltip(data: &[i32], backup: u32) -> Vec<(Text, u32)> {
+    let creative = get(data, 7) != 0;
+    let fuel = get(data, 5);
+    let percent = if creative {
+        100
+    } else {
+        (i64::from(fuel) * 100 / i64::from(shots_per_gunpowder())) as i32
+    };
+    let level = vec![Text::literal(percent.to_string())];
+    let level = Text::translate("create.gui.schematicannon.gunpowderLevel", level);
+    let mut lines = vec![(level, u32::MAX)];
+    if creative {
+        let name = Text::translate("block.create.creative_crate", Vec::new());
+        let name = Text::literal("(").append(name).append(Text::literal(")"));
+        lines.push(tinted(name, "dark_purple"));
+        return lines;
+    }
+    let shots = |key: &str, n: i32| {
+        let key = format!("create.gui.schematicannon.{key}");
+        let n = tinted(Text::literal(n.to_string()), "blue").0;
+        tinted(Text::translate(key, vec![n]), "gray")
+    };
+    lines.push(shots("shotsRemaining", fuel));
+    if backup > 0 {
+        let all = fuel.saturating_add((backup as i32).saturating_mul(shots_per_gunpowder()));
+        lines.push(shots("shotsRemainingWithBackup", all));
+    }
+    lines
+}
+
+/// The tooltips of the buttons (`handleTooltips`), the fuel bar, the empty slots and the list
+/// printer (`renderForeground`).
+pub(super) fn tooltip_cannon(
+    host: &dyn ClientHost,
+    data: &[i32],
+    at: [f32; 2],
+    lines: &mut Vec<(Text, u32)>,
+) {
+    let plain = |key: &str| (Text::translate(key, Vec::new()), u32::MAX);
+    let cut = |key: &str, palette| {
+        let text = host.translate(key).unwrap_or_default();
+        crate::glue::items::tooltip::cut_colored(host, &text, 0, palette)
+    };
     if inside(at, [36.0, 19.0, 47.0, 16.0]) {
-        let creative = get(data, 7) != 0;
-        let fuel = get(data, 5);
-        let percent = if creative {
-            100
-        } else {
-            fuel * 100 / SHOTS_PER_GUNPOWDER
+        let backup = slot_stack(host, 4).map_or(0, |s| s.count());
+        lines.extend(fuel_tooltip(data, backup));
+        return;
+    }
+    if inside(at, [112.0, 19.0, 16.0, 16.0]) {
+        lines.push(plain("create.gui.schematicannon.listPrinter"));
+        return;
+    }
+    for b in buttons() {
+        if !inside(at, [b.at[0], b.at[1], 18.0, 18.0]) {
+            continue;
+        }
+        let option = match b.id {
+            SETTINGS_BUTTON => {
+                lines.push(plain("create.gui.schematicannon.showOptions"));
+                return;
+            }
+            MODE => "dontReplaceSolid",
+            id if id == MODE + 1 => "replaceWithSolid",
+            id if id == MODE + 2 => "replaceWithAny",
+            id if id == MODE + 3 => "replaceWithEmpty",
+            SKIP_MISSING => "skipMissing",
+            SKIP_BLOCK_ENTITIES => "skipBlockEntities",
+            _ => return,
         };
-        lines.push((
-            Text::translate(
-                "create.gui.schematicannon.gunpowderLevel",
-                vec![Text::literal(percent.to_string())],
-            ),
-            0xFFFF_FFFF,
-        ));
-        if !creative {
-            let mut blue = TextStyle::default();
-            blue.color = Some("blue".into());
-            lines.push((
-                Text::translate(
-                    "create.gui.schematicannon.shotsRemaining",
-                    vec![Text::literal(fuel.to_string()).with_style(blue)],
-                ),
-                0xFFAA_AAAA,
-            ));
+        let key = format!("create.gui.schematicannon.option.{option}");
+        let shift = host.modifiers().shift();
+        lines.push(plain(&key));
+        lines.push(crate::glue::items::tooltip::hold_shift(host, shift));
+        if shift {
+            let (key, color) = if looks(&b, data).1 {
+                ("create.gui.schematicannon.optionEnabled", "dark_green")
+            } else {
+                ("create.gui.schematicannon.optionDisabled", "red")
+            };
+            lines.push(tinted(Text::translate(key, Vec::new()), color));
+            let key = format!("create.gui.schematicannon.option.{option}.description");
+            lines.extend(cut(&key, ALL_GRAY));
         }
         return;
     }
-    let keys: [(i32, &str); 7] = [
-        (SETTINGS_BUTTON, "create.gui.schematicannon.showOptions"),
-        (MODE, "create.gui.schematicannon.option.dontReplaceSolid"),
-        (
-            MODE + 1,
-            "create.gui.schematicannon.option.replaceWithSolid",
-        ),
-        (MODE + 2, "create.gui.schematicannon.option.replaceWithAny"),
-        (
-            MODE + 3,
-            "create.gui.schematicannon.option.replaceWithEmpty",
-        ),
-        (SKIP_MISSING, "create.gui.schematicannon.option.skipMissing"),
-        (
-            SKIP_BLOCK_ENTITIES,
-            "create.gui.schematicannon.option.skipBlockEntities",
-        ),
-    ];
-    for b in buttons() {
-        if inside(at, [b.at[0], b.at[1], 18.0, 18.0])
-            && let Some((_, key)) = keys.iter().find(|(id, _)| *id == b.id)
-        {
-            lines.push((Text::translate(*key, vec![]), 0xFFFF_FFFF));
-            if b.id >= MODE {
-                let (_, green) = looks(&b, data);
-                let (key, colour) = if green {
-                    ("create.gui.schematicannon.optionEnabled", 0xFF00_AA00)
-                } else {
-                    ("create.gui.schematicannon.optionDisabled", 0xFFFF_5555)
-                };
-                lines.push((Text::translate(key, vec![]), colour));
-            }
-            return;
-        }
-    }
     let slots = [
-        ([15.0, 65.0], "create.gui.schematicannon.slot.schematic"),
-        ([134.0, 19.0], "create.gui.schematicannon.slot.listPrinter"),
-        ([15.0, 19.0], "create.gui.schematicannon.slot.gunpowder"),
+        (0, [15.0, 65.0], "schematic"),
+        (2, [134.0, 19.0], "listPrinter"),
+        (4, [15.0, 19.0], "gunpowder"),
     ];
-    for (p, key) in slots {
-        if inside(at, [p[0], p[1], 16.0, 16.0]) {
-            lines.push((Text::translate(key, vec![]), 0xFFFF_FFFF));
+    for (slot, [x, y], key) in slots {
+        if inside(at, [x, y, 16.0, 16.0]) && slot_stack(host, slot).is_none() {
+            let key = format!("create.gui.schematicannon.slot.{key}");
+            lines.extend(cut(&key, GRAY_AND_BLUE));
         }
     }
 }
@@ -583,21 +629,23 @@ pub(super) fn draw_table(
         None,
     );
     let cursor = host.cursor();
-    let r = [x + 44.0, y + 2.0 + 56.0, 18.0, 18.0];
-    let bg = if busy {
-        90.0
-    } else if inside(cursor, r) {
-        18.0
-    } else {
-        0.0
-    };
-    draw.sprite(WIDGETS, [bg, 0.0, 18.0, 18.0], r, None);
-    draw.sprite(
-        ICONS,
-        [0.0, 16.0, 16.0, 16.0],
-        [r[0] + 1.0, r[1] + 1.0, 16.0, 16.0],
-        None,
-    );
+    for (button, icon) in [(UPLOAD, 0.0), (FOLDER, 32.0), (REFRESH, 48.0)] {
+        let r = [x + button[0], y + button[1], button[2], button[3]];
+        let bg = if busy && button == UPLOAD {
+            90.0
+        } else if inside(cursor, r) {
+            18.0
+        } else {
+            0.0
+        };
+        draw.sprite(WIDGETS, [bg, 0.0, 18.0, 18.0], r, None);
+        draw.sprite(
+            ICONS,
+            [icon, 16.0, 16.0, 16.0],
+            [r[0] + 1.0, r[1] + 1.0, 16.0, 16.0],
+            None,
+        );
+    }
     if let Some(table) = crate::platform::Identifier::parse("create:schematic_table")
         .ok()
         .and_then(|i| host.item_key(&i))
@@ -606,29 +654,56 @@ pub(super) fn draw_table(
     }
 }
 
-/// Whether slot `slot` of the open menu holds something (`menu.getSlot(slot).hasItem()`).
-fn slot_filled(host: &dyn ClientHost, slot: usize) -> bool {
+/// What slot `slot` of the open menu holds (`menu.getSlot(slot).getItem()`).
+fn slot_stack(host: &dyn ClientHost, slot: usize) -> Option<ItemStack> {
     host.local_player()
         .and_then(|p| p.container_menu(host))
         .and_then(|m| m.slot(host, slot))
         .flatten()
-        .is_some()
 }
 
-/// The upload button pressed: the chosen schematic is sent, if the table can take it.
+fn slot_filled(host: &dyn ClientHost, slot: usize) -> bool {
+    slot_stack(host, slot).is_some()
+}
+
+/// The table's buttons in its window: `confirmButton`, `folderButton` and `refreshButton`.
+const UPLOAD: [f32; 4] = [44.0, 58.0, 18.0, 18.0];
+const FOLDER: [f32; 4] = [20.0, 23.0, 18.0, 18.0];
+const REFRESH: [f32; 4] = [206.0, 23.0, 18.0, 18.0];
+
+/// A press on the table's screen. The upload button sends the chosen schematic, if the table can
+/// take it; the folder button opens the schematics' folder; the refresh button goes back to the
+/// first of the list, which always shows the folder as it is.
 pub(super) fn click_table(
     host: &dyn ClientHost,
     pos: Option<[i32; 3]>,
     data: &[i32],
     at: [f32; 2],
 ) {
-    if !inside(at, [44.0, 58.0, 18.0, 18.0]) || uploading(data).is_some() || slot_filled(host, 1) {
+    let uploads = inside(at, UPLOAD);
+    if uploads && (uploading(data).is_some() || slot_filled(host, 1)) {
+        return;
+    }
+    if !uploads && !inside(at, FOLDER) && !inside(at, REFRESH) {
         return;
     }
     host.play_local_sound(
         &crate::platform::SoundPlay::ui("minecraft:ui.button.click"),
         0,
     );
+    if inside(at, FOLDER) {
+        let opened = super::body::table_folder(&host.instance_dir())
+            .map_err(|e| e.to_string())
+            .and_then(|folder| host.open_path(&folder).map_err(|e| format!("{e:?}")));
+        if let Err(e) = opened {
+            crate::create_log!("[create] the schematics' folder didn't open: {e}");
+        }
+        return;
+    }
+    if inside(at, REFRESH) {
+        CHOSEN.set(0);
+        return;
+    }
     let mut files = super::body::table_files(&host.instance_dir());
     if slot_filled(host, 0) && !files.is_empty() {
         let i = CHOSEN.get().min(files.len() - 1);
@@ -637,17 +712,26 @@ pub(super) fn click_table(
 }
 
 /// The wheel over the list chooses the schematic (`SelectionScrollInput`).
-pub(super) fn scroll_table(host: &dyn ClientHost, up: bool) {
+pub(super) fn scroll_table(host: &dyn ClientHost, wheel: f64, shift: bool) {
     let n = super::body::table_files(&host.instance_dir()).len();
     if n == 0 {
         return;
     }
-    let i = CHOSEN.get().min(n - 1);
-    CHOSEN.set(if up { (i + n - 1) % n } else { (i + 1) % n });
+    let i = CHOSEN.get().min(n - 1) as i32;
+    if let Some(next) = scroll(host, ScrollInput::options(n), i, wheel, shift) {
+        CHOSEN.set(next as usize);
+    }
 }
 
-/// The list's tooltip: its title and the schematics, the chosen one marked.
+/// The folder and refresh buttons' tooltips, and the list's: its title and the schematics, the
+/// chosen one marked.
 pub(super) fn tooltip_table(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec<(Text, u32)>) {
+    for (button, key) in [(FOLDER, "open_folder"), (REFRESH, "refresh")] {
+        if inside(at, button) {
+            let key = format!("create.gui.schematicTable.{key}");
+            lines.push((Text::translate(key, Vec::new()), u32::MAX));
+        }
+    }
     if !inside(at, [45.0, 21.0, 139.0, 18.0]) {
         return;
     }
@@ -655,24 +739,13 @@ pub(super) fn tooltip_table(host: &dyn ClientHost, at: [f32; 2], lines: &mut Vec
     if files.is_empty() {
         return;
     }
-    lines.push((
-        Text::translate("create.gui.schematicTable.availableSchematics", vec![]),
-        0xFF53_91E1,
-    ));
+    let title = host
+        .translate("create.gui.schematicTable.availableSchematics")
+        .unwrap_or_default();
+    let names: Vec<String> = files.iter().map(ToString::to_string).collect();
     let chosen = CHOSEN.get().min(files.len() - 1);
-    for (i, f) in files.iter().enumerate() {
-        lines.push(if i == chosen {
-            (Text::literal(format!("-> {}", f)), 0xFFFF_FFFF)
-        } else {
-            (Text::literal(format!("> {}", f)), 0xFFAA_AAAA)
-        });
-    }
-    let mut italic = TextStyle::default();
-    italic.italic = Some(true);
-    lines.push((
-        Text::translate("create.gui.scrollInput.scrollToSelect", vec![]).with_style(italic),
-        0xFF55_5555,
-    ));
+    let tip = selection_tooltip(host, title, &names, chosen);
+    lines.extend(tip.into_iter().map(|l| (l, u32::MAX)));
 }
 
 #[cfg(test)]

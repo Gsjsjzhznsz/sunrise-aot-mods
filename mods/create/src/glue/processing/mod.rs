@@ -29,9 +29,10 @@ pub(crate) mod addon_recipes;
 mod air;
 mod application;
 pub(crate) mod assembly_steps;
+pub(crate) mod automation;
 pub(crate) mod basin;
 pub(crate) mod burner_draw;
-mod carried;
+pub(super) mod carried;
 pub(crate) mod client;
 mod containers;
 pub(super) use containers::deployer_overflow;
@@ -57,6 +58,7 @@ pub(crate) mod recipe_forms;
 pub mod recipes;
 pub(crate) mod saw;
 pub(crate) mod sequenced_api;
+mod special_crafting;
 mod spoutput;
 pub(crate) mod stacks;
 pub(crate) mod toolbelt;
@@ -66,6 +68,7 @@ pub use containers::TOOLBOX_TYPE;
 // A deployer riding a contraption (`DeployerMovementBehaviour`) acts and is carried as one in
 // the world does.
 pub(crate) use crafter::crafter_handler_insert;
+pub(crate) use crafter::edge_looked_at;
 pub(crate) use deployer::acting_for;
 pub(crate) use deployer::activate as activate_deployer;
 #[cfg(test)]
@@ -445,10 +448,10 @@ impl Subsystem for Processing {
     fn animated(
         &self,
         block: create_engine::Block,
-        _pos: [i32; 3],
+        pos: [i32; 3],
         entity: crate::platform::BlockEntityDataView<'_>,
     ) -> bool {
-        client::animated(block, entity)
+        client::animated(block, pos, entity)
     }
 
     /// `AnimatedContainerBehaviour.openCount` of a toolbox.
@@ -524,6 +527,7 @@ impl Subsystem for Processing {
         crusher::world_opened(&*host);
     }
 
+    /// A bottle that breaks near a burner ([`basin::splash`]), and
     /// `BlazeBurnerHandler.thrownEggsGetEatenByBurner`: an egg thrown at a lit blaze burner is
     /// eaten, feeding it 80 ticks of normal fuel (unless it burns special fuel or is creative),
     /// its block's heat updated and the burner munching.
@@ -532,7 +536,19 @@ impl Subsystem for Processing {
         host: &mut dyn ServerHost,
         event: &mut crate::platform::ProjectileImpactEvent<'_>,
     ) -> crate::platform::Flow {
-        if event.kind != "minecraft:egg" || event.cancelled || event.entity.is_some() {
+        if event.cancelled || event.entity.is_some() {
+            return crate::platform::Flow::Continue;
+        }
+        if matches!(
+            event.kind,
+            "minecraft:splash_potion" | "minecraft:lingering_potion"
+        ) {
+            if let Some(mut lv) = ServerLevel::new(host, event.dimension) {
+                basin::splash(&mut lv, event.projectile, event.block, event.face);
+            }
+            return crate::platform::Flow::Continue;
+        }
+        if event.kind != "minecraft:egg" {
             return crate::platform::Flow::Continue;
         }
         let pos = event.block;
@@ -635,6 +651,7 @@ impl Subsystem for Processing {
     fn world_closed(&self) {
         fan::forget_air_source_checks();
         recipes::clear();
+        automation::forget_told();
         stacks::clear_items();
         crusher::clear();
         crusher::clear_heard();
@@ -725,6 +742,7 @@ impl Subsystem for Processing {
     fn tags_updated(&self, cx: &dyn crate::platform::ReloadContext) {
         stacks::publish_items(cx);
         recipes::publish(cx);
+        automation::forget_told();
         basin::recipes_changed();
     }
 
@@ -768,6 +786,20 @@ impl Subsystem for Processing {
         persist::load_entity(lv.dim, pos, block, tag);
     }
 
+    fn load_saved(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        pos: [i32; 3],
+        block: create_engine::Block,
+        tag: &Compound,
+    ) {
+        if block == Block::BlazeBurner {
+            persist::load_burner(lv.dim, pos, tag);
+        } else {
+            self.load_entity(lv, pos, block, tag);
+        }
+    }
+
     fn read_leaving(&self, dim: usize, pos: [i32; 3], block: create_engine::Block, tag: &Compound) {
         if matches!(
             block,
@@ -809,6 +841,7 @@ impl Subsystem for Processing {
     /// themselves work at their own turns in logistics' block-entity walk.
     fn level_tick(&self, lv: &mut ServerLevel<'_>) {
         THROWN.with_borrow_mut(Vec::clear);
+        automation::tell_level(lv);
         persist::save_left_cuts(&*lv.host);
         drop_left(lv);
         with_world(|w| {
@@ -880,6 +913,7 @@ impl Subsystem for Processing {
     }
 
     fn player_joined(&self, host: &mut dyn ServerHost, player: PlayerRef) {
+        automation::tell(host, &[player]);
         self.player_entered_level(host, player);
     }
 
@@ -904,6 +938,10 @@ impl Subsystem for Processing {
     }
 
     fn server_message(&self, host: &mut dyn ClientHost, channel: &str, data: &[u8]) -> bool {
+        if channel == automation::CHANNEL {
+            automation::from_server(data);
+            return true;
+        }
         if channel == air::CHANNEL {
             air::from_server(data);
             return true;
@@ -951,6 +989,7 @@ impl Subsystem for Processing {
 
     fn client_reset(&self) {
         air::reset();
+        automation::client_reset();
         crusher_client::reset();
         fx::reset();
         client::reset();
@@ -1178,6 +1217,7 @@ impl Subsystem for Tools {
         press::tick_presses(lv);
         deployer::send_deployer_changes(lv);
         crafter::show_crafters(lv);
+        crafter::join_casings(lv);
         fan::end_tick(lv);
     }
 }
@@ -1464,8 +1504,8 @@ pub(super) fn clicked(
     }
     // `DeployerBlock.useItemOn`: its placement helper first.
     if block == Block::Deployer
-        && let Some(f) = info.facing
-        && deployer::place_beside(lv, pos, f, click, player)
+        && crate::glue::interaction::helpers::click(lv, player, click)
+            .is_some_and(|answer| answer != crate::platform::InteractionResult::Pass)
     {
         return Some((block, true));
     }
@@ -1632,19 +1672,12 @@ pub(crate) fn belt_input_sim(
     let left =
         |s: &Option<crate::platform::ItemStack>| s.as_ref().map_or(0, |s| s.count().min(255) as u8);
     match block {
-        // The saw's inventory is offered on every side but its bottom; it takes one item
-        // while empty (`ProcessingInventory`, a slot limit of one without bulk cutting).
+        // The saw's inventory is offered on every side but its bottom.
         Block::MechanicalSaw => {
             if info.facing != Some(Dir::Up) || side == Dir::Down {
                 return Some(count);
             }
-            Some(
-                if saw::saw_put(lv, next, &item.item, item.progress.clone()) {
-                    count - 1
-                } else {
-                    count
-                },
-            )
+            Some(count - saw::saw_put(lv, next, &item.item, item.progress.clone(), count))
         }
         Block::Basin => {
             let Some(held) = lv.slots_for(next, create_engine::basin::INPUTS.end, &item.item)
@@ -1719,7 +1752,7 @@ fn belt_input_room(
             if info.facing != Some(Dir::Up) || side == Dir::Down || !empty {
                 count
             } else {
-                count - 1
+                count - saw::takes(&*lv.host, &item.item, count)
             }
         }
         Block::Basin => stacked(
@@ -1927,10 +1960,7 @@ mod tests {
                     with_world(|world| {
                         let dim = &mut world.dims[0];
                         let saw = dim.saws.entry(POS).or_default();
-                        assert_eq!(
-                            saw.insert(0, Stack::new("minecraft:oak_log", 1), &[], true),
-                            1
-                        );
+                        assert!(saw.insert(0, Stack::new("minecraft:oak_log", 1), &[], true));
                         dim.deployers.get_mut(&hand).unwrap().held =
                             Some(("minecraft:coal".to_owned(), 3));
                     })

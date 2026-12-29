@@ -17,6 +17,7 @@ use super::gauge::{self, Config};
 use super::gauge_client::{self, Shown};
 use super::keeper::{Reader, put_i32, put_named, put_stack, put_str};
 use super::{Key, with};
+use crate::glue::items::gadget_gui;
 use crate::glue::logistics::names;
 use crate::glue::names::Named as _;
 use crate::glue::owned::OwnedInventory as _;
@@ -26,6 +27,7 @@ use crate::platform::{
     ScreenRenderPostEvent, ScreenView, ServerHost, SoundPlay, Text,
 };
 use create_engine::factory as fx;
+use create_engine::scroll_input::ScrollInput;
 use create_engine::stock::PanelPos;
 use std::cell::RefCell;
 
@@ -508,7 +510,8 @@ pub(super) fn server_message(host: &mut dyn ClientHost, channel: &str, data: &[u
 }
 
 /// `searchForCraftingRecipe` and `convertRecipeToPackageOrderContext`: a crafting recipe making
-/// the output from the inputs' items (each used), laid out 3x3.
+/// the output from the inputs' items (each used), laid out 3x3; none that machines leave alone
+/// (`shouldIgnoreInAutomation`).
 fn find_recipe(
     host: &dyn ClientHost,
     output: &ItemStack,
@@ -522,8 +525,11 @@ fn find_recipe(
     let mut distinct: Vec<String> = items.iter().map(|s| s.item().name(host)).collect();
     distinct.sort();
     distinct.dedup();
+    let ignored = crate::glue::processing::automation::client_ignored();
     for kind in ["minecraft:crafting_shaped", "minecraft:crafting_shapeless"] {
-        for r in crate::glue::processing::recipes::crafting_of(host, kind).iter() {
+        for r in
+            crate::glue::processing::recipes::automatable_crafting_of(host, kind, &ignored).iter()
+        {
             let Some(result) = r.results.first() else {
                 continue;
             };
@@ -1216,10 +1222,7 @@ fn render_config(
                 "Promises expire after",
             )
         };
-        tip = Some(vec![
-            styled(title, HEADER, false),
-            hint("create.gui.scrollInput.scrollToModify", "Scroll to Modify"),
-        ]);
+        tip = Some(gadget_gui::scroll_tooltip(host, title));
     }
     // Promises.
     if let Some(k) = item_key(host, "create:cardboard_package_10x12") {
@@ -1540,7 +1543,8 @@ pub(super) fn screen_mouse_scrolled(
         return Flow::Continue;
     }
     let mouse = event.screen.mouse;
-    let step = if event.modifiers & 1 != 0 { 10 } else { 1 };
+    let shift = event.modifiers & 1 != 0;
+    let step = if shift { 10 } else { 1 };
     let up = event.scroll[1] > 0.0;
     let delta = if up { step } else { -step };
     OPEN.with_borrow_mut(|o| {
@@ -1553,7 +1557,11 @@ pub(super) fn screen_mouse_scrolled(
         let (x, y) = corner(size, w);
         let r = rects(x, y, w);
         if inside(r.promise, mouse) {
-            c.clearing = (c.clearing + if up { 1 } else { -1 }).clamp(-1, 31);
+            let input = ScrollInput::new(-1, 31);
+            if let Some(next) = gadget_gui::scroll(host, input, c.clearing, event.scroll[1], shift)
+            {
+                c.clearing = next;
+            }
             return;
         }
         if c.crafting {

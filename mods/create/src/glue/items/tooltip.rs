@@ -5,22 +5,20 @@
 //! (`KineticStats`) at the end, numbers with goggles on.
 
 use super::super::goggles;
+use crate::glue::config;
+use crate::glue::lang::Shown;
 use crate::glue::names::Named as _;
 use crate::glue::packages::body;
+use crate::glue::states;
 use crate::platform::text::{TextContent, TextStyle};
 use crate::platform::{ClientHost, ItemTooltipEvent, Text};
+use create_engine::language::Language as _;
 
 /// `FontHelper.Palette.STANDARD_CREATE`: the primary and highlight colours.
 const PRIMARY: &str = "#C9974C";
 const HIGHLIGHT: &str = "#F1DD79";
 /// `TooltipHelper.MAX_WIDTH_PER_LINE`.
 const MAX_WIDTH: i32 = 200;
-
-/// `CKinetics.mediumStressImpact`, `highStressImpact`, `mediumCapacity`, `highCapacity`.
-const MEDIUM_IMPACT: f32 = 4.0;
-const HIGH_IMPACT: f32 = 8.0;
-const MEDIUM_CAPACITY: f32 = 256.0;
-const HIGH_CAPACITY: f32 = 1024.0;
 
 fn color_style(color: &str) -> TextStyle {
     let mut style = TextStyle::default();
@@ -134,6 +132,25 @@ pub(crate) fn cut_colored(
         .collect()
 }
 
+/// `TooltipHelper.holdShift`: "Hold [Shift] for Summary", the key lit while `held`.
+pub(crate) fn hold_shift(host: &dyn ClientHost, held: bool) -> (Text, u32) {
+    hold(host, "holdForDescription", "keyShift", held)
+}
+
+fn hold(host: &dyn ClientHost, key: &str, name: &str, held: bool) -> (Text, u32) {
+    let tr = |k| {
+        let k = format!("create.tooltip.{k}");
+        host.translate(&k).unwrap_or_default()
+    };
+    let text = tr(key);
+    let (before, after) = text.split_once("%1$s").unwrap_or((&text, ""));
+    line(vec![
+        styled(before, "dark_gray"),
+        styled(tr(name), if held { "white" } else { "gray" }),
+        styled(after, "dark_gray"),
+    ])
+}
+
 /// `ItemDescription.create` and `getCurrentLines` for the key held now.
 fn description(host: &dyn ClientHost, key: &str) -> Option<Vec<(Text, u32)>> {
     let tr = |k: String| host.translate(&k);
@@ -165,28 +182,14 @@ fn description(host: &dyn ClientHost, key: &str) -> Option<Vec<(Text, u32)>> {
     }
     let has_description = !on_shift.is_empty();
     let has_controls = !on_ctrl.is_empty();
-    let hold = |k: &str, key_name: &str, held: bool| {
-        let text = tr(format!("create.tooltip.{k}")).unwrap_or_default();
-        let (before, after) = text.split_once("%1$s").unwrap_or((&text, ""));
-        let name = tr(format!("create.tooltip.{key_name}")).unwrap_or_default();
-        line(vec![
-            styled(before, "dark_gray"),
-            styled(name, if held { "white" } else { "gray" }),
-            styled(after, "dark_gray"),
-        ])
-    };
     let modifiers = host.modifiers();
     let (shift, ctrl) = (modifiers.shift(), !modifiers.shift() && modifiers.control());
     let mut out = Vec::new();
     if has_description {
-        out.push(hold(
-            "holdForDescription",
-            "keyShift",
-            shift && has_description,
-        ));
+        out.push(hold_shift(host, shift));
     }
     if has_controls {
-        out.push(hold("holdForControls", "keyCtrl", ctrl && has_controls));
+        out.push(hold(host, "holdForControls", "keyCtrl", ctrl));
     }
     // Shift shows the description (or nothing more without one), Ctrl the controls.
     if shift && has_description {
@@ -208,15 +211,14 @@ fn bar(filled: usize) -> String {
     )
 }
 
-/// `KineticStats.getKineticStats` for a block item whose block is Create's.
+/// `KineticStats.getKineticStats` for a block item whose block is Create's or acts as one of its.
 fn kinetic_stats(host: &dyn ClientHost, item: crate::platform::ItemKey) -> Vec<(Text, u32)> {
     let Some(block) = host.item_block(item) else {
         return Vec::new();
     };
-    let id = block.name(host);
-    let Some(mut block) = id
-        .strip_prefix("create:")
+    let Some(mut block) = (block.name(host).strip_prefix("create:"))
         .and_then(create_engine::Block::from_name)
+        .or_else(|| states::aliased_key(block))
     else {
         return Vec::new();
     };
@@ -224,21 +226,26 @@ fn kinetic_stats(host: &dyn ClientHost, item: crate::platform::ItemKey) -> Vec<(
     if block.name().ends_with("valve_handle") {
         block = create_engine::Block::CopperValveHandle;
     }
+    let rules = config::told();
+    if rules.disable_stress {
+        return Vec::new();
+    }
     let goggles = host
         .local_player()
         .is_some_and(|p| goggles::is_wearing_goggles(host, p));
     let tr = |k: &str| host.translate(&format!("create.{k}")).unwrap_or_default();
     let rpm = tr("generic.unit.rpm");
+    let number = |v: f32| Shown(host).number(f64::from(v));
     let mut out = Vec::new();
     // (level, absolute colour) of `IRotate.StressImpact`: LOW yellow, MEDIUM gold, HIGH red.
     const COLOURS: [&str; 3] = ["yellow", "gold", "red"];
     const NAMES: [&str; 3] = ["low", "medium", "high"];
-    let impact = block.impact();
+    let impact = rules.stress.impact(block);
     if impact > 0.0 {
         out.push(line(vec![styled(tr("tooltip.stressImpact"), "gray")]));
-        let level = if impact >= HIGH_IMPACT {
+        let level = if impact >= rules.high_stress_impact {
             2
-        } else if impact >= MEDIUM_IMPACT {
+        } else if impact >= rules.medium_stress_impact {
             1
         } else {
             0
@@ -250,12 +257,12 @@ fn kinetic_stats(host: &dyn ClientHost, item: crate::platform::ItemKey) -> Vec<(
         };
         out.push(line(vec![styled(bar(level + 1), COLOURS[level]), tail]));
     }
-    let capacity = block.capacity();
+    let capacity = rules.stress.capacity(block);
     if capacity > 0.0 {
         out.push(line(vec![styled(tr("tooltip.capacityProvided"), "gray")]));
-        let level = if capacity >= HIGH_CAPACITY {
+        let level = if capacity >= rules.high_capacity {
             2
-        } else if capacity >= MEDIUM_CAPACITY {
+        } else if capacity >= rules.medium_capacity {
             1
         } else {
             0
@@ -292,25 +299,6 @@ fn generated_rpm(block: create_engine::Block) -> Option<(f32, bool)> {
         B::WindmillBearing => (16.0, true),
         _ => return None,
     })
-}
-
-/// `CreateLang.number`: up to two decimals, thousands grouped.
-fn number(v: f32) -> String {
-    let text = format!("{v:.2}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    let (int, frac) = text.split_once('.').unwrap_or((text, ""));
-    let mut grouped = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    if frac.is_empty() {
-        grouped
-    } else {
-        format!("{grouped}.{frac}")
-    }
 }
 
 /// `PackageItem.appendHoverText`: the address in gold, then the first three stacks as
@@ -364,10 +352,12 @@ pub(super) fn item_tooltip(host: &dyn ClientHost, event: &mut ItemTooltipEvent<'
             let _ = event.lines.push(text, color);
         }
     }
-    let Some(key) = description_key(host, item) else {
+    if !config::client().enable_tooltips {
         return;
-    };
-    if let Some(lines) = description(host, &format!("{key}.tooltip")) {
+    }
+    if let Some(key) = description_key(host, item)
+        && let Some(lines) = description(host, &format!("{key}.tooltip"))
+    {
         let at = 1.min(event.lines.len());
         for (i, (text, color)) in lines.into_iter().enumerate() {
             let _ = event.lines.insert(at + i, text, color);
@@ -394,6 +384,82 @@ mod tests {
                 .append(Text::literal(count.to_string())),
             u32::MAX,
         )
+    }
+
+    /// `KineticStats`: Create reads an addon's block's impact and capacity, which here are those
+    /// of the block it acts as.
+    #[test]
+    fn an_addon_s_block_shows_the_stress_of_the_one_it_acts_as() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use crate::platform::Identifier;
+        use crate::platform::prelude::*;
+        const CREATE_S: [&str; 4] = [
+            "create:mechanical_press[facing=north]",
+            "create:mechanical_press[facing=south]",
+            "create:mechanical_press[facing=west]",
+            "create:mechanical_press[facing=east]",
+        ];
+        const PRESSES: [&str; 4] = [
+            "addon:press[facing=north]",
+            "addon:press[facing=south]",
+            "addon:press[facing=west]",
+            "addon:press[facing=east]",
+        ];
+        const PLAIN: &str = "addon:plain";
+        let test =
+            "glue::items::tooltip::tests::an_addon_s_block_shows_the_stress_of_the_one_it_acts_as";
+        isolated_assembly(test, || {
+            let mut states: Vec<_> = PRESSES.into_iter().zip(0..).collect();
+            states.extend(CREATE_S.into_iter().zip(0..));
+            states.push((PLAIN, 0));
+            let items = ["addon:press", PLAIN];
+            let (mut s, _) = TestServer::with_extra_states_and_items(&states, &items, |r| {
+                crate::glue::kinetics::register_kinetics(r);
+                let kind = r
+                    .block_entity_type("addon:press")
+                    .blocks(&["addon:press"])
+                    .build();
+                let press = "create:mechanical_press";
+                crate::api::blocks::acts_as(r, "addon:press", &kind, press).unwrap();
+                r.block_key("addon:plain");
+            });
+            s.join(1);
+            let player = crate::glue::player_of(&s, 1).unwrap();
+            let items = [PRESSES[0], PLAIN].map(|state| {
+                let block = s.state(state).block();
+                let id = state.split('[').next().unwrap();
+                let item = s.item_key(&Identifier::parse(id).unwrap()).unwrap();
+                s.block_items.push((block, item));
+                item
+            });
+            let client = crate::glue::interaction::TestClient {
+                server: s,
+                player,
+                head: None,
+                main_hand: None,
+                target: None,
+            };
+            let [press, plain] = items.map(|item| kinetic_stats(&client, item).len());
+            assert_eq!((press, plain), (2, 0));
+
+            // `mediumStressImpact`, the stress and `disableStress` as the server told them.
+            let mut client = client;
+            let mut told = |rules: &str| {
+                use crate::glue::subsystem::Subsystem as _;
+                config::Config.server_message(&mut client, "create:config", rules.as_bytes());
+                let lines = kinetic_stats(&client, items[0]);
+                lines.get(1).map(|(line, _)| line.children[0].clone())
+            };
+            let bar_of = |level: usize, colour| Some(styled(bar(level), colour));
+            assert_eq!(told(""), bar_of(3, "red"));
+            assert_eq!(
+                told("[kinetics.stats]\nhighStressImpact = 9.0"),
+                bar_of(2, "gold")
+            );
+            let impact = "[kinetics.stressValues.v2.impact]\nmechanical_press = 1.0";
+            assert_eq!(told(impact), bar_of(1, "yellow"));
+            assert_eq!(told("[kinetics]\ndisableStress = true"), None);
+        });
     }
 
     #[test]

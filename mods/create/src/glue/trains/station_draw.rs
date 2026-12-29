@@ -31,6 +31,10 @@ use std::collections::HashMap;
 /// The block entity data key.
 pub const KEY: &str = "create_station";
 
+/// In a station's data only for the one drawn beside its screen: where the station stands, whose
+/// flag it shows.
+const SCREEN: &str = "create_station_screen";
+
 /// The standalone models drawn.
 pub const FLAG_ON: &str = "create:block/track_station/flag_on";
 pub const FLAG_OFF: &str = "create:block/track_station/flag_off";
@@ -74,8 +78,6 @@ struct Shown {
     light: [i32; 2],
     /// Its marker's pose on the track (`prepareTrackOverlay`).
     pose: Option<OverlayPose>,
-    /// The turn (`TransportedItemStack.angle`) of the schedule lying on it, when it holds one.
-    schedule: Option<i32>,
 }
 
 impl Shown {
@@ -90,7 +92,6 @@ impl Shown {
             ("l".into(), Tag::IntArray(self.light.to_vec())),
             ("o".into(), pose_to_nbt(self.pose)),
             // Always there: merged into the entity's data, a key left out would stay.
-            ("s".into(), Tag::Int(self.schedule.unwrap_or(NO_SCHEDULE))),
         ])
     }
 
@@ -116,30 +117,21 @@ impl Shown {
                 .and_then(|l| Some([*l.first()?, *l.get(1)?]))
                 .unwrap_or([0xF0, 0xF0]),
             pose: pose_of(c.get(&"o".into())),
-            schedule: match c.get(&"s".into()) {
-                Some(Tag::Int(a)) if *a != NO_SCHEDULE => Some(*a),
-                _ => None,
-            },
         })
     }
 }
-
-/// `s` of a station no schedule lies on.
-const NO_SCHEDULE: i32 = -1;
 
 /// A station by level and position.
 type At = (usize, [i32; 3]);
 
 /// A station as the railway has it: its block, its target, its track's shape and its marker's
-/// pose, whether it picked its target, whether a train stands at it, its assembly direction,
-/// whether it holds a schedule.
+/// pose, whether it picked its target, whether a train stands at it, its assembly direction.
 type Station = (
     [i32; 3],
     Option<(Target, TrackShape, Option<OverlayPose>)>,
     bool,
     bool,
     Option<[i32; 3]>,
-    bool,
 );
 
 /// The marker's pose for `target` in level `dim` (`prepareTrackOverlay`): on its curve, or on
@@ -378,20 +370,6 @@ pub fn draw_mark(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, n
     draw.set_light(lit);
 }
 
-/// The turn of the schedule lying on the station at `pos`: the one it was shown at, or any
-/// (`new TransportedItemStack`) when it just landed.
-fn schedule_angle(lv: &ServerLevel<'_>, pos: [i32; 3]) -> i32 {
-    let sent = SENT.with_borrow(|m| m.get(&(lv.dim, pos)).map(|s| s.schedule));
-    let shown = sent.unwrap_or_else(|| {
-        let data = lv.host.block_entity(lv.level, pos)?.data(&*lv.host)?;
-        match data.get(&KEY.into())? {
-            Tag::Compound(c) => Shown::of(c)?.schedule,
-            _ => None,
-        }
-    });
-    shown.unwrap_or_else(|| crate::glue::logistics::random_angle(lv, pos))
-}
-
 pub fn client_reset() {
     FLAGS.with_borrow_mut(HashMap::clear);
 }
@@ -416,13 +394,12 @@ pub fn refresh(lv: &mut ServerLevel<'_>) {
                 let picked = r.targets.contains_key(p);
                 let present = r.present_train(*p).is_some();
                 let assembling = r.assembling.get(p).copied();
-                let schedule = r.auto_schedules.contains_key(p);
-                (p.pos, target, picked, present, assembling, schedule)
+                (p.pos, target, picked, present, assembling)
             })
             .collect()
     })
     .unwrap_or_default();
-    for (pos, target, picked, present, assembling, schedule) in stations {
+    for (pos, target, picked, present, assembling) in stations {
         let Some((target, shape, pose)) = target else {
             continue;
         };
@@ -473,7 +450,6 @@ pub fn refresh(lv: &mut ServerLevel<'_>) {
             length,
             bogeys,
             pose,
-            schedule: schedule.then(|| schedule_angle(lv, pos)),
         };
         let same = SENT.with_borrow(|m| m.get(&(dim, pos)) == Some(&shown));
         if same {
@@ -565,8 +541,11 @@ fn flag_frame(pos: [i32; 3], partial: f32) -> (f32, bool, bool) {
     })
 }
 
-/// The station at `pos` (with data `nbt`) is moving its flag: drawn again every frame, not kept.
+/// The station at `pos` (with data `nbt`) is moving its flag or a schedule slides onto it: drawn again every frame, not kept.
 pub fn animating(pos: [i32; 3], nbt: &Compound) -> bool {
+    if crate::glue::logistics::client::depot_moves(pos) {
+        return true;
+    }
     let Some(Tag::Compound(c)) = nbt.get(&KEY.into()) else {
         return false;
     };
@@ -646,25 +625,15 @@ impl BlockEntityPart for StationFlag {
     }
 }
 
-/// `StationRenderer.renderSafe` for the station at `pos` with data `nbt`.
-pub fn draw(
-    host: &dyn ClientHost,
-    draw: &mut dyn BlockEntityDrawContext,
-    pos: [i32; 3],
-    nbt: &Compound,
-) {
-    let Some(Tag::Compound(c)) = nbt.get(&KEY.into()) else {
-        return;
-    };
-    let Some(s) = Shown::of(c) else {
-        return;
-    };
-    let assembly = s.assembling && !s.present;
-    draw.set_light(s.light[0] as u32);
-    if let Some(angle) = s.schedule {
-        crate::glue::logistics::client::draw_resting_item(draw, host, "create:schedule", angle);
+/// The flag's model, and how far `transformFlag` has it up: to 90° over the first fifth, then a
+/// wiggle while it settles upward.
+fn flag_pose(pos: [i32; 3], partial: f32, assembly: bool) -> (&'static str, f32) {
+    let (value, chasing_up, settled) = flag_frame(pos, partial);
+    let mut progress = (value * 5.0).min(1.0).powi(2);
+    if chasing_up && !settled && progress == 1.0 {
+        let wiggle = (value - 0.2) / 0.8;
+        progress += ((wiggle * std::f32::consts::TAU * 4.0).sin() / 8.0) / (8.0 * wiggle).max(1.0);
     }
-    let (value, chasing_up, settled) = flag_frame(pos, draw.partial());
     let flag = if assembly {
         FLAG_ASSEMBLE
     } else if value > 0.75 {
@@ -672,16 +641,105 @@ pub fn draw(
     } else {
         FLAG_OFF
     };
+    (flag, progress)
+}
+
+/// `AbstractStationScreen.renderAdditional`: the station at `pos`, dry, 40 px a block with its
+/// corner at `corner`, and its flag once it has had a track.
+pub(super) fn draw_beside_screen(
+    host: &dyn ClientHost,
+    draw: &mut dyn crate::platform::DrawContext,
+    pos: [i32; 3],
+    assembling: bool,
+    corner: [f32; 2],
+) {
+    const REACH: f32 = 80.0;
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let Some(state) = level
+        .block_state(host, pos)
+        .filter(|s| s.block() == super::super::states::key(create_engine::Block::TrackStation))
+        .and_then(|s| host.block_state_string(s))
+        .and_then(|s| host.block_state_id(&s.replace("waterlogged=true", "waterlogged=false")))
+    else {
+        return;
+    };
+    let entity = host.block_entity(level, pos).and_then(|entity| {
+        let mut nbt = Compound::new();
+        nbt.insert(KEY.into(), entity.data(host)?.get(&KEY.into())?.clone());
+        let mut at = pos.to_vec();
+        at.push(i32::from(assembling));
+        nbt.insert(SCREEN.into(), Tag::IntArray(at));
+        let fields = crate::platform::item::containers::ModBlockEntityFields {
+            nbt,
+            ..Default::default()
+        };
+        let id = crate::platform::Identifier::parse(super::super::kinetics::TYPE).ok()?;
+        Some(crate::platform::SceneBlockEntity::new(id, state, fields))
+    });
+    let block = crate::platform::SceneBlock::new([0, 0, 0], state, entity);
+    let [x, y] = corner;
+    let _ = draw.draw_scene(
+        [x - REACH, y - REACH, x + REACH, y + REACH],
+        &crate::platform::Scene::new(vec![block]),
+        crate::platform::SceneView::new([0.0; 3], 63.0 + 180.0, 22.0, 40.0),
+    );
+}
+
+/// The flag of the station beside its screen, `transformFlag(msr, be, partialTicks, 180, false)`
+/// with the heights Create's screen has upside down turned up.
+fn draw_screen_flag(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, at: &[i32]) {
+    let &[x, y, z, assembling] = at else {
+        return;
+    };
+    let (flag, progress) = flag_pose([x, y, z], draw.partial(), assembling != 0);
+    let Some(m) = model(host, flag) else {
+        return;
+    };
+    let nudge = 1.0 / 512.0;
+    draw.set_light(0xF0F0);
+    draw.push();
+    draw.translate([1.0 / 16.0, 19.0 / 16.0, -12.0 / 16.0]);
+    draw.translate([0.5, -0.5, 0.5]);
+    draw.rotate_about([0.0, 1.0, 0.0], 180.0, [0.0; 3]);
+    draw.translate([nudge, -9.5 / 16.0, 2.0 / 16.0 + nudge]);
+    draw.translate([-0.5, 0.5, -0.5]);
+    draw.rotate_about([1.0, 0.0, 0.0], progress * 90.0 + 270.0, [0.0; 3]);
+    // `terrain_model` reads the wrong texture in a scene.
+    let _ = draw.model(m, u32::MAX);
+    draw.pop();
+}
+
+/// `StationRenderer.renderSafe` for the station at `pos` with data `nbt`.
+pub fn draw(
+    host: &dyn ClientHost,
+    draw: &mut dyn BlockEntityDrawContext,
+    pos: [i32; 3],
+    nbt: &Compound,
+) {
+    if let Some(Tag::IntArray(at)) = nbt.get(&SCREEN.into()) {
+        draw_screen_flag(host, draw, at);
+        return;
+    }
+    let shown = match nbt.get(&KEY.into()) {
+        Some(Tag::Compound(c)) => Shown::of(c),
+        _ => None,
+    };
+    if let Some(s) = &shown {
+        draw.set_light(s.light[0] as u32);
+    }
+    // `DepotRenderer.renderItemsOf`, on a track or not.
+    crate::glue::logistics::client::draw_station(draw, host, pos);
+    let Some(s) = shown else {
+        return;
+    };
+    let assembly = s.assembling && !s.present;
+    let (flag, progress) = flag_pose(pos, draw.partial(), assembly);
     // `resolveFlagAngle`: turned to the track's way, flipped by the side the track is on.
     let flag_y_rot = -y_rot(s.dir) - 90.0;
     let clockwise = [-s.dir[1], s.dir[0]];
     let flipped = s.track[0] * clockwise[0] + s.track[2] * clockwise[1] > 0;
-    // `transformFlag`: up to 90° over the first fifth, then a wiggle while it settles upward.
-    let mut progress = (value * 5.0).min(1.0).powi(2);
-    if chasing_up && !settled && progress == 1.0 {
-        let wiggle = (value - 0.2) / 0.8;
-        progress += ((wiggle * std::f32::consts::TAU * 4.0).sin() / 8.0) / (8.0 * wiggle).max(1.0);
-    }
     if let Some(m) = model(host, flag) {
         let nudge = 1.0 / 512.0;
         draw.push();
@@ -779,23 +837,6 @@ mod tests {
         }
         assert!(assembled);
         assert_eq!(tick_flag(pos, 0.0), (false, false));
-    }
-
-    #[test]
-    fn a_schedule_on_a_station_reaches_its_clients_and_goes_again() {
-        let held = Shown {
-            schedule: Some(0),
-            ..Shown::default()
-        };
-        assert_eq!(Shown::of(&held.to_nbt()), Some(held));
-        // The data is merged: a taken schedule overwrites the one shown.
-        let mut data = Shown {
-            schedule: Some(212),
-            ..Shown::default()
-        }
-        .to_nbt();
-        data.extend(Shown::default().to_nbt());
-        assert_eq!(Shown::of(&data).unwrap().schedule, None);
     }
 
     #[test]

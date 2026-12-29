@@ -10,7 +10,9 @@ use super::super::world::with_world;
 use super::changes::{self, Landing};
 use super::railway::{railway_ready, send_train_clear, send_trains};
 use super::structure::{found_carrying, turned_state};
+use crate::glue::config;
 use crate::glue::contraptions::{Exception, exception};
+use crate::glue::logistics::{self, items};
 use crate::glue::names::Named as _;
 use crate::platform::{
     BlockClick, BlockPart, BlockState, HostBlockStates, InteractionResult, PlayerRef, ServerHost,
@@ -24,8 +26,7 @@ use create_engine::network::Place;
 use create_engine::schedule::{Runtime, Schedule};
 use create_engine::track::TrackShape;
 use create_engine::trains::{
-    AssemblyError, BogeySize, Layout, MAX_ASSEMBLY_LENGTH, MAX_BOGEY_COUNT, Status, Structure,
-    Train, TrainOnTrack, layout_spaced,
+    AssemblyError, BogeySize, Layout, Status, Structure, Train, TrainOnTrack, layout_spaced,
 };
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -77,24 +78,19 @@ pub(in crate::glue) fn click_station(
         // `PackagePortTargetSelectionHandler.onUse`: a postbox chooses the station (its client
         // drew the choice), nothing opens.
         if !fake && id.starts_with("create:") && id.ends_with("_postbox") {
-            let dim = crate::glue::world::level_index(&dimension)?;
-            crate::glue::packages::choose_station(player, dim, click.pos);
+            let mut lv = ServerLevel::new(host, &dimension)?;
+            crate::glue::packages::choose_station(&mut lv, player, click.pos);
             return Some(InteractionResult::SuccessServer);
         }
     }
     let mut lv = ServerLevel::new(host, &dimension)?;
     // A schedule the station holds comes back to the player first.
     let dim = lv.dim;
-    let held = with_world(|w| {
-        w.railway.auto_schedules.remove(&Place {
-            dim,
-            pos: click.pos,
-        })
-    })
-    .flatten();
-    if let Some(s) = held {
-        super::super::persist::mark_pos_unsaved(dim, click.pos);
-        super::conductor::give_schedule(lv.host, player, &s);
+    if let Some(held) = items::slot(&lv, click.pos, 0) {
+        if items::set_slot(&mut lv, click.pos, 0, None) {
+            with_world(|w| w.depot_put(dim, click.pos, None));
+            super::conductor::give_back(lv.host, player, held);
+        }
         return Some(InteractionResult::SuccessServer);
     }
     if !fake {
@@ -127,8 +123,7 @@ impl BlockPart for Station {
         }
     }
 
-    /// `SharedDepotBlockMethods.onLanded` with the station's `DepotBehaviour`, which takes only
-    /// schedules: a schedule landing on a station with none becomes its auto-schedule.
+    /// `StationBlock.updateEntityAfterFallOn`: `SharedDepotBlockMethods.onLanded`.
     fn item_after_vertical_collision(
         &self,
         host: crate::platform::HostSide,
@@ -140,41 +135,47 @@ impl BlockPart for Station {
         if event.client {
             return crate::platform::Flow::Continue;
         }
-        let Some(stack) = event.stack.as_ref() else {
-            return crate::platform::Flow::Continue;
-        };
-        if stack.item().name(&*host) != "create:schedule" {
-            return crate::platform::Flow::Continue;
-        }
-        let schedule = super::schedule_screen::schedule_of(stack).unwrap_or_default();
-        let Some(lv) = ServerLevel::new(host, event.dimension) else {
-            return crate::platform::Flow::Continue;
-        };
-        if station_takes(lv.dim, event.block_pos, &schedule) {
-            *event.stack = None;
+        if let Some(mut lv) = ServerLevel::new(host, event.dimension) {
+            lv.land(event, logistics::item_landed);
         }
         crate::platform::Flow::Continue
     }
+
+    fn contents_changed(
+        &self,
+        host: &mut dyn crate::platform::ServerHost,
+        event: &mut crate::platform::ContentsChangedEvent,
+    ) {
+        if event.observer.is_some() {
+            return;
+        }
+        let Some(dimension) = event.level.dimension().id(&*host).map(str::to_owned) else {
+            return;
+        };
+        if let Some(lv) = ServerLevel::new(host, &dimension) {
+            let pos = [event.pos.x, event.pos.y, event.pos.z];
+            logistics::contents_changed(&lv, pos);
+            super::conductor::slot_changed(&lv, pos);
+        }
+    }
 }
 
-/// The station at `pos`, if it has no auto-schedule, takes `schedule` as it.
-pub(super) fn station_takes(dim: usize, pos: [i32; 3], schedule: &Schedule) -> bool {
-    let took = with_world(|w| {
-        let r = &mut w.railway;
-        let place = Place { dim, pos };
-        if !r.stations.contains_key(&place) || r.auto_schedules.contains_key(&place) {
-            return false;
-        }
-        r.auto_schedules.insert(place, schedule.clone());
-        true
-    })
-    .unwrap_or(false);
+/// The station at `pos`, if it holds nothing, takes `schedule`.
+pub(super) fn station_takes(lv: &mut ServerLevel<'_>, pos: [i32; 3], schedule: &Schedule) -> bool {
+    let place = Place { dim: lv.dim, pos };
+    if with_world(|w| w.railway.stations.contains_key(&place)) != Some(true)
+        || items::entity(lv, pos).is_none()
+        || !logistics::depot::depot_is_empty(lv, pos)
+    {
+        return false;
+    }
+    let Some(stack) = super::conductor::schedule_stack(&*lv.host, schedule) else {
+        return false;
+    };
+    let took = items::set_slot(lv, pos, 0, Some(stack));
     if took {
-        super::super::persist::mark_pos_unsaved(dim, pos);
-        super::railway_data::mark_unsaved();
-        // A train standing there takes it at once (`applyAutoSchedule` from the callback).
-        super::conductor::apply_auto(dim, pos, true);
-        changes::station_took(dim, pos, schedule);
+        let held = create_engine::depot::Held::new(items::random_angle(lv, pos), false);
+        with_world(|w| w.depot_put(lv.dim, pos, Some(held)));
     }
     took
 }
@@ -393,13 +394,13 @@ pub fn disassemble(lv: &mut ServerLevel<'_>, pos: [i32; 3], player: Option<Playe
         Some((t, lands))
     })
     .flatten();
-    let Some((t, lands)) = stopped else {
+    let Some((mut t, lands)) = stopped else {
         return false;
     };
     // A train taken apart here: its comparators read `trainPresent` again.
     crate::glue::redstone::analog_touched(dim, pos);
     // Its actors stop before its blocks stand again (`disassemble`).
-    super::actors::disassembled(lv, t.id);
+    super::actors::disassembled(lv, t.id, &mut t.cars);
     land(lv, &t, &lands);
     super::railway_data::mark_unsaved();
     super::super::persist::mark_pos_unsaved(dim, pos);
@@ -514,10 +515,7 @@ pub fn enter_assembly(lv: &mut ServerLevel<'_>, pos: [i32; 3], player: Option<Pl
     with_world(|w| {
         let r = &mut w.railway;
         r.assembling.insert(Place { dim, pos }, direction);
-        r.closes(
-            Place { dim, pos },
-            crate::api::trains::schedule::condition_registered,
-        );
+        r.closes(Place { dim, pos }, crate::api::trains::schedule::KNOWN);
     });
     clear_failure(dim, pos);
     super::super::persist::mark_pos_unsaved(dim, pos);
@@ -555,7 +553,8 @@ pub fn assembly_track(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<(Vec<[i32; 
     let (target, shape, _) = station_track(dim, pos)?;
     let mut run = Vec::new();
     let mut bogeys = Vec::new();
-    for i in 0..MAX_ASSEMBLY_LENGTH - 1 {
+    let rules = config::rules();
+    for i in 0..rules.max_assembly_length - 1 {
         let p = [
             target[0] + direction[0] * (i + 1),
             target[1],
@@ -567,7 +566,7 @@ pub fn assembly_track(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<(Vec<[i32; 
             break;
         }
         run.push(p);
-        if bogeys.len() < MAX_BOGEY_COUNT
+        if bogeys.len() < rules.max_bogey_count as usize
             && let Some(kind) = bogey_at(lv, p)
         {
             bogeys.push(Bogey {
@@ -1519,8 +1518,8 @@ pub(super) mod tests {
         cargo::from_nbt(&server.level(), TRAIN, Some(&Tag::List(carriages)));
     }
 
-    fn mounted_counts() -> Vec<u32> {
-        let mut counts: Vec<u32> = cargo::stacks(0, TRAIN, 2)
+    fn mounted_counts(server: &mut TestServer) -> Vec<u32> {
+        let mut counts: Vec<u32> = cargo::stacks(server, 0, TRAIN, 2)
             .iter()
             .map(crate::platform::ItemStack::count)
             .collect();
@@ -1578,7 +1577,7 @@ pub(super) mod tests {
                 &BOGEYS,
                 cars
             ));
-            assert_eq!(mounted_counts(), vec![3, 5]);
+            assert_eq!(mounted_counts(&mut s), vec![3, 5]);
             assert_eq!(held_offsets(&mut s, 0), vec![[0, 0, 0]]);
             assert!(held_offsets(&mut s, 1).is_empty());
             assert_eq!(
@@ -1622,7 +1621,7 @@ pub(super) mod tests {
                 &BOGEYS,
                 cars
             ));
-            assert!(mounted_counts().is_empty());
+            assert!(mounted_counts(&mut s).is_empty());
             assert!(held_offsets(&mut s, 0).is_empty());
             assert!(held_offsets(&mut s, 1).is_empty());
             assert_eq!(
@@ -1647,6 +1646,12 @@ pub(super) mod tests {
     const COPYCAT: &str = "create:copycat_panel[facing=up,waterlogged=false]";
     pub(in crate::glue::trains) const SIGN_AT: [i32; 3] = [15, 67, 0];
     const CLOTH: &str = "create:white_table_cloth";
+    /// Another mod's block whose actor reads its data as it stops ([`PLATE_READ`]).
+    const PLATE: &str = "example:plate";
+    thread_local! {
+        static PLATE_READ: std::cell::RefCell<Vec<Option<Compound>>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
     pub(in crate::glue::trains) const KEPT: [([i32; 3], &str, Block); 4] = [
         ([16, 66, 0], PLACARD, Block::Placard),
         ([17, 66, 0], HATCH, Block::ItemHatch),
@@ -1722,12 +1727,26 @@ pub(super) mod tests {
                 (HATCH, 0),
                 (COPYCAT, 0),
                 (CLOTH, 0),
+                (PLATE, 0),
+                ("create:track_station", 0),
             ],
             &["create:schedule", "minecraft:stone"],
             |r| {
                 crate::glue::persist::register(r);
                 r.block_key(SIGN);
-                let _ = SIGN_KIND.set(r.block_entity_type("mymod:sign").blocks(&[SIGN]).build());
+                let _ = SIGN_KIND.set(
+                    r.block_entity_type("mymod:sign")
+                        .blocks(&[SIGN, PLATE])
+                        .build(),
+                );
+                r.block_key(PLATE);
+                use crate::api::contraptions::{MovementEvent, register_movement_behaviour};
+                register_movement_behaviour(r, PLATE, |host, c, event| {
+                    if event == MovementEvent::StopMoving {
+                        PLATE_READ.with_borrow_mut(|seen| seen.push(c.block_data(host)));
+                    }
+                })
+                .unwrap();
                 let own = r
                     .block_entity_type("create:placard")
                     .blocks(&[PLACARD, HATCH, COPYCAT, CLOTH])
@@ -1760,6 +1779,31 @@ pub(super) mod tests {
             s.with_entity(p, name, *OWN_KIND.get().unwrap(), Compound::new());
         }
         (s, world)
+    }
+
+    /// `Contraption.stop` before `addBlocksToWorld`: an addon's actor still reads its block
+    /// entity's data as its train comes apart.
+    #[test]
+    fn a_train_taken_apart_stops_its_actors_before_its_blocks_get_their_data_back() {
+        use crate::glue::trains::test_server::isolated_assembly;
+        isolated_assembly(
+            "glue::trains::assembly::tests::a_train_taken_apart_stops_its_actors_before_its_blocks_get_their_data_back",
+            || {
+                let (mut s, world) = kept_rig();
+                s.with_entity(SIGN_AT, PLATE, *SIGN_KIND.get().unwrap(), sign_text());
+                with_test_world(world, || {
+                    let mut lv = s.level();
+                    assert!(assemble(&mut lv, TARGET.station));
+                    crate::glue::trains::actors::tick(&mut lv);
+                    assert!(disassemble(&mut lv, TARGET.station, None));
+                });
+                let seen = PLATE_READ.take();
+                assert_eq!(seen.len(), 1);
+                let text = seen[0].as_ref().and_then(|d| d.get(&"front_text".into()));
+                assert_eq!(text, sign_text().get(&"front_text".into()));
+                assert_eq!(s.entity_data[&SIGN_AT], sign_text());
+            },
+        );
     }
 
     #[test]

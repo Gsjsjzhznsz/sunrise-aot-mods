@@ -4,16 +4,19 @@
 //! grid is matched by the game (`LevelRef::recipe_for`).
 
 use super::recipe_forms::{self as forms, Components, LeftOut, Read};
+use crate::glue::config;
 use crate::glue::server::ServerLevel;
 use crate::platform::prelude::RecipesHost;
 use crate::platform::serde_json::Value;
 use crate::platform::{
     Compound, Identifier, ItemStack, RecipeInput, RecipeMatch, RecipeRule, ReloadContext, Tag,
 };
-use create_engine::processing::{Book, Limits, Output, Recipe, Slot, can_be_automated};
+use create_engine::processing::{
+    Book, Limits, Output, Recipe, Slot, can_be_automated, ignored_in_automation,
+};
 use create_engine::{basin, deployer, drain, fan, runtime_data, sequenced, spout, tank};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Mutex, RwLock};
 
@@ -23,12 +26,15 @@ pub struct Recipes {
     pub milling: Book,
     pub pressing: Book,
     pub crushing: Book,
-    /// Create's cutting recipes (the saw), then vanilla's stonecutting ones
-    /// (`allowStonecuttingOnSaw`, on by default).
+    /// Create's cutting recipes (the saw), then vanilla's stonecutting ones ([`Recipes::cuts`]).
     pub cutting: Book,
-    /// Create's mixing recipes, then shapeless crafting recipes of more than one ingredient
-    /// the press doesn't compress (`allowShapelessInMixer`).
+    /// How many of `cutting` are stonecutting recipes, its last.
+    pub stonecutting: usize,
+    /// Create's mixing recipes, then shapeless crafting recipes of more than one ingredient, then
+    /// potions ([`Recipes::mixes`]).
     pub mixing: Vec<basin::Recipe>,
+    /// What each of `mixing` after Create's own is; none for those.
+    pub mixed_as: HashMap<usize, MixedAs>,
     /// Create's compacting recipes (a press over a basin), plus any addon basin recipe types
     /// registered for the press.
     pub compacting: Vec<basin::Recipe>,
@@ -67,9 +73,48 @@ pub struct Recipes {
     /// The ids of the crafting recipes `FireworkRocketRecipe` reads
     /// (`minecraft:crafting_special_firework_rocket`).
     pub firework_rockets: Vec<String>,
+    /// The recipe serializers in the tag `create:automation_ignore`.
+    pub ignored: Vec<String>,
+    /// The ids of the crafting recipes no machine may use (`shouldIgnoreInAutomation`).
+    pub ignored_crafting: HashSet<String>,
+    /// The crafting recipes a press makes in a basin (`canCompress`).
+    pub squares: Vec<crate::platform::Recipe>,
+}
+
+/// What the settings turn on or off of what a mixer makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MixedAs {
+    Shapeless,
+    /// Shapeless, but of 4 or 9 of the same: the press's (`canCompress`) as long as it may.
+    Square,
+    Potion,
 }
 
 impl Recipes {
+    /// The recipes a saw may cut `item` by (`SawBlockEntity.getRecipes`).
+    pub fn cuts(&self, item: &str) -> impl Iterator<Item = &Recipe> {
+        let all = self.cutting.recipes.len();
+        let end = match config::rules().allow_stonecutting_on_saw {
+            true => all,
+            false => all - self.stonecutting,
+        };
+        let found = self.cutting.matching(item).into_iter();
+        (found.filter(move |&i| (i as usize) < end)).map(|i| self.cutting.get(i))
+    }
+
+    /// Whether the rules let a mixer make number `i` of `mixing`
+    /// (`MechanicalMixerBlockEntity.matchStaticFilters`, `getMatchingRecipes`).
+    pub fn mixes(&self, i: usize, rules: &create_engine::config::Server) -> bool {
+        match self.mixed_as.get(&i) {
+            None => true,
+            Some(MixedAs::Shapeless) => rules.allow_shapeless_in_mixer,
+            Some(MixedAs::Square) => {
+                rules.allow_shapeless_in_mixer && !rules.allow_shaped_square_in_press
+            }
+            Some(MixedAs::Potion) => rules.allow_brewing_in_mixer,
+        }
+    }
+
     pub fn fan(&self) -> fan::Books<'_> {
         fan::Books {
             splashing: &self.splashing,
@@ -97,9 +142,8 @@ pub type MechanicalRecipe = MechanicalRecipeOf<ItemStack>;
 /// Create's recipe serializers (`AllRecipeTypes`), each declaring a recipe type of the same id:
 /// the game loads a recipe file only through a registered serializer, and lists it under its
 /// serializer's type (`recipes_of_type`), the file as written. `toolbox_dyeing` and
-/// `item_copying` are crafting recipes in Create, special ones no grid here runs: they keep a
-/// type of their own, as their files were listed before.
-const SERIALIZERS: [&str; 19] = [
+/// `item_copying` are crafting recipes, which `special_crafting` registers.
+const SERIALIZERS: [&str; 17] = [
     "create:conversion",
     "create:crushing",
     "create:cutting",
@@ -117,8 +161,6 @@ const SERIALIZERS: [&str; 19] = [
     "create:item_application",
     "create:mechanical_crafting",
     "create:sequenced_assembly",
-    "create:toolbox_dyeing",
-    "create:item_copying",
 ];
 
 /// An addon basin recipe type registered through `create::api::basin`.
@@ -197,12 +239,52 @@ pub fn register(r: &mut dyn crate::platform::Registrar) {
         r.register_recipe_type(id);
         r.register_raw_recipe_serializer(id, id);
     }
+    super::special_crafting::register(r);
 }
 
 fn item_name(host: &dyn ReloadContext, item: crate::platform::ItemKey) -> String {
     host.item_key_id(item)
         .map(str::to_owned)
         .unwrap_or_default()
+}
+
+/// Whether machines may use a loaded recipe (`shouldIgnoreInAutomation`), by its file's serializer.
+fn automatable(r: &crate::platform::Recipe, ignored: &[String]) -> bool {
+    let serializer = r.json["type"].as_str().unwrap_or(&r.kind);
+    !ignored_in_automation(&r.id, serializer, ignored)
+}
+
+/// The crafting recipes of serializer `serializer` that machines may use, which leave the
+/// serializers `ignored` alone, as [`crafting_of`] lists them.
+pub fn automatable_crafting_of(
+    host: &(impl RecipesHost + ?Sized),
+    serializer: &str,
+    ignored: &[String],
+) -> Vec<crate::platform::Recipe> {
+    let mut found = crafting_of(host, serializer);
+    found.retain(|r| automatable(r, ignored));
+    found
+}
+
+/// `MechanicalPressBlockEntity.canCompress`: whether a crafting recipe takes 4 or 9 of the same
+/// and nothing else. A shaped one with a hole in it counts the hole.
+fn can_compress(r: &crate::platform::Recipe) -> bool {
+    let cells = r.json["pattern"].as_array().map(|rows| {
+        // The game cuts the blank rows and columns round a pattern away (`ShapedRecipePattern.shrink`).
+        let filled: Vec<(usize, usize)> = (rows.iter().filter_map(Value::as_str).enumerate())
+            .flat_map(|(y, row)| (row.chars().enumerate()).map(move |(x, c)| (x, y, c)))
+            .filter_map(|(x, y, c)| (c != ' ').then_some((x, y)))
+            .collect();
+        let span = |of: fn(&(usize, usize)) -> usize| {
+            let (low, high) = (filled.iter().map(of).min(), filled.iter().map(of).max());
+            low.zip(high).map_or(0, |(low, high)| high - low + 1)
+        };
+        span(|cell| cell.0) * span(|cell| cell.1)
+    });
+    matches!(r.ingredients.len(), 4 | 9)
+        && r.rule.is_none()
+        && cells.is_none_or(|cells| cells == r.ingredients.len())
+        && r.ingredients.windows(2).all(|w| w[0].order == w[1].order)
 }
 
 /// The crafting recipes whose file is of serializer `serializer` (`minecraft:crafting_shaped`,
@@ -265,6 +347,8 @@ pub fn clear() {
 pub fn install_empty() {
     let book = || Book::new(Vec::new());
     replace(Recipes {
+        stonecutting: 0,
+        mixed_as: HashMap::new(),
         milling: book(),
         pressing: book(),
         crushing: book(),
@@ -288,6 +372,9 @@ pub fn install_empty() {
         mechanical_crafting: Vec::new(),
         polishing: book(),
         firework_rockets: Vec::new(),
+        ignored: Vec::new(),
+        ignored_crafting: HashSet::new(),
+        squares: Vec::new(),
     });
 }
 
@@ -438,6 +525,12 @@ pub(crate) fn set_test_recipes(next: Recipes) {
     replace(next);
 }
 
+#[cfg(test)]
+pub(super) fn install_ignored(ignored: Vec<String>) {
+    install_empty();
+    RECIPES.with_borrow_mut(|r| r.as_mut().unwrap().books.ignored = ignored);
+}
+
 /// Installs `create:emptying` recipes alone in a test: each item and the fluid it gives.
 #[cfg(test)]
 pub(crate) fn install_emptying(recipes: &[(&str, tank::Fluid)]) {
@@ -502,9 +595,14 @@ pub fn publish(host: &dyn ReloadContext) {
     cutting.extend(runtime_data::cutting(&items));
     let made = super::addon_recipes::convert(host);
     cutting.extend(made.cutting);
-    cutting.extend(read_stonecutting(host));
     // `SawBlockEntity.getRecipes`: `shouldIgnoreInAutomation`.
-    cutting.retain(|r| can_be_automated(&r.id));
+    let ignored = super::automation::ignored(host);
+    cutting.retain(|r| !ignored_in_automation(&r.id, "create:cutting", &ignored));
+    let own = cutting.len();
+    if !ignored_in_automation("", "minecraft:stonecutting", &ignored) {
+        cutting.extend(read_stonecutting(host));
+    }
+    let stonecutting = cutting.len() - own;
     let mut splashing = read_book(host, "create:splashing").recipes;
     splashing.extend(runtime_data::splashing(&items));
     let create_compacting = read_basin(host, "create:compacting");
@@ -540,16 +638,26 @@ pub fn publish(host: &dyn ReloadContext) {
         basin_types.insert(addon.id, loaded);
     }
     let mut mixing = create_mixing;
-    mixing.extend(read_shapeless_mixing(host));
-    let potions = read_potion_mixing(host);
-    mixing.extend(potions);
+    let mut mixed_as = HashMap::new();
+    let potions = read_potion_mixing(host).into_iter();
+    let potions = potions.map(|r| (r, MixedAs::Potion));
+    for (recipe, how) in read_shapeless_mixing(host, &ignored)
+        .into_iter()
+        .chain(potions)
+    {
+        mixed_as.insert(mixing.len(), how);
+        mixing.push(recipe);
+    }
     let (sequenced, sequenced_json) = read_sequenced(host);
+    let crafting = host.recipes_of_type("minecraft:crafting");
     let next = Recipes {
         milling,
         pressing,
         crushing: read_book(host, "create:crushing"),
         cutting: Book::new(cutting),
+        stonecutting,
         mixing,
+        mixed_as,
         compacting,
         basin_types,
         addon_basin,
@@ -575,6 +683,17 @@ pub fn publish(host: &dyn ReloadContext) {
             .into_iter()
             .map(|r| r.id)
             .collect(),
+        ignored_crafting: crafting
+            .iter()
+            .filter(|r| !automatable(r, &ignored))
+            .map(|r| r.id.clone())
+            .collect(),
+        squares: crafting
+            .iter()
+            .filter(|r| can_compress(r) && automatable(r, &ignored))
+            .cloned()
+            .collect(),
+        ignored,
     };
     replace(next);
     forms::log_left();
@@ -897,6 +1016,7 @@ fn read_cooking(host: &dyn ReloadContext, kind: &str) -> Book {
 fn read_stonecutting(host: &dyn ReloadContext) -> Vec<Recipe> {
     host.recipes_of_type("minecraft:stonecutting")
         .iter()
+        .filter(|r| can_be_automated(&r.id))
         .filter_map(|r| {
             let Some(RecipeRule::Stonecutting { input, result }) = &r.rule else {
                 return None;
@@ -916,23 +1036,27 @@ fn read_stonecutting(host: &dyn ReloadContext) -> Vec<Recipe> {
 }
 
 /// `MechanicalMixerBlockEntity.matchStaticFilters`: shapeless crafting recipes of more than one
-/// ingredient that the press doesn't compress (`canCompress`: 4 or 9 of the same) mix in a
-/// basin too, after Create's own.
-fn read_shapeless_mixing(host: &dyn ReloadContext) -> Vec<basin::Recipe> {
+/// ingredient mix in a basin too, after Create's own; those of 4 or 9 of the same are the press's
+/// (`canCompress`) as long as it may.
+fn read_shapeless_mixing(
+    host: &dyn ReloadContext,
+    ignored: &[String],
+) -> Vec<(basin::Recipe, MixedAs)> {
     let mut found = Vec::new();
-    for r in crafting_of(host, "minecraft:crafting_shapeless").iter() {
-        if r.ingredients.len() < 2 || !can_be_automated(&r.id) {
+    for r in automatable_crafting_of(host, "minecraft:crafting_shapeless", ignored) {
+        if r.ingredients.len() < 2 {
             continue;
         }
         let ingredients: Vec<Vec<String>> = r.ingredients.iter().map(|i| i.order.clone()).collect();
         let same = ingredients.windows(2).all(|w| w[0] == w[1]);
-        if same && matches!(ingredients.len(), 4 | 9) {
-            continue;
-        }
+        let how = match same && matches!(ingredients.len(), 4 | 9) {
+            true => MixedAs::Square,
+            false => MixedAs::Shapeless,
+        };
         let Some(out) = r.results.first() else {
             continue;
         };
-        found.push(basin::Recipe {
+        let recipe = basin::Recipe {
             id: r.id.clone(),
             ingredients,
             results: vec![Output {
@@ -944,12 +1068,13 @@ fn read_shapeless_mixing(host: &dyn ReloadContext) -> Vec<basin::Recipe> {
             heat: Default::default(),
             fluids: Vec::new(),
             fluid_results: Vec::new(),
-        });
+        };
+        found.push((recipe, how));
     }
     found
 }
 
-/// `PotionMixingRecipes` (`allowBrewingInMixer`, on by default): each brewing recipe from one
+/// `PotionMixingRecipes` (`allowBrewingInMixer`): each brewing recipe from one
 /// potion bottle to another (`minecraft:brewing`, which the game reads from data, its potion,
 /// splash and lingering ones listed apiece) as a heated mixing recipe, its reagent with
 /// 1000 mB of the potion fluid it starts from making 1000 mB of the one it ends at (a regular
@@ -1431,37 +1556,16 @@ pub struct MechanicalRecipeOf<R> {
     pub result: R,
 }
 
-/// `RecipeManager.getRecipeFor(CRAFTING, ..)` on a square grid of `size` (row-major, one item
-/// each): the result, or None.
-pub fn craft(lv: &ServerLevel<'_>, grid: &[Option<String>], size: usize) -> Option<(String, u8)> {
-    let host = &*lv.host;
-    let slots = grid
-        .iter()
-        .map(|c| c.as_ref().and_then(|i| super::stacks::stack(host, i, 1)))
-        .collect();
-    let made = craft_stacks(lv, slots, size)?;
-    Some((super::stacks::id(host, &made), made.count().min(64) as u8))
-}
-
-/// [`craft`] on the grid's own stacks (`CraftingInput` of the real items, components and all):
-/// the stack the recipe assembles, whole.
-pub fn craft_stacks(
-    lv: &ServerLevel<'_>,
-    slots: Vec<Option<ItemStack>>,
-    size: usize,
-) -> Option<ItemStack> {
-    Some(craft_match(lv, slots, size)?.output)
-}
-
-/// [`craft_stacks`] with the recipe that matched.
+/// `RecipeManager.getRecipeFor(CRAFTING, ..)` on a grid of the real stacks, `width` by `height`
+/// of any size, row by row (`CraftingInput`): the recipe that matched and what it assembles.
 pub fn craft_match(
     lv: &ServerLevel<'_>,
     slots: Vec<Option<ItemStack>>,
-    size: usize,
+    (width, height): (usize, usize),
 ) -> Option<RecipeMatch> {
     let input = RecipeInput::Crafting {
-        width: size as u32,
-        height: size as u32,
+        width: width as u32,
+        height: height as u32,
         slots,
     };
     let kind = Identifier::parse("minecraft:crafting").ok()?;
@@ -1471,6 +1575,94 @@ pub fn craft_match(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `allowShapelessInMixer`, `allowShapedSquareInPress`, `allowBrewingInMixer`.
+    #[test]
+    fn the_rules_choose_what_a_mixer_makes() {
+        use create_engine::config::Server;
+        let as_each = [
+            (1, MixedAs::Shapeless),
+            (2, MixedAs::Square),
+            (3, MixedAs::Potion),
+        ];
+        let r = Recipes {
+            mixed_as: HashMap::from(as_each),
+            ..Recipes::default()
+        };
+        let mixed = |change: fn(&mut Server)| {
+            let mut rules = Server::default();
+            change(&mut rules);
+            [0, 1, 2, 3].map(|i| r.mixes(i, &rules))
+        };
+        assert_eq!(mixed(|_| ()), [true, true, false, true]);
+        let no_shapeless = mixed(|s| s.allow_shapeless_in_mixer = false);
+        assert_eq!(no_shapeless, [true, false, false, true]);
+        // What the press may not make any more is the mixer's.
+        let no_squares = mixed(|s| s.allow_shaped_square_in_press = false);
+        assert_eq!(no_squares, [true; 4]);
+        let no_brewing = mixed(|s| s.allow_brewing_in_mixer = false);
+        assert_eq!(no_brewing, [true, true, false, false]);
+    }
+
+    /// `allowStonecuttingOnSaw`.
+    #[test]
+    fn a_saw_cuts_as_a_stonecutter_only_where_it_may() {
+        let cut = |id: &str| Recipe {
+            id: id.into(),
+            ingredients: vec![vec!["stone".into()]],
+            results: Vec::new(),
+            time: 50,
+        };
+        let r = Recipes {
+            cutting: Book::new(vec![cut("own"), cut("slab"), cut("stairs")]),
+            stonecutting: 2,
+            ..Recipes::default()
+        };
+        let ids = || r.cuts("stone").map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(), ["own", "slab", "stairs"]);
+        config::set_rules(create_engine::config::Server {
+            allow_stonecutting_on_saw: false,
+            ..Default::default()
+        });
+        assert_eq!(ids(), ["own"]);
+    }
+
+    #[test]
+    fn a_press_makes_what_takes_four_or_nine_of_the_same() {
+        use crate::platform::Ingredient;
+        use crate::platform::serde_json::json;
+        let recipe = |pattern: Option<&[&str]>, items: &[&str]| {
+            let json = pattern.map_or(json!({}), |rows| json!({ "pattern": rows }));
+            let mut r = crate::platform::Recipe::new("x:r", "minecraft:crafting", json.into());
+            r.ingredients = items
+                .iter()
+                .map(|i| Ingredient::of(vec![(*i).to_owned()]))
+                .collect();
+            can_compress(&r)
+        };
+        assert!(recipe(Some(&["##", "##"]), &["a"; 4]));
+        assert!(recipe(None, &["a"; 9]));
+        assert!(!recipe(None, &["a"; 5]));
+        assert!(!recipe(None, &["a", "a", "a", "b"]));
+        // Four round a hole, as Create counts the empty cell.
+        assert!(!recipe(Some(&["# #", "# #"]), &["a"; 4]));
+        // Blank rows and columns round it don't count: the game cuts them away.
+        assert!(recipe(Some(&["   ", " ##", " ##"]), &["a"; 4]));
+        assert!(recipe(Some(&["## ", "## "]), &["a"; 4]));
+        assert!(!recipe(Some(&["#  ", " # ", "## "]), &["a"; 4]));
+    }
+
+    #[test]
+    fn a_machine_leaves_a_recipe_whose_file_is_of_an_ignored_type() {
+        use crate::platform::serde_json::json;
+        let json = json!({ "type": "minecraft:crafting_shaped" });
+        let recipe =
+            |id| crate::platform::Recipe::new(id, "minecraft:crafting", json.clone().into());
+        let shaped = ["minecraft:crafting_shaped".to_owned()];
+        assert!(automatable(&recipe("x:r"), &[]));
+        assert!(!automatable(&recipe("x:r"), &shaped));
+        assert!(!automatable(&recipe("x:r_manual_only"), &[]));
+    }
 
     #[test]
     fn a_recipe_names_any_fluid_by_id_or_by_a_tag_of_any_fluids() {
@@ -1647,6 +1839,8 @@ mod tests {
                     fluid_results: Vec::new(),
                 };
                 set_test_recipes(Recipes {
+                    stonecutting: 0,
+                    mixed_as: HashMap::new(),
                     milling: Book::default(),
                     pressing: Book::default(),
                     crushing: Book::default(),
@@ -1676,6 +1870,9 @@ mod tests {
                     mechanical_crafting: Vec::new(),
                     polishing: Book::default(),
                     firework_rockets: Vec::new(),
+                    ignored: Vec::new(),
+                    ignored_crafting: HashSet::new(),
+                    squares: Vec::new(),
                 });
                 let book = |kind| with_basin_book(kind, <[basin::Recipe]>::to_vec);
                 assert_eq!(

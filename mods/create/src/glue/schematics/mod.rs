@@ -63,6 +63,7 @@ pub(crate) fn forget_models() {
 
 use super::contraptions::log as changes;
 use super::decor::has_block_entity;
+use super::items::blueprint;
 use super::packages::{self, block_of, debug_verb, feedback, ints, text};
 use super::persist;
 use super::server::ServerLevel;
@@ -71,6 +72,7 @@ use super::subsystem::Subsystem;
 use super::world::level_index;
 use super::{finite_f32, finite_f64};
 use crate::glue::addon_calls::Role;
+use crate::glue::config;
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::glue::owned::OwnedInventory as _;
@@ -90,10 +92,11 @@ use create_engine::schematic::{
     self as sch, Class, Mirror, Need, Packed, PaletteState, Rotation, SchematicData, Structure,
 };
 use create_engine::schematic_capture::{Capture, DataLeft, OverLimit};
+use create_engine::schematic_copies::{CellData, Laid, Refused, Repeat, lay};
 use create_engine::schematic_file::Limits;
 use create_engine::schematicannon::{
-    self as cn, Blueprint, Cannon, CannonWorld, Configure, Entry, Like, Loaded, Options, Printer,
-    Requirement, Spot,
+    self as cn, Blueprint, Cannon, CannonWorld, Configure, EMPTY_SCHEMATIC, Entry, Like, Loaded,
+    Options, Printer, Requirement, Spot,
 };
 use create_engine::structure_log::{Payer, Store};
 use saved_data::Access;
@@ -105,7 +108,6 @@ const KEY: &str = "create_schematics";
 /// The column list an older version kept and the block entity key its entries are now.
 const SAVED: [(&str, &str); 1] = [("cannons", "Schematicannon")];
 const SCHEMATIC: &str = "create:schematic";
-const EMPTY_SCHEMATIC: &str = "create:empty_schematic";
 pub(crate) const QUILL: &str = "create:schematic_and_quill";
 const GUNPOWDER: &str = "minecraft:gunpowder";
 /// `SchematicannonInventory`: schematic in, schematic out, book in, book out, gunpowder.
@@ -439,7 +441,7 @@ impl Subsystem for Schematics {
         event: &mut crate::platform::ScreenMouseScrolledPreEvent<'_>,
     ) -> Flow {
         if TABLE_OPEN.get() && event.scroll[1] != 0.0 && host.mod_screen().is_none() {
-            screens::scroll_table(host, event.scroll[1] > 0.0);
+            screens::scroll_table(host, event.scroll[1], event.modifiers & 1 != 0);
             return Flow::Cancel;
         }
         deploy::screen_mouse_scrolled(host, event)
@@ -972,6 +974,43 @@ fn extract(
 }
 
 impl World<'_, '_> {
+    /// What is left of the schematic in slot 0: Create's empty schematic, or the blank of another
+    /// mod's.
+    fn emptied(&self) -> String {
+        self.item(0)
+            .and_then(|s| {
+                crate::api::schematics::empty_of(&packages::body::item_id(&*self.lv.host, &s))
+            })
+            .unwrap_or_else(|| EMPTY_SCHEMATIC.to_owned())
+    }
+
+    /// The schematic out of slot 0, its blank into slot 1 ([`cn::blanks`]) or dropped. Create's
+    /// don't stack; of another mod's stack one goes.
+    fn leave_blank(&mut self, finished: bool) {
+        let empty = self.emptied();
+        let host = &*self.lv.host;
+        let rest = self
+            .item(0)
+            .filter(|s| !item_is(host, s, SCHEMATIC))
+            .and_then(|s| s.shrink(1));
+        let there = self.item(1);
+        let there = there.map(|s| (packages::body::item_id(host, &s), s.count()));
+        let there = there.as_ref().map(|(id, n)| (id.as_str(), *n));
+        let one = packages::body::new_stack(host, &empty, 1);
+        let most = (one.as_ref()).map_or(1, |s| packages::body::stack_limit(host, s));
+        let blanks = cn::blanks(there, &empty, finished, most);
+        let out = packages::body::new_stack(host, &empty, blanks.unwrap_or(1));
+        // Refused, the schematic stays where it is.
+        if blanks.is_some() {
+            let _ = write_own(self.lv, self.pos, &[(0, rest), (1, out)]);
+        } else if write_own(self.lv, self.pos, &[(0, rest)])
+            && let Some(out) = out
+        {
+            let at = self.pos.map(|v| f64::from(v) + 0.5);
+            self.lv.drop_stack(at, [0.0, 0.2, 0.0], out, 10);
+        }
+    }
+
     fn item(&self, slot: usize) -> Option<ItemStack> {
         let be = entity(self.lv, self.pos)?;
         be.item_slot(&*self.lv.host, slot as u32).ok().flatten()
@@ -1098,7 +1137,7 @@ impl CannonWorld for World<'_, '_> {
     fn blueprint(&mut self) -> Blueprint {
         match self.item(0) {
             None => Blueprint::Empty,
-            Some(s) if item_is(&*self.lv.host, &s, SCHEMATIC) => {
+            Some(s) if is_schematic(&*self.lv.host, &s) => {
                 let d = body::schematic_data(&s);
                 Blueprint::Item((!d.is_empty()).then_some(d))
             }
@@ -1109,14 +1148,10 @@ impl CannonWorld for World<'_, '_> {
         self.lv.slot_free(self.pos, 1)
     }
     fn finish_blueprint(&mut self) {
-        let n = self.item(1).map_or(0, |s| s.count());
-        let out = packages::body::new_stack(&*self.lv.host, EMPTY_SCHEMATIC, n.saturating_add(1));
-        // Refused, the schematic stays where it is.
-        let _ = write_own(self.lv, self.pos, &[(0, None), (1, out)]);
+        self.leave_blank(true);
     }
     fn expire_blueprint(&mut self) {
-        let out = packages::body::new_stack(&*self.lv.host, EMPTY_SCHEMATIC, 1);
-        let _ = write_own(self.lv, self.pos, &[(0, None), (1, out)]);
+        self.leave_blank(false);
     }
     fn own_gunpowder(&mut self) -> bool {
         // Create's slot 4 takes only gunpowder (`isItemValid`); the hopper menu takes anything,
@@ -1149,7 +1184,8 @@ impl CannonWorld for World<'_, '_> {
         self.turn.is_some()
     }
     fn load(&mut self, data: &SchematicData) -> Loaded {
-        let mut loaded = load(self.lv, data, Access::Ordinary);
+        let repeat = self.item(0).and_then(|s| repeat_of(&*self.lv.host, &s));
+        let mut loaded = load(self.lv, data, repeat, Access::Ordinary);
         cut_chains(&mut loaded.printer, &loaded.entries);
         loaded
     }
@@ -1334,6 +1370,11 @@ impl CannonWorld for World<'_, '_> {
         let Some(kind) = self.access.entities(&*self.lv.host, &mut nbt) else {
             return;
         };
+        if kind.as_str() == create_engine::blueprint::ENTITY {
+            let turn = |d: &str| sch::transform_dir(d, e.mirror, e.rotation);
+            blueprint::print(&mut *self.lv.host, self.lv.level, &nbt, e.pos, turn);
+            return;
+        }
         nbt.remove(&"id".into());
         nbt.remove(&"UUID".into());
         nbt.insert(
@@ -1808,11 +1849,9 @@ fn keeps_data(host: &dyn Host, p: &PaletteState) -> bool {
             .is_some_and(|state| safe_nbt(host, state))
 }
 
-/// The block entity data of the addons' blocks whose callbacks read it to price them, by where the
-/// print places each: as the file has it and only for the load, as a small file may hold 32 MiB.
-type CellData = HashMap<[i32; 3], Box<[u8]>>;
-
-/// Gathers into `cells` what a file read hands on ([`body::decode_structure_with`]).
+/// Gathers into `cells` what a file read hands on ([`body::decode_structure_with`]): the block
+/// entity data of the addons' blocks whose callbacks read it to price them, as the file has it and
+/// only for the load, as a small file may hold 32 MiB.
 fn priced_data(
     cells: &mut CellData,
     (mirror, rotation): (Mirror, Rotation),
@@ -1825,8 +1864,34 @@ fn priced_data(
     }
 }
 
-/// `SchematicPrinter.loadSchematic` from the server's uploaded copy.
-fn load(lv: &ServerLevel<'_>, data: &SchematicData, access: Access) -> Loaded {
+/// Whether `stack` is a schematic: Create's, or an item another mod registered as one.
+fn is_schematic(host: &dyn Host, stack: &ItemStack) -> bool {
+    let id = packages::body::item_id(host, stack);
+    id == SCHEMATIC || crate::api::schematics::is_schematic_item(&id)
+}
+
+/// How the schematic `stack` repeats, for another mod's schematic item; refused when that mod's
+/// callback panicked. None for Create's own.
+fn repeat_of(host: &dyn Host, stack: &ItemStack) -> Option<Result<Repeat, Refused>> {
+    let id = packages::body::item_id(host, stack);
+    if !crate::api::schematics::is_schematic_item(&id) {
+        return None;
+    }
+    let answer = crate::api::schematics::repeat_of(host, &id, stack);
+    Some(answer.ok_or(Refused::NoAnswer).map(
+        |crate::api::schematics::Repeat {
+             before, after, gap, ..
+         }| Repeat { before, after, gap },
+    ))
+}
+
+/// `SchematicPrinter.loadSchematic` from the server's uploaded copy, printed as `repeat` has it.
+fn load(
+    lv: &ServerLevel<'_>,
+    data: &SchematicData,
+    repeat: Option<Result<Repeat, Refused>>,
+    access: Access,
+) -> Loaded {
     let mut cells = CellData::new();
     let mut structure = match (&data.owner, &data.file) {
         (Some(o), Some(f)) => body::Uploaded::existing(o, f)
@@ -1839,22 +1904,56 @@ fn load(lv: &ServerLevel<'_>, data: &SchematicData, access: Access) -> Loaded {
             .unwrap_or_default(),
         _ => Structure::default(),
     };
+    let turn = (data.mirror, data.rotation);
     let anchor = data.anchor.unwrap_or_default();
+    let air = entry(lv, &PaletteState::air(), Rotation::None, Mirror::None);
+    // One schematic's blocks, and its entities, before any copies.
+    let own = [[0; 3], structure.size.map(|v| (v - 1).max(0))];
+    let each = structure.entities.len();
+    // A file that is gone has nothing to repeat: it is expired.
+    let repeat = repeat.filter(|_| !structure.blocks.is_empty());
+    let laid = match repeat {
+        Some(repeat) => repeat.and_then(|repeat| {
+            let limits = &Limits::UPLOAD;
+            lay(&mut structure, &mut cells, &repeat, anchor, turn, limits)
+        }),
+        None => Ok(Laid::once(&structure, anchor)),
+    };
+    let laid = match laid {
+        Ok(laid) => laid,
+        Err(refused) => {
+            let file = data.file.as_deref().unwrap_or_default();
+            // The cannon's screen sends the player to the game's log.
+            log::warn!("create: the schematic {file} isn't printed. {refused}.");
+            return Loaded {
+                printer: Printer::load(&Structure::default(), anchor, data.rotation, data.mirror),
+                entries: Vec::new(),
+                entities: Vec::new(),
+                errored: Some(refused),
+                air,
+            };
+        }
+    };
+    let anchor = laid.anchor;
     let entries: Vec<Entry> = structure
         .palette
         .iter()
         .map(|p| entry(lv, p, data.rotation, data.mirror))
         .collect();
     let mut entities = Vec::new();
-    // The blocks the print covers: the template's corners turned and mirrored, at the anchor.
-    let corners = [[0; 3], structure.size.map(|v| (v - 1).max(0))]
-        .map(|c| sch::transform(c, data.mirror, data.rotation, [0; 3]));
-    let covers: ([i32; 3], [i32; 3]) = (
-        std::array::from_fn(|i| corners[0][i].min(corners[1][i]).saturating_add(anchor[i])),
-        std::array::from_fn(|i| corners[0][i].max(corners[1][i]).saturating_add(anchor[i])),
-    );
+    // The blocks each copy covers: the template's corners turned and mirrored, at its anchor.
+    let corners = own.map(|c| sch::transform(c, data.mirror, data.rotation, [0; 3]));
+    let covers = |copy: usize| -> ([i32; 3], [i32; 3]) {
+        let at = saturating_add(anchor, laid.at.get(copy).copied().unwrap_or_default());
+        (
+            std::array::from_fn(|i| corners[0][i].min(corners[1][i]).saturating_add(at[i])),
+            std::array::from_fn(|i| corners[0][i].max(corners[1][i]).saturating_add(at[i])),
+        )
+    };
+    let mut nth = 0..;
     // The printer and placed records have the same entity indexes, even after filtering.
     structure.entities.retain(|e| {
+        let covers = covers(nth.next().unwrap_or(0) / each.max(1));
         // Glue is no spawned entity: the print places it whatever the player's access, and
         // `SuperGlueEntity.getRequiredItems` wears down the `create:super_glue` item.
         let glue = e.nbt.get("id").and_then(sch::Nbt::text) == Some(sch::SUPER_GLUE);
@@ -1903,19 +2002,13 @@ fn load(lv: &ServerLevel<'_>, data: &SchematicData, access: Access) -> Loaded {
         entities.push((requirement, placed));
         true
     });
-    let printer = printer_of(
-        lv,
-        &mut structure,
-        &entries,
-        anchor,
-        (data.mirror, data.rotation),
-        &cells,
-    );
+    let printer = printer_with(lv, &mut structure, &entries, &laid, turn, &cells);
     Loaded {
         printer,
         entries,
         entities,
-        air: entry(lv, &PaletteState::air(), Rotation::None, Mirror::None),
+        errored: None,
+        air,
     }
 }
 
@@ -1942,14 +2035,15 @@ fn cut_chains(printer: &mut Printer, entries: &[Entry]) {
 
 /// The printer of `structure` turned and placed at `anchor`, its blocks' data read as the print
 /// gives it (`SchematicPrinter.loadSchematic`).
-fn printer_of(
+fn printer_with(
     lv: &ServerLevel<'_>,
     structure: &mut Structure,
     entries: &[Entry],
-    anchor: [i32; 3],
+    laid: &Laid,
     turn: (Mirror, Rotation),
     cells: &CellData,
 ) -> Printer {
+    let anchor = laid.anchor;
     for b in &mut structure.blocks {
         let Some(nbt) = &mut b.nbt else { continue };
         let Some(state) = entries
@@ -1967,7 +2061,16 @@ fn printer_of(
             saved_data::turn_pick(Turn { mirror, rotation }, nbt);
         }
     }
-    settle_groups(structure, entries, turn);
+    // Each copy for itself: a tank or crafter of one says nothing of another's.
+    let kinds = group_kinds(entries);
+    if kinds.iter().any(Option::is_some) {
+        let mut rest = &mut structure.blocks[..];
+        for n in &laid.blocks {
+            let (own, more) = rest.split_at_mut((*n).min(rest.len()));
+            settle_groups(own, &kinds, turn);
+            rest = more;
+        }
+    }
     let mut printer = Printer::load(structure, anchor, turn.1, turn.0);
     printer.held = held_items(lv, &printer, entries);
     count_panels(&mut printer, entries);
@@ -1976,10 +2079,25 @@ fn printer_of(
     printer
 }
 
-/// [`saved_data::settle_groups`] of the blocks `structure` prints.
-fn settle_groups(structure: &mut Structure, entries: &[Entry], turn: (Mirror, Rotation)) {
-    let kind = |state: usize| {
-        let state = entries.get(state).filter(|e| e.safe_nbt)?.state;
+/// [`printer_with`] of a structure printed once, for tests.
+#[cfg(test)]
+fn printer_of(
+    lv: &ServerLevel<'_>,
+    structure: &mut Structure,
+    entries: &[Entry],
+    anchor: [i32; 3],
+    turn: (Mirror, Rotation),
+    cells: &CellData,
+) -> Printer {
+    let laid = Laid::once(structure, anchor);
+    printer_with(lv, structure, entries, &laid, turn, cells)
+}
+
+/// The palette's blocks that say something of one another. Read once a load: a file may name
+/// thousands of states, and a print hold thousands of copies.
+fn group_kinds(entries: &[Entry]) -> Vec<Option<Block>> {
+    let kind = |e: &Entry| {
+        let state = Some(e).filter(|e| e.safe_nbt)?.state;
         own_block(interned(state)?).filter(|b| {
             matches!(
                 b,
@@ -1987,8 +2105,12 @@ fn settle_groups(structure: &mut Structure, entries: &[Entry], turn: (Mirror, Ro
             )
         })
     };
-    let kinds: Vec<_> = (0..entries.len()).map(kind).collect();
-    let blocks = structure.blocks.iter_mut().filter_map(|b| {
+    entries.iter().map(kind).collect()
+}
+
+/// [`saved_data::settle_groups`] of the `blocks` a print has of one schematic.
+fn settle_groups(blocks: &mut [sch::BlockInfo], kinds: &[Option<Block>], turn: (Mirror, Rotation)) {
+    let blocks = blocks.iter_mut().filter_map(|b| {
         let block = kinds.get(b.state).copied().flatten()?;
         let at = sch::transform(b.pos, turn.0, turn.1, [0; 3]);
         Some(([b.pos, at], block, b.nbt.as_mut()?))
@@ -2451,10 +2573,14 @@ fn level_tick(lv: &mut ServerLevel<'_>) {
             before: None,
             placed: Vec::new(),
         };
+        c.rules = (&*config::rules()).into();
         c.tick(now, &mut w);
         w.settle();
         if let Some(owner) = w.turn {
-            let refused = c.status == cn::Status::SchematicExpired;
+            let refused = matches!(
+                c.status,
+                cn::Status::SchematicExpired | cn::Status::SchematicErrored
+            );
             TURNS.with_borrow_mut(|t| t.done(&owner, now, start.elapsed(), refused));
         }
         // One removed in its own tick is not put back.
@@ -2566,6 +2692,10 @@ impl BlockEntityPart for SchematicEntity {
         let id = packages::body::item_id(&*host, &stack);
         let to = match (kind.as_str(), id.as_str()) {
             ("create:schematicannon", SCHEMATIC) => 0,
+            ("create:schematicannon", id) if crate::api::schematics::is_schematic_item(id) => 0,
+            ("create:schematic_table", id) if crate::api::schematics::written_for(id).is_some() => {
+                0
+            }
             ("create:schematicannon", "minecraft:book" | "minecraft:written_book")
             | ("create:schematicannon", "create:clipboard") => 2,
             ("create:schematicannon", GUNPOWDER) => 4,
@@ -2655,7 +2785,7 @@ fn cannon_screen(
                     lines.extend(name.into_iter().map(|line| (line, 0xFFFF_FFFF)));
                     return;
                 }
-                screens::tooltip_cannon(&data, frame.at, lines);
+                screens::tooltip_cannon(host, &data, frame.at, lines);
             }),
     )
 }
@@ -2829,7 +2959,8 @@ fn export(
             loaded_blocks(host, lv.level, min, max, add)
         })?;
     for (e, kind, at) in box_entities(host, lv.level, min, max) {
-        let Some(nbt) = e.nbt(&mut *lv.host) else {
+        let own = blueprint::saved(&mut *lv.host, e);
+        let Some(nbt) = own.or_else(|| e.nbt(&mut *lv.host)) else {
             continue;
         };
         add_entity(&mut structure, &mut left, min, &kind, at, nbt)?;
@@ -2870,7 +3001,11 @@ fn export_client(host: &dyn ClientHost, a: [i32; 3], b: [i32; 3]) -> Option<Stru
         };
         add_entity(&mut structure, &mut left, min, &kind, at, nbt)?;
     }
-    structure.clamp_glue_boxes(min, max, &super::contraptions::superglue::seen());
+    for (at, nbt) in blueprint::client_saved(host, min, max) {
+        let kind = create_engine::blueprint::ENTITY;
+        add_entity(&mut structure, &mut left, min, kind, at, nbt)?;
+    }
+    structure.clamp_glue_boxes(min, max, &super::contraptions::glue_client::seen());
     Some(structure)
 }
 
@@ -3367,7 +3502,7 @@ fn deploy(
         return format!("hold the schematic of {file}");
     };
     let mut data = body::schematic_data(&stack);
-    if !item_is(&*lv.host, &stack, SCHEMATIC) || data.file.as_deref() != Some(file) {
+    if !is_schematic(&*lv.host, &stack) || data.file.as_deref() != Some(file) {
         return format!("hold the schematic of {file}");
     }
     data.deployed = Some(true);
@@ -3398,7 +3533,7 @@ fn schematic_in(lv: &ServerLevel<'_>, player: PlayerRef, slot: u32) -> Option<It
         .into_iter()
         .find(|(s, _)| *s == slot)?
         .1;
-    item_is(&*lv.host, &stack, SCHEMATIC).then_some(stack)
+    is_schematic(&*lv.host, &stack).then_some(stack)
 }
 
 /// `SchematicSyncPacket.handle`: the schematic in the slot deployed (or not), anchored, turned
@@ -3437,7 +3572,7 @@ pub(super) fn synced(host: &mut dyn ServerHost, player: PlayerRef, rest: &[u8]) 
 
 /// `SchematicPlacePacket.handle`: in creative, the schematic in the slot printed at once, each
 /// block the world doesn't have already (and isn't unbreakable there) placed as the cannon
-/// places it, air left out (`creativePrintIncludesAir`, false by default), then its entities.
+/// places it, air left out unless `creativePrintIncludesAir`, then its entities.
 pub(super) fn printed(host: &mut dyn ServerHost, player: PlayerRef, rest: &[u8]) {
     let Some(&slot) = rest.first() else {
         return;
@@ -3463,8 +3598,17 @@ pub(super) fn printed(host: &mut dyn ServerHost, player: PlayerRef, rest: &[u8])
         mut printer,
         entries,
         entities,
+        errored,
         air,
-    } = load(&lv, &data, access);
+    } = load(&lv, &data, repeat_of(&*lv.host, &stack), access);
+    if let Some(refused) = errored {
+        let mut red = crate::platform::text::TextStyle::default();
+        red.color = Some("red".to_owned());
+        let why =
+            crate::platform::Text::literal(format!("The schematic isn't printed. {refused}."));
+        let _ = player.tell(&mut *lv.host, why.with_style(red));
+        return;
+    }
     let mut w = World {
         access,
         lv: &mut lv,
@@ -3475,6 +3619,8 @@ pub(super) fn printed(host: &mut dyn ServerHost, player: PlayerRef, rest: &[u8])
         before: None,
         placed: Vec::new(),
     };
+    let rules = config::rules();
+    let (longest, air_too) = (rules.max_belt_length, rules.creative_print_includes_air);
     while printer.advance_placed(|i| entries[i as usize].defer) {
         let target = printer.target();
         if printer.stage == cn::Stage::Entities {
@@ -3501,7 +3647,7 @@ pub(super) fn printed(host: &mut dyn ServerHost, player: PlayerRef, rest: &[u8])
                 continue;
             }
         }
-        if entry.air {
+        if entry.air && !air_too {
             continue;
         }
         // What the port's cannon leaves to a block placed with another: a door's upper half, a
@@ -3512,7 +3658,7 @@ pub(super) fn printed(host: &mut dyn ServerHost, player: PlayerRef, rest: &[u8])
         if entry.own_stack && !printer.required.contains_key(&rel) {
             w.price(&mut printer, rel, entry);
         }
-        let (state, belt_to, casings) = cn::launch(&printer, &entries, rel, target, entry);
+        let (state, belt_to, casings) = cn::launch(&printer, &entries, rel, target, entry, longest);
         match belt_to {
             Some(to) => w.place_belt(target, state, to, &casings),
             None => w.place_data(
@@ -4966,6 +5112,186 @@ mod hardening_tests {
                     assert_eq!(read, [one(0, 3), one(3, 8)]);
                     assert!(!written(&saved).contains("emerald"));
                 }
+            },
+        );
+    }
+
+    #[test]
+    fn another_mod_s_schematic_item_is_written_and_prints_its_copies() {
+        use crate::api::schematics::{Repeat, register_schematic_item};
+        use crate::glue::trains::test_server::{STONE, TestServer, isolated_assembly};
+        const ITEM: &str = "mymod:plan";
+        const EMPTY: &str = "mymod:empty_plan";
+        const CANNON: &str = "create:schematicannon";
+        const TABLE: &str = "create:schematic_table[facing=north]";
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        /// As many copies as the stack says, before it along x, with a free block between.
+        fn repeat(_: &dyn Host, stack: &ItemStack) -> Repeat {
+            ASKED.fetch_add(1, Ordering::Relaxed);
+            let n = stack.get(&packages::body::CustomData).and_then(|d| {
+                match d.get(&"Copies".into()) {
+                    Some(Tag::Int(n)) => Some(u32::try_from(*n).unwrap()),
+                    _ => None,
+                }
+            });
+            Repeat::new([n.unwrap_or(0), 0, 0], [0; 3], [1, 0, 0])
+        }
+
+        isolated_assembly(
+            "glue::schematics::hardening_tests::another_mod_s_schematic_item_is_written_and_prints_its_copies",
+            || {
+                register_schematic_item(ITEM, Some(EMPTY), repeat).unwrap();
+                let (mut s, world) = TestServer::with_extra_states_and_items(
+                    &[(CANNON, 0), (TABLE, 0)],
+                    &[ITEM, EMPTY, SCHEMATIC, EMPTY_SCHEMATIC],
+                    |r| {
+                        r.block_key(CANNON);
+                        r.block_key("create:schematic_table");
+                    },
+                );
+                let doubles =
+                    |v: [f64; 3]| sch::Nbt::List(v.map(|d| sch::Nbt::Double(d.to_bits())).to_vec());
+                let glue = sch::EntityInfo {
+                    pos: [1.0, 0.0, 0.5],
+                    block_pos: [1, 0, 0],
+                    nbt: sch::Nbt::compound([
+                        ("id", sch::Nbt::String(sch::SUPER_GLUE.into())),
+                        ("From", doubles([-9.0; 3])),
+                        ("To", doubles([9.0; 3])),
+                    ]),
+                };
+                let written = Structure {
+                    data_version: None,
+                    size: [2, 1, 1],
+                    palette: vec![palette_state(STONE)],
+                    blocks: vec![sch::BlockInfo {
+                        pos: [1, 0, 0],
+                        state: 0,
+                        nbt: None,
+                    }],
+                    entities: vec![glue],
+                };
+                let bytes = body::encode_structure(&written).unwrap();
+                let file = body::Uploaded::new("Alex", "row.nbt").unwrap();
+                body::store_upload(&s, file, sch::SchematicUpload::Table, &bytes).unwrap();
+                let (table, cannon) = ([4, 64, 4], [8, 64, 8]);
+                s.container(table, TABLE, 5);
+                s.container(cannon, CANNON, CANNON_SLOTS);
+                crate::glue::world::with_test_world(world, || {
+                    // The table writes the mod's item for its blank, Create's for Create's.
+                    for (put, made) in [
+                        (EMPTY, Some(ITEM)),
+                        (ITEM, Some(ITEM)),
+                        (EMPTY_SCHEMATIC, Some(SCHEMATIC)),
+                        (STONE, None),
+                    ] {
+                        let blank = packages::body::new_stack(&s, put, 1);
+                        s.put_slot(table, 0, blank);
+                        let lv = s.level();
+                        let ready = upload::table_ready(&lv, table).is_ok();
+                        let written = ready.then(|| upload::written_at(&lv, table));
+                        assert_eq!(written.as_deref(), made, "{put}");
+                    }
+                    let mut stack = packages::body::new_stack(&s, ITEM, 1).unwrap();
+                    let mut data = SchematicData::written("row.nbt", "Alex", [2, 1, 1]);
+                    data.deployed = Some(true);
+                    data.anchor = Some([10, 70, 10]);
+                    data.rotation = Rotation::Clockwise90;
+                    body::set_schematic_data(&mut stack, &data);
+                    let with = |stack: &ItemStack, copies: i32| {
+                        let mut stack = stack.clone();
+                        packages::body::set_custom(&mut stack, "Copies", Some(Tag::Int(copies)));
+                        stack
+                    };
+
+                    let printed = |s: &mut TestServer, stack: ItemStack| {
+                        s.put_slot(cannon, 0, Some(stack));
+                        let mut lv = s.level();
+                        let mut w = World {
+                            access: Access::Ordinary,
+                            lv: &mut lv,
+                            pos: cannon,
+                            found: None,
+                            stock: Stock::default(),
+                            turn: None,
+                            before: None,
+                            placed: Vec::new(),
+                        };
+                        let Blueprint::Item(Some(data)) = w.blueprint() else {
+                            panic!("the cannon takes the item");
+                        };
+                        let loaded = w.load(&data);
+                        let p = &loaded.printer;
+                        // A glue box over all of the file is cropped to each copy's own blocks.
+                        let glued: Vec<_> = (loaded.entities.iter())
+                            .filter_map(|(_, e)| e.glue())
+                            .map(|g| (g.min[2], g.max[2]))
+                            .collect();
+                        let at: Vec<_> = p
+                            .positions()
+                            .map(|(rel, _)| checked_add(p.anchor, rel).unwrap())
+                            .collect();
+                        (at, glued, loaded.errored, w.emptied())
+                    };
+                    // Turned, the file's x is z: a block at 1, and copies three apart before it.
+                    let (at, glued, errored, left) = printed(&mut s, with(&stack, 2));
+                    assert_eq!(at, [[10, 70, 5], [10, 70, 8], [10, 70, 11]]);
+                    assert_eq!(glued, [(4, 5), (7, 8), (10, 11)]);
+                    assert_eq!((errored, left.as_str()), (None, EMPTY));
+                    assert_eq!(ASKED.load(Ordering::Relaxed), 1, "asked once a load");
+                    assert_eq!(printed(&mut s, stack.clone()).0, [[10, 70, 11]]);
+                    // More than a file may hold: nothing is printed.
+                    let (at, _, errored, _) = printed(&mut s, with(&stack, 1 << 17));
+                    assert_eq!((at.len(), errored), (0, Some(Refused::TooMany)));
+                    // Create's own takes no copies from anyone's data.
+                    let mut own = packages::body::new_stack(&s, SCHEMATIC, 1).unwrap();
+                    body::set_schematic_data(&mut own, &data);
+                    packages::body::set_custom(&mut own, "Copies", Some(Tag::Int(2)));
+                    let (at, _, errored, left) = printed(&mut s, own);
+                    assert_eq!((at, errored), (vec![[10, 70, 11]], None));
+                    assert_eq!(left, EMPTY_SCHEMATIC);
+                    // One of a stack is printed: the others stay, and blanks join their own kind.
+                    s.whole_transactions = true;
+                    for (blanks, dropped) in [(0, 0), (5, 0), (64, 1)] {
+                        s.put_slot(cannon, 0, packages::body::new_stack(&s, ITEM, 3));
+                        s.put_slot(cannon, 1, packages::body::new_stack(&s, EMPTY, blanks));
+                        let drops = s.dropped.len();
+                        let mut lv = s.level();
+                        let mut w = World {
+                            access: Access::Ordinary,
+                            lv: &mut lv,
+                            pos: cannon,
+                            found: None,
+                            stock: Stock::default(),
+                            turn: None,
+                            before: None,
+                            placed: Vec::new(),
+                        };
+                        w.finish_blueprint();
+                        let held = [0, 1].map(|i| {
+                            w.item(i)
+                                .map(|s| (packages::body::item_id(&*w.lv.host, &s), s.count()))
+                        });
+                        let blank = Some((EMPTY.to_owned(), blanks + 1 - dropped));
+                        assert_eq!(held, [Some((ITEM.to_owned(), 2)), blank]);
+                        assert_eq!(s.dropped.len() - drops, dropped as usize);
+                    }
+                    // A file that is gone is expired, however it repeats.
+                    let mut gone = with(&stack, 1 << 17);
+                    data.file = Some("gone.nbt".into());
+                    body::set_schematic_data(&mut gone, &data);
+                    let (at, _, errored, _) = printed(&mut s, gone);
+                    assert_eq!((at.len(), errored), (0, None));
+                    // A callback that panicked says nothing: not one copy either.
+                    let quiet = std::panic::take_hook();
+                    std::panic::set_hook(Box::new(|_| {}));
+                    for _ in 0..2 {
+                        let (at, _, errored, _) = printed(&mut s, with(&stack, -1));
+                        assert_eq!((at.len(), errored), (0, Some(Refused::NoAnswer)));
+                    }
+                    std::panic::set_hook(quiet);
+                });
             },
         );
     }

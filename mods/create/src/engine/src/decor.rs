@@ -8,6 +8,25 @@
 
 use crate::kinetics::{Axis, Dir};
 
+/// `MetalScaffoldingBlockItem.updatePlacementContext`: whether another scaffolding used on the one
+/// at height `y` would go on top of a column that reaches the build limit `top` (the first height
+/// above the level). `same` tells whether the block at a height above it is that scaffolding too.
+pub fn scaffolding_too_high(
+    y: i32,
+    top: i32,
+    face: Dir,
+    sneaking: bool,
+    inside: bool,
+    same: impl Fn(i32) -> bool,
+) -> bool {
+    let up = match (sneaking, inside) {
+        (true, true) => face == Dir::Down,
+        (true, false) => face == Dir::Up,
+        (false, _) => face != Dir::Up,
+    };
+    up && (y + 1..top).all(same)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Girders
 
@@ -891,6 +910,22 @@ pub fn girder_wrench(
     Some((d, valid(d)?))
 }
 
+/// `GirderWrenchBehavior.tick`: the box round the end up or down (`side`) of the girder at `pos`
+/// that a wrench would change, reaching into the girder beyond when that changes too (`pair`).
+pub fn girder_wrench_box(pos: [i32; 3], side: Dir, pair: bool) -> crate::outline::Corners {
+    let (out, back) = (if pair { 0.4 } else { 0.1 }, 0.2);
+    let edge = pos.map(|v| f64::from(v) + 0.5);
+    let (low, high) = if side == Dir::Up {
+        (0.4 - back, 0.4 + out)
+    } else {
+        (-0.4 - out, -0.4 + back)
+    };
+    (
+        [edge[0] - 0.3, edge[1] + low, edge[2] - 0.3],
+        [edge[0] + 0.3, edge[1] + high, edge[2] + 0.3],
+    )
+}
+
 /// `GirderWrenchBehavior.postProcess`: a girder that is not both topped and bottomed lies along
 /// its beam (`x` first) rather than standing.
 pub fn girder_post_process(mut g: Girder) -> Girder {
@@ -902,6 +937,19 @@ pub fn girder_post_process(mut g: Girder) -> Girder {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn scaffolding_is_too_high_only_on_a_column_up_to_the_limit() {
+        let high = |face, sneaking, inside, end| {
+            scaffolding_too_high(316, 320, face, sneaking, inside, |y| y < end)
+        };
+        assert!(high(Dir::North, false, false, 320));
+        assert!(!high(Dir::North, false, false, 319), "room below the limit");
+        assert!(!high(Dir::Up, false, false, 320), "goes on sideways");
+        assert!(high(Dir::Up, true, false, 320));
+        assert!(!high(Dir::North, true, false, 320));
+        assert!(high(Dir::Down, true, true, 320));
+    }
+
     #[test]
     fn a_wrench_toggles_a_beam_girders_bracket_nearest_the_hit() {
         use super::*;
@@ -937,6 +985,16 @@ mod tests {
         assert_eq!(girder_wrench(&pole, [0.0, 0.4, 0.0], |_| None), None);
         let cross = Girder { z: true, ..beam };
         assert_eq!(girder_wrench(&cross, [0.0, 0.4, 0.0], |_| None), None);
+        // The end a wrench would change, half a block into the girder beyond when that does too.
+        let y = |(low, high): crate::outline::Corners| {
+            [low[1], high[1]].map(|v| (v * 100.0).round() / 100.0)
+        };
+        assert_eq!(y(girder_wrench_box([0, 0, 0], Dir::Up, false)), [0.7, 1.0]);
+        assert_eq!(y(girder_wrench_box([0, 0, 0], Dir::Up, true)), [0.7, 1.3]);
+        assert_eq!(
+            y(girder_wrench_box([0, 0, 0], Dir::Down, true)),
+            [-0.3, 0.3]
+        );
         // Standing girders lie down unless both ends are held.
         let standing = Girder {
             axis: Axis::Y,

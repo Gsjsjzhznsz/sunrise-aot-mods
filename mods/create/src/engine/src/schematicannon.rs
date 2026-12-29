@@ -8,20 +8,18 @@
 //! ticks it sleeps through are the ones where Create only counts its cooldown down (`settle`).
 
 use crate::bezier::Vec3;
+use crate::config::Server;
 use crate::glue::Glue;
 use crate::pos::checked_add;
 use crate::schematic::{
     Mirror, Nbt, Need, Packed, Rotation, SUPER_GLUE, SchematicData, Structure, transform,
 };
+use crate::schematic_copies::Refused;
 use crate::track_curves::Saved;
 use std::collections::{BTreeMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::ops::Bound::{Excluded, Unbounded};
 
-/// `CSchematics.schematicannonDelay`: ticks between shots.
-pub const DELAY: u32 = 10;
-/// `CSchematics.schematicannonShotsPerGunpowder`.
-pub const SHOTS_PER_GUNPOWDER: i32 = 400;
 /// `SchematicannonBlockEntity.MAX_ANCHOR_DISTANCE`.
 pub const MAX_ANCHOR_DISTANCE: f64 = 256.0;
 /// Skips a tick may go through (`skipsLeft`).
@@ -283,6 +281,22 @@ impl BeltPiece {
     }
 }
 
+/// Create's blank schematic, left in slot 1.
+pub const EMPTY_SCHEMATIC: &str = "create:empty_schematic";
+
+/// How many of `blank` slot 1 holds once the schematic in slot 0 is done, `there` being in it: one
+/// more when it is `finished`, and one when it has expired, as Create does, whose blanks are all
+/// one kind. Another mod's blanks are all kept, up to the `most` that stack, and beside another
+/// item none goes in: it drops.
+pub fn blanks(there: Option<(&str, u32)>, blank: &str, finished: bool, most: u32) -> Option<u32> {
+    match there {
+        Some((item, _)) if item != blank => None,
+        Some((_, n)) if blank != EMPTY_SCHEMATIC && n >= most => None,
+        Some((_, n)) if finished || blank != EMPTY_SCHEMATIC => Some(n.saturating_add(1)),
+        _ => Some(1),
+    }
+}
+
 /// `SchematicPrinter.PrintStage`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stage {
@@ -521,6 +535,8 @@ pub fn entity_requirement(nbt: &mut Nbt, read: impl Fn(&Nbt) -> Option<ReadStack
                 c.insert("equipment".to_owned(), Nbt::Compound(equipment));
             }
         }
+        // `BlueprintEntity.getRequiredItems`.
+        crate::blueprint::ENTITY => {}
         _ => return Requirement::Invalid,
     }
     Requirement::Stacks(stacks)
@@ -974,6 +990,9 @@ pub struct Loaded {
     pub entries: Vec<Entry>,
     /// Each of the template's entities: what it costs, and what is spawned.
     pub entities: Vec<(Requirement, PlacedEntity)>,
+    /// `SchematicPrinter.isErrored`: why it doesn't print. Only the copies of another mod's
+    /// schematic item are refused here; Create's is an exception as the template is placed.
+    pub errored: Option<Refused>,
     /// What the level reads where nothing was placed (`Blocks.AIR`).
     pub air: Entry,
 }
@@ -985,8 +1004,9 @@ impl Loaded {
         rel: [i32; 3],
         target: [i32; 3],
         entry: &Entry,
+        longest: i32,
     ) -> (u32, Option<[i32; 3]>, Vec<u8>) {
-        launch(&self.printer, &self.entries, rel, target, entry)
+        launch(&self.printer, &self.entries, rel, target, entry, longest)
     }
 }
 
@@ -1001,6 +1021,7 @@ pub fn launch(
     rel: [i32; 3],
     target: [i32; 3],
     entry: &Entry,
+    longest: i32,
 ) -> (u32, Option<[i32; 3]>, Vec<u8>) {
     match entry.belt {
         Some(b) if !b.is_last() => (b.shaft, None, Vec::new()),
@@ -1010,7 +1031,7 @@ pub fn launch(
             let mut piece = b;
             let mut length = 1;
             let mut casings = vec![printer.casings.get(&at).copied().unwrap_or(0)];
-            while length < crate::belt_connector::MAX_LENGTH
+            while length < longest
                 && let Some(next) = piece.next(at, forward)
             {
                 let Some(e) = printer.at(next).and_then(|i| entries[i as usize].belt) else {
@@ -1276,6 +1297,34 @@ pub struct Cannon {
     printing_paper: bool,
     /// The fewest of each item not found since this tick began: nothing is put in meanwhile.
     refused: BTreeMap<String, u32>,
+    pub rules: Rules,
+}
+
+/// What a cannon takes from the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rules {
+    /// `schematicannonDelay`: the ticks between two shots.
+    pub delay: u32,
+    /// `schematicannonShotsPerGunpowder`.
+    pub shots: i32,
+    /// `maxBeltLength`.
+    pub longest_belt: i32,
+}
+
+impl From<&Server> for Rules {
+    fn from(s: &Server) -> Self {
+        Self {
+            delay: s.schematicannon_delay as u32,
+            shots: s.schematicannon_shots_per_gunpowder,
+            longest_belt: s.max_belt_length,
+        }
+    }
+}
+
+impl Default for Rules {
+    fn default() -> Self {
+        Self::from(&Server::default())
+    }
 }
 
 /// `MaterialChecklist`: the items the print still needs, and what the inventories beside the
@@ -1506,7 +1555,7 @@ impl Cannon {
             {
                 at(now + 1);
             } else {
-                at(now + u64::from(DELAY) + 1);
+                at(now + u64::from(self.rules.delay) + 1);
             }
         }
         if self.loaded.is_none() && self.has_blueprint && !self.init_failed {
@@ -1525,8 +1574,8 @@ impl Cannon {
         if self.creative || (unread && self.has_blueprint && self.state != State::Stopped) {
             return;
         }
-        if self.fuel > SHOTS_PER_GUNPOWDER {
-            self.fuel = SHOTS_PER_GUNPOWDER;
+        if self.fuel > self.rules.shots {
+            self.fuel = self.rules.shots;
             return;
         }
         if self.fuel > 0 {
@@ -1535,7 +1584,7 @@ impl Cannon {
         if !w.own_gunpowder() && !w.external_gunpowder() {
             return;
         }
-        self.fuel += SHOTS_PER_GUNPOWDER;
+        self.fuel += self.rules.shots;
         if self.status == Status::NoGunpowder {
             if self.blocks_placed > 0 && !self.only_play {
                 self.state = State::Running;
@@ -1586,6 +1635,15 @@ impl Cannon {
             return;
         }
         let mut loaded = w.load(data);
+        // Create empties the blueprint here. Its copies refused, the schematic itself is whole: it
+        // stays, to be taken out and set to fewer.
+        if loaded.errored.is_some() {
+            self.state = State::Stopped;
+            self.status = Status::SchematicErrored;
+            self.loaded = None;
+            self.init_failed = true;
+            return;
+        }
         if loaded.printer.is_empty() {
             self.state = State::Stopped;
             self.status = Status::SchematicExpired;
@@ -1594,7 +1652,8 @@ impl Cannon {
             self.init_failed = true;
             return;
         }
-        let a = loaded.printer.anchor;
+        // The schematic's own anchor: copies may lie before it.
+        let a = data.anchor.unwrap_or(loaded.printer.anchor);
         let d = [0, 1, 2].map(|i| f64::from(a[i]) - f64::from(self.pos[i]));
         if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] >= MAX_ANCHOR_DISTANCE * MAX_ANCHOR_DISTANCE {
             self.state = State::Stopped;
@@ -1901,7 +1960,7 @@ impl Cannon {
     ) -> bool {
         let shot = |pos: [i32; 3], entry: &Entry| {
             let rel = [0, 1, 2].map(|i| pos[i].wrapping_sub(l.printer.anchor[i]));
-            let (state, belt_to, _) = l.launch(rel, pos, entry);
+            let (state, belt_to, _) = l.launch(rel, pos, entry, self.rules.longest_belt);
             (state, belt_to)
         };
         let (state, belt_to) = shot(target, entry);
@@ -1961,7 +2020,7 @@ impl Cannon {
             return self.pass();
         }
         if !placed {
-            let (state, belt_to, _) = l.launch(rel, target, entry);
+            let (state, belt_to, _) = l.launch(rel, target, entry, self.rules.longest_belt);
             let shaft = belt_to.map_or(state, |_| entry.state);
             return !self.stays(now, w, target, &[entry.state, shaft]) && self.pass();
         }
@@ -2088,7 +2147,7 @@ impl Cannon {
                 land_at: now + u64::from(total) + 1,
             });
             w.fired(now);
-            self.cooldown = DELAY;
+            self.cooldown = self.rules.delay;
             self.fuel -= 1;
             self.missing = None;
             return false;
@@ -2096,7 +2155,7 @@ impl Cannon {
         if !entry.air {
             self.blocks_placed += 1;
         }
-        let (state, belt_to, casings) = l.launch(rel, target, entry);
+        let (state, belt_to, casings) = l.launch(rel, target, entry, self.rules.longest_belt);
         let (stack, data) = if belt_to.is_none() {
             (
                 own.first_stack()
@@ -2128,7 +2187,7 @@ impl Cannon {
             land_at: now + u64::from(total) + 1,
         });
         w.fired(now);
-        self.cooldown = DELAY;
+        self.cooldown = self.rules.delay;
         self.fuel -= 1;
         self.missing = None;
         false
@@ -2313,6 +2372,8 @@ pub fn decode(mut d: &[u8]) -> Vec<Aim> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schematic_copies::{Repeat, lay};
+    use crate::schematic_file::Limits;
 
     fn missing(c: &Cannon) -> Option<&str> {
         c.missing.as_ref().map(|h| h.item.as_str())
@@ -2540,7 +2601,7 @@ mod tests {
             belt_entry(1, east, BeltPart::Middle),
             belt_entry(2, east, BeltPart::End),
         ];
-        let launched = launch(&p, &entries, [2, 0, 0], [12, 64, 5], &entries[2]);
+        let launched = launch(&p, &entries, [2, 0, 0], [12, 64, 5], &entries[2], 20);
         assert_eq!(launched, (2, Some([10, 64, 5]), vec![0, 0, 0]));
     }
 
@@ -2553,7 +2614,7 @@ mod tests {
             belt_entry(0, [-1, 0, 0], BeltPart::Middle),
             belt_entry(1, [1, 0, 0], BeltPart::End),
         ];
-        let (state, to, casings) = launch(&p, &entries, [1, 0, 0], [12, 64, 5], &entries[1]);
+        let (state, to, casings) = launch(&p, &entries, [1, 0, 0], [12, 64, 5], &entries[1], 20);
         assert_eq!(state, 1);
         assert_eq!(casings.len(), 20);
         assert_eq!(to, Some([12 - 19, 64, 5]));
@@ -2843,6 +2904,8 @@ mod tests {
         charged: Vec<String>,
         asked: u32,
         structure: Structure,
+        /// How another mod's item repeats it.
+        repeat: Option<Repeat>,
         entries: Vec<Entry>,
         entities: Vec<(Requirement, PlacedEntity)>,
         placed_entities: Vec<PlacedEntity>,
@@ -2984,10 +3047,21 @@ mod tests {
         }
         fn load(&mut self, d: &SchematicData) -> Loaded {
             self.loads += 1;
-            let mut printer =
-                Printer::load(&self.structure, d.anchor.unwrap(), d.rotation, d.mirror);
+            let mut structure = self.structure.clone();
+            let mut anchor = d.anchor.unwrap();
+            let mut errored = None;
+            if let Some(repeat) = &self.repeat {
+                let turn = (d.mirror, d.rotation);
+                let (cells, limits) = (&mut Default::default(), &Limits::UPLOAD);
+                match lay(&mut structure, cells, repeat, anchor, turn, limits) {
+                    Ok(laid) => anchor = laid.anchor,
+                    Err(refused) => (structure, errored) = (Structure::default(), Some(refused)),
+                }
+            }
+            let mut printer = Printer::load(&structure, anchor, d.rotation, d.mirror);
             printer.curves = self.curves.clone();
             Loaded {
+                errored,
                 entities: self.entities.clone(),
                 printer,
                 entries: self.entries.clone(),
@@ -3093,6 +3167,7 @@ mod tests {
             charged: Vec::new(),
             asked: 0,
             structure: s,
+            repeat: None,
             entries: vec![entry(5, false)],
             entities: Vec::new(),
             placed_entities: Vec::new(),
@@ -3139,14 +3214,14 @@ mod tests {
             (c.state, c.status, c.blocks_to_place),
             (State::Paused, Status::Ready, 3)
         );
-        assert_eq!((c.fuel, f.gunpowder), (SHOTS_PER_GUNPOWDER, 0));
+        assert_eq!((c.fuel, f.gunpowder), (400, 0));
         assert_eq!(c.next_wake(1), None, "a ready cannon sleeps");
         // Play: a shot every delay + 1 ticks (the cooldown counts 10 ticks down first).
         c.configure(5, Configure::Play);
         let ticks = run(&mut c, &mut f, 5, 100);
         assert_eq!(f.fired, vec![5, 16, 27]);
         assert_eq!((c.state, c.status), (State::Stopped, Status::Finished));
-        assert_eq!(c.fuel, SHOTS_PER_GUNPOWDER - 3);
+        assert_eq!(c.fuel, 400 - 3);
         assert_eq!(f.items["item5"], 61);
         assert_eq!((f.blueprint.clone(), f.output), (Blueprint::Empty, 1));
         // Each block lands max(10, 4 * sqrt(distance)) + 1 ticks after it was fired.
@@ -3810,6 +3885,9 @@ mod tests {
             let mut nbt = Nbt::compound([("id", Nbt::String(format!("minecraft:{kind}")))]);
             assert_eq!(entity_requirement(&mut nbt, read), Requirement::Invalid);
         }
+        let kind = crate::blueprint::ENTITY;
+        let mut nbt = Nbt::compound([("id", Nbt::String(kind.into()))]);
+        assert_eq!(charged(&mut nbt), [(kind.into(), 1)]);
     }
 
     #[test]
@@ -3871,7 +3949,7 @@ mod tests {
         assert_eq!((c.state, c.status), (State::Paused, Status::MissingBlock));
         assert_eq!(missing(&c), Some("item5"));
         assert_eq!(c.target(), Some([12, 0, 0]));
-        assert_eq!(c.next_wake(40), Some(40 + u64::from(DELAY) + 1));
+        assert_eq!(c.next_wake(40), Some(40 + 10 + 1));
         // Items again: printed on the next try.
         f.items.insert("item5".into(), 1);
         run(&mut c, &mut f, 41, 80);
@@ -3902,10 +3980,7 @@ mod tests {
         // One from an inventory beside it: ready again (not running, nothing was placed yet).
         f.external = 1;
         run(&mut c, &mut f, 2, 30);
-        assert_eq!(
-            (c.status, c.fuel, f.external),
-            (Status::Ready, SHOTS_PER_GUNPOWDER, 0)
-        );
+        assert_eq!((c.status, c.fuel, f.external), (Status::Ready, 400, 0));
         // The last shot of a gunpowder: the next is burnt the tick after.
         c.fuel = 1;
         f.gunpowder = 1;
@@ -3914,11 +3989,11 @@ mod tests {
         assert_eq!((c.fuel, f.gunpowder), (0, 1));
         assert_eq!(c.next_wake(31), Some(32));
         c.tick(32, &mut f);
-        assert_eq!((c.fuel, f.gunpowder), (SHOTS_PER_GUNPOWDER, 0));
+        assert_eq!((c.fuel, f.gunpowder), (400, 0));
         // Fuel above a gunpowder's worth is cut back (`refillFuelIfPossible`).
-        c.fuel = SHOTS_PER_GUNPOWDER + 50;
+        c.fuel = 400 + 50;
         c.tick(33, &mut f);
-        assert_eq!(c.fuel, SHOTS_PER_GUNPOWDER);
+        assert_eq!(c.fuel, 400);
     }
 
     #[test]
@@ -4721,6 +4796,137 @@ mod tests {
         );
         for p in [[1, 1, 5], [6, 6, 5], [4, 5, 5], [4, 4, 4]] {
             assert!(!up.lays(p));
+        }
+    }
+
+    #[test]
+    fn a_blank_joins_its_own_kind_and_replaces_no_other() {
+        const OTHER: &str = "mymod:empty_plan";
+        for (there, blank, finished, left) in [
+            (None, EMPTY_SCHEMATIC, true, Some(1)),
+            (Some((EMPTY_SCHEMATIC, 2)), EMPTY_SCHEMATIC, true, Some(3)),
+            (Some((EMPTY_SCHEMATIC, 2)), EMPTY_SCHEMATIC, false, Some(1)),
+            (None, OTHER, false, Some(1)),
+            (Some((OTHER, 2)), OTHER, true, Some(3)),
+            (Some((OTHER, 2)), OTHER, false, Some(3)),
+            (Some((OTHER, 15)), OTHER, true, Some(16)),
+            (Some((OTHER, 16)), OTHER, true, None),
+            (Some((EMPTY_SCHEMATIC, 16)), EMPTY_SCHEMATIC, true, Some(17)),
+            (Some((OTHER, 2)), EMPTY_SCHEMATIC, true, None),
+            (Some((EMPTY_SCHEMATIC, 2)), OTHER, false, None),
+        ] {
+            assert_eq!(
+                blanks(there, blank, finished, 16),
+                left,
+                "{there:?} {blank}"
+            );
+        }
+    }
+
+    fn copies(before: u32, after: u32) -> Option<Repeat> {
+        Some(Repeat {
+            before: [before, 0, 0],
+            after: [after, 0, 0],
+            gap: [1, 0, 0],
+        })
+    }
+
+    #[test]
+    fn copies_that_are_refused_stop_the_cannon_and_leave_the_schematic() {
+        let mut f = fake(2);
+        f.repeat = copies(0, 1 << 17);
+        let mut c = Cannon::new([0, 0, 0], Options::default());
+        c.tick(1, &mut f);
+        c.configure(2, Configure::Play);
+        run(&mut c, &mut f, 2, 100);
+        assert_eq!(
+            (c.state, c.status),
+            (State::Stopped, Status::SchematicErrored)
+        );
+        assert!(c.loaded.is_none() && f.fired.is_empty());
+        assert_eq!((f.blueprint.clone(), f.output), (deployed(), 0));
+        assert_eq!(c.next_wake(100), None);
+        let loads = f.loads;
+        // Taken out, set to fewer and put in again.
+        f.repeat = copies(0, 1);
+        c.slots_changed(101);
+        c.tick(101, &mut f);
+        assert_eq!((c.status, c.blocks_to_place), (Status::Ready, 4));
+        assert_eq!(f.loads, loads + 1);
+    }
+
+    /// The checklist, what is paid and what is printed are of one number of copies, through a save
+    /// in the middle of the print.
+    #[test]
+    fn a_print_of_copies_goes_on_after_a_save() {
+        for saved in 3..80 {
+            let mut f = fake(2);
+            // At 4, 7, 10 and 13, two blocks each.
+            f.repeat = copies(2, 1);
+            let mut c = Cannon::new([0, 0, 0], Options::default());
+            c.tick(1, &mut f);
+            assert_eq!(c.blocks_to_place, 8);
+            c.update_checklist(&mut f);
+            assert_eq!(c.checklist.required["item5"], 8);
+            // Items for part of it: it waits for the rest when it is saved, or prints.
+            f.items.insert("item5".into(), 5);
+            c.configure(2, Configure::Play);
+            run(&mut c, &mut f, 2, saved);
+            let mut c = reloaded(&c, 200);
+            let waits = c.missing.is_some();
+            run(&mut c, &mut f, 201, 260);
+            if waits {
+                assert_eq!(c.blocks_to_place, 8, "{saved}");
+                assert_eq!(c.checklist.required["item5"], 3, "{saved}");
+            }
+            f.items.insert("item5".into(), 8);
+            let paid = 8 - f.blocks.len() - c.flying.len();
+            c.configure(261, Configure::Play);
+            run(&mut c, &mut f, 261, 600);
+            assert_eq!(c.status, Status::Finished, "{saved}");
+            let mut there: Vec<_> = f.blocks.keys().map(|p| p[0]).collect();
+            there.sort_unstable();
+            assert_eq!(there, [4, 5, 7, 8, 10, 11, 13, 14], "{saved}");
+            assert_eq!(f.items["item5"] as usize, 8 - paid, "{saved}");
+        }
+    }
+
+    /// An addon that answers otherwise after a save prints what it says now, from the start.
+    #[test]
+    fn a_print_that_repeats_otherwise_after_a_save_starts_over() {
+        for (now, there) in [
+            (copies(0, 2), &[10, 11, 13, 14, 16, 17][..]),
+            (copies(1, 1), &[7, 8, 10, 11, 13, 14]),
+            (copies(0, 0), &[10, 11]),
+        ] {
+            let mut f = fake(2);
+            f.repeat = copies(0, 1);
+            f.items.insert("item5".into(), 1);
+            let mut c = played(&mut f, Options::default(), 100);
+            assert_eq!(c.status, Status::MissingBlock);
+            c = reloaded(&c, 200);
+            f.repeat = now;
+            f.items.insert("item5".into(), 64);
+            run(&mut c, &mut f, 201, 210);
+            assert_eq!((c.state, c.status), (State::Paused, Status::Ready));
+            c.configure(211, Configure::Play);
+            run(&mut c, &mut f, 211, 600);
+            assert_eq!(c.status, Status::Finished);
+            let mut at: Vec<_> = f.blocks.keys().map(|p| p[0]).collect();
+            at.sort_unstable();
+            assert_eq!(at, there);
+        }
+    }
+
+    /// Create measures from the anchor alone, whatever the print's size.
+    #[test]
+    fn copies_before_a_schematic_don_t_take_it_out_of_range() {
+        for (x, status) in [(200, Status::Ready), (300, Status::TargetOutsideRange)] {
+            let mut f = fake(2);
+            f.repeat = copies(100, 0);
+            let mut c = Cannon::new([x, 0, 0], Options::default());
+            c.tick(1, &mut f);
+            assert_eq!(c.status, status, "{x}");
         }
     }
 

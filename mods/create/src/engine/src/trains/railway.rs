@@ -1,15 +1,17 @@
 //! The railway (`GlobalRailwayManager`): the track, stations and signals the world has, the graph built
 //! from them, its trains and the tick that runs them.
 
+use super::assembly::AssemblyLength;
 use super::collision::Crash;
 use super::motion::Event;
 use super::navigation::Nav;
 use super::observers::{OBSERVER_KEEP_ALIVE, ObserverBlock};
 use super::points::EdgePoint;
 use super::signals::{Occupancy, SignalBlock, SignalState};
-use super::train::{Run, TrainOnTrack};
+use super::train::{Paces, Run, TrainOnTrack};
+use crate::config::Server;
 use crate::network::{Network, Place, SignalType, dot};
-use crate::schedule::{Inputs, KnownStation, Order, Schedule, station_matches};
+use crate::schedule::{Inputs, Known, KnownStation, Order, Schedule, station_matches};
 use crate::track::TrackShape;
 use crate::track_curves::Curves;
 use std::collections::HashMap;
@@ -23,6 +25,9 @@ pub const DEFAULT_STATION_NAME: &str = "Track Station";
 /// change).
 #[derive(Debug, Default)]
 pub struct Railway {
+    /// The server's settings, given to each train as they tick.
+    pub paces: Paces,
+    pub(super) assembly_length: AssemblyLength,
     pub tracks: HashMap<Place, TrackShape>,
     /// Each portal track and the track in the other level it is bound to (the block entity's
     /// `boundLocation`).
@@ -47,9 +52,14 @@ pub struct Railway {
     /// The name of the train last taken apart at a station (`lastDisassembledTrainName`),
     /// given to the next one assembled there.
     pub prev_train_names: HashMap<Place, String>,
-    /// The schedule a station holds (`getAutoSchedule`), given to each train arriving there;
-    /// those of stations taken away, for the glue to drop.
+    /// The schedules older versions kept here for stations (`getAutoSchedule`), until each is in
+    /// its station's slot on disk ([`Self::schedule_moved`]).
     pub auto_schedules: HashMap<Place, Schedule>,
+    /// Those of `auto_schedules` that are in their station's slot, and whether a save that may
+    /// still be writing ended since.
+    pub moved_schedules: HashMap<Place, bool>,
+    /// Schedules to drop at a station: one it held as it was taken away, or one its own took the
+    /// place of on a train.
     pub dropped_schedules: Vec<(Place, Schedule)>,
     /// Stations taken away, for the glue to drop their map markers.
     pub removed_stations: Vec<Place>,
@@ -100,6 +110,11 @@ pub struct Railway {
 }
 
 impl Railway {
+    pub fn configure(&mut self, rules: &Server) {
+        self.paces = rules.into();
+        self.assembly_length = AssemblyLength(rules.max_assembly_length);
+    }
+
     pub fn set_track(&mut self, pos: Place, shape: TrackShape) {
         if self.tracks.insert(pos, shape) != Some(shape) {
             self.dirty = true;
@@ -137,7 +152,8 @@ impl Railway {
         self.net.set_point_penalty(pos, None);
         self.assembling.remove(&pos);
         self.prev_train_names.remove(&pos);
-        if let Some(s) = self.auto_schedules.remove(&pos) {
+        let moved = self.moved_schedules.remove(&pos).is_some();
+        if let Some(s) = self.auto_schedules.remove(&pos).filter(|_| !moved) {
             self.dropped_schedules.push((pos, s));
         }
         if self.stations.contains_key(&pos) {
@@ -154,6 +170,46 @@ impl Railway {
         {
             self.dirty = true;
         }
+    }
+
+    /// The schedule an older version kept for the station at `pos` is in its slot now. It stays
+    /// here until the slot is on disk.
+    pub fn schedule_moved(&mut self, pos: Place) {
+        self.moved_schedules.insert(pos, false);
+    }
+
+    /// The station at `pos` was loaded with a slot of its own: what it holds is all it has.
+    pub fn schedule_was_moved(&mut self, pos: Place) {
+        self.moved_schedules.remove(&pos);
+        self.auto_schedules.remove(&pos);
+    }
+
+    /// A world save ended, `flushed` to the disk or maybe still being written: the schedules its
+    /// stations' slots have on disk go from here. Whether any did.
+    pub fn slots_saved(&mut self, flushed: bool) -> bool {
+        let before = self.auto_schedules.len();
+        self.moved_schedules.retain(|pos, saved| {
+            if flushed || std::mem::replace(saved, true) {
+                self.auto_schedules.remove(pos);
+                return false;
+            }
+            true
+        });
+        self.auto_schedules.len() < before
+    }
+
+    /// Whether the schedule kept here for the station at `pos` is still to go into its slot.
+    pub fn schedule_waits(&self, pos: Place) -> bool {
+        self.auto_schedules.contains_key(&pos) && !self.moved_schedules.contains_key(&pos)
+    }
+
+    /// `Train.invalid`: train `id` goes. The next tick runs even with no train left, so that the
+    /// signals and observers it held and the station it stood at hear of it.
+    pub fn remove_train(&mut self, id: u32) -> Option<TrainOnTrack> {
+        let i = self.trains.iter().position(|t| t.id == id)?;
+        self.occupied.remove(&id);
+        self.signals_dirty = true;
+        Some(self.trains.remove(i))
     }
 
     /// The next train id: the counter goes up only, so an id is not reused in a session (nor
@@ -471,16 +527,12 @@ impl Railway {
     /// controls are held drive by hand, the others coast to a stop; then the signals' states.
     /// Nothing is done without trains unless a signal changed.
     pub fn tick(&mut self, events: &mut Vec<Event>) {
-        self.tick_with_conditions(events, |_| false);
+        self.tick_with(events, Known::NONE);
     }
 
-    /// Like [`Self::tick`], allowing registered addon schedule wait conditions where
-    /// `cond_known(id)` is `true`.
-    pub fn tick_with_conditions(
-        &mut self,
-        events: &mut Vec<Event>,
-        cond_known: impl Fn(&str) -> bool,
-    ) {
+    /// Like [`Self::tick`], with the schedule conditions and instructions of other mods that are
+    /// `known`.
+    pub fn tick_with(&mut self, events: &mut Vec<Event>, known: Known) {
         events.clear();
         if self.trains.is_empty() && !self.signals_dirty && !self.observers_active {
             return;
@@ -507,6 +559,9 @@ impl Railway {
                 }
             }
         }
+        for t in &mut self.trains {
+            t.train.paces = self.paces;
+        }
         self.occupancy.fill(&self.net, &self.trains);
         let turns = self.turns();
         for &i in &turns {
@@ -530,13 +585,9 @@ impl Railway {
                 conductor: t.has_conductor(true) || t.has_conductor(false),
             };
             let probes = std::mem::take(&mut t.probes);
-            let order = t.runtime.tick_with(
-                &schedule,
-                t.train.nav.is_some(),
-                inputs,
-                &probes,
-                &cond_known,
-            );
+            let order =
+                t.runtime
+                    .tick_with(&schedule, t.train.nav.is_some(), inputs, &probes, known);
             t.probes = probes;
             if let Order::Throttle(p) = order {
                 // `ChangeThrottleInstruction`: `train.throttle`.
@@ -633,7 +684,7 @@ impl Railway {
                     accelerating: was != t.train.running_speed(),
                 });
             }
-            self.reroute(i, to_go, &probes, &cond_known);
+            self.reroute(i, to_go, &probes, known);
         }
         self.queue_turns(&turns);
         self.collide();
@@ -715,6 +766,78 @@ mod tests {
         assert_eq!(visits[0], at([11, 64, 40]));
         assert_eq!(visits[1], at([-30, 64, 1]));
         assert_eq!(visits[2], at([11, 64, 40]));
+    }
+
+    /// Another mod's instruction, asked before each tick it is due in, sends the train to the
+    /// station it names, waits there on its conditions, and goes on.
+    #[test]
+    fn a_scheduled_train_goes_where_another_mod_s_instruction_sends_it() {
+        use crate::schedule::{Entry, Instruction, Part, Probes, Start};
+        let mut r = l_shape();
+        let (west, south) = (at([-30, 64, 1]), at([11, 64, 40]));
+        for (station, name) in [(west, "West"), (south, "South")] {
+            r.add_station(station);
+            r.stations.insert(station, name.into());
+        }
+        r.ensure(std::iter::once((0, &l_curves())));
+        let i = assemble(&mut r, &[[-30, 64, 0]], [1.0, 0.0, 0.0]);
+        r.trains[i].train.at_station = Some(west);
+        let go = Entry {
+            instruction: Instruction::Addon(Part::new("m:go", Vec::new())),
+            conditions: vec![vec![Condition::Delay {
+                value: 2,
+                unit: TimeUnit::Seconds,
+            }]],
+        };
+        r.trains[i].schedule = Some(Schedule {
+            entries: vec![go],
+            ..Schedule::default()
+        });
+        let known = Known {
+            instruction: &|id: &str| (id == "m:go").then_some(true),
+            ..Known::NONE
+        };
+        let (mut events, mut visits, mut asked) = (Vec::new(), Vec::new(), 0);
+        for _ in 0..3000 {
+            r.trains[i].probes = Probes::default();
+            if r.trains[i].start_wanted(known) {
+                asked += 1;
+                let south_next =
+                    r.trains[i].train.at_station != Some(south) && visits.last() != Some(&south);
+                r.trains[i].probes.start = Some(if south_next {
+                    Start::Named("Sou*".into())
+                } else {
+                    Start::To(vec![west])
+                });
+            }
+            r.tick_with(&mut events, known);
+            if events.iter().any(|e| e.run == Run::Arrived) {
+                visits.push(r.trains[i].train.at_station.unwrap());
+            }
+        }
+        assert!(visits.len() >= 3, "{visits:?}");
+        assert_eq!(visits[..3], [south, west, south]);
+        assert!(asked >= visits.len() && asked < 200, "{asked}");
+        assert!(!r.trains[i].runtime.paused);
+
+        // Asked only when the answer is acted on: not on its way while it isn't to look for it
+        // again, nor off the track or crashed.
+        let t = &mut r.trains[i];
+        t.runtime = crate::schedule::Runtime::for_schedule(t.schedule.as_ref().unwrap(), false);
+        let nav = t.train.nav.take();
+        assert!(t.start_wanted(known));
+        t.train.bound = false;
+        assert!(!t.start_wanted(known));
+        t.train.bound = true;
+        t.train.crashed = true;
+        assert!(!t.start_wanted(known));
+        t.train.crashed = false;
+        t.train.nav = nav;
+        if let Some(nav) = &mut t.train.nav {
+            nav.distance = 50.0;
+            nav.cross = false;
+            assert!(!t.start_wanted(known));
+        }
     }
 
     #[test]

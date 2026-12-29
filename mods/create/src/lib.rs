@@ -96,6 +96,22 @@ impl Hooks for Create {
         }
     }
 
+    fn block_entity_type_add_blocks(
+        &self,
+        _cx: &RegistrationContext,
+        event: &mut crate::platform::BlockEntityTypeAddBlocksEvent<'_>,
+    ) {
+        glue::kinetics::add_blocks(event);
+    }
+
+    fn build_creative_mode_tab_contents(
+        &self,
+        host: HostSide,
+        event: &mut crate::platform::BuildCreativeModeTabContentsEvent<'_>,
+    ) {
+        glue::creative::build(host, event);
+    }
+
     fn standalone_models(&self, _cx: &RegistrationContext, event: &mut StandaloneModelsEvent<'_>) {
         let mut models = Vec::new();
         for s in SUBSYSTEMS {
@@ -291,6 +307,7 @@ impl Hooks for Create {
         glue::processing::air_source_removed(level, dim, pos, event.old, event.new);
         glue::contraptions::ropes::changed(level, dim, pos, event.old, event.new, event.flags);
         glue::contraptions::poles::changed(level, dim, pos, event.new);
+        glue::trains::light_changed(level, dim, pos, event.old, event.new);
         world::with_world(|w| w.removed_anchor_written(dim, pos));
         if old == 0 && new == 0 {
             world::with_world(|w| {
@@ -457,12 +474,12 @@ impl Hooks for Create {
 
     fn player_logged_out(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         glue::equipment::player_logged_out(event.player);
-        glue::logistics::arms::player_logged_out(event.player);
         glue::schematics::player_logged_out(event.player);
         glue::trains::player_logged_out(host, event.player);
         glue::trains::rider_logged_out(host, event.player);
         glue::contraptions::rejoin::logged_out(host, event.player);
         glue::trains::riding::logged_out(host, event.player);
+        glue::clients::left(event.player);
     }
 
     fn chunk_sent(&self, host: &mut dyn ServerHost, event: &mut ChunkSentEvent) {
@@ -485,6 +502,7 @@ impl Hooks for Create {
         // The level's time still moves once after the game paused.
         let level = (!host.is_paused()).then(|| host.level(host.dimension()));
         glue::kinetics::set_client_time(level.flatten().and_then(|l| l.game_time(&*host)));
+        glue::forget_gone(&*host);
         for s in SUBSYSTEMS {
             s.client_tick(host);
         }
@@ -506,6 +524,7 @@ impl Hooks for Create {
         glue::equipment::grip_pick(host, event);
         glue::trains::curve_pick::pick_outlines(host, event);
         glue::trains::curve_pick::pick(host, event);
+        glue::items::blueprint::pick(host, event);
     }
 
     fn section_visibility(
@@ -550,7 +569,14 @@ impl Hooks for Create {
             state: event.state,
             cancelled: event.cancelled,
         };
-        let flow = until_cancel(|s| s.entity_place(host, &mut placed));
+        let image = glue::items::placing_image();
+        let flow = until_cancel(|s| {
+            if image {
+                s.image_place(host, &mut placed)
+            } else {
+                s.entity_place(host, &mut placed)
+            }
+        });
         event.cancelled = placed.cancelled;
         flow
     }
@@ -644,6 +670,10 @@ impl Hooks for Create {
     }
 
     fn right_click_block(&self, mut host: HostSide, event: &mut RightClickBlockEvent<'_>) -> Flow {
+        // `EventPriority.HIGH`.
+        if glue::items::wrench_click(&mut host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
         until_cancel(|s| s.right_click_block(reborrow(&mut host), event))
     }
 
@@ -664,12 +694,15 @@ impl Hooks for Create {
     }
 
     /// The controller between two crushing wheels is air in Create: nothing is drawn round it.
+    /// A chain looked at is outlined in place of the block (`hideVanillaBlockSelection`).
     fn block_highlight(
         &self,
         _host: &dyn ClientHost,
         event: &mut crate::platform::BlockHighlightEvent,
     ) -> Flow {
-        if glue::processing::crusher_client::is_controller(event.state) {
+        if glue::processing::crusher_client::is_controller(event.state)
+            || glue::packages::frog_target::hides_highlight()
+        {
             return Flow::Cancel;
         }
         Flow::Continue
@@ -719,6 +752,14 @@ impl Hooks for Create {
         SUBSYSTEMS
             .iter()
             .find_map(|s| s.entity_interact(reborrow(&mut host), event))
+    }
+
+    fn entity_interact_specific(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::EntityInteractSpecificEvent<'_>,
+    ) -> Flow {
+        glue::items::blueprint::interact_at(host, event)
     }
 
     fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut AttackEntityEvent<'_>) -> Flow {
@@ -952,9 +993,13 @@ impl Hooks for Create {
                 event
                     .commands
                     .push(usage.executes(move |host, source, command| {
-                        let mut call = glue::subsystem::CommandCall { source, command };
+                        let mut call = glue::subsystem::CommandCall {
+                            source,
+                            command,
+                            answer: Ok(1),
+                        };
                         match SUBSYSTEMS[i].run_mod_command(host, &mut call) {
-                            Flow::Cancel => Ok(1),
+                            Flow::Cancel => call.answer,
                             _ => Err(Box::new(crate::platform::Text::literal(
                                 "create_debug: unknown arguments",
                             ))),
@@ -1011,6 +1056,18 @@ impl Hooks for Create {
     ) {
         for s in SUBSYSTEMS {
             s.player_saved(host, event.player);
+        }
+    }
+
+    fn entities_load(
+        &self,
+        _host: &mut dyn ServerHost,
+        event: &mut crate::platform::EntitiesLoadEvent<'_>,
+    ) {
+        if let Some(dim) = world::level_index(event.dimension) {
+            for s in SUBSYSTEMS {
+                s.entities_loaded(dim, event.chunk);
+            }
         }
     }
 
@@ -1228,6 +1285,22 @@ impl Hooks for Create {
         glue::items::item_tooltip(host, event);
     }
 
+    fn client_pause_change_pre(
+        &self,
+        host: &mut dyn ClientHost,
+        event: &mut crate::platform::ClientPauseChangePreEvent,
+    ) -> Flow {
+        glue::settings_screen::pause_change(&*host, event)
+    }
+
+    fn screen_init_post(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::ScreenInitPostEvent<'_>,
+    ) {
+        glue::settings_screen::screen_init(host, event);
+    }
+
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         glue::closing::drawn(event.screen.menu);
         for s in SUBSYSTEMS {
@@ -1321,6 +1394,7 @@ impl Hooks for Create {
         _event: &mut crate::platform::ClientSetupEvent,
     ) {
         glue::pipelines::bind_steam_jets(cx.render_assets());
+        glue::logistics::shadow::bind(cx.render_assets());
     }
 
     /// Refresh handles and models after a new resource generation is published.
@@ -1330,10 +1404,12 @@ impl Hooks for Create {
         _event: &mut crate::platform::ClientResourcesReloadedEvent,
     ) {
         glue::models::forget();
+        glue::contraptions::joined::forget();
         glue::stock::shop::resources_reloaded();
         glue::processing::client::resources_reloaded();
         glue::schematics::forget_models();
         glue::pipelines::bind_steam_jets(cx.render_assets());
+        glue::logistics::shadow::bind(cx.render_assets());
     }
 }
 

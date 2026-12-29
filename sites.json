@@ -1,9 +1,9 @@
 {
- "generated": "2026-12-27T23:24:24.832571+00:00",
+ "generated": "2026-12-29T02:43:16.662801+00:00",
  "sunrise": {
   "source": "https://sunrise-org.github.io/sunrise-mods/v2/index.json",
-  "serial": 1798413427,
-  "generated_at_site": "2026-12-27T23:17:36.336174619Z",
+  "serial": 1798511725,
+  "generated_at_site": "2026-12-29T02:35:57.576362504Z",
   "count": 161,
   "projects": [
    {
@@ -15,7 +15,7 @@
     "summary": "Give every villager a name to remember.",
     "repository": "EAnathos/sunrise-villagefolk",
     "repo_path": ".",
-    "downloads": 1049
+    "downloads": 1096
    },
    {
     "id": "chunksmith_bridge",
@@ -37,7 +37,7 @@
     "summary": "Alpha for Dev 814d486 with energy vaults, stellar reactors, fusion crafting, modular gear, displacers and the Eclipse Warden.",
     "repository": "Joeypc6/SunnyEvolution-Sunrise",
     "repo_path": ".",
-    "downloads": 5503
+    "downloads": 5827
    },
    {
     "id": "armor-hud",
@@ -70,7 +70,7 @@
     "summary": "Epic, RPG-like titles that fade in when you enter a new biome or dimension.",
     "repository": "Joeypc6/TravelersTitles-Sunrise",
     "repo_path": ".",
-    "downloads": 4181
+    "downloads": 4389
    },
    {
     "id": "universal-bone-meal",
@@ -92,7 +92,7 @@
     "summary": "Alpha for Sunrise Dev 814d486 with eleven chest tiers, in-place upgrades and visible crystal-chest contents.",
     "repository": "Joeypc6/IronChests-Sunrise",
     "repo_path": ".",
-    "downloads": 4679
+    "downloads": 4906
    },
    {
     "id": "lete114_chop_pop",
@@ -103,7 +103,7 @@
     "summary": "Break one block and every connected block of the same kind comes with it.",
     "repository": "lete114/ChopPop",
     "repo_path": ".",
-    "downloads": 510
+    "downloads": 548
    },
    {
     "id": "ping-wheel",
@@ -136,7 +136,7 @@
     "summary": "Learn 26 runic glyphs, build the Grand Gate, and explore five biomes in the Outerlands.",
     "repository": "evanderfox/strangely-charming",
     "repo_path": ".",
-    "downloads": 1021
+    "downloads": 1128
    },
    {
     "id": "ironfurnaces",
@@ -147,7 +147,7 @@
     "summary": "Faster furnaces in every metal, with augments that turn them into factories or generators.",
     "repository": "Joeypc6/IronFurnaces-Sunrise",
     "repo_path": ".",
-    "downloads": 4936
+    "downloads": 5155
    },
    {
     "id": "sooty-chimneys",
@@ -180,7 +180,7 @@
     "summary": "198 fences, gates, walls and hedges in every wood, in metal and in many stone finishes.",
     "repository": "arismoko/mcwfences",
     "repo_path": ".",
-    "downloads": 2186
+    "downloads": 2293
    },
    {
     "id": "universal_viewer",
@@ -191,7 +191,7 @@
     "summary": "See inside maps, shulker boxes, bundles and your ender chest without opening them.",
     "repository": "Aiken1609/uni-viewer-sunrise",
     "repo_path": ".",
-    "downloads": 3125
+    "downloads": 3159
    },
    {
     "id": "storagedrawers",
@@ -202,7 +202,7 @@
     "summary": "Storage Drawers alpha for Sunrise Dev 814d486, with compacting drawers, controllers, trim, framed drawers and upgrades.",
     "repository": "Joeypc6/StorageDrawers-Sunrise",
     "repo_path": ".",
-    "downloads": 2009
+    "downloads": 2115
    },
    {
     "id": "safe-spawn",
@@ -224,7 +224,7 @@
     "summary": "A client-side AFK fishing helper that reels, recasts, and sorts the catch.",
     "repository": "Zekrenlight/hookline",
     "repo_path": ".",
-    "downloads": 1283
+    "downloads": 1335
    },
    {
     "id": "minecraft-accelerated",
@@ -246,7 +246,7 @@
     "summary": "Sort, auto-refill, an equipment HUD, a gliding hotbar, and a pickup list.",
     "repository": "Zekrenlight/better-inventory",
     "repo_path": ".",
-    "downloads": 6459
+    "downloads": 6701
    },
    {
     "id": "better-days",
@@ -312,7 +312,7 @@
     "summary": "Coordinates, clock, gear, waypoints, zoom, fullbright and more, in one menu that is nice to use.",
     "repository": "Strpdslvr/daybreak",
     "repo_path": ".",
-    "downloads": 1617
+    "downloads": 1803
    },
    {
     "id": "statsplus",
@@ -323,7 +323,7 @@
     "summary": "A clearer Statistics screen with tabs, search, sorting, and local snapshots.",
     "repository": "Zekrenlight/statistics-plus",
     "repo_path": ".",
-    "downloads": 1550
+    "downloads": 1591
    },
    {
     "id": "shoulder-surfing-reloaded",
@@ -345,7 +345,7 @@
     "summary": "Faster furnaces in every metal, with augments that turn them into factories or generators.",
     "repository": "arismoko/IronFurnaces-Sunrise",
     "repo_path": ".",
-    "downloads": 301
+    "downloads": 306
    },
    {
     "id": "elevatorid",
@@ -356,7 +356,7 @@
     "summary": "Elevators: stand on one, jump to go up, sneak to go down.",
     "repository": "Joeypc6/Elevator-Sunrise",
     "repo_path": ".",
-    "downloads": 1049
+    "downloads": 1064
    },
    {
     "id": "jade",
@@ -367,7 +367,7 @@
     "summary": "A small overlay that tells you what you are looking at: the block, fluid or creature, its mod and its tool.",
     "repository": "Joeypc6/Jade-Sunrise",
     "repo_path": ".",
-    "downloads": 10325
+    "downloads": 10864
    },
    {
     "id": "yungs-better-mineshafts",
@@ -378,7 +378,7 @@
     "summary": "Mineshafts redesigned: wide corridors, stairs and workstations, built from each biome's own wood and stone.",
     "repository": "arismoko/yungs_better_mineshafts",
     "repo_path": ".",
-    "downloads": 2995
+    "downloads": 3093
    },
    {
     "id": "spelunkery",
@@ -422,7 +422,7 @@
     "summary": "Hold-to-zoom, a free camera, and camera motion with optional breathing hands.",
     "repository": "Zekrenlight/supercam",
     "repo_path": ".",
-    "downloads": 12734
+    "downloads": 13109
    },
    {
     "id": "modernmarkings",
@@ -433,7 +433,7 @@
     "summary": "Floor and wall markings: lines, arrows, hazard stripes, warning signs, letters, numbers and voltage signs.",
     "repository": "Joeypc6/ModernMarkings-Sunrise",
     "repo_path": ".",
-    "downloads": 681
+    "downloads": 706
    },
    {
     "id": "carryon",
@@ -444,7 +444,7 @@
     "summary": "Hold the carry key and right-click with empty hands to pick up chests, other block entities and small mobs, and carry them.",
     "repository": "Joeypc6/CarryOn-Sunrise",
     "repo_path": ".",
-    "downloads": 6823
+    "downloads": 7187
    },
    {
     "id": "mysticalagriculture",
@@ -455,7 +455,7 @@
     "summary": "Mystical Agriculture on Sunrise: the Inferium crop with its seeds, essence and ingots. An early alpha.",
     "repository": "Nugwa628/MysticalAgriculture-Sunrise",
     "repo_path": ".",
-    "downloads": 1153
+    "downloads": 1229
    },
    {
     "id": "auto_fishing",
@@ -499,7 +499,7 @@
     "summary": "Backpacks in three sizes and sixteen colours, workbench and ender backpacks, a worn backpack with auto-pickup.",
     "repository": "Joeypc6/Backpack-Sunrise",
     "repo_path": ".",
-    "downloads": 3371
+    "downloads": 3502
    },
    {
     "id": "enchantment-descriptions",
@@ -565,7 +565,7 @@
     "summary": "160 light blocks in every dye colour: lamps, panels, slabs, bulbs, rods, posts and edge lights.",
     "repository": "arismoko/simply_light",
     "repo_path": ".",
-    "downloads": 468
+    "downloads": 481
    },
    {
     "id": "fireflies",
@@ -587,7 +587,7 @@
     "summary": "Eight data-driven IronChest tiers for Sunrise, with nine in-place upgrades.",
     "repository": "darkliro/ironchest-sunrise",
     "repo_path": ".",
-    "downloads": 108
+    "downloads": 113
    },
    {
     "id": "creature",
@@ -631,7 +631,7 @@
     "summary": "49 industrial decorative blocks: panels, grates, vents, fans, pipes and hazard stripes.",
     "repository": "arismoko/factory_blocks_forge_fabric_neoforge",
     "repo_path": ".",
-    "downloads": 781
+    "downloads": 818
    },
    {
     "id": "ztones",
@@ -642,7 +642,7 @@
     "summary": "36 decorative stones in 16 patterns each, flat lamps, a booster pad, garden soil and a pocket crafting table.",
     "repository": "Joeypc6/Ztones-Sunrise",
     "repo_path": ".",
-    "downloads": 478
+    "downloads": 497
    },
    {
     "id": "mysticalagradditions",
@@ -653,7 +653,7 @@
     "summary": "Mystical Agradditions on Sunrise: the tier-6 crops, the insanium material chain, essence coals and essence apples, an add-on of Mystical Agriculture. An early scaffold.",
     "repository": "Nugwa628/MysticalAgradditions-Sunrise",
     "repo_path": ".",
-    "downloads": 627
+    "downloads": 673
    },
    {
     "id": "dis-enchanting-table",
@@ -664,7 +664,7 @@
     "summary": "A table that moves an item's enchantments onto a book, or splits an enchanted book in two.",
     "repository": "arismoko/dis_enchanting_table",
     "repo_path": ".",
-    "downloads": 1184
+    "downloads": 1248
    },
    {
     "id": "vulture",
@@ -697,7 +697,7 @@
     "summary": "Synced lyrics from the song you are listening to, on your HUD and in the world.",
     "repository": "Joeypc6/SunnyLyrics-Sunrise",
     "repo_path": ".",
-    "downloads": 3247
+    "downloads": 3353
    },
    {
     "id": "auk",
@@ -752,7 +752,7 @@
     "summary": "Raise gamma beyond the vanilla brightness limit and tune it with keybinds.",
     "repository": "EAnathos/gamma-utils-sunrise",
     "repo_path": ".",
-    "downloads": 2816
+    "downloads": 2842
    },
    {
     "id": "hostilenetworks",
@@ -763,7 +763,7 @@
     "summary": "Train data models on the mobs you fight, then simulate them to farm their drops without killing anything.",
     "repository": "Joeypc6/HostileNeuralNetworks-Sunrise",
     "repo_path": ".",
-    "downloads": 254
+    "downloads": 260
    },
    {
     "id": "storm_spirits",
@@ -785,7 +785,7 @@
     "summary": "Avaritia on Sunrise: the 9x9 Extreme Crafting Table, neutronium, singularities, and gear made from infinity.",
     "repository": "Nugwa628/Avaritia-Sunrise",
     "repo_path": ".",
-    "downloads": 5071
+    "downloads": 5417
    },
    {
     "id": "sunrise_preventer",
@@ -796,7 +796,7 @@
     "summary": "Stops accidental block breaks, tool use and mob hits before they happen.",
     "repository": "brysmax/sunrise-preventer",
     "repo_path": ".",
-    "downloads": 62
+    "downloads": 69
    },
    {
     "id": "sunnymods",
@@ -807,7 +807,7 @@
     "summary": "A Mods list with icons, search, filters, and a Settings button for each mod.",
     "repository": "Zekrenlight/sunnymods",
     "repo_path": ".",
-    "downloads": 1949
+    "downloads": 2011
    },
    {
     "id": "bridging-mod",
@@ -840,7 +840,7 @@
     "summary": "The W guide: one shared guidebook library that Sunrise mods put their pages in.",
     "repository": "Joeypc6/GuideME-Sunrise",
     "repo_path": ".",
-    "downloads": 360
+    "downloads": 366
    },
    {
     "id": "vanilla_bestiary",
@@ -862,7 +862,7 @@
     "summary": "A small overlay that tells you what you are looking at: the block, fluid or creature, its mod and its tool.",
     "repository": "arismoko/Jade-Sunrise",
     "repo_path": ".",
-    "downloads": 407
+    "downloads": 412
    },
    {
     "id": "better-ping-display",
@@ -884,7 +884,7 @@
     "summary": "Break whole ore veins, tunnels and shapes in one swing, plus multi-block tool actions and crop harvesting.",
     "repository": "mathewneves/sunny-ultimine",
     "repo_path": ".",
-    "downloads": 5713
+    "downloads": 6165
    },
    {
     "id": "better-than-mending",
@@ -906,7 +906,7 @@
     "summary": "Look up the recipes and uses of every item, from an item list beside your inventory.",
     "repository": "sunrise-org/jei",
     "repo_path": ".",
-    "downloads": 1493
+    "downloads": 1546
    },
    {
     "id": "durability_ping",
@@ -917,7 +917,7 @@
     "summary": "Durability warnings for Sunrise: a red action-bar notice and a double ping before your gear breaks.",
     "repository": "SkyeSlav/durability-ping",
     "repo_path": ".",
-    "downloads": 659
+    "downloads": 745
    },
    {
     "id": "falling-trees",
@@ -983,7 +983,7 @@
     "summary": "Early Access: melt metals in a smeltery, cast tool parts, and build tools you can upgrade with modifiers.",
     "repository": "Joeypc6/TinkersConstruct-Sunrise",
     "repo_path": ".",
-    "downloads": 356
+    "downloads": 441
    },
    {
     "id": "owo",
@@ -1016,7 +1016,7 @@
     "summary": "Botania on Sunrise, slice 10: Gaia Guardian I & II, all 6 Relics & Dice of Fate, Terra Blade/Truncator/Shatterer, Terrasteel Armour & 6 Ancient Wills, Gaia Pylon/Spreader/Head/Discs, complete flora catalogue (all 13 generating, 27 functional, 10 Petite, 68 Floating & 87 Potted flowers), Alfheim port",
     "repository": "Nugwa628/Botania-Sunrise",
     "repo_path": ".",
-    "downloads": 995
+    "downloads": 1028
    },
    {
     "id": "block-runner",
@@ -1038,7 +1038,7 @@
     "summary": "316 paths, pavings, slabs and stairs in stone, brick, wood and soil styles.",
     "repository": "arismoko/macaws_paths_and_pavings",
     "repo_path": ".",
-    "downloads": 579
+    "downloads": 593
    },
    {
     "id": "supercapes",
@@ -1049,7 +1049,7 @@
     "summary": "Cape cloth that moves with you, plus public cape pictures, with a settings card.",
     "repository": "Zekrenlight/supercapes",
     "repo_path": ".",
-    "downloads": 1731
+    "downloads": 1775
    },
    {
     "id": "invisible-frames",
@@ -1071,7 +1071,7 @@
     "summary": "Witch huts redesigned, plus witch circles, in swamps and mangrove swamps.",
     "repository": "arismoko/yungs_better_witch_huts",
     "repo_path": ".",
-    "downloads": 1418
+    "downloads": 1458
    },
    {
     "id": "earshot",
@@ -1082,7 +1082,7 @@
     "summary": "Proximity voice chat for servers running Simple Voice Chat: 3D audio, push to talk, whisper and voice groups.",
     "repository": "arismoko/earshot",
     "repo_path": ".",
-    "downloads": 4980
+    "downloads": 5153
    },
    {
     "id": "jellyfish",
@@ -1126,7 +1126,7 @@
     "summary": "224 trapdoors in every wood plus glass and metal, with trapdoor prints.",
     "repository": "arismoko/macaws_trapdoors",
     "repo_path": ".",
-    "downloads": 1181
+    "downloads": 1215
    },
    {
     "id": "travelers-titles",
@@ -1148,7 +1148,7 @@
     "summary": "Disables the Waypoints/Locator Bar: the server stops tracking waypoints and the client can always hide the bar.",
     "repository": "apikun/mcm-no-way",
     "repo_path": ".",
-    "downloads": 131
+    "downloads": 140
    },
    {
     "id": "wayfarer-stones",
@@ -1192,7 +1192,7 @@
     "summary": "Early Access: store items and fluids as energy on an ME network, and let it craft for you.",
     "repository": "Joeypc6/AE2-Sunrise",
     "repo_path": ".",
-    "downloads": 888
+    "downloads": 926
    },
    {
     "id": "sunrise_tweaks",
@@ -1214,7 +1214,7 @@
     "summary": "Lamps, torches, standing torches and fire pits made from vanilla materials, with soul and light wands.",
     "repository": "arismoko/additional_lights",
     "repo_path": ".",
-    "downloads": 371
+    "downloads": 383
    },
    {
     "id": "show-me-what-you-got",
@@ -1291,7 +1291,7 @@
     "summary": "Animated, customizable damage and healing indicators above entities.",
     "repository": "EAnathos/holo-damage-indicator-sunrise",
     "repo_path": ".",
-    "downloads": 255
+    "downloads": 267
    },
    {
     "id": "pick-up-notifier",
@@ -1313,7 +1313,7 @@
     "summary": "Shift-click a Totem of Undying to move it straight into your offhand.",
     "repository": "brysmax/sunrise-fast-totem",
     "repo_path": ".",
-    "downloads": 1090
+    "downloads": 1123
    },
    {
     "id": "autologin",
@@ -1368,7 +1368,7 @@
     "summary": "Sixteen see-through, walk-through cloud glass blocks, one per dye colour.",
     "repository": "arismoko/cloud_glass",
     "repo_path": ".",
-    "downloads": 677
+    "downloads": 695
    },
    {
     "id": "sunrise_zoom",
@@ -1379,7 +1379,7 @@
     "summary": "Replace spyglass zoom or add an optional animated zoom key.",
     "repository": "EAnathos/sunrise-zoom",
     "repo_path": ".",
-    "downloads": 2609
+    "downloads": 2872
    },
    {
     "id": "lete114_leaf_pop",
@@ -1390,7 +1390,7 @@
     "summary": "Fell a tree and the leaves that lost their log fall away in a few quick batches.",
     "repository": "lete114/LeafPop",
     "repo_path": ".",
-    "downloads": 195
+    "downloads": 204
    },
    {
     "id": "frontier",
@@ -1401,7 +1401,7 @@
     "summary": "A minimap and world map, with waypoints, creatures, and layered cave views.",
     "repository": "Zekrenlight/frontier",
     "repo_path": ".",
-    "downloads": 6740
+    "downloads": 7091
    },
    {
     "id": "bloodmagic",
@@ -1412,7 +1412,7 @@
     "summary": "First public alpha: Blood Magic on Sunrise. Sacrifice, the Blood Altar, sigils, rituals, demon will, alchemy and Living Armour.",
     "repository": "Joeypc6/BloodMagic-Sunrise",
     "repo_path": ".",
-    "downloads": 707
+    "downloads": 728
    },
    {
     "id": "toms-simple-storage",
@@ -1467,7 +1467,7 @@
     "summary": "Silk Touch spawners and change them with items: delay, count, range, no AI, ignore light and more.",
     "repository": "Joeypc6/ApothicSpawners-Sunrise",
     "repo_path": ".",
-    "downloads": 189
+    "downloads": 195
    },
    {
     "id": "clickthrough",
@@ -1478,7 +1478,7 @@
     "summary": "Open containers through attached signs and banners.",
     "repository": "RaggedyBlueBox/sunrise-clickthrough",
     "repo_path": ".",
-    "downloads": 143
+    "downloads": 149
    },
    {
     "id": "dynamic_elytra",
@@ -1500,7 +1500,7 @@
     "summary": "Twenty-one gems with their ores, building blocks, lamps, glowroses, teleporters, coffee and more.",
     "repository": "arismoko/silents_gems",
     "repo_path": ".",
-    "downloads": 370
+    "downloads": 380
    },
    {
     "id": "plutolib",
@@ -1599,7 +1599,7 @@
     "summary": "Swamp ruins and desert decorations: arches, pillars, a ruined church, wells with suspicious sand, obelisks and more.",
     "repository": "arismoko/yungs_extras",
     "repo_path": ".",
-    "downloads": 1142
+    "downloads": 1181
    },
    {
     "id": "motion_blur",
@@ -1610,7 +1610,7 @@
     "summary": "Smooth motion blur when you turn, run and fly.",
     "repository": "GeorgeDev22/sunrise-motion-blur",
     "repo_path": ".",
-    "downloads": 687
+    "downloads": 708
    },
    {
     "id": "bebpm",
@@ -1643,7 +1643,7 @@
     "summary": "Player heads, timestamps, stacked repeats, chat history, and a symbol picker.",
     "repository": "Zekrenlight/chatty",
     "repo_path": ".",
-    "downloads": 537
+    "downloads": 555
    },
    {
     "id": "phasmids",
@@ -1687,7 +1687,7 @@
     "summary": "294 doors in every wood and in glass, metal and themed styles, with door prints.",
     "repository": "arismoko/macaws_doors",
     "repo_path": ".",
-    "downloads": 831
+    "downloads": 852
    },
    {
     "id": "blackbirds",
@@ -1742,7 +1742,7 @@
     "summary": "Double jump in mid-air to put on your elytra and glide, then get your best chestplate back when you land.",
     "repository": "Dasko2/AutoElytraSun",
     "repo_path": ".",
-    "downloads": 326
+    "downloads": 377
    },
    {
     "id": "advplus",
@@ -1753,7 +1753,7 @@
     "summary": "A full-window Advancements tree with search, filters, and on-screen plaques.",
     "repository": "Zekrenlight/advancements-plus",
     "repo_path": ".",
-    "downloads": 782
+    "downloads": 807
    },
    {
     "id": "sunnyf3",
@@ -1764,7 +1764,7 @@
     "summary": "A cleaner F3 overlay with titled sections you can place, hide, or restyle.",
     "repository": "Zekrenlight/sunnyf3",
     "repo_path": ".",
-    "downloads": 1610
+    "downloads": 1674
    },
    {
     "id": "stellarsky",
@@ -1781,7 +1781,7 @@
  },
  "horizon": {
   "source": "https://playhorizon.dev/mods",
-  "listed": 591,
+  "listed": 630,
   "resolved": 352,
   "projects": [
    {
@@ -1833,6 +1833,10 @@
     "error": "unresolved"
    },
    {
+    "slug": "advancedperipherals",
+    "error": "unresolved"
+   },
+   {
     "slug": "ae2_horizon",
     "error": "unresolved"
    },
@@ -1855,6 +1859,10 @@
     "version": "",
     "kind": "native",
     "download": "https://dl.playhorizon.dev/mods/releases/ambientsounds-0.2.1/ambientsounds.hmod"
+   },
+   {
+    "slug": "apotheosis",
+    "error": "unresolved"
    },
    {
     "slug": "apothic_enchanting",
@@ -1960,6 +1968,10 @@
    },
    {
     "slug": "better_enchants",
+    "error": "unresolved"
+   },
+   {
+    "slug": "better_menu",
     "error": "unresolved"
    },
    {
@@ -2137,6 +2149,10 @@
     "version": "",
     "kind": "native",
     "download": "https://dl.playhorizon.dev/mods/releases/botanypots-0.2.2/botanypots.hmod"
+   },
+   {
+    "slug": "botanypots_wasm",
+    "error": "unresolved"
    },
    {
     "slug": "bridgingmod",
@@ -2369,6 +2385,10 @@
     "download": "https://dl.playhorizon.dev/mods/releases/coords_hud-3.0.0/coords_hud-3.0.0.hmod"
    },
    {
+    "slug": "cortinas",
+    "error": "unresolved"
+   },
+   {
     "slug": "craftingpad",
     "version": "",
     "kind": "native",
@@ -2453,6 +2473,10 @@
     "error": "unresolved"
    },
    {
+    "slug": "cursors_extended",
+    "error": "unresolved"
+   },
+   {
     "slug": "custom_skin",
     "error": "unresolved"
    },
@@ -2516,6 +2540,10 @@
    },
    {
     "slug": "dlss_upscaling",
+    "error": "unresolved"
+   },
+   {
+    "slug": "dmyxs_mob_health_bars",
     "error": "unresolved"
    },
    {
@@ -2805,6 +2833,10 @@
     "download": "https://dl.playhorizon.dev/mods/releases/flesh_to_leather-1.0.0/flesh_to_leather-1.0.0.hmod"
    },
    {
+    "slug": "flowing_capes",
+    "error": "unresolved"
+   },
+   {
     "slug": "fluxnetworks",
     "version": "",
     "kind": "native",
@@ -2989,7 +3021,19 @@
     "error": "unresolved"
    },
    {
+    "slug": "horizon_hammers",
+    "error": "unresolved"
+   },
+   {
     "slug": "horizon_infinity",
+    "error": "unresolved"
+   },
+   {
+    "slug": "horizon_infinity_max",
+    "error": "unresolved"
+   },
+   {
+    "slug": "horizon_infinity_plus",
     "error": "unresolved"
    },
    {
@@ -3100,6 +3144,10 @@
    },
    {
     "slug": "infinity_nexus_miner",
+    "error": "unresolved"
+   },
+   {
+    "slug": "info_lines",
     "error": "unresolved"
    },
    {
@@ -3251,10 +3299,30 @@
     "download": "https://dl.playhorizon.dev/mods/releases/kidmode-0.11.0/kidmode-0.11.0.hmod"
    },
    {
+    "slug": "kotost_appearance",
+    "error": "unresolved"
+   },
+   {
     "slug": "kotost_aura",
     "version": "",
     "kind": "native",
     "download": "https://dl.playhorizon.dev/mods/releases/kotost_aura-0.2.1/kotost_aura.hmod"
+   },
+   {
+    "slug": "kotost_crypts",
+    "error": "unresolved"
+   },
+   {
+    "slug": "kotost_face",
+    "error": "unresolved"
+   },
+   {
+    "slug": "kotost_firstperson",
+    "error": "unresolved"
+   },
+   {
+    "slug": "kotost_fords",
+    "error": "unresolved"
    },
    {
     "slug": "kotost_gems",
@@ -3263,10 +3331,38 @@
     "download": "https://dl.playhorizon.dev/mods/releases/kotost_gems-0.2.0/kotost_gems-0.2.0.hmod"
    },
    {
+    "slug": "kotost_handlight",
+    "error": "unresolved"
+   },
+   {
+    "slug": "kotost_highlands",
+    "error": "unresolved"
+   },
+   {
+    "slug": "kotost_keepsakes",
+    "error": "unresolved"
+   },
+   {
     "slug": "kotost_mage_items",
     "version": "0.6.2",
     "kind": "native",
     "download": "https://dl.playhorizon.dev/mods/releases/kotost_mage_items-0.6.2/kotost_mage_items-0.6.2.hmod"
+   },
+   {
+    "slug": "kotost_mill",
+    "error": "unresolved"
+   },
+   {
+    "slug": "kotost_quarters",
+    "error": "unresolved"
+   },
+   {
+    "slug": "kotost_roulette",
+    "error": "unresolved"
+   },
+   {
+    "slug": "kotost_skilltree",
+    "error": "unresolved"
    },
    {
     "slug": "kotost_skins",
@@ -3363,6 +3459,10 @@
     "error": "unresolved"
    },
    {
+    "slug": "mainframe",
+    "error": "unresolved"
+   },
+   {
     "slug": "map_preview",
     "version": "2.0.7",
     "kind": "native",
@@ -3449,6 +3549,38 @@
     "error": "unresolved"
    },
    {
+    "slug": "metaae2",
+    "error": "unresolved"
+   },
+   {
+    "slug": "metaapotheosis",
+    "error": "unresolved"
+   },
+   {
+    "slug": "metabees",
+    "error": "unresolved"
+   },
+   {
+    "slug": "metagear",
+    "error": "unresolved"
+   },
+   {
+    "slug": "metamachines",
+    "error": "unresolved"
+   },
+   {
+    "slug": "metamobs",
+    "error": "unresolved"
+   },
+   {
+    "slug": "metapower",
+    "error": "unresolved"
+   },
+   {
+    "slug": "metaseeds",
+    "error": "unresolved"
+   },
+   {
     "slug": "mifa",
     "version": "",
     "kind": "native",
@@ -3505,6 +3637,10 @@
     "version": "0.11.0",
     "kind": "native",
     "download": "https://dl.playhorizon.dev/mods/releases/mocreatures_horizon-0.11.0/mocreatures_horizon-0.11.0.hmod"
+   },
+   {
+    "slug": "modern_house",
+    "error": "unresolved"
    },
    {
     "slug": "modern_industrialization",
@@ -3775,6 +3911,10 @@
     "error": "unresolved"
    },
    {
+    "slug": "papillon_shaders",
+    "error": "unresolved"
+   },
+   {
     "slug": "particlerain",
     "error": "unresolved"
    },
@@ -3881,6 +4021,10 @@
     "error": "unresolved"
    },
    {
+    "slug": "projectmach",
+    "error": "unresolved"
+   },
+   {
     "slug": "proton",
     "error": "unresolved"
    },
@@ -3965,6 +4109,10 @@
     "version": "",
     "kind": "native",
     "download": "https://dl.playhorizon.dev/mods/releases/repeatable_trial_vaults-0.2.0/repeatable_trial_vaults.hmod"
+   },
+   {
+    "slug": "replay_cinema",
+    "error": "unresolved"
    },
    {
     "slug": "replay_studio",
@@ -4173,6 +4321,10 @@
     "version": "1.3.0",
     "kind": "native",
     "download": "https://dl.playhorizon.dev/mods/releases/silk_spawners-1.3.0/silk_spawners-1.3.0.hmod"
+   },
+   {
+    "slug": "silkspawner",
+    "error": "unresolved"
    },
    {
     "slug": "sillymoves",
@@ -4408,6 +4560,10 @@
    },
    {
     "slug": "tectonic_reworked",
+    "error": "unresolved"
+   },
+   {
+    "slug": "terminal_baus",
     "error": "unresolved"
    },
    {

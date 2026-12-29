@@ -29,6 +29,13 @@ const BELT_ITEMS: &str = "BeltItems";
 /// segment, for drawing its items moving.
 pub(super) const BELT_SHOWN: &str = "BeltShown";
 
+/// Whether a riding brass tunnel is connected on its left and its right, as a client is told it.
+pub(in crate::glue) fn brass_sides_shown(carried: &Compound) -> Option<[bool; 2]> {
+    let saved = brass_from_tag(carried.get(&BRASS.into())?);
+    let (_, b) = saved.into_iter().next()?;
+    Some([b.connected_left, b.connected_right])
+}
+
 pub(super) fn carry_out(lv: &ServerLevel<'_>, pos: [i32; 3], block: Block, out: &mut Compound) {
     let dim = lv.dim;
     let host = &*lv.host;
@@ -78,16 +85,21 @@ pub(super) fn carry_out(lv: &ServerLevel<'_>, pos: [i32; 3], block: Block, out: 
     }
 }
 
+/// The amount setting carried in `data` ([`carry_out`]).
+pub(crate) fn amount(data: &Compound) -> Option<create_engine::board::FilterAmount> {
+    match data.get(&AMOUNT.into()) {
+        Some(Tag::IntArray(v)) if v.len() == 2 => Some(super::filter_amount(v[0], v[1] != 0)),
+        _ => None,
+    }
+}
+
 pub(super) fn carry_in(lv: &ServerLevel<'_>, pos: [i32; 3], block: Block, data: &Compound) {
     let dim = lv.dim;
     let host = &*lv.host;
     let filter = data
         .get(&FILTER.into())
         .and_then(|t| filters::filter_from_nbt(host, t));
-    let amount = match data.get(&AMOUNT.into()) {
-        Some(Tag::IntArray(v)) if v.len() == 2 => Some(super::filter_amount(v[0], v[1] != 0)),
-        _ => None,
-    };
+    let amount = amount(data);
     let sides = match data.get(&SIDES.into()) {
         Some(Tag::Compound(c)) => tunnel_filters_from_nbt(host, c),
         _ => Vec::new(),

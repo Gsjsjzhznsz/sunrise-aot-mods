@@ -39,10 +39,11 @@
 use super::super::server::ServerLevel;
 use super::super::world::{level_id, with_world};
 use crate::glue::contraptions::moving_seats::{Joined, sitting_pose};
-use crate::glue::contraptions::{contacts, footing};
+use crate::glue::contraptions::{contacts, footing, moving_seats};
 use crate::glue::names::Named as _;
 use crate::platform::{Compound, EntityRef, EntityUuid, ServerHost, Tag};
 use create_engine::train_controls::{Frame, Target};
+use create_engine::trains::LocalRange;
 use create_engine::trains::{block_coord, chunk_ahead};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -758,6 +759,9 @@ pub fn sit_entity(host: &mut dyn ServerHost, dim: usize, rider: EntityRef, at: T
         stand.discard(host);
         return false;
     }
+    let middle = f.to_world(moving_seats::middle(at.local));
+    let now = level.game_time(&*host).unwrap_or(0);
+    moving_seats::starts_in(id, middle.map(|v| v.floor() as i32), now);
     sitting_pose(host, rider, true);
     let uuid = rider.uuid(host).unwrap_or(0);
     crate::glue::advancements::seated(host, uuid);
@@ -780,6 +784,30 @@ pub fn sit_entity(host: &mut dyn ServerHost, dim: usize, rider: EntityRef, at: T
     });
     super::railway_data::mark_unsaved();
     true
+}
+
+/// `addSittingPassenger` of `/create passenger`: a player puts a mob off the seat `at`; anyone else
+/// keeps it.
+pub fn board(host: &mut dyn ServerHost, dim: usize, rider: EntityRef, at: Target) -> bool {
+    let sitting = SEATS.with_borrow(|s| {
+        s.iter().find_map(|s| match s.state {
+            State::Seated { stand } if s.at == at => Some((stand, s.rider)),
+            _ => None,
+        })
+    });
+    if let Some((stand, sits)) = sitting {
+        let uuid = rider.uuid(host);
+        if host.player(sits).is_some() || uuid.and_then(|u| host.player(u)).is_none() {
+            return false;
+        }
+        let Some(e) = host.entity(stand) else {
+            return false;
+        };
+        e.eject_passengers(host);
+        e.discard(host);
+        SEATS.with_borrow_mut(|s| s.retain(|s| s.state != (State::Seated { stand })));
+    }
+    sit_entity(host, dim, rider, at)
 }
 
 /// The carriage seat entity `rider` sits on, if it rides one of ours.
@@ -927,6 +955,36 @@ pub fn landed(
     super::railway_data::mark_unsaved();
 }
 
+/// Train `train` goes (`CarriageContraptionEntity.tickContraption` discards one without a train), and
+/// still has its frames: who sits on it is let off beside their seat. A mob put away goes with it, as
+/// Create's saved passengers do; one a stand-in can't be found for is let off by [`follow`].
+pub fn train_removed(host: &mut dyn ServerHost, train: u32) {
+    let seated: Vec<(usize, u32)> = SEATS.with_borrow(|s| {
+        s.iter()
+            .filter(|s| s.at.train == train)
+            .filter_map(|s| match s.state {
+                State::Seated { stand } => Some((s.dim, stand)),
+                _ => None,
+            })
+            .collect()
+    });
+    for (dim, id) in seated {
+        let Some(level) = level_id(dim) else { continue };
+        let Some(lv) = ServerLevel::new(&mut *host, &level) else {
+            continue;
+        };
+        let Some(stand) = lv.host.entity(id) else {
+            continue;
+        };
+        stand.eject_passengers(lv.host);
+        stand.discard(lv.host);
+        SEATS.with_borrow_mut(|s| s.retain(|s| s.state != (State::Seated { stand: id })));
+    }
+    SEATS.with_borrow_mut(|s| {
+        s.retain(|s| s.at.train != train || !matches!(s.state, State::Crossing { .. }));
+    });
+}
+
 /// The trains moved while the game doesn't tick this level: a mob whose carriage crossed into
 /// another level goes on with it, from the data its seat last kept, as the game neither reads
 /// nor removes the mob itself now (`leave_behind` does).
@@ -1020,6 +1078,26 @@ pub fn tick(lv: &mut ServerLevel<'_>) {
     follow(lv);
 }
 
+/// Whether the carriage seat `at` puts its rider off at a solid block: its carriage is in this level
+/// alone (`notInPortal`) and its controls haven't turned the seat's kind off.
+fn puts_off(lv: &ServerLevel<'_>, at: Target) -> bool {
+    let car = usize::from(at.car);
+    let whole = with_world(|w| {
+        let t = w.railway.trains.iter().find(|t| t.id == at.train)?;
+        Some(t.train.level_range(car, lv.dim) == LocalRange::WHOLE)
+    });
+    if whole.flatten() != Some(true) {
+        return false;
+    }
+    let key = super::cargo_key(at.train, car);
+    let state = super::carriage_states(key)
+        .and_then(|blocks| blocks.into_iter().find(|(o, _)| *o == at.local));
+    state.is_some_and(|(_, state)| {
+        moving_seats::puts_off(&*lv.host, state)
+            && !super::cargo::is_disabled(key, &state.block().name(&*lv.host))
+    })
+}
+
 /// Each seat in use in the level moves to its seat, is put away with a carriage that left the
 /// ticking chunks, gets off to cross into the other level, or goes when it has no rider or its
 /// train is gone.
@@ -1048,6 +1126,18 @@ fn follow(lv: &mut ServerLevel<'_>) {
                 put_away(lv, &s, e, rider);
             }
             (Some(e), Some(f), Some(rider), Fate::Follow) => {
+                let middle = f.to_world(moving_seats::middle(s.at.local));
+                if let Some(at) = moving_seats::reaches_solid(lv, id, middle)
+                    && puts_off(lv, s.at)
+                {
+                    SEATS.with_borrow_mut(|v| {
+                        v.retain(|v| v.state != (State::Seated { stand: id }));
+                    });
+                    let player = lv.host.player(s.rider).map(|_| s.rider);
+                    moving_seats::put_off(lv, e, rider, player, at);
+                    super::railway_data::mark_unsaved();
+                    continue;
+                }
                 let to = f.seat(s.at.local);
                 let player = lv.host.player(s.rider).is_some();
                 crate::glue::contraptions::moving_seats::follow(lv.host, e, to, player);
@@ -1311,6 +1401,7 @@ pub(in crate::glue) mod tests {
             id,
             key: u128::from(id),
             train: Train {
+                paces: Default::default(),
                 points: Vec::new(),
                 bogeys: Vec::new(),
                 carriages: vec![CarriageShape {
@@ -1335,6 +1426,7 @@ pub(in crate::glue) mod tests {
                 waiting: false,
                 derailed: false,
                 crashed: false,
+                fuel: Default::default(),
                 backwards: false,
                 presence: vec![vec![Dimensional {
                     dim: 0,
@@ -1869,6 +1961,90 @@ pub(in crate::glue) mod tests {
         );
     }
 
+    /// `SeatMovementBehaviour.visitNewPosition` on a carriage: its seat moves into a solid block,
+    /// over which its rider gets off, no longer the train's to save.
+    #[test]
+    fn a_carriage_s_rider_gets_off_over_the_solid_block_their_seat_moves_into() {
+        const BENCH: &str = "test:bench";
+        const CUBE: &str = "test:cube";
+        isolated_assembly(
+            "glue::trains::riding::tests::a_carriage_s_rider_gets_off_over_the_solid_block_their_seat_moves_into",
+            || {
+                for (seat, off, player, portal) in [
+                    (BENCH, false, false, false),
+                    (BENCH, false, true, false),
+                    (BENCH, true, false, false),
+                    (CUBE, false, false, false),
+                    (BENCH, false, false, true),
+                ] {
+                    let states = [(BENCH, 0), (CUBE, 0)];
+                    let (mut s, mut world) = TestServer::with_extra_states(&[], &states, |r| {
+                        r.block_key(BENCH);
+                        r.block_key(CUBE);
+                        crate::api::contraptions::register_seat(r, BENCH).unwrap();
+                    });
+                    let id = one_car_train(&mut world);
+                    let at = Target {
+                        train: id,
+                        car: 0,
+                        local: [0, 1, 0],
+                    };
+                    with_test_world(world, || {
+                        let key = super::super::cargo_key(id, 0);
+                        let car = vec![(at.local, super::super::car_id(s.state(seat)))];
+                        with_world(|w| w.railway.trains[0].cars = vec![car]);
+                        if off {
+                            let bench = Some(create_engine::filter::Filter::item(BENCH));
+                            super::super::cargo::set_disabled(0, key, vec![bench]);
+                        }
+                        if player {
+                            s.join(98);
+                        }
+                        let rider = s.mob(VILLAGER, 98, Compound::new());
+                        let mob = s.mobs.iter_mut().find(|m| m.entity == rider);
+                        mob.unwrap().at = Some([0.0; 3]);
+                        assert!(sit_entity(&mut s, 0, rider, at));
+                        let solid = s.state(CUBE);
+                        s.solid.insert(solid);
+                        let middle = frame(0, at).unwrap().to_world([0.5, 1.5, 0.5]);
+                        let cell = middle.map(|v| v.floor() as i32);
+                        s.place(cell, CUBE);
+                        s.place([cell[0] + 1, cell[1], cell[2]], CUBE);
+                        // The player's seat goes on before the level ticks with them on it.
+                        if !player {
+                            follow(&mut s.level());
+                        }
+                        let stand = rider.vehicle(&s).expect("sat down in it");
+                        with_world(|w| {
+                            if portal {
+                                w.railway.trains[0].train.presence[0][0].cutoff = 0.3;
+                            }
+                            for p in &mut w.railway.trains[0].train.points {
+                                p.position += 1.0;
+                            }
+                        });
+                        let ahead = frame(0, at).unwrap().to_world([0.5, 1.5, 0.5]);
+                        assert!((ahead[0] - middle[0] - 1.0).abs() < 1e-6);
+                        assert_eq!(ahead[0].floor() as i32, cell[0] + 1);
+                        follow(&mut s.level());
+                        // Turned off, no seat of Create's kind or partly through a portal: they ride on.
+                        let rides = off || portal || seat == CUBE;
+                        assert_eq!(rider.vehicle(&s), rides.then_some(stand), "{seat} {off}");
+                        assert_eq!(SEATS.with_borrow(Vec::len), usize::from(rides));
+                        if !rides {
+                            let over = cell.map(|v| f64::from(v) + 0.5);
+                            let to = [over[0] + 1.0, over[1] + 1.0, over[2]];
+                            assert_eq!(rider.position(&s), Some(to));
+                        }
+                        forget();
+                        moving_seats::forget();
+                        super::super::cargo::forget();
+                    });
+                }
+            },
+        );
+    }
+
     #[test]
     fn a_train_with_a_player_on_it_waits_for_the_chunks_ahead() {
         isolated_assembly(
@@ -2049,6 +2225,45 @@ pub(in crate::glue) mod tests {
                     assert_eq!(s.spawned, [seats::ENTITY_TYPE]);
                     assert!(player.vehicle(&s).is_some());
                     assert_eq!(mob.vehicle(&s), None, "no block for its seat");
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_player_sent_to_a_mob_s_seat_puts_it_off_and_a_mob_does_not() {
+        use crate::api::contraptions as api;
+        use crate::platform::prelude::PlayersHost as _;
+
+        isolated_assembly(
+            "glue::trains::riding::tests::a_player_sent_to_a_mob_s_seat_puts_it_off_and_a_mob_does_not",
+            || {
+                const BENCH: &str = "example:bench";
+                let (mut s, mut world) = TestServer::with_extra_states(&[], &[(BENCH, 0)], |r| {
+                    r.block_key(BENCH);
+                    api::register_seat(r, BENCH).unwrap();
+                });
+                let at = Target {
+                    train: one_car_train(&mut world),
+                    car: 0,
+                    local: [0, 1, 0],
+                };
+                s.fake.join(7, 107);
+                s.fake.join(8, 108);
+                s.standing.push((7, [2.5, 65.0, 0.5]));
+                s.standing.push((8, [2.5, 65.0, 0.5]));
+                with_test_world(world, || {
+                    let [a, b] = [7, 8].map(|p| s.player(p).unwrap().entity());
+                    let mob = s.mob(VILLAGER, 99, Compound::new());
+                    let other = s.mob(VILLAGER, 98, Compound::new());
+                    assert!(board(&mut s, 0, mob, at));
+                    assert!(!board(&mut s, 0, other, at), "the seat is taken");
+                    assert!(board(&mut s, 0, a, at));
+                    assert_eq!(mob.vehicle(&s), None);
+                    assert!(!board(&mut s, 0, b, at), "a player keeps theirs");
+                    let riders: Vec<u128> =
+                        SEATS.with_borrow(|v| v.iter().map(|s| s.rider).collect());
+                    assert_eq!(riders, [7]);
                 });
             },
         );

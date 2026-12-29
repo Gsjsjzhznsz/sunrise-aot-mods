@@ -32,6 +32,8 @@ use super::items::{self, face, random_angle, stack_limit, upright};
 use super::names;
 use crate::api::arms as addon;
 use crate::glue::addon_calls::Role;
+use crate::glue::clients::{ChosenWith, PerClient};
+use crate::glue::config;
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::platform::{Compound, ItemStack, PlayerRef, ServerHost, Tag};
@@ -174,11 +176,9 @@ impl Subsystem for Arms {
             .collect()
     }
 
-    /// Everything kept for the closed world: the stood-on and chosen-point notes.
+    /// Everything kept for the closed world: what stood on ejectors, and those to turn.
     fn world_closed(&self) {
         STEPPED.with_borrow_mut(Vec::clear);
-        SELECTION.with_borrow_mut(HashMap::clear);
-        EJECTOR_TARGET.with_borrow_mut(HashMap::clear);
         EJECTOR_FACING.with_borrow_mut(Vec::clear);
     }
 
@@ -242,6 +242,7 @@ impl Subsystem for Arms {
         tick_arms(lv);
         entities_on_ejectors(lv);
         flush_ejectors(lv);
+        tick_choices(lv);
     }
 
     fn right_click_block(
@@ -568,6 +569,39 @@ fn take_slot(
         }
     }
     Some((item, n))
+}
+
+/// One item off the depot or belt segment at `pos` if it holds what `wanted` takes
+/// (`TransportedItemStackHandlerBehaviour.handleProcessingOnAllItems`): whether it did, and None
+/// where there is neither.
+pub(crate) fn take_transported(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    wanted: impl Fn(&dyn crate::platform::ServerHost, &crate::platform::ItemStack) -> bool,
+) -> Option<bool> {
+    let dim = lv.dim;
+    if let Some((c, index, _)) = belt_segment(lv, pos) {
+        let item = with_world(|w| w.dims[dim].belts.get(&c)?.items.stack_at(index).cloned());
+        let stack = item.flatten().and_then(|i| super::belt::belt_stack(lv, &i));
+        let taken = stack.is_some_and(|s| wanted(&*lv.host, &s))
+            && with_world(|w| w.extract_belt_item(dim, c, index, 1, false))
+                .flatten()
+                .is_some();
+        return Some(taken);
+    }
+    if with_world(|w| w.dims[dim].depots.contains_key(&pos)) != Some(true) {
+        return None;
+    }
+    let taken = items::slot(lv, pos, 0).is_some_and(|s| wanted(&*lv.host, &s))
+        && take_slot(lv, pos, 0, 1, false).is_some();
+    if taken {
+        if slot_at(lv, pos, 0).is_none() {
+            with_world(|w| w.depot_put(dim, pos, None));
+        } else {
+            with_world(|w| w.depot_changed(dim, pos));
+        }
+    }
+    Some(taken)
 }
 
 /// Puts what fits of a stack into a block entity's slots `slots` (onto the same items, then
@@ -1071,15 +1105,16 @@ impl ArmWorld<'_, '_> {
                 if !free {
                     return count;
                 }
-                // One at a time (`ProcessingInventory`'s slot limit without bulk cutting).
                 let Some(one) = items::stack_of(&*lv.host, item, 1) else {
                     return count;
                 };
                 let (name, progress) = crate::glue::processing::name_of(&*lv.host, &one);
-                if !simulate && !crate::glue::processing::saw::saw_put(lv, pos, &name, progress) {
-                    return count;
-                }
-                count - 1
+                use crate::glue::processing::saw;
+                count
+                    - match simulate {
+                        true => saw::takes(&*lv.host, &name, count),
+                        false => saw::saw_put(lv, pos, &name, progress, count),
+                    }
             }
             // PackagerItemHandler.insertItem: one package, unwrapped.
             Kind::Packager => {
@@ -1241,7 +1276,7 @@ pub(super) fn depot_insert(
     if is_ejector(dim, pos) {
         return super::depot::merge_insert(lv, pos, item, count, motion, simulate);
     }
-    if !super::depot::depot_is_empty(lv, pos) {
+    if !super::depot::depot_is_empty(lv, pos) || !super::depot::accepts(dim, pos, item) {
         return count;
     }
     let n = count.min(stack_limit(&*lv.host, item));
@@ -1573,7 +1608,7 @@ fn land(
     }
     let is_depot = with_world(|w| w.dims[dim].depots.contains_key(&target)) == Some(true);
     if is_depot {
-        if !super::depot::depot_is_empty(lv, target) {
+        if !super::depot::depot_is_empty(lv, target) || !super::depot::accepts(dim, target, item) {
             return Some(count);
         }
         let n = count.min(stack_limit(&*lv.host, item));
@@ -1600,6 +1635,10 @@ fn land(
 }
 
 impl ejector::World for EjectorWorld<'_, '_> {
+    fn scan_interval(&self) -> u32 {
+        config::rules().ejector_scan_interval as u32
+    }
+
     fn present(&mut self) -> ejector::Present {
         let dim = self.lv.dim;
         let stacks = depot_items(self.lv, self.pos);
@@ -2176,13 +2215,13 @@ fn ejector_to_tag(pos: [i32; 3], e: &ejector::Ejector) -> Compound {
 }
 
 /// The ejector every path reads (the save loader and the carry path) from its saved
-/// `HorizontalDistance`, `VerticalDistance` (within `MAX_DISTANCE`) and stack size (0 to 64).
+/// `HorizontalDistance`, `VerticalDistance` (within `maxEjectorDistance`) and stack size (0 to 64).
 fn ejector_of(horizontal: i32, vertical: i32, max_stack: i32) -> ejector::Ejector {
     let mut e = ejector::Ejector {
         launcher: ejector::Launcher::new(horizontal, vertical),
         ..Default::default()
     };
-    e.launcher.clamp(ejector::MAX_DISTANCE);
+    e.launcher.clamp(config::rules().max_ejector_distance);
     e.max_stack = max_stack.clamp(0, 64) as u8;
     e
 }
@@ -2328,7 +2367,8 @@ pub(in crate::glue) fn printed_arm(
     saved: &Compound,
     turn: create_engine::printed::Turn,
 ) -> Compound {
-    let mut a = arm_from_tag(saved).map(|(was, a)| (was, a.printed(was)));
+    let range = config::rules().mechanical_arm_range;
+    let mut a = arm_from_tag(saved).map(|(was, a)| (was, a.printed(was, range)));
     if let Some((was, a)) = &mut a {
         for p in a.inputs.iter_mut().chain(&mut a.outputs) {
             let offset = std::array::from_fn(|i| p.pos[i].wrapping_sub(was[i]));
@@ -2364,7 +2404,7 @@ pub(in crate::glue) fn face_printed(lv: &ServerLevel<'_>, pos: [i32; 3], data: &
 /// What a print keeps of an ejector's `EjectorState` (`EjectorBlockEntity.writeSafe`).
 pub(in crate::glue) fn printed_ejector(saved: &Compound) -> Compound {
     let e = ejector_from_tag(saved).map(|(_, e)| e).unwrap_or_default();
-    ejector_to_tag([0; 3], &e.printed())
+    ejector_to_tag([0; 3], &e.printed(config::rules().max_ejector_distance))
 }
 
 /// The `arms` and `ejectors` an older version saved with the column, waiting for their blocks.
@@ -2393,20 +2433,13 @@ fn arms_from_nbt(dim: usize, data: &Compound) {
     });
 }
 
-/// A player left: the points and ejector target they chose are forgotten.
-pub(crate) fn player_logged_out(uuid: u128) {
-    SELECTION.with_borrow_mut(|s| s.remove(&uuid));
-    EJECTOR_TARGET.with_borrow_mut(|t| t.remove(&uuid));
-}
-
 pub(in crate::glue) const ARM_STATE: &str = "ArmState";
 pub(in crate::glue) const EJECTOR_STATE: &str = "EjectorState";
 
 thread_local! {
     /// The points each player chose with the arm item in hand (`ArmInteractionPointHandler`'s
     /// `currentSelection`, kept on the server here): each with whether it is an input (TAKE).
-    static SELECTION: std::cell::RefCell<HashMap<u128, Vec<(Point, bool)>>> =
-        std::cell::RefCell::default();
+    static SELECTION: PerClient<(ChosenWith, Vec<(Point, bool)>)> = PerClient::default();
 }
 
 /// Whether `stack` is a mechanical arm.
@@ -2537,7 +2570,15 @@ fn select_on_server(host: &mut dyn ServerHost, click: &crate::platform::BlockCli
     };
     // `cycleMode`: a new point starts as an output and turns at once; a deposit-only point
     // stays an output.
-    let take = SELECTION.with_borrow_mut(|s| point.select(s.entry(click.player).or_default()));
+    let Some(with) = ChosenWith::held(&*lv.host, player) else {
+        return false;
+    };
+    let before = SELECTION.with(|s| s.get(player));
+    let mut points = before
+        .filter(|(w, _)| *w == with)
+        .map_or_else(Vec::new, |(_, points)| points);
+    let take = point.select(&mut points);
+    SELECTION.with(|s| s.set(player, (with, points)));
     send_selection(lv.host, player);
     let (key, color) = if take {
         ("create.mechanical_arm.extract_from", "#7FCDE0")
@@ -2558,14 +2599,45 @@ fn select_on_server(host: &mut dyn ServerHost, click: &crate::platform::BlockCli
 pub const POINTS: &str = "create:arm_points";
 
 fn send_selection(host: &mut dyn ServerHost, player: PlayerRef) {
-    let list: Vec<([i32; 3], bool)> = SELECTION.with_borrow(|s| {
-        s.get(&player.uuid())
-            .map(|l| l.iter().map(|(p, take)| (p.pos, *take)).collect())
-            .unwrap_or_default()
-    });
+    let chosen = SELECTION.with(|s| s.get(player));
+    let list: Vec<([i32; 3], bool)> = chosen
+        .iter()
+        .flat_map(|(_, points)| points.iter().map(|(p, take)| (p.pos, *take)))
+        .collect();
     let mut data = Vec::new();
     arm::encode_points(&mut data, &list);
     net::send_to_player(host, player, POINTS, &data);
+}
+
+/// `ArmInteractionPointHandler.tick` and `EjectorTargetHandler.tick`: what a player chose goes
+/// once they put the item away, and a point no arm can use any more (`isValid`) goes from the
+/// others; their client is told.
+fn tick_choices(lv: &mut ServerLevel<'_>) {
+    for player in lv.players() {
+        if let Some((with, mut points)) = SELECTION.with(|s| s.get(player)) {
+            let before = points.len();
+            if with.still_held(&*lv.host, player) {
+                points.retain_mut(|(p, _)| {
+                    let now = arm_point(lv, p.pos).filter(|now| now.kind == p.kind);
+                    now.map(|now| *p = now).is_some()
+                });
+            } else {
+                points.clear();
+            }
+            let fewer = points.len() != before;
+            SELECTION.with(|s| match points.is_empty() {
+                true => drop(s.remove(player.uuid())),
+                false => s.set(player, (with, points)),
+            });
+            if fewer {
+                send_selection(lv.host, player);
+            }
+        }
+        let target = EJECTOR_TARGET.with(|t| t.get(player));
+        if target.is_some_and(|(with, _)| !with.still_held(&*lv.host, player)) {
+            forget_ejector_target(lv.host, player);
+        }
+    }
 }
 
 /// `text` in colour `color`.
@@ -2598,14 +2670,14 @@ pub fn arm_placed(host: &mut dyn ServerHost, event: &crate::glue::subsystem::Pla
     else {
         return;
     };
-    let uuid = player.uuid();
-    let Some(mut chosen) = SELECTION.with_borrow_mut(|s| s.remove(&uuid)) else {
+    let Some((_, mut chosen)) = SELECTION.with(|s| s.remove(player.uuid())) else {
         return;
     };
     send_selection(host, player);
     let pos = [event.pos.x, event.pos.y, event.pos.z];
     let before = chosen.len();
-    chosen.retain(|(p, _)| arm::in_range(p.pos, pos));
+    let range = config::rules().mechanical_arm_range;
+    chosen.retain(|(p, _)| arm::in_range(p.pos, pos, range));
     let removed = before - chosen.len();
     let inputs = chosen.iter().filter(|(_, take)| *take).count();
     let line = if removed > 0 {
@@ -2644,6 +2716,7 @@ pub fn arm_placed(host: &mut dyn ServerHost, event: &crate::glue::subsystem::Pla
     let mut arm = arm::Arm::new(info.ceiling);
     arm.set_points(
         pos,
+        config::rules().mechanical_arm_range,
         inputs.into_iter().map(|(p, _)| p).collect(),
         outputs.into_iter().map(|(p, _)| p).collect(),
     );
@@ -2662,12 +2735,18 @@ const MAX_EJECTOR_DISTANCE: i32 = 32;
 thread_local! {
     /// The block each player chose as the target of the next ejector they place
     /// (`EjectorTargetHandler.currentSelection`, kept on the server here).
-    static EJECTOR_TARGET: std::cell::RefCell<HashMap<u128, [i32; 3]>> =
-        std::cell::RefCell::default();
+    static EJECTOR_TARGET: PerClient<(ChosenWith, [i32; 3])> = PerClient::default();
     /// Ejectors just placed that turn to face their target once their block is there
     /// (`EjectorPlacementPacket.handle`), by level.
     static EJECTOR_FACING: std::cell::RefCell<Vec<(usize, [i32; 3], Dir)>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `player`'s ejector target is dropped, their client told. What it was.
+fn forget_ejector_target(host: &mut dyn ServerHost, player: PlayerRef) -> Option<[i32; 3]> {
+    let was = EJECTOR_TARGET.with(|t| t.remove(player.uuid()));
+    net::send_to_player(host, player, EJECTOR_TARGET_CHANNEL, &[]);
+    was.map(|(_, target)| target)
 }
 
 /// `EjectorTargetHandler.rightClickingBlocksSelectsThem`: sneaking with an ejector in the main
@@ -2691,20 +2770,21 @@ pub fn select_ejector_target(
         crate::platform::HostSide::Client(host) => is_ejector(&*host),
         crate::platform::HostSide::Server(host) => {
             let selected = is_ejector(&*host);
-            if selected {
-                EJECTOR_TARGET.with_borrow_mut(|t| t.insert(click.player, click.pos));
-                if let Some(p) = host.player(click.player) {
-                    let data: Vec<u8> = click.pos.iter().flat_map(|v| v.to_le_bytes()).collect();
-                    net::send_to_player(host, p, EJECTOR_TARGET_CHANNEL, &data);
-                    let line = coloured(
-                        crate::platform::Text::translate(
-                            "create.weighted_ejector.target_set",
-                            Vec::new(),
-                        ),
-                        "gold",
-                    );
-                    let _ = p.action_bar(host, line);
-                }
+            if selected
+                && let Some(p) = host.player(click.player)
+                && let Some(with) = ChosenWith::held(&*host, p)
+            {
+                EJECTOR_TARGET.with(|t| t.set(p, (with, click.pos)));
+                let data: Vec<u8> = click.pos.iter().flat_map(|v| v.to_le_bytes()).collect();
+                net::send_to_player(host, p, EJECTOR_TARGET_CHANNEL, &data);
+                let line = coloured(
+                    crate::platform::Text::translate(
+                        "create.weighted_ejector.target_set",
+                        Vec::new(),
+                    ),
+                    "gold",
+                );
+                let _ = p.action_bar(host, line);
             }
             selected
         }
@@ -2724,15 +2804,15 @@ pub fn left_click(host: &mut dyn ServerHost, pos: [i32; 3]) -> crate::platform::
         return crate::platform::Flow::Continue;
     };
     let held = crate::glue::items::held(&*host, player, crate::platform::Hand::Main);
-    let uuid = player.uuid();
     if is_arm_item(&*host, held.as_ref()) {
-        let removed = SELECTION.with_borrow_mut(|s| {
-            let list = s.get_mut(&uuid)?;
-            let i = list.iter().position(|(p, _)| p.pos == pos)?;
-            list.remove(i);
-            Some(())
+        let removed = SELECTION.with(|s| {
+            s.with(player.uuid(), |(_, points)| {
+                let before = points.len();
+                points.retain(|(p, _)| p.pos != pos);
+                points.len() != before
+            })
         });
-        if removed.is_some() {
+        if removed == Some(true) {
             send_selection(host, player);
             return crate::platform::Flow::Cancel;
         }
@@ -2743,10 +2823,11 @@ pub fn left_click(host: &mut dyn ServerHost, pos: [i32; 3]) -> crate::platform::
         .is_some_and(|s| items::id_of(&*host, s) == "create:weighted_ejector");
     if ejector
         && crate::glue::items::sneaking(&*host, player)
-        && EJECTOR_TARGET.with_borrow(|t| t.get(&uuid) == Some(&pos))
+        && EJECTOR_TARGET
+            .with(|t| t.get(player))
+            .is_some_and(|(_, target)| target == pos)
     {
-        EJECTOR_TARGET.with_borrow_mut(|t| t.remove(&uuid));
-        net::send_to_player(host, player, EJECTOR_TARGET_CHANNEL, &[]);
+        forget_ejector_target(host, player);
         return crate::platform::Flow::Cancel;
     }
     crate::platform::Flow::Continue
@@ -2793,8 +2874,7 @@ pub fn ejector_placed(host: &mut dyn ServerHost, event: &crate::glue::subsystem:
         return;
     };
     let pos = [event.pos.x, event.pos.y, event.pos.z];
-    let target = EJECTOR_TARGET.with_borrow_mut(|t| t.remove(&player.uuid()));
-    net::send_to_player(host, player, EJECTOR_TARGET_CHANNEL, &[]);
+    let target = forget_ejector_target(host, player);
     let direction = target.and_then(|t| ejector_direction(pos, t));
     let v = target.and_then(|t| t[1].checked_sub(pos[1]));
     let (Some(target), Some(direction), Some(v)) = (target, direction, v) else {
@@ -2828,7 +2908,7 @@ pub fn ejector_placed(host: &mut dyn ServerHost, event: &crate::glue::subsystem:
     // Straight along one axis within range, so the distance is small.
     let h = (target[0].abs_diff(pos[0]) + target[2].abs_diff(pos[2])) as i32;
     let mut e = ejector::Ejector::default();
-    e.set_target(h, v);
+    e.set_target(h, v, config::rules().max_ejector_distance);
     with_world(|w| {
         w.dims[dim].ejector_saved.insert(pos, e);
     });
@@ -3009,7 +3089,7 @@ mod hardening_tests {
                     let output = arm_point(&server.level(), slicer).unwrap();
                     assert!(output.kind.deposit_only());
                     let mut machine = arm::Arm::new(false);
-                    machine.set_points(pos, vec![input, output], vec![output]);
+                    machine.set_points(pos, 5, vec![input, output], vec![output]);
                     let tag = arm_to_tag(pos, &machine);
                     let (_, mut loaded) = arm_from_tag(&tag).unwrap();
                     assert_eq!(loaded.inputs, [input]);
@@ -3182,7 +3262,7 @@ mod hardening_tests {
                     // So `searchForDestination` picks it, and the delivery swaps the held stack.
                     let arm_pos = [4, 64, 2];
                     let mut machine = arm::Arm::new(false);
-                    machine.set_points(arm_pos, Vec::new(), vec![box_pt]);
+                    machine.set_points(arm_pos, 5, Vec::new(), vec![box_pt]);
                     machine.held = Some(("minecraft:carrot".into(), 1));
                     machine.phase = arm::Phase::SearchOutputs;
                     machine.progress = 1.0;
@@ -3241,7 +3321,9 @@ mod hardening_tests {
 
                     with_world(|w| {
                         w.dims[0].arms.placed(origin, false);
-                        w.dims[0].arms.set_points(origin, vec![input], vec![output]);
+                        w.dims[0]
+                            .arms
+                            .set_points(origin, 5, vec![input], vec![output]);
                         w.dims[0].arms.arms.get_mut(&origin).unwrap().held =
                             Some(("minecraft:carrot".into(), 2));
                     });
@@ -3346,7 +3428,7 @@ mod hardening_tests {
 
                     // Saved points reload through the registration and keep the offset.
                     let mut machine = arm::Arm::new(false);
-                    machine.set_points(arm_pos, Vec::new(), vec![at]);
+                    machine.set_points(arm_pos, 5, Vec::new(), vec![at]);
                     let (_, saved) = arm_from_tag(&arm_to_tag(arm_pos, &machine)).unwrap();
                     assert_eq!(saved.outputs, vec![at]);
                 });
@@ -3529,10 +3611,7 @@ mod hardening_tests {
         let mut v = ints(&ejector_to_tag([0, 8, 0], &ejector::Ejector::default()));
         (v[3], v[4]) = (i32::MAX, i32::MIN);
         let (_, back) = ejector_from_tag(&tag_with(v)).expect("read");
-        assert_eq!(
-            (back.launcher.h, back.launcher.v),
-            (ejector::MAX_DISTANCE, -ejector::MAX_DISTANCE)
-        );
+        assert_eq!((back.launcher.h, back.launcher.v), (32, -32));
     }
 
     #[test]
@@ -3645,12 +3724,16 @@ mod hardening_tests {
     #[test]
     fn arm_range_and_ejector_aim_at_the_edges_of_the_world_do_not_overflow() {
         let (min, max) = (i32::MIN, i32::MAX);
-        assert!(!arm::in_range([max, max, max], [min, min, min]));
-        assert!(!arm::in_range([max, 0, 0], [min, 0, 0]));
-        assert!(!arm::in_range([min, 0, 0], [max, 0, 0]));
-        assert!(arm::in_range([min, 0, 0], [min + 3, 0, 0]));
-        assert!(arm::in_range([max, max, max], [max - 2, max - 2, max - 2]));
-        assert!(!arm::in_range([max, 0, 0], [max - 5, 0, 0]));
+        assert!(!arm::in_range([max, max, max], [min, min, min], 5));
+        assert!(!arm::in_range([max, 0, 0], [min, 0, 0], 5));
+        assert!(!arm::in_range([min, 0, 0], [max, 0, 0], 5));
+        assert!(arm::in_range([min, 0, 0], [min + 3, 0, 0], 5));
+        assert!(arm::in_range(
+            [max, max, max],
+            [max - 2, max - 2, max - 2],
+            5
+        ));
+        assert!(!arm::in_range([max, 0, 0], [max - 5, 0, 0], 5));
 
         assert_eq!(ejector_direction([min, 0, 0], [max, 0, 0]), None);
         assert_eq!(ejector_direction([max, 0, 0], [min, 0, 0]), None);
@@ -3742,6 +3825,48 @@ mod hardening_tests {
         );
     }
 
+    /// `ArmInteractionPoint.getRange` is the server's `mechanicalArmRange`.
+    #[test]
+    fn an_arm_takes_chosen_points_within_the_changed_range() {
+        use crate::glue::kinetics::register_kinetics;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+
+        isolated_assembly(
+            "glue::logistics::arms::hardening_tests::an_arm_takes_chosen_points_within_the_changed_range",
+            || {
+                let name = "create:mechanical_arm[ceiling=false]";
+                let (mut s, world) =
+                    TestServer::with_extra_states(&[], &[(name, 0)], register_kinetics);
+                crate::glue::world::with_test_world(world, || {
+                    s.join(7);
+                    let player = crate::glue::player_of(&s, 7).unwrap();
+                    let stack = s.stack("minecraft:coal", 1);
+                    s.act(7, Some(&stack));
+                    let with = ChosenWith::held(&s, player).unwrap();
+                    let pos = [4, 64, 4];
+                    s.place(pos, name);
+                    let placed = crate::glue::subsystem::Placed {
+                        placer: Some(player.entity()),
+                        pos: crate::platform::BlockPos::new(pos[0], pos[1], pos[2]),
+                        state: s.level().block_state(pos).unwrap(),
+                        cancelled: false,
+                    };
+                    for (range, taken) in [(5, 1), (9, 2), (2, 0)] {
+                        crate::glue::config::set_rules(create_engine::config::Server {
+                            mechanical_arm_range: range,
+                            ..Default::default()
+                        });
+                        let chosen = [[6, 64, 4], [11, 64, 4]].map(|p| (point(p), false));
+                        SELECTION.with(|s| s.set(player, (with, chosen.to_vec())));
+                        arm_placed(&mut s, &placed);
+                        let arm = with_world(|w| w.dims[0].arms.saved.remove(&pos)).flatten();
+                        assert_eq!(arm.unwrap().outputs.len(), taken, "{range}");
+                    }
+                });
+            },
+        );
+    }
+
     #[test]
     fn the_game_s_own_data_of_a_placed_arm_follows_its_points_and_stack() {
         use crate::glue::kinetics::{kind, register_kinetics};
@@ -3801,33 +3926,10 @@ mod hardening_tests {
     #[test]
     fn a_closed_world_forgets_what_arms_and_ejectors_noted() {
         ejector_stepped_on([1, 2, 3], 7);
-        SELECTION.with_borrow_mut(|s| {
-            s.insert(1, vec![(point([1, 2, 3]), true)]);
-        });
-        EJECTOR_TARGET.with_borrow_mut(|t| {
-            t.insert(1, [4, 5, 6]);
-        });
         EJECTOR_FACING.with_borrow_mut(|f| f.push((0, [1, 2, 3], Dir::North)));
         Arms.world_closed();
         assert!(STEPPED.with_borrow(|s| s.is_empty()));
-        assert!(SELECTION.with_borrow(|s| s.is_empty()));
-        assert!(EJECTOR_TARGET.with_borrow(|t| t.is_empty()));
         assert!(EJECTOR_FACING.with_borrow(|f| f.is_empty()));
-    }
-
-    #[test]
-    fn a_player_who_left_forgets_their_points_and_target_only() {
-        for uuid in [1, 2] {
-            SELECTION.with_borrow_mut(|s| {
-                s.insert(uuid, vec![(point([1, 2, 3]), false)]);
-            });
-            EJECTOR_TARGET.with_borrow_mut(|t| {
-                t.insert(uuid, [4, 5, 6]);
-            });
-        }
-        player_logged_out(1);
-        assert!(SELECTION.with_borrow(|s| !s.contains_key(&1) && s.contains_key(&2)));
-        assert!(EJECTOR_TARGET.with_borrow(|t| !t.contains_key(&1) && t.contains_key(&2)));
     }
 
     #[test]
@@ -3892,7 +3994,7 @@ mod hardening_tests {
                     assert!(points[3].is_none());
                     let point = |x: usize| points[x].unwrap();
                     let mut machine = arm::Arm::new(false);
-                    machine.set_points([2, 64, 3], Vec::new(), vec![point(0), point(4)]);
+                    machine.set_points([2, 64, 3], 5, Vec::new(), vec![point(0), point(4)]);
                     let mut level = server.level();
                     let mut world = ArmWorld { lv: &mut level };
                     let all = Some(("minecraft:carrot".to_owned(), 5));

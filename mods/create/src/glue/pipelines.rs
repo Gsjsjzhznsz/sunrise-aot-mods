@@ -21,6 +21,8 @@ pub enum Textured {
     HighlightCheckered,
     /// `AllSpecialTextures.GLUE`: super glue areas' faces.
     Glue,
+    /// `AllSpecialTextures.SELECTION`: the block `/create highlight` shows.
+    Selection,
     /// `AllIcons.ICON_ATLAS` (`textures/gui/icons.png`): value boxes' frames and icons.
     Icons,
     /// The display link's bulb glow (`DISPLAY_LINK_GLOW`, `link_details`), added to the frame.
@@ -29,20 +31,24 @@ pub enum Textured {
     SignalGlow,
     /// The yellow light's glow and tube (`signal_glow_2`), added to the frame.
     SignalGlow2,
+    /// A factory gauge's lit bulb (`bulb_light`, `bulb_red`), added to the frame.
+    PanelGlow,
     /// A nixie signal's white cube (`SIGNAL_WHITE_CUBE`), translucent.
     SignalCube,
 }
 
 impl Textured {
-    const ALL: [Textured; 9] = [
+    const ALL: [Textured; 11] = [
         Textured::Checkered,
         Textured::ThinCheckered,
         Textured::HighlightCheckered,
         Textured::Glue,
+        Textured::Selection,
         Textured::Icons,
         Textured::LinkGlow,
         Textured::SignalGlow,
         Textured::SignalGlow2,
+        Textured::PanelGlow,
         Textured::SignalCube,
     ];
 
@@ -52,10 +58,12 @@ impl Textured {
             Textured::ThinCheckered => "create:thin_checkered",
             Textured::HighlightCheckered => "create:highlight_checkered",
             Textured::Glue => "create:glue",
+            Textured::Selection => "create:selection",
             Textured::Icons => "create:icons",
             Textured::LinkGlow => "create:link_glow",
             Textured::SignalGlow => "create:signal_glow",
             Textured::SignalGlow2 => "create:signal_glow_2",
+            Textured::PanelGlow => "create:panel_glow",
             Textured::SignalCube => "create:signal_cube",
         }
     }
@@ -66,19 +74,22 @@ impl Textured {
             Textured::ThinCheckered => "create:special/thin_checkerboard",
             Textured::HighlightCheckered => "create:special/highlighted_checkerboard",
             Textured::Glue => "create:special/glue",
+            Textured::Selection => "create:special/selection",
             Textured::Icons => "create:gui/icons",
             Textured::LinkGlow => "create:block/link_details",
             Textured::SignalGlow | Textured::SignalCube => "create:block/signal_glow",
             Textured::SignalGlow2 => "create:block/signal_glow_2",
+            Textured::PanelGlow => "create:block/factory_panel",
         }
     }
 
     /// `RenderTypes.additive()` for the glows, else translucent.
     fn blend(self) -> PipelineBlend {
         match self {
-            Textured::LinkGlow | Textured::SignalGlow | Textured::SignalGlow2 => {
-                PipelineBlend::Additive
-            }
+            Textured::LinkGlow
+            | Textured::SignalGlow
+            | Textured::SignalGlow2
+            | Textured::PanelGlow => PipelineBlend::Additive,
             _ => PipelineBlend::Translucent,
         }
     }

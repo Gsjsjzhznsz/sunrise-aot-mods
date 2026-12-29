@@ -3,13 +3,14 @@
 //! grid, the last crafts it and puts the result out.
 
 use super::{grid_stacks, stacks};
+use crate::glue::config;
 use crate::glue::logistics::{insert_into_from, random_angle, upright};
 use crate::glue::server::ServerLevel;
 use crate::glue::world::with_world;
 use crate::platform::{
-    BlockClick, BlockEntityItemError, BlockFace, BlockSide, Direction, HostTransaction, ITEMS,
-    ItemResource, ItemStack, LevelRef, Overanswered, PlayerRef, ResourceHandler, ServerHost,
-    SupportType, TransactionContext, TransactionError,
+    BlockClick, BlockEntityItemError, BlockFace, BlockSide, ClientHost, CrosshairTarget, Direction,
+    Host, HostTransaction, ITEMS, ItemResource, ItemStack, LevelRef, Overanswered, PlayerRef,
+    ResourceHandler, ServerHost, SoundSource, SupportType, TransactionContext, TransactionError,
 };
 use create_engine::crafter::{self, Cell, Found, Phase, Pointing, Stack};
 use create_engine::kinetics::Dir;
@@ -283,50 +284,133 @@ impl ResourceHandler<ItemResource> for CrafterItems {
     }
 }
 
+/// `getConnectiveSides`: the sides on whose edge of `face` a wrench joins the crafter at `pos` to
+/// the one there or parts them; none when the face or the neighbour's is covered.
+fn connective_sides(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+    face: Dir,
+    facing: impl Fn([i32; 3]) -> Option<Dir>,
+) -> Vec<Dir> {
+    let covered = |p: [i32; 3]| {
+        let front = super::step(p, face, 1);
+        level.block_face_sturdy(host, front, block_face(face.opposite()), SupportType::Full)
+            == Some(true)
+    };
+    let Some(own) = facing(pos).filter(|_| !covered(pos)) else {
+        return Vec::new();
+    };
+    Dir::ALL
+        .into_iter()
+        .filter(|d| {
+            let neighbour = super::step(pos, *d, 1);
+            d.axis() != face.axis()
+                && crafter_input::should_connect(own, face, *d, facing(neighbour))
+                && !covered(neighbour)
+        })
+        .collect()
+}
+
+/// Whether `point` is on the strip along the edge toward `d` (`getBB`).
+fn on_edge(pos: [i32; 3], d: Dir, point: [f64; 3]) -> bool {
+    let (min, max) = crafter_input::edge_box(pos, d);
+    (0..3).all(|k| point[k] >= min[k] && point[k] <= max[k])
+}
+
 /// `EdgeInteractionHandler` with the wrench on a crafter (not sneaking): a click at `point` on
 /// the strip along an edge of its `face` toward a crafter beside it, facing the same way, joins
 /// their inputs or parts them (`toggleConnection`); true when it did.
 pub fn crafter_edge(lv: &mut ServerLevel<'_>, pos: [i32; 3], face: Dir, point: [f64; 3]) -> bool {
     let dim = lv.dim;
-    let Some((facing, _)) = crafter_at(lv, pos) else {
+    let facing = |p| crafter_at(lv, p).map(|c| c.0);
+    let edge = connective_sides(&*lv.host, lv.level, pos, face, facing)
+        .into_iter()
+        .find(|d| on_edge(pos, *d, point));
+    let Some(d) = edge else {
         return false;
     };
-    let sturdy = |lv: &ServerLevel<'_>, p: [i32; 3], side: Dir| {
-        lv.level
-            .block_face_sturdy(&*lv.host, p, block_face(side), SupportType::Full)
-            .unwrap_or(false)
+    with_world(|w| {
+        w.dims[dim].toggle_crafters(pos, super::step(pos, d, 1));
+        w.mark_unsaved(dim, pos);
+    });
+    let _ = lv.level.play_sound(
+        &mut *lv.host,
+        "minecraft:entity.item_frame.add_item",
+        pos.map(|v| f64::from(v) + 0.5),
+        SoundSource::Blocks,
+        0.25,
+        0.1,
+        None,
+    );
+    true
+}
+
+/// The crafters whose groups changed get their casings joined to the rest of theirs.
+pub fn join_casings(lv: &mut ServerLevel<'_>) {
+    let dim = lv.dim;
+    let mut changed =
+        with_world(|w| std::mem::take(&mut w.dims[dim].crafter_regroup)).unwrap_or_default();
+    changed.sort_unstable();
+    changed.dedup();
+    for pos in changed {
+        let Some((facing, _)) = crafter_at(lv, pos) else {
+            continue;
+        };
+        let group =
+            with_world(|w| crafter_input::casing_group(&w.dims[dim].crafter_inputs, pos, facing));
+        let _ = lv
+            .level
+            .set_connection_group(&mut *lv.host, pos, group.flatten());
+    }
+}
+
+/// The edge of a crafter under the crosshair that a click with the wrench in hand joins to the
+/// next crafter or parts from it (`EdgeInteractionRenderer.tick`).
+pub(crate) struct Edge {
+    pub pos: [i32; 3],
+    pub face: Dir,
+    /// The middle of the edge from the block's corner.
+    pub slot: [f64; 3],
+    pub joined: bool,
+}
+
+pub(crate) fn edge_looked_at(host: &dyn ClientHost) -> Option<Edge> {
+    let player = host.local_player()?;
+    if !crate::glue::interaction::wrench_in_hand(host) || crate::glue::items::sneaking(host, player)
+    {
+        return None;
+    }
+    let Some(CrosshairTarget::Block { pos, hit, .. }) = host.crosshair_target() else {
+        return None;
     };
-    // `getConnectiveSides`: none when the face is covered.
-    if sturdy(lv, super::step(pos, face, 1), face.opposite()) {
-        return false;
-    }
-    for d in Dir::ALL {
-        if d.axis() == face.axis() {
-            continue;
-        }
-        let neighbour = super::step(pos, d, 1);
-        let front = super::step(neighbour, face, 1);
-        if sturdy(lv, front, face.opposite()) {
-            continue;
-        }
-        let other = crafter_at(lv, neighbour).map(|c| c.0);
-        if !crafter_input::should_connect(facing, face, d, other) {
-            continue;
-        }
-        let (min, max) = crafter_input::edge_box(pos, d);
-        if (0..3).all(|k| point[k] >= min[k] && point[k] <= max[k]) {
-            with_world(|w| {
-                crafter_input::toggle(&mut w.dims[dim].crafter_inputs, pos, neighbour);
-                // One alone needs no entry.
-                w.dims[dim]
-                    .crafter_inputs
-                    .retain(|_, i| *i != crafter_input::Input::default());
-                w.mark_unsaved(dim, pos);
-            });
-            return true;
-        }
-    }
-    false
+    let pos = [pos.x, pos.y, pos.z];
+    let level = host.level(host.dimension())?;
+    let facing = |p| {
+        let (block, info) = crate::glue::client_state(host, level.block_state(host, p)?)?;
+        info.facing.filter(|_| block == Block::MechanicalCrafter)
+    };
+    facing(pos)?;
+    let face = Dir::from_offset(hit.face)?;
+    let distance = |d: &Dir| {
+        let n = d.offset();
+        (0..3)
+            .map(|i| (f64::from(pos[i]) + 0.5 + f64::from(n[i]) - hit.point[i]).powi(2))
+            .sum::<f64>()
+    };
+    let edge = connective_sides(host, level, pos, face, facing)
+        .into_iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .filter(|d| on_edge(pos, *d, hit.point))?;
+    let group = |p| level.connection_group(host, p).ok().flatten();
+    let own = group(pos);
+    let (along, out) = (edge.offset(), face.offset());
+    Some(Edge {
+        pos,
+        face,
+        slot: [0, 1, 2].map(|i| 0.5 + f64::from(along[i]) * 0.5 + f64::from(out[i]) * 0.469),
+        joined: own.is_some() && group(super::step(pos, edge, 1)) == own,
+    })
 }
 
 fn block_face(d: Dir) -> BlockFace {
@@ -445,8 +529,8 @@ pub fn use_crafter(
 }
 
 /// `RecipeGridHandler.tryToApplyRecipe` on the grid's own stacks (`stacks`, one for each cell
-/// in order): a crafting recipe a crafter may use (`isRecipeAllowed`; the grid in a square of
-/// its larger side, up to 3), else a `create:mechanical_crafting` one; the stack it assembles,
+/// in order): a crafting recipe a crafter may use (`isRecipeAllowed`), the grid of any size
+/// (`MechanicalCraftingInput`), else a `create:mechanical_crafting` one; the stack it assembles,
 /// whole. A mechanical crafting recipe with `copy_from` lays its source's components over its
 /// result; a grid that reads two ways with two sources, or whose result the game would refuse,
 /// makes nothing.
@@ -456,22 +540,25 @@ fn crafter_recipe(
     stacks: &[ItemStack],
 ) -> Option<ItemStack> {
     let (w, h, places) = crafter::layout(grid);
-    let size = w.max(h);
-    if (1..=3).contains(&size) {
-        let mut square: Vec<Option<ItemStack>> = vec![None; size * size];
-        for r in 0..h {
-            for c in 0..w {
-                square[r * size + c] = places[r * w + c].map(|i| stacks[i].clone());
-            }
-        }
-        let items = square.iter().flatten().count();
-        if let Some(m) = super::recipes::craft_match(lv, square, size) {
-            let id = m.recipe.as_str();
-            let firework = super::recipes::with(|r| r.firework_rockets.iter().any(|f| f == id));
-            let max = crafter::MAX_FIREWORK_INGREDIENTS;
-            if crafter::crafting_allowed(id, firework == Some(true), items, max) {
-                return Some(m.output);
-            }
+    let cells: Vec<Option<ItemStack>> = places
+        .iter()
+        .map(|p| p.map(|i| stacks[i].clone()))
+        .collect();
+    let items = cells.iter().flatten().count();
+    let rules = config::rules();
+    if rules.allow_regular_crafting_in_crafter
+        && let Some(m) = super::recipes::craft_match(lv, cells, (w, h))
+    {
+        let id = m.recipe.as_str();
+        let (firework, ignored) = super::recipes::with(|r| {
+            let firework = r.firework_rockets.iter().any(|f| f == id);
+            (firework, r.ignored_crafting.contains(id))
+        })
+        .unwrap_or_default();
+        let automatable = !ignored && create_engine::processing::can_be_automated(id);
+        let max = rules.max_firework_ingredients_in_crafter as usize;
+        if crafter::crafting_allowed(automatable, firework, items, max) {
+            return Some(m.output);
         }
     }
     let (result, source) = super::recipes::with(|r| {
@@ -1327,6 +1414,41 @@ mod tests {
         s.join(PLAYER);
         s.act(PLAYER, held);
         click_with(s, crate::platform::Hand::Main, held)
+    }
+
+    /// The wrench on the top edge of a crafter's back: their casings join, and part again.
+    #[test]
+    fn crafters_joined_with_the_wrench_share_a_casing() {
+        run("crafters_joined_with_the_wrench_share_a_casing", |s| {
+            s.place(ABOVE, CRAFTER_LEFT);
+            for p in [POS, ABOVE] {
+                s.place([p[0], p[1], p[2] - 1], "minecraft:air");
+            }
+            let groups = |s: &mut TestServer| {
+                join_casings(&mut s.level());
+                [POS, ABOVE].map(|p| s.groups.get(&p).copied())
+            };
+            let edge = |s: &mut TestServer, y| {
+                crafter_edge(&mut s.level(), POS, Dir::North, [0.5, y, 0.0])
+            };
+            assert!(!edge(s, 64.5));
+            assert_eq!(groups(s), [None; 2]);
+            assert!(edge(s, 64.9));
+            assert_eq!(s.sounds, ["minecraft:entity.item_frame.add_item"]);
+            let [one, other] = groups(s);
+            assert!(one.is_some() && one == other);
+            // Read again with their column, which keeps no groups.
+            s.groups.clear();
+            for p in [POS, ABOVE] {
+                let input = with_world(|w| w.dims[0].crafter_inputs[&p].clone()).unwrap();
+                let tag = Tag::Compound(super::super::persist::crafter_input_tag(&input));
+                let saved = Compound::from_iter([(super::super::persist::INPUT.into(), tag)]);
+                super::super::persist::load_entity(0, p, Block::MechanicalCrafter, &saved);
+            }
+            assert_eq!(groups(s), [one, other]);
+            assert!(edge(s, 64.9));
+            assert_eq!(groups(s), [None; 2]);
+        });
     }
 
     /// A crafter whose slot holds an item of a mod that is gone, or that refuses the write.

@@ -20,9 +20,10 @@ use crate::platform::{
     ItemDisplayContext, ItemStack, LevelHost, LevelRef, NeighborChangedEvent, PlayerRef, Registrar,
     RightClickBlockEvent, ServerHost, Tag,
 };
+use create_engine::filter_box::Pose;
 use create_engine::kinetics::Dir;
 use create_engine::link::{
-    Key, Link, RANGE, decode, fake_slots_at, hit_slot_at, slot_offset, slot_pose_at, slot_x_rot,
+    Key, Link, decode, fake_slots_at, hit_slot_at, slot_offset, slot_pose_at, slot_x_rot,
     slot_y_rot,
 };
 use std::cell::RefCell;
@@ -106,11 +107,15 @@ impl FrequencySlot {
         (self.effective_offset(), self.effective_scale())
     }
 
-    fn pose(self, block_item: bool) -> create_engine::math::Mat4 {
+    /// Its angles about y and x.
+    fn turn(self) -> [f32; 2] {
         let dir = Dir::ALL[self.facing as usize];
-        let [y_rot, x_rot] = self
-            .effective_rotation()
-            .unwrap_or_else(|| [slot_y_rot(dir), slot_x_rot(dir)]);
+        self.effective_rotation()
+            .unwrap_or_else(|| [slot_y_rot(dir), slot_x_rot(dir)])
+    }
+
+    fn pose(self, block_item: bool) -> create_engine::math::Mat4 {
+        let [y_rot, x_rot] = self.turn();
         slot_pose_at(
             self.effective_offset(),
             y_rot,
@@ -404,8 +409,9 @@ impl std::fmt::Display for RegisterLinkError {
 
 impl std::error::Error for RegisterLinkError {}
 
-/// Maximum range in blocks between a transmitter and a receiver (`linkRange`, `256`).
-pub const LINK_RANGE: i32 = RANGE;
+/// Maximum range in blocks between a transmitter and a receiver, where the server's `linkRange` is
+/// Create's default.
+pub const LINK_RANGE: i32 = 256;
 
 const FREQUENCY_FIRST: &str = "FrequencyFirst";
 const FREQUENCY_LAST: &str = "FrequencyLast";
@@ -724,6 +730,31 @@ pub(crate) fn is_client_frequency_block(host: &dyn ClientHost, pos: [i32; 3]) ->
         .and_then(|e| e.data(host))
         .unwrap_or_default();
     spec_on_client(host, state, &data).is_some_and(|s| s.slots.any())
+}
+
+/// Which slot of an addon's link a hit at `local` in the block at `pos` is on, and its value box.
+pub(super) fn client_slot(
+    host: &dyn ClientHost,
+    pos: [i32; 3],
+    local: [f64; 3],
+) -> Option<(bool, Pose)> {
+    if !ANY.load(Ordering::Acquire) {
+        return None;
+    }
+    let level = host.level(host.dimension())?;
+    let state = level.block_state(host, pos)?;
+    let data = host.block_entity(level, pos).and_then(|e| e.data(host));
+    let slots = spec_on_client(host, state, &data.unwrap_or_default())?.slots;
+    let hit_box = |s: Option<FrequencySlot>| s.map(FrequencySlot::hit_box);
+    let first = hit_slot_at(hit_box(slots.first), hit_box(slots.last), local)?;
+    let slot = if first { slots.first } else { slots.last }?;
+    let [y, x] = slot.turn();
+    let pose = Pose {
+        at: slot.effective_offset().map(|v| v as f32),
+        turn: [y, x, 0.0],
+        scale: slot.effective_scale(),
+    };
+    Some((first, pose))
 }
 
 fn skips_slot_click(host: &dyn Host, click: &BlockClick<'_>, player: Option<PlayerRef>) -> bool {
@@ -1661,7 +1692,7 @@ impl BlockEntityPart for AddonLink {
         let Some(spec) = spec_on_client(host, event.state, event.entity.nbt()) else {
             return;
         };
-        if !spec.slots.any() {
+        if !spec.slots.any() || !event.slots_seen(host) {
             return;
         }
         let key = link_key(event.pos).or_else(|| {

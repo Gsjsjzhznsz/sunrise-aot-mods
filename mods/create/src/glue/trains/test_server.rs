@@ -336,6 +336,8 @@ pub(in crate::glue) struct TestServer {
     fill: Option<BlockState>,
     pub(in crate::glue) blocks: HashMap<[i32; 3], BlockState>,
     pub(in crate::glue) unloaded: HashSet<[i32; 2]>,
+    /// The chunk tickets held, and of whom.
+    pub(in crate::glue) tickets: Vec<(crate::platform::TicketOwner, DimensionKey, [i32; 2])>,
     /// Whether columns still load: the last save of a server that stops loads none.
     pub(in crate::glue) loads: bool,
     pub(in crate::glue) refuse: HashSet<[i32; 3]>,
@@ -362,6 +364,8 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) destroyed: Vec<([i32; 3], bool)>,
     /// The states with no collision shape; every other state is a full cube.
     pub(in crate::glue) hollow: HashSet<BlockState>,
+    /// The states that are full, occluding cubes.
+    pub(in crate::glue) solid: HashSet<BlockState>,
     /// The destroy speed of the states a test gave one (`getDestroySpeed`); every other state
     /// breaks as stone does.
     pub(in crate::glue) destroy_speeds: HashMap<BlockState, f32>,
@@ -414,6 +418,12 @@ pub(in crate::glue) struct TestServer {
     /// The players who died and have not respawned.
     pub(in crate::glue) dead: Vec<EntityRef>,
     pub(super) carts: Vec<FakeCart>,
+    /// The one level a cart is found in by its UUID; `None`: any.
+    pub(super) carts_in: Option<DimensionKey>,
+    /// The portal cooldowns that were set.
+    pub(super) portal_waits: Vec<(EntityRef, i32)>,
+    /// The fuel carts were given.
+    pub(super) fuelled: Vec<(EntityRef, i32)>,
     /// The mobs and stand-ins of seat tests ([`TestServer::mob`], [`LevelRef::summon`]).
     pub(super) mobs: Vec<FakeMob>,
     /// What was summoned: the kind, where, and the data it was given.
@@ -445,7 +455,7 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) mounted: Option<(EntityRef, EntityRef)>,
     pub(super) removed: Vec<(EntityRef, RemovalReason)>,
     /// The motion each entity was given, in order.
-    pub(super) motions: Vec<(EntityRef, [f64; 3])>,
+    pub(in crate::glue) motions: Vec<(EntityRef, [f64; 3])>,
     /// The entities whose fall was reset.
     pub landed: Vec<EntityRef>,
     pub(in crate::glue) teleports: Vec<EntityRef>,
@@ -454,11 +464,13 @@ pub(in crate::glue) struct TestServer {
     /// Where a player respawns; none while the chunks there load.
     pub(in crate::glue) respawn: Option<[f64; 3]>,
     /// The yaw and pitch of the entities a test gave one.
-    pub(super) rotations: Vec<(EntityRef, [f32; 2])>,
+    pub(in crate::glue) rotations: Vec<(EntityRef, [f32; 2])>,
     /// The mod criteria triggers fired, in order: the player and the trigger's id.
     pub(in crate::glue) criteria: Vec<(u128, String)>,
     /// The saved data of each Create block entity in the fake level.
     pub(in crate::glue) entity_data: HashMap<[i32; 3], Compound>,
+    /// The data packs' copies of a file by its identifier, lowest first.
+    pub(in crate::glue) data_files: HashMap<String, Vec<Vec<u8>>>,
     /// Tank capacities of each block state whose writes bring a mod block entity's tanks.
     tank_capacities: HashMap<BlockKey, Vec<u32>>,
     /// What a block entity waiting for its loot table (`LootTable`) is given.
@@ -471,6 +483,9 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) entity_blocks: HashMap<BlockKey, crate::platform::BlockEntityTypeKey>,
     /// The block entities whose own item slots read as their container's ([`Self::container`]).
     containers: HashSet<[i32; 3]>,
+    /// The containers whose block takes no item (`Container.canPlaceItem`): their handler offers
+    /// the room all the same.
+    pub(in crate::glue) closed: HashSet<[i32; 3]>,
     /// Cells whose block entity the host doesn't show ([`Self::pot`]).
     hidden_entities: HashSet<[i32; 3]>,
     /// The block entities marked for their chunk's next save.
@@ -480,6 +495,8 @@ pub(in crate::glue) struct TestServer {
     /// A transaction is handed this server instead of the SDK fake, and puts back the fake's
     /// players, level and attachments and [`Self::entity_data`] when it aborts.
     pub(in crate::glue) whole_transactions: bool,
+    /// The fuel of the furnace carts; None refuses a new one.
+    pub(in crate::glue) furnace_fuel: Option<i32>,
     /// A write of another state of the same block keeps its block entity and data, as the game
     /// does (`LevelChunk.setBlockState`); off, every write gives the new state a fresh one.
     pub(in crate::glue) keep_entities_of_same_block: bool,
@@ -532,6 +549,16 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) named: Vec<(EntityRef, Option<crate::platform::Text>)>,
     /// Where an entity stands in the way of a block.
     pub(in crate::glue) in_the_way: HashSet<[i32; 3]>,
+    /// As `in_the_way`, for one block alone.
+    pub(in crate::glue) in_the_way_of: Vec<([i32; 3], BlockState)>,
+    /// Where a listener refuses a player's placement.
+    pub(in crate::glue) protected: HashSet<[i32; 3]>,
+    /// The placements the listeners were asked about.
+    pub(in crate::glue) asked_to_place: Vec<([i32; 3], BlockState)>,
+    /// The connection groups published.
+    pub(in crate::glue) groups: HashMap<[i32; 3], u64>,
+    /// The statistics counted for players, in order: the key and by how much.
+    pub(in crate::glue) stats: Vec<(String, i32)>,
     /// The players a test made spectators.
     pub(in crate::glue) spectators: Vec<EntityRef>,
     /// The blocks a test put in a block tag; every other tag is the SDK fake's, with no block.
@@ -544,10 +571,16 @@ pub(in crate::glue) struct TestServer {
     dim: usize,
     /// The fake players made, by UUID, and the name each was first made with.
     fakes: HashMap<u128, String>,
+    /// Permission levels; 0 for who isn't here.
+    pub(in crate::glue) levels: HashMap<u128, u8>,
+    /// Whose single-player world this is.
+    pub(in crate::glue) owner: Option<u128>,
     /// The blocks an adventure player's item can be placed on (`can_place_on`).
     pub(in crate::glue) places_on: Vec<[i32; 3]>,
     /// Every player sneaks (`isShiftKeyDown`).
     pub(in crate::glue) sneaking: bool,
+    /// The world border: its least and greatest x and z.
+    pub(in crate::glue) border: Option<[f64; 4]>,
     /// What a ray meets in the level (`BlockGetter.clip`); None: unreadable.
     pub(in crate::glue) clip: Option<crate::platform::ClipOutcome>,
     /// The fake players told to act and who each acted for, in order.
@@ -626,6 +659,7 @@ impl TestServer {
             fill: None,
             blocks: HashMap::new(),
             unloaded: HashSet::new(),
+            tickets: Vec::new(),
             loads: true,
             refuse: HashSet::new(),
             refuse_slots: HashSet::new(),
@@ -639,6 +673,7 @@ impl TestServer {
             writes: Vec::new(),
             destroyed: Vec::new(),
             hollow: HashSet::new(),
+            solid: HashSet::new(),
             destroy_speeds: HashMap::new(),
             cracks: HashMap::new(),
             push_reactions: HashMap::new(),
@@ -663,9 +698,12 @@ impl TestServer {
             screen_slots: std::cell::RefCell::default(),
             dead: Vec::new(),
             carts: Vec::new(),
+            portal_waits: Vec::new(),
+            fuelled: Vec::new(),
             mobs: Vec::new(),
             summons: Vec::new(),
             not_ticking: HashSet::new(),
+            carts_in: None,
             refuse_persistent: false,
             crafting: None,
             parked: false,
@@ -688,16 +726,19 @@ impl TestServer {
             rotations: Vec::new(),
             criteria: Vec::new(),
             entity_data: HashMap::new(),
+            data_files: HashMap::new(),
             tank_capacities: HashMap::new(),
             loot: Compound::new(),
             data_sent: Vec::new(),
             entity_kinds: HashMap::new(),
             entity_blocks: HashMap::new(),
             containers: HashSet::new(),
+            closed: HashSet::new(),
             hidden_entities: HashSet::new(),
             set_changed: Vec::new(),
             resent: Vec::new(),
             whole_transactions: false,
+            furnace_fuel: None,
             keep_entities_of_same_block: false,
             barrels_bring_entities: false,
             break_effects: Vec::new(),
@@ -722,14 +763,22 @@ impl TestServer {
             hurt_by: [None; 2],
             named: Vec::new(),
             in_the_way: HashSet::new(),
+            in_the_way_of: Vec::new(),
+            protected: HashSet::new(),
+            asked_to_place: Vec::new(),
+            groups: HashMap::new(),
+            stats: Vec::new(),
             spectators: Vec::new(),
             block_tags: HashMap::new(),
             item_tags: HashMap::new(),
             signals: HashSet::new(),
             dim: 0,
             fakes: HashMap::new(),
+            levels: HashMap::new(),
+            owner: None,
             places_on: Vec::new(),
             sneaking: false,
+            border: None,
             clip: None,
             acted: Vec::new(),
             online: Vec::new(),
@@ -961,7 +1010,7 @@ impl TestServer {
     }
 
     /// A mob of kind `kind` with UUID `uuid` and data `nbt` in the level, riding nothing.
-    pub(super) fn mob(&mut self, kind: &str, uuid: u128, nbt: Compound) -> EntityRef {
+    pub(in crate::glue) fn mob(&mut self, kind: &str, uuid: u128, nbt: Compound) -> EntityRef {
         let id = SEAT_KINDS_FROM + 3 + self.mobs.len() as u32;
         self.fake.level.entity(id, kind).uuid = uuid;
         let entity = self.fake.entity(id).unwrap();
@@ -1672,6 +1721,7 @@ crate::platform::__mod_api_impl_host_areas!(
         mod_state,
         players,
         recipes,
+        resources,
         tags,
         text
     )
@@ -1686,6 +1736,7 @@ crate::platform::__mod_api_impl_backend_areas!(
         entity_air_fluids,
         block_entities,
         block_states,
+        entity_damage,
         entity_identity,
         entity_lifetime,
         entity_physics,
@@ -1705,10 +1756,12 @@ crate::platform::__mod_api_impl_backend_areas!(
         level_dimension,
         level_entities,
         level_fluids,
+        level_light,
         level_rules,
         level_signals,
         level_ticking,
         level_time,
+        level_world_border,
         living,
         minecarts,
         player_fakes,
@@ -1746,8 +1799,10 @@ crate::platform::__mod_api_impl_backend_mut_areas!(
         level_entities,
         level_light,
         level_spawning,
+        level_tickets,
         level_ticking,
         living,
+        minecarts,
         payloads,
         player_cooldowns,
         player_fakes,
@@ -1863,6 +1918,12 @@ impl LevelRulesBackend for TestServer {
     }
 }
 
+impl crate::platform::prelude::LevelWorldBorderBackend for TestServer {
+    fn level_world_border(&self, _: LevelRef) -> Option<[f64; 4]> {
+        self.border
+    }
+}
+
 impl Host for TestServer {
     fn backend(&self) -> Option<BackendRef<'_>> {
         Some(BackendRef::of(self))
@@ -1938,8 +1999,36 @@ fn tag_of(json: &crate::platform::serde_json::Value) -> Tag {
     }
 }
 
+/// The data packs' files a test set.
+impl ResourcesHost for TestServer {
+    fn resource_stack(
+        &self,
+        _: crate::platform::PackType,
+        file: &crate::platform::Identifier,
+    ) -> Vec<Vec<u8>> {
+        self.data_files
+            .get(&file.to_string())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// No client resources: nothing is joined.
+    fn list_resources(
+        &self,
+        _: crate::platform::PackType,
+        _: &str,
+        _: &str,
+    ) -> Vec<crate::platform::Identifier> {
+        Vec::new()
+    }
+}
+
 /// The fake level's tags are the SDK fake's, with the blocks a test tagged.
 impl ConfigHost for TestServer {
+    /// The world's own folder: nothing else is on the fake's disk.
+    fn instance_dir(&self) -> std::path::PathBuf {
+        self.world.as_ref().unwrap().path().to_owned()
+    }
     fn dist(&self) -> crate::platform::Dist {
         crate::platform::Dist::Client
     }
@@ -2299,6 +2388,18 @@ impl PlayerSessionBackend for TestServer {
     fn player_persistent_data(&self, _: PlayerRef) -> Option<&Compound> {
         Some(&self.player_data)
     }
+
+    fn player_permission_level(&self, player: PlayerRef) -> Option<u8> {
+        Some(self.levels.get(&player.uuid()).copied().unwrap_or(0))
+    }
+
+    fn player_is_singleplayer_owner(&self, player: PlayerRef) -> bool {
+        self.owner == Some(player.uuid())
+    }
+
+    fn player_name(&self, _: PlayerRef) -> Option<&str> {
+        Some("Tester")
+    }
 }
 
 impl PlayerSessionBackendMut for TestServer {
@@ -2551,10 +2652,25 @@ impl PlayerProgressBackendMut for TestServer {
         self.criteria.push((player.uuid(), trigger.to_string()));
         Ok(())
     }
+
+    fn player_award_stat(
+        &mut self,
+        _: PlayerRef,
+        _: crate::platform::StatType,
+        key: &str,
+        amount: i32,
+    ) -> bool {
+        self.stats.push((key.to_owned(), amount));
+        true
+    }
 }
 
 /// A fake level has no clients to show a break to; its sounds are recorded by id.
 impl LevelEffectsBackendMut for TestServer {
+    fn level_level_event(&mut self, _: LevelRef, _: i32, _: [i32; 3], _: i32) -> bool {
+        true
+    }
+
     fn level_play_sound(
         &mut self,
         _: LevelRef,
@@ -2795,8 +2911,8 @@ impl BlockStatesBackend for TestServer {
         Some(false)
     }
 
-    fn block_state_is_solid_render(&self, _: BlockState) -> Option<bool> {
-        Some(false)
+    fn block_state_is_solid_render(&self, state: BlockState) -> Option<bool> {
+        Some(self.solid.contains(&state))
     }
 
     /// Every state but air and the hollow ones conducts redstone.
@@ -2805,10 +2921,16 @@ impl BlockStatesBackend for TestServer {
         Some(text != AIR && !self.hollow.contains(&state))
     }
 
-    /// Only air and water can be built over in the fake level.
+    /// Every state but air and the hollow ones is a full cube.
+    fn block_state_collision_is_full_block(&self, state: BlockState) -> Option<bool> {
+        self.block_state_is_redstone_conductor(state)
+    }
+
+    /// Only air, water and snow can be built over in the fake level.
     fn block_state_replaceable(&self, state: BlockState) -> Option<bool> {
         let text = self.block_state_string(state)?;
-        Some(text == AIR || text.starts_with("minecraft:water"))
+        let name = states::split(&text).0;
+        Some(crate::glue::is_air(name) || matches!(name, "minecraft:water" | "minecraft:snow"))
     }
 
     /// A state a test gave a destroy speed breaks at it; every other as stone does.
@@ -2975,6 +3097,14 @@ impl BlockEntitiesHost for TestServer {
 pub(in crate::glue) struct LevelView<'a>(pub(in crate::glue) &'a TestServer);
 
 impl LevelHost for LevelView<'_> {
+    fn min_y(&self) -> i32 {
+        MIN_Y
+    }
+
+    fn height(&self) -> i32 {
+        HEIGHT
+    }
+
     fn tags(&self) -> &dyn Tags {
         self.0
     }
@@ -3044,6 +3174,7 @@ impl ItemsHost for TestServer {
         match self.item_key_id(item)? {
             SAND_PAPER => Some(8),
             "create:potato_cannon" => Some(100),
+            "create:super_glue" => Some(99),
             _ => None,
         }
     }
@@ -3085,6 +3216,13 @@ impl TextHost for TestServer {
             out.push_str(&self.text_string(child));
         }
         out
+    }
+
+    fn text_from_json(&self, json: &str) -> Result<Option<Text>, TextFormError> {
+        use crate::platform::serde_json::{Value, from_str};
+        let json: Value = from_str(json).unwrap_or_default();
+        let text = json.as_str().or_else(|| json.get("text")?.as_str());
+        Ok(text.map(Text::literal))
     }
 
     fn text_from_nbt(&self, tag: &Tag) -> Result<Option<Text>, TextFormError> {
@@ -3495,6 +3633,10 @@ fn merge_compound(into: &mut Compound, from: Compound) {
 }
 
 impl ItemsBackend for TestServer {
+    fn item_equippable_slot(&self, _: &ItemStack) -> Option<String> {
+        None
+    }
+
     fn container_size(&self, at: BlockSide) -> Option<usize> {
         ItemsBackend::container_size(&self.fake, at)
     }
@@ -3514,6 +3656,10 @@ impl ItemsBackend for TestServer {
         slot: usize,
     ) -> Option<crate::platform::StorageSlot> {
         ItemsBackend::container_slot_backing(&self.fake, at, slot)
+    }
+
+    fn container_capacity(&self, at: BlockSide, slot: usize, stack: Option<&ItemStack>) -> u32 {
+        ItemsBackend::container_capacity(&self.fake, at, slot, stack)
     }
 
     fn creative_stack_key(&self, stack: &ItemStack) -> Option<ItemStack> {
@@ -3542,6 +3688,9 @@ impl ItemsBackendMut for TestServer {
         tx: &TransactionContext,
     ) -> Result<Option<ItemStack>, StackWriteError> {
         let stack = resource.to_stack(amount);
+        if self.closed.contains(&at.pos) {
+            return Ok(stack);
+        }
         let block = self.level_block_state(at.level, at.pos).map(|s| s.block());
         let items = self.fake.level.block_entity_at(at.pos);
         if block == Some(states::key(create_engine::Block::Basin))
@@ -3552,6 +3701,16 @@ impl ItemsBackendMut for TestServer {
             return Ok(Some(stack.clone()));
         }
         self.fake.container_insert(at, slot, resource, amount, tx)
+    }
+
+    fn container_extract(
+        &mut self,
+        at: BlockSide,
+        slot: usize,
+        amount: u32,
+        tx: &TransactionContext,
+    ) -> Option<ItemStack> {
+        self.fake.container_extract(at, slot, amount, tx)
     }
 
     fn item_stack_hurt_and_break(
@@ -3674,6 +3833,23 @@ impl crate::platform::prelude::MenusClientHost for TestServer {
 impl crate::platform::prelude::ClientViewClientHost for TestServer {
     fn is_paused(&self) -> bool {
         false
+    }
+
+    fn camera(&self) -> Option<crate::platform::Camera> {
+        Some(crate::platform::Camera {
+            position: [0.0; 3],
+            eye_height: 0.0,
+            partial_tick: 0.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            roll: 0.0,
+            fov_degrees: 70.0,
+            near: 0.05,
+            far: 1000.0,
+            view: [0.0; 16],
+            projection: [0.0; 16],
+            dimension: String::new(),
+        })
     }
 }
 
@@ -3822,6 +3998,26 @@ impl LevelChunksBackendMut for TestServer {
         }
         self.unloaded.remove(&chunk);
         Ok(())
+    }
+}
+
+impl crate::platform::prelude::LevelTicketsBackendMut for TestServer {
+    fn chunk_set_mod_forced(
+        &mut self,
+        chunk: crate::platform::ChunkRef,
+        _: crate::platform::TicketController,
+        owner: crate::platform::TicketOwner,
+        on: bool,
+        _: bool,
+    ) -> bool {
+        let ticket = (owner, chunk.level().dimension(), chunk.pos());
+        let before = self.tickets.len();
+        self.tickets.retain(|t| *t != ticket);
+        let had = self.tickets.len() != before;
+        if on {
+            self.tickets.push(ticket);
+        }
+        had != on
     }
 }
 
@@ -4018,10 +4214,14 @@ impl LevelBlocksBackendMut for TestServer {
     fn level_set_connection_group(
         &mut self,
         _: LevelRef,
-        _: [i32; 3],
-        _: Option<u64>,
+        pos: [i32; 3],
+        group: Option<u64>,
     ) -> Result<bool, crate::platform::LevelWriteError> {
-        Ok(true)
+        let old = match group {
+            Some(g) => self.groups.insert(pos, g),
+            None => self.groups.remove(&pos),
+        };
+        Ok(old != group)
     }
 
     fn level_set_block(
@@ -4110,7 +4310,7 @@ impl LevelBlocksBackendMut for TestServer {
     }
 }
 
-/// The fake level's shapes: a full cube, none for air's or a `hollow` state's collision.
+/// The fake level's shapes: a full cube, none for air or a `hollow` state's collision.
 impl LevelCollisionBackend for TestServer {
     fn level_clip(
         &self,
@@ -4128,11 +4328,13 @@ impl LevelCollisionBackend for TestServer {
         &self,
         _: LevelRef,
         pos: [i32; 3],
-        _: BlockState,
+        state: BlockState,
     ) -> Result<bool, LevelReadError> {
         match self.me {
             Some(_) => Err(LevelReadError::Unavailable),
-            None => Ok(!self.in_the_way.contains(&pos)),
+            None => {
+                Ok(!self.in_the_way.contains(&pos) && !self.in_the_way_of.contains(&(pos, state)))
+            }
         }
     }
 
@@ -4184,7 +4386,8 @@ impl LevelCollisionBackend for TestServer {
         visit: &mut dyn FnMut([f64; 6]) -> ControlFlow<()>,
     ) -> Option<ControlFlow<()>> {
         let air = Some(state) == self.block_state_id(AIR);
-        if kind == BlockShapeKind::Collision && (air || self.hollow.contains(&state)) {
+        let hollow = kind == BlockShapeKind::Collision && self.hollow.contains(&state);
+        if air || hollow {
             return Some(ControlFlow::Continue(()));
         }
         Some(visit([0.0, 0.0, 0.0, 1.0, 1.0, 1.0]))
@@ -4204,9 +4407,11 @@ impl LevelEntitiesBackend for TestServer {
             .try_for_each(visit))
     }
 
-    fn level_entity_by_uuid(&self, _: LevelRef, uuid: EntityUuid) -> Option<EntityRef> {
+    fn level_entity_by_uuid(&self, level: LevelRef, uuid: EntityUuid) -> Option<EntityRef> {
+        let in_it = self.carts_in.is_none_or(|key| key == level.dimension());
         self.carts
             .iter()
+            .filter(|_| in_it)
             .find(|cart| cart.uuid == uuid.0)
             .map(|cart| cart.entity)
             .or_else(|| {
@@ -4254,6 +4459,12 @@ impl LevelEntitiesBackend for TestServer {
             }
         }
         Ok(ControlFlow::Continue(()))
+    }
+}
+
+impl EntityDamageBackend for TestServer {
+    fn entity_damage_cooldown_time(&self, _: EntityRef) -> Option<i32> {
+        None
     }
 }
 
@@ -4324,6 +4535,17 @@ impl LevelEntitiesBackendMut for TestServer {
         let entity = self.fake.entity(id);
         spawned.extend(entity);
         Ok(entity)
+    }
+}
+
+impl crate::platform::prelude::LevelLightBackend for TestServer {
+    fn level_brightness(
+        &self,
+        _: LevelRef,
+        _: crate::platform::LightLayer,
+        _: [i32; 3],
+    ) -> Option<i32> {
+        None
     }
 }
 
@@ -4406,6 +4628,46 @@ impl MinecartsBackend for TestServer {
     }
 }
 
+impl MinecartsBackendMut for TestServer {
+    fn minecart_set_fuel(&mut self, cart: MinecartRef, fuel: i32) -> bool {
+        let burns = self.furnace_fuel.is_some();
+        if burns {
+            self.fuelled.push((cart.entity(), fuel));
+            self.furnace_fuel = Some(fuel);
+        }
+        burns
+    }
+
+    fn minecart_set_push(&mut self, _: MinecartRef, _: [f64; 3]) -> bool {
+        false
+    }
+
+    fn minecart_set_flipped(&mut self, _: MinecartRef, _: bool) -> bool {
+        false
+    }
+    fn minecart_set_damage(&mut self, _: MinecartRef, _: f32) -> bool {
+        false
+    }
+    fn minecart_set_hurt_time(&mut self, _: MinecartRef, _: i32) -> bool {
+        false
+    }
+    fn minecart_set_custom_display_block(&mut self, _: MinecartRef, _: Option<BlockState>) -> bool {
+        false
+    }
+    fn minecart_set_display_offset(&mut self, _: MinecartRef, _: i32) -> bool {
+        false
+    }
+    fn minecart_prime_fuse(&mut self, _: MinecartRef) -> bool {
+        false
+    }
+    fn minecart_set_hopper_enabled(&mut self, _: MinecartRef, _: bool) -> bool {
+        false
+    }
+    fn minecart_set_command(&mut self, _: MinecartRef, _: &str) -> bool {
+        false
+    }
+}
+
 /// The fake level stays at the game time a test gave it, 0 unless set: the contraption blocks'
 /// carried state is stamped at tick 0.
 impl LevelTimeBackend for TestServer {
@@ -4427,6 +4689,10 @@ impl EntityPhysicsBackend for TestServer {
     fn entity_bounding_box(&self, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
         if let Some(([x, y, z], _)) = self.loose(entity) {
             return Some([[x - 0.125, y, z - 0.125], [x + 0.125, y + 0.25, z + 0.125]]);
+        }
+        if let Some(cart) = self.carts.iter().find(|c| c.entity == entity) {
+            let [x, y, z] = cart.pos;
+            return Some([[x - 0.49, y, z - 0.49], [x + 0.49, y + 0.7, z + 0.49]]);
         }
         let [x, y, z] = self.standing_at(entity)?;
         Some([[x - 0.3, y, z - 0.3], [x + 0.3, y + 1.8, z + 0.3]])
@@ -4610,7 +4876,11 @@ impl LivingBackend for TestServer {
     }
 
     fn living_attribute_value(&self, _: crate::platform::LivingRef, id: &str) -> Option<f64> {
-        (id == "minecraft:step_height").then_some(0.6)
+        match id {
+            "minecraft:step_height" => Some(0.6),
+            "minecraft:block_interaction_range" => Some(4.5),
+            _ => None,
+        }
     }
 
     fn living_hand_item(
@@ -4756,6 +5026,20 @@ impl PlayerModesBackend for TestServer {
     }
 }
 
+/// The block that what goes at `pos` on `face` is put against.
+fn placed_on(pos: [i32; 3], face: crate::platform::BlockFace) -> Option<[i32; 3]> {
+    let back = match face {
+        crate::platform::BlockFace::Down => [0, 1, 0],
+        crate::platform::BlockFace::Up => [0, -1, 0],
+        crate::platform::BlockFace::North => [0, 0, 1],
+        crate::platform::BlockFace::South => [0, 0, -1],
+        crate::platform::BlockFace::West => [1, 0, 0],
+        crate::platform::BlockFace::East => [-1, 0, 0],
+        _ => return None,
+    };
+    Some([0, 1, 2].map(|i| pos[i] + back[i]))
+}
+
 impl crate::platform::prelude::PlayerInteractionBackend for TestServer {
     /// An adventure player's item goes on the blocks `places_on` has.
     fn player_may_use_item_at(
@@ -4765,16 +5049,7 @@ impl crate::platform::prelude::PlayerInteractionBackend for TestServer {
         face: crate::platform::BlockFace,
         _: &ItemStack,
     ) -> Option<bool> {
-        let back = match face {
-            crate::platform::BlockFace::Down => [0, 1, 0],
-            crate::platform::BlockFace::Up => [0, -1, 0],
-            crate::platform::BlockFace::North => [0, 0, 1],
-            crate::platform::BlockFace::South => [0, 0, -1],
-            crate::platform::BlockFace::West => [1, 0, 0],
-            crate::platform::BlockFace::East => [-1, 0, 0],
-            _ => return None,
-        };
-        let on = [0, 1, 2].map(|i| pos[i] + back[i]);
+        let on = placed_on(pos, face)?;
         Some(PlayerModesBackend::player_may_build(self, player)? || self.places_on.contains(&on))
     }
 }
@@ -4786,6 +5061,51 @@ impl crate::platform::prelude::PlayerInteractionBackendMut for TestServer {
         let (mut exp, mut cancelled) = (None, false);
         crate::platform::dispatch_break_block(self, pos, state, &mut exp, &mut cancelled);
         Some(cancelled || self.refuse.contains(&pos))
+    }
+
+    fn player_place_canceled(
+        &mut self,
+        _: PlayerRef,
+        pos: [i32; 3],
+        _: crate::platform::BlockFace,
+        state: BlockState,
+    ) -> Option<bool> {
+        self.asked_to_place.push((pos, state));
+        Some(self.protected.contains(&pos))
+    }
+
+    /// The `entity_place` listeners say, then `protected`.
+    fn player_place_block(
+        &mut self,
+        player: PlayerRef,
+        level: LevelRef,
+        pos: [i32; 3],
+        state: BlockState,
+        face: crate::platform::BlockFace,
+        _: bool,
+    ) -> Result<(), crate::platform::PlayerWorldRefusal> {
+        use crate::platform::PlayerWorldRefusal::{Canceled, OutOfWorld, Unchanged};
+        let against = placed_on(pos, face)
+            .and_then(|on| self.level_block_state(level, on))
+            .unwrap_or(state);
+        let mut cancelled = self.protected.contains(&pos);
+        crate::platform::dispatch_entity_place(
+            self,
+            Some(player.entity()),
+            crate::platform::BlockPos::new(pos[0], pos[1], pos[2]),
+            state,
+            against,
+            crate::platform::Placement::Single,
+            &mut cancelled,
+        );
+        if cancelled {
+            return Err(Canceled);
+        }
+        match self.level_set_block(level, pos, state, crate::glue::server::update_all()) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Unchanged),
+            Err(_) => Err(OutOfWorld { pos }),
+        }
     }
 }
 
@@ -5071,12 +5391,18 @@ impl EntityLifetimeBackend for TestServer {
             self.rider == Some(entity)
                 || self.carts.iter().any(|c| c.entity == entity)
                 || self.mobs.iter().any(|m| m.entity == entity && !m.gone)
-                || self.standing_at(entity).is_some(),
+                || self.standing_at(entity).is_some()
+                || self.loose(entity).is_some(),
         )
     }
 }
 
 impl EntityLifetimeBackendMut for TestServer {
+    fn entity_set_portal_cooldown(&mut self, entity: EntityRef, ticks: i32) -> bool {
+        self.portal_waits.push((entity, ticks));
+        true
+    }
+
     fn entity_discard(&mut self, entity: EntityRef) -> bool {
         if let Some(m) = self.mobs.iter_mut().find(|m| m.entity == entity && !m.gone) {
             m.gone = true;

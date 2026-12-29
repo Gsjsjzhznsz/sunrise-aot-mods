@@ -17,13 +17,42 @@ use create_engine::network::Place;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-/// Per carriage key, each door's offset and whether it was asked to be open.
-type Asked = HashMap<[i32; 3], HashMap<[i32; 3], bool>>;
+/// What each sliding door of a structure, by its offset, was last asked to be
+/// (`SlidingDoorMovementBehaviour`'s `Open`: true for open).
+#[derive(Debug, Default)]
+pub(crate) struct Asked(HashMap<[i32; 3], bool>);
+
+impl Asked {
+    /// `shouldUpdate`: the door at `at` is asked to be `open`; whether it was not asked that before.
+    pub(crate) fn ask(&mut self, at: [i32; 3], open: bool) -> bool {
+        self.0.insert(at, open) != Some(open)
+    }
+
+    /// Each door's offset, and 1 for open.
+    pub(crate) fn to_nbt(&self) -> Tag {
+        let mut doors: Vec<_> = self.0.iter().collect();
+        doors.sort_unstable();
+        let row = |(at, open): (&[i32; 3], &bool)| [at[0], at[1], at[2], i32::from(*open)];
+        Tag::IntArray(doors.into_iter().flat_map(row).collect())
+    }
+
+    /// What [`Asked::to_nbt`] saved.
+    pub(crate) fn from_nbt(saved: Option<&Tag>) -> Option<Asked> {
+        let Some(Tag::IntArray(v)) = saved else {
+            return None;
+        };
+        let doors = v.as_chunks::<4>().0.iter();
+        Some(Asked(
+            doors
+                .map(|&[x, y, z, open]| ([x, y, z], open != 0))
+                .collect(),
+        ))
+    }
+}
 
 thread_local! {
-    /// What each sliding door of a carriage (by its key and the door's offset) was last asked to
-    /// be (`SlidingDoorMovementBehaviour`'s `Open`), saved with the train's cargo.
-    static ASKED: RefCell<Asked> = RefCell::new(HashMap::new());
+    /// What the doors of each carriage, by its key, were asked; saved with the train's cargo.
+    static ASKED: RefCell<HashMap<[i32; 3], Asked>> = RefCell::new(HashMap::new());
 }
 
 /// What the doors of the carriages `gone` names were asked is forgotten.
@@ -31,32 +60,21 @@ pub(super) fn forget(gone: impl Fn([i32; 3]) -> bool) {
     ASKED.with_borrow_mut(|m| m.retain(|k, _| !gone(*k)));
 }
 
-/// `shouldUpdate`: the door at `at` of carriage `key` is asked to be `open`; whether it was not
-/// asked that before.
+/// Whether the door at `at` of carriage `key`, asked to be `open`, was not asked that before.
 fn asked(key: [i32; 3], at: [i32; 3], open: bool) -> bool {
-    ASKED.with_borrow_mut(|m| m.entry(key).or_default().insert(at, open) != Some(open))
+    ASKED.with_borrow_mut(|m| m.entry(key).or_default().ask(at, open))
 }
 
-/// What carriage `key`'s doors were last asked: each one's offset, and 1 for open.
+/// What carriage `key`'s doors were last asked.
 pub(super) fn to_nbt(key: [i32; 3]) -> Option<Tag> {
-    ASKED.with_borrow(|m| {
-        let mut doors: Vec<_> = m.get(&key)?.iter().collect();
-        doors.sort_unstable();
-        let row = |(at, open): (&[i32; 3], &bool)| [at[0], at[1], at[2], i32::from(*open)];
-        Some(Tag::IntArray(doors.into_iter().flat_map(row).collect()))
-    })
+    ASKED.with_borrow(|m| m.get(&key).map(Asked::to_nbt))
 }
 
 /// What [`to_nbt`] saved.
 pub(super) fn from_nbt(key: [i32; 3], saved: Option<&Tag>) {
-    let Some(Tag::IntArray(v)) = saved else {
-        return;
-    };
-    let doors = v.as_chunks::<4>().0.iter();
-    let doors = doors
-        .map(|&[x, y, z, open]| ([x, y, z], open != 0))
-        .collect();
-    ASKED.with_borrow_mut(|m| m.insert(key, doors));
+    if let Some(doors) = Asked::from_nbt(saved) {
+        ASKED.with_borrow_mut(|m| m.insert(key, doors));
+    }
 }
 
 /// `DoorControlBehaviour`'s data key.
@@ -103,7 +121,7 @@ pub fn is_sliding_door(name: &str) -> bool {
             | "create:copper_door"
             | "create:train_door"
             | "create:framed_glass_door"
-    )
+    ) || crate::glue::contraptions::addon::is_door(name)
 }
 
 fn dir_named(name: &str) -> Option<Dir> {
@@ -246,9 +264,11 @@ pub fn tick(lv: &mut ServerLevel<'_>) {
         } else {
             ("false", "true")
         };
-        let Some(next) = super::with_props(&*lv.host, st, &[("open", o_), ("visible", v)]) else {
+        let Some(next) = super::with_props(&*lv.host, st, &[("open", o_)]) else {
             continue;
         };
+        // Another mod's door may have no `visible`.
+        let next = super::with_props(&*lv.host, next, &[("visible", v)]).unwrap_or(next);
         super::set_carriage_states(lv, key, &[(o, next)]);
         // A door in the world in front of it, along the same axis, opens and closes with it.
         let f = world.offset();
@@ -306,6 +326,34 @@ mod tests {
                     forget(|_| true);
                     cargo::from_nbt(&lv, 5, saved.as_ref());
                     assert!(!asked(cargo::key(5, 1), at, true));
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn an_addons_sliding_door_without_visible_closes_away_from_a_station() {
+        use crate::glue::trains::riding::tests::one_car_train;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use crate::glue::world::with_test_world;
+        const SHUT: &str = "example:sliding[facing=west,open=false]";
+        const AJAR: &str = "example:sliding[facing=west,open=true]";
+        isolated_assembly(
+            "glue::trains::doors::tests::an_addons_sliding_door_without_visible_closes_away_from_a_station",
+            || {
+                let states = [(SHUT, 0), (AJAR, 1)];
+                let (mut s, mut world) = TestServer::with_extra_states(&[], &states, |r| {
+                    r.block_key("example:sliding");
+                    crate::api::contraptions::register_sliding_door(r, "example:sliding").unwrap();
+                });
+                assert!(is_sliding_door("example:sliding") && !is_sliding_door("example:plain"));
+                let [shut, ajar] = [SHUT, AJAR].map(|n| super::super::car_id(s.state(n)));
+                one_car_train(&mut world);
+                with_test_world(world, || {
+                    with_world(|w| w.railway.trains[0].cars[0].push(([0, 1, 0], ajar)));
+                    tick(&mut s.level());
+                    let car = with_world(|w| w.railway.trains[0].cars[0].clone()).unwrap();
+                    assert_eq!(car.last(), Some(&([0, 1, 0], shut)));
                 });
             },
         );

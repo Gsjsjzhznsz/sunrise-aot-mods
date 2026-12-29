@@ -256,6 +256,15 @@ pub(crate) fn interface_identity_state(host: &dyn Host, state: BlockState) -> u3
     interface_identity_name(&state_block_name(host, state))
 }
 
+/// The number of storage kind `kind` (None for Create's own), None for one no block has.
+pub(crate) fn known_kind(kind: Option<&str>) -> Option<u32> {
+    let Some(kind) = kind else {
+        return Some(DEFAULT_KIND);
+    };
+    let r = REGISTRY.read().unwrap_or_else(|e| e.into_inner());
+    r.kinds.get(kind).copied()
+}
+
 /// The storage kind id `state`'s portable interface reaches.
 pub(crate) fn interface_kind_state(host: &dyn Host, state: BlockState) -> u32 {
     interface_kind_name(&state_block_name(host, state))
@@ -315,7 +324,7 @@ pub(crate) fn accepts_fluid(host: &dyn Host, block: &str, fluid: Fluid) -> bool 
 /// with components).
 pub(crate) fn accepts_tank(host: &dyn Host, entry: &CarriedTank, fluid: Fluid) -> bool {
     match entry {
-        CarriedTank::Create(_) => true,
+        CarriedTank::Create(_) | CarriedTank::Creative(_) => true,
         CarriedTank::Addon { block, .. } => accepts_fluid(host, block, fluid),
     }
 }
@@ -465,6 +474,7 @@ pub(crate) fn take_mounted(
                 capacity,
                 kind: kind_id,
                 opaque: false,
+                endless: false,
             }
         } else if let Some(fluid) = mapped {
             MountedTank {
@@ -475,6 +485,7 @@ pub(crate) fn take_mounted(
                 capacity,
                 kind: kind_id,
                 opaque: false,
+                endless: false,
             }
         } else {
             MountedTank::opaque(capacity, kind_id)
@@ -575,6 +586,7 @@ pub(crate) fn mounted_from_nbt(held: &Compound) -> Option<MountedFluid> {
                 capacity,
                 kind: kind_id,
                 opaque: false,
+                endless: false,
             });
         }
     }

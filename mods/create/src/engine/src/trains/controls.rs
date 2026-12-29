@@ -2,12 +2,9 @@
 //! `manualTrainSpeedModifier`).
 
 use super::railway::{DEFAULT_STATION_NAME, Railway};
-use super::train::{ACCELERATION, TOP_SPEED, TURN_TOP_SPEED, Train};
+use super::train::Train;
 use crate::graph::Graph;
 use crate::network::Place;
-
-/// `manualTrainSpeedModifier`: a train driven by hand runs at 75% of a scheduled one's speed.
-pub const MANUAL_SPEED: f64 = 0.75;
 
 /// A player's hold on a train's controls (`CarriageContraptionEntity.control`): the throttle
 /// (the forward or back key, scaled by the train's throttle; 0 lets go), the steering at
@@ -27,11 +24,11 @@ impl Train {
     /// runs; it leaves the station.
     pub(super) fn drive(&mut self, g: &Graph, m: Manual) {
         let way = m.throttle.signum();
-        let mut top = TOP_SPEED * MANUAL_SPEED;
+        let mut top = self.pace().top * self.pace().manual;
         let capped = top * m.throttle.abs().min(1.0) * self.throttle;
         let (lead, trail) = (self.points[0], self.points[self.points.len() - 1]);
         if g.edges[lead.edge].turn.is_some() || g.edges[trail.edge].turn.is_some() {
-            top = TURN_TOP_SPEED;
+            top = self.pace().turn;
         }
         // `slow`: driven against the way the controls face.
         if m.inverted ^ (way < 0.0) {
@@ -43,7 +40,7 @@ impl Train {
             self.backwards = true;
         }
         self.at_station = None;
-        let rate = if countering { 2.0 } else { 1.0 } * ACCELERATION;
+        let rate = if countering { 2.0 } else { 1.0 } * self.pace().acceleration;
         if (target - self.speed).abs() >= 1.0e-5 {
             self.speed = if self.speed < target {
                 (self.speed + rate).min(target)
@@ -121,6 +118,8 @@ impl Railway {
             speed = -speed;
             steer = -steer;
         }
+        // `burnFuel`, before the jump key ends the rest.
+        self.trains[i].train.fuel.keyed |= speed != 0;
         let space = has(JUMP);
         let name = |r: &Railway, p: Place| {
             r.stations
@@ -207,6 +206,7 @@ mod tests {
     use crate::track::TrackShape;
     use crate::track_curves::Curves;
     use crate::trains::test_support::{assemble, at, l_curves, l_shape, line, straight};
+    use crate::trains::train::Pace;
     use std::collections::HashMap;
 
     #[test]
@@ -237,7 +237,10 @@ mod tests {
                 r.tick(&mut events);
                 top = top.max(r.trains[a].train.speed);
             }
-            assert!(top <= TOP_SPEED * MANUAL_SPEED + 1e-9, "{top}");
+            assert!(
+                top <= Pace::default().top * Pace::default().manual + 1e-9,
+                "{top}"
+            );
             assert!(top > 0.4, "{top}");
             // Let go: it coasts to a stop.
             r.drive(
@@ -310,8 +313,50 @@ mod tests {
             r.control(id, 1 << FORWARD, false, &mut d);
             r.tick(&mut events);
         }
-        let top = TOP_SPEED * MANUAL_SPEED;
+        let top = Pace::default().top * Pace::default().manual;
         assert!((r.trains[a].train.speed - top / 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_key_held_burns_fuel_whatever_the_jump_key_does() {
+        use crate::train_controls::{Driving, FORWARD, JUMP};
+        let (w, space) = (1 << FORWARD, 1 << JUMP);
+        let mut r = straight(600);
+        r.add_station(at([10, 64, 1]));
+        r.add_station(at([500, 64, 1]));
+        r.ensure(std::iter::once((0, &Curves::default())));
+        let a = assemble(&mut r, &[[8, 64, 0]], [1.0, 0.0, 0.0]);
+        let id = r.trains[a].id;
+        r.trains[a].train.at_station = Some(at([10, 64, 1]));
+        r.trains[a].train.fuel.left = 100;
+        let (mut d, mut events) = (Driving::default(), Vec::new());
+        let mut burns = |r: &mut Railway, held| {
+            let had = r.trains[a].train.fuel.left;
+            r.control(id, held, false, &mut d);
+            r.tick(&mut events);
+            had - r.trains[a].train.fuel.left
+        };
+        // At a station space keeps the train, and the key burns all the same.
+        assert_eq!(burns(&mut r, space), 0);
+        assert_eq!(burns(&mut r, w | space), 1);
+        assert_eq!(r.trains[a].train.speed, 0.0);
+        assert_eq!(burns(&mut r, 0), 0);
+        assert_eq!(burns(&mut r, w), 1);
+        for _ in 0..5 {
+            burns(&mut r, w);
+        }
+        // Space brings it to the station ahead, which burns too: with the key, twice.
+        assert_eq!(burns(&mut r, space), 1);
+        assert!(r.trains[a].train.nav.is_some());
+        assert_eq!(burns(&mut r, w | space), 2);
+        // On its last tick of fuel, the second one takes the next item.
+        r.trains[a].train.fuel.left = 1;
+        assert!(!r.trains[a].train.looks_for_fuel());
+        r.control(id, w | space, false, &mut Driving::default());
+        assert!(r.trains[a].train.looks_for_fuel());
+        r.trains[a].train.fuel.offered = 30;
+        r.tick(&mut Vec::new());
+        assert_eq!(r.trains[a].train.fuel.left, 30);
     }
 
     #[test]
@@ -354,17 +399,19 @@ mod tests {
             speeds.push(r.trains[a].train.speed);
         }
         assert!(
-            (speeds[9] - 10.0 * ACCELERATION).abs() < 1e-9,
+            (speeds[9] - 10.0 * Pace::default().acceleration).abs() < 1e-9,
             "{}",
             speeds[9]
         );
-        assert!((speeds[199] - TOP_SPEED * MANUAL_SPEED).abs() < 1e-9);
+        assert!((speeds[199] - Pace::default().top * Pace::default().manual).abs() < 1e-9);
         // Controls facing its back: W drives it backwards, braking twice as hard against its
         // motion first; S forward at a quarter of the speed.
-        let top = TOP_SPEED * MANUAL_SPEED;
+        let top = Pace::default().top * Pace::default().manual;
         r.control(id, w, true, &mut d);
         r.tick(&mut events);
-        assert!((r.trains[a].train.speed - (top - 2.0 * ACCELERATION)).abs() < 1e-9);
+        assert!(
+            (r.trains[a].train.speed - (top - 2.0 * Pace::default().acceleration)).abs() < 1e-9
+        );
         for _ in 0..200 {
             r.control(id, 1 << BACK, true, &mut d);
             r.tick(&mut events);

@@ -16,12 +16,13 @@ use super::super::subsystem::Subsystem;
 use super::super::world::level_index;
 use super::super::world::with_world;
 use super::contacts::{self, Placing, Shape};
+use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::platform::{
     AttachmentCodec, AttachmentDescriptor, AttachmentError, AttachmentKey, BlockShapeKind,
     BlockState, ClientHost, Collider, ColliderBox, ColliderPose, Compound, EntityJoinLevelEvent,
     EntityPart, EntityRef, EntitySpawn, Flow, GeneralEntityCategory, GeneralEntityTickEvent,
-    GeneralSavePolicy, Holder, HostSide, PlayerTickPostEvent, Registrar, RegistrationContext,
+    GeneralSavePolicy, Holder, Host, HostSide, PlayerTickPostEvent, Registrar, RegistrationContext,
     RemovalReason, ServerHost, SpawnBody, Tag,
 };
 use create_engine::collider::{self, Aabb, Frame, Pose};
@@ -41,9 +42,8 @@ pub const GANTRY: &str = "create:gantry_contraption";
 pub const CARRIAGE: &str = "create:carriage_contraption";
 
 /// The stand-ins' kinds, each with its tracking range in chunks and its update interval
-/// (`AllEntityTypes.contraption`). A gantry's is every tick and not Create's 40: a client too far from
-/// the shaft it started on to draw it stands on it by its entity alone.
-const KINDS: [(&str, i32, i32); 3] = [(STATIONARY, 20, 40), (GANTRY, 10, 1), (CARRIAGE, 15, 3)];
+/// (`AllEntityTypes.contraption`).
+const KINDS: [(&str, i32, i32); 3] = [(STATIONARY, 20, 40), (GANTRY, 10, 40), (CARRIAGE, 15, 3)];
 
 /// Whether an entity type is one of a structure's stand-ins.
 pub(super) fn is_structure(kind: &str) -> bool {
@@ -207,6 +207,12 @@ pub fn carrier(dim: usize, owner: Owner) -> Option<EntityRef> {
     PLACED.with_borrow(|m| m.get(&(dim, owner)).map(|p| p.entity))
 }
 
+/// The boxes structure `owner` in level `dim` has now (its blocks' collision shapes), a block's own
+/// offset off its centre and shifted (`Shape::shift`).
+pub fn shape(dim: usize, owner: Owner) -> Option<Arc<Shape>> {
+    PLACED.with_borrow(|m| m.get(&(dim, owner)).map(|p| p.shape.clone()))
+}
+
 /// Where structure `owner` in level `dim` stands, as placed last in a level tick.
 pub fn pose(dim: usize, owner: Owner) -> Option<Pose> {
     PLACED.with_borrow(|m| m.get(&(dim, owner)).map(|p| p.pose))
@@ -250,9 +256,37 @@ pub fn anchored_has(dim: usize, owner: Owner, local: [i32; 3]) -> bool {
     anchored_blocks(dim, owner).iter().any(|(o, _)| *o == local)
 }
 
-/// Whether the structure `owner` (not a carriage's) has a seat at offset `local`.
-pub fn has_seat(lv: &mut ServerLevel<'_>, owner: Owner, local: [i32; 3]) -> bool {
-    let state = match owner {
+/// Whether `entity` is a stand-in of ours for a structure.
+pub fn stands_in(host: &dyn Host, entity: EntityRef) -> bool {
+    entity
+        .kind(host)
+        .is_some_and(|k| is_structure(&k.name(host)))
+}
+
+/// The offsets of the seats of structure `owner` (not a carriage's), in the order of its blocks.
+pub fn seats(lv: &mut ServerLevel<'_>, owner: Owner) -> Vec<[i32; 3]> {
+    let blocks = match owner {
+        Owner::Cart(_) => carrier(lv.dim, owner)
+            .and_then(|rider| crate::glue::trains::cart_states(lv, rider))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(o, s)| (o, Some(s)))
+            .collect::<Vec<_>>(),
+        _ => anchored_blocks(lv.dim, owner)
+            .into_iter()
+            .map(|(o, s)| (o, super::unnum(s)))
+            .collect(),
+    };
+    super::moving_seats::seats_among(&*lv.host, blocks)
+}
+
+/// The state of the block at offset `local` of the structure `owner` (not a carriage's).
+pub fn block_of(
+    lv: &mut ServerLevel<'_>,
+    owner: Owner,
+    local: [i32; 3],
+) -> Option<crate::platform::BlockState> {
+    match owner {
         Owner::Cart(_) => carrier(lv.dim, owner)
             .and_then(|rider| crate::glue::trains::cart_states(lv, rider))
             .and_then(|blocks| blocks.into_iter().find(|(o, _)| *o == local))
@@ -261,7 +295,12 @@ pub fn has_seat(lv: &mut ServerLevel<'_>, owner: Owner, local: [i32; 3]) -> bool
             .into_iter()
             .find(|(o, _)| *o == local)
             .and_then(|(_, s)| super::unnum(s)),
-    };
+    }
+}
+
+/// Whether the structure `owner` (not a carriage's) has a seat at offset `local`.
+pub fn has_seat(lv: &mut ServerLevel<'_>, owner: Owner, local: [i32; 3]) -> bool {
+    let state = block_of(lv, owner, local);
     state.is_some_and(|s| super::moving_seats::is_seat(&*lv.host, s))
 }
 
@@ -330,6 +369,13 @@ impl Subsystem for Colliders {
         contacts::register(r);
         super::moving_seats::register(r);
         super::footing::register(r);
+        super::stand_in::register(r);
+    }
+
+    fn entity_renderers(&self, renderers: &mut dyn crate::platform::EntityRenderers) {
+        for kind in [STATIONARY, GANTRY] {
+            renderers.register(kind.to_owned(), Arc::new(super::stand_in::Renderer));
+        }
     }
 
     fn client_tick(&self, host: &mut dyn ClientHost) {
@@ -430,6 +476,7 @@ impl Subsystem for Colliders {
                 })
                 .collect()
         });
+        super::bearings::tell_away(lv);
         contacts::publish_carriers(lv, sources(dim));
         contacts::server_pass(lv, &placing);
         super::footing::tick(lv, &placing);
@@ -620,7 +667,8 @@ fn place_anchored(lv: &mut ServerLevel<'_>) {
             }
         }
         for (p, m) in &d.pistons {
-            if let Some(f) = facings.get(p) {
+            // `ControlledContraptionEntity.tickContraption`: it stays without its piston's column.
+            if let Some(f) = facings.get(p).copied().or(m.facing) {
                 let pose = Pose::translated(along(m.anchor, f.offset(), f64::from(m.offset)));
                 put(Owner::Anchor(*p, 0), STATIONARY, pose, &m.blocks);
             }
@@ -899,10 +947,46 @@ pub(super) fn placing_for_test(carrier: EntityRef) -> Placing {
 mod tests {
     use super::*;
 
+    /// `ControlledContraptionEntity.tickContraption` leaves a structure whose controller's column
+    /// isn't loaded where it is.
+    #[test]
+    fn a_piston_structure_stays_without_its_pistons_column() {
+        use crate::glue::trains::test_server::{BARREL, TestServer, isolated_assembly};
+        use crate::glue::world::with_test_world;
+
+        isolated_assembly(
+            "glue::contraptions::colliders::tests::a_piston_structure_stays_without_its_pistons_column",
+            || {
+                let (mut s, world) = TestServer::with_create(&[(BARREL, 0)], &[]);
+                with_test_world(world, || {
+                    let state = super::super::num(s.state(BARREL));
+                    let moving = create_engine::world::Moving {
+                        anchor: [1, 70, 0],
+                        blocks: vec![([0, 0, 0], state)],
+                        offset: 40.0,
+                        range: 64,
+                        carried: Default::default(),
+                        initial: 0,
+                        facing: Some(Dir::East),
+                        waiting: false,
+                        limit: None,
+                    };
+                    let piston = [0, 70, 0];
+                    with_world(|w| w.dims[0].pistons.insert(piston, moving));
+                    s.unloaded.insert([0, 0]);
+                    s.structure_stands = true;
+                    Colliders.level_tick(&mut s.level());
+                    let at = pose(0, Owner::Anchor(piston, 0)).map(|p| p.centre);
+                    assert_eq!(at, Some([41.5, 70.5, 0.5]));
+                });
+            },
+        );
+    }
+
     #[test]
     fn clients_hear_of_a_stand_ins_turn_at_its_update_interval_and_of_its_last_one() {
         let turn = |tick: i64| [0.0, tick.min(100) as f32, 0.0, 1.0];
-        for (kind, heard) in [(CARRIAGE, 34), (STATIONARY, 3), (GANTRY, 100)] {
+        for (kind, heard) in [(CARRIAGE, 34), (STATIONARY, 3), (GANTRY, 3)] {
             let (mut told, mut times) = ((turn(0), 0), 0);
             for now in 1..=200 {
                 if turn_due(kind, told, turn(now), now) {

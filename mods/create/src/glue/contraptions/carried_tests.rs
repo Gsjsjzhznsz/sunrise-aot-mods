@@ -17,8 +17,10 @@ use create_engine::lifts::ContactNames;
 use create_engine::network::Place;
 use create_engine::observe::Observer;
 use create_engine::pos::saturating_add as add;
-use create_engine::tank::{CAPACITY, Fluid, Tank};
+use create_engine::tank::{Fluid, Tank};
 use std::collections::HashSet;
+
+const CAPACITY: u32 = 8000;
 
 const A: [i32; 3] = [4, 64, 4];
 const B: [i32; 3] = [9, 64, 4];
@@ -1402,6 +1404,10 @@ fn settings_landed_on_air_are_saved_before_and_after_the_notice() {
                         .iter()
                         .flat_map(|s| s.saved_keys(block));
                     for key in keys {
+                        // Create's own, which the port reads and saves as "FlapDisplay".
+                        if name == "display_board" && *key != "FlapDisplay" {
+                            continue;
+                        }
                         let elsewhere = ELSEWHERE.iter().any(|(blocks, keys, _)| {
                             (blocks.is_empty() || blocks.contains(&name)) && keys.contains(key)
                         });

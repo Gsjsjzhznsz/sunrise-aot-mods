@@ -132,6 +132,8 @@ pub struct Placed {
 pub struct CommandCall<'a> {
     pub source: &'a crate::platform::CommandSource,
     pub command: &'a crate::platform::CommandInvocation,
+    /// What a handled command answers: its result, or the error it failed with. 1 unless set.
+    pub answer: Result<i32, Box<crate::platform::Text>>,
 }
 
 pub trait Subsystem: Sync {
@@ -194,6 +196,10 @@ pub trait Subsystem: Sync {
     /// to a level above 31), before the game unloads its entities.
     fn chunk_left_ticking(&self, _lv: &mut ServerLevel<'_>, _chunk: [i32; 2]) {}
 
+    /// The entities saved with `chunk` came into level `dim`, or there were none. Not told of the
+    /// chunks that load as the server prepares its levels (`Hooks::entities_load`).
+    fn entities_loaded(&self, _dim: usize, _chunk: [i32; 2]) {}
+
     /// The entities of `chunk` in level `dim` left the world and are queued to be written, outside
     /// a world save (`Hooks::entities_unload`).
     fn entities_unloaded(&self, _dim: usize, _chunk: [i32; 2]) {}
@@ -224,6 +230,17 @@ pub trait Subsystem: Sync {
         _block: create_engine::Block,
         _tag: &Compound,
     ) {
+    }
+
+    /// As [`load_entity`](Self::load_entity), for one that came with its column.
+    fn load_saved(
+        &self,
+        lv: &mut ServerLevel<'_>,
+        pos: [i32; 3],
+        block: create_engine::Block,
+        tag: &Compound,
+    ) {
+        self.load_entity(lv, pos, block, tag);
     }
 
     /// As [`load_entity`](Self::load_entity), for one placed since: the data may be another's, of
@@ -581,6 +598,11 @@ pub trait Subsystem: Sync {
 
     /// `Hooks::entity_place`: a block is about to be placed.
     fn entity_place(&self, _host: &mut dyn ServerHost, _event: &mut Placed) -> Flow {
+        Flow::Continue
+    }
+
+    /// A wand of symmetry is about to put down a mirror image of a block its player placed.
+    fn image_place(&self, _host: &mut dyn ServerHost, _event: &mut Placed) -> Flow {
         Flow::Continue
     }
 

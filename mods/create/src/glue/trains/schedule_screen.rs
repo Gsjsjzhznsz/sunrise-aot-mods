@@ -17,7 +17,10 @@
 //! once, ahead of whatever the player does next, and the server puts in the stacks it answered.
 
 use super::gui::{Reader, click_sound, icon_button, inside, millis, put_i32, put_str, tooltip, tr};
+use crate::api::trains::schedule::{self as addon, Editor, InputKind, KNOWN, PartKind};
+use crate::glue::addon_calls::{Id, Role};
 use crate::glue::items::filter_screen::{stack_bytes, stack_of};
+use crate::glue::items::gadget_gui::{scroll_sound, scroll_tooltip, selection_tooltip};
 use crate::glue::logistics::names;
 use crate::glue::names::Named as _;
 use crate::glue::net;
@@ -32,11 +35,12 @@ use crate::platform::{
 };
 use create_engine::ghost_menu::{Confirm, Edited};
 use create_engine::schedule::{
-    Condition, Entry, Instruction, KnownStation, Op, Part, RawKind, Schedule, Stack, TimeUnit,
-    suggested_stations, viable_stations,
+    self, Condition, Entry, Instruction, KnownStation, Op, Part, RawKind, Schedule, Stack,
+    TimeUnit, suggested_stations, viable_stations,
 };
+use create_engine::scroll_input::ScrollInput;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Client to server: the schedule written, the edited part's ghost stacks, and the question what
 /// they are now; server to client: the answer.
@@ -74,19 +78,31 @@ pub fn schedule_of(stack: &ItemStack) -> Option<Schedule> {
     }
 }
 
-/// The stack with `schedule` on it.
 pub fn with_schedule(stack: &ItemStack, schedule: &Schedule) -> ItemStack {
+    write_schedule(stack, Some(schedule))
+}
+
+fn write_schedule(stack: &ItemStack, schedule: Option<&Schedule>) -> ItemStack {
     let mut stack = stack.clone();
     let mut patch = stack
         .components()
         .map(|c| c.as_nbt().clone())
         .unwrap_or_default();
     let mut c = custom(&stack).cloned().unwrap_or_default();
-    c.insert(
-        SCHEDULE_KEY.into(),
-        Tag::Compound(super::saved::schedule_to_nbt(schedule)),
-    );
-    patch.insert(CUSTOM_DATA.into(), Tag::Compound(c));
+    match schedule {
+        Some(schedule) => {
+            let saved = super::saved::schedule_to_nbt(schedule);
+            c.insert(SCHEDULE_KEY.into(), Tag::Compound(saved));
+        }
+        None => {
+            c.remove(&SCHEDULE_KEY.into());
+        }
+    }
+    if c.is_empty() {
+        patch.remove(&CUSTOM_DATA.into());
+    } else {
+        patch.insert(CUSTOM_DATA.into(), Tag::Compound(c));
+    }
     if let Err(e) = stack.set_components(patch) {
         crate::create_log!("[create] the schedule could not be written: {e:?}");
     }
@@ -480,7 +496,14 @@ pub fn client_message(host: &mut dyn ServerHost, player: PlayerRef, data: &[u8])
         schedule.set_items(u.place, &stacks);
     }
     let current = schedule_of(&stack).unwrap_or_default();
-    if !current.may_become(&schedule, &removed, super::saved::part_read) {
+    let edits = Edits::of(&current);
+    if !current.may_become(&schedule, &removed, super::saved::part_read, |kind, p| {
+        let kind = match kind {
+            schedule::PartKind::Instruction => PartKind::Instruction,
+            schedule::PartKind::Condition => PartKind::Condition,
+        };
+        edits.may_leave(kind, p)
+    }) {
         let line = Text::translate(crate::glue::lang::SCHEDULE_NOT_CHANGED, Vec::new());
         let _ = player.tell(host, line);
         return;
@@ -490,7 +513,7 @@ pub fn client_message(host: &mut dyn ServerHost, player: PlayerRef, data: &[u8])
     } else {
         schedule.saved_progress.min(schedule.entries.len() - 1)
     };
-    let written = with_schedule(&stack, &schedule);
+    let written = write_schedule(&stack, Some(&schedule).filter(|s| !s.entries.is_empty()));
     if let Err(e) = player.set_inventory_slot(host, slot_u32, Some(written)) {
         crate::create_log!("[create] the schedule could not be kept: {e:?}");
     }
@@ -500,7 +523,7 @@ pub fn client_message(host: &mut dyn ServerHost, player: PlayerRef, data: &[u8])
 // Client
 
 /// The longest text a part takes.
-const TEXT_MAX: usize = 256;
+const TEXT_MAX: usize = addon::MAX_TEXT;
 
 /// What the editor edits (`IScheduleInput`).
 #[derive(Clone, Debug, PartialEq)]
@@ -567,8 +590,192 @@ impl Offer {
     }
 }
 
+/// Another mod's part whose editor is known, and that editor.
+fn edited(kind: PartKind, p: &Part) -> Option<(&'static Editor, &Part)> {
+    let known = p.raw_kind == RawKind::Part;
+    (known.then(|| addon::editor(kind, &p.id)).flatten()).map(|e| (e, p))
+}
+
+/// What a client's editors can make of the parts of one schedule: its instructions and its
+/// conditions, by id.
+#[derive(Default)]
+struct Edits {
+    instructions: HashMap<String, Held>,
+    conditions: HashMap<String, Held>,
+}
+
+/// A schedule's parts of one kind and id: what each reads, and their data without what an input can
+/// write anyway, each once, so that a check of many parts looks at few.
+#[derive(Default)]
+struct Held {
+    read: HashSet<Vec<u8>>,
+    bases: HashMap<Vec<u8>, Compound>,
+}
+
+impl Edits {
+    fn of(current: &Schedule) -> Self {
+        let mut edits = Self::default();
+        let parts = current.entries.iter().flat_map(|e| {
+            let instruction = e.instruction.addon().map(|p| (PartKind::Instruction, p));
+            let conditions = e.conditions.iter().flatten().filter_map(Condition::addon);
+            (instruction.into_iter()).chain(conditions.map(|p| (PartKind::Condition, p)))
+        });
+        for (kind, h) in parts {
+            let Some((editor, _)) = edited(kind, h) else {
+                continue;
+            };
+            let of = match kind {
+                PartKind::Instruction => &mut edits.instructions,
+                PartKind::Condition => &mut edits.conditions,
+            };
+            let held = of.entry(h.id.clone()).or_default();
+            held.read.insert(super::saved::part_read(h));
+            let mut base = data_of(h);
+            for input in &editor.inputs {
+                let key = input.key.into();
+                if base.get(&key).is_some_and(|v| input.writes(v)) {
+                    base.remove(&key);
+                }
+            }
+            let bytes = super::saved::compound_to_bytes(&base);
+            let read = super::saved::part_read(&Part::new("", bytes));
+            held.bases.entry(read).or_insert(base);
+        }
+        edits
+    }
+
+    /// Whether an editor can have left `p`: one of the schedule's own as it was, or `{Id, Data}`
+    /// alone, where each input's value is one it writes, and all else is as in the editor's
+    /// defaults or in one of the schedule's parts of that kind and id.
+    fn may_leave(&self, kind: PartKind, p: &Part) -> bool {
+        use super::saved::part_read;
+        let Some((editor, _)) = edited(kind, p) else {
+            return false;
+        };
+        let held = match kind {
+            PartKind::Instruction => self.instructions.get(&p.id),
+            PartKind::Condition => self.conditions.get(&p.id),
+        };
+        let read = part_read(p);
+        if held.is_some_and(|h| h.read.contains(&read)) {
+            return true;
+        }
+        if read != part_read(&Part::new(p.id.as_str(), p.data.clone())) {
+            return false;
+        }
+        let data = data_of(p);
+        let kept = |c: &Compound| {
+            let mut c = c.clone();
+            for input in &editor.inputs {
+                c.remove(&input.key.into());
+            }
+            c
+        };
+        let rest = kept(&data);
+        let from = |base: &Compound| {
+            let written = |input: &addon::Input| {
+                let value = data.get(&input.key.into());
+                value.is_none_or(|v| base.get(&input.key.into()) == Some(v) || input.writes(v))
+            };
+            rest == kept(base) && editor.inputs.iter().all(written)
+        };
+        let mut bases = held.into_iter().flat_map(|h| h.bases.values());
+        from(&editor.defaults) || bases.any(from)
+    }
+}
+
+/// Whether the player can't change any of `e`'s parts but only take them off.
+fn opaque(e: &Entry) -> bool {
+    let instruction = e.instruction.addon();
+    let mut conditions = e.conditions.iter().flatten().filter_map(Condition::addon);
+    instruction.is_some_and(|p| edited(PartKind::Instruction, p).is_none())
+        || conditions.any(|p| edited(PartKind::Condition, p).is_none())
+}
+
+fn data_of(p: &Part) -> Compound {
+    super::saved::compound_from_bytes(&p.data)
+}
+
+impl Field {
+    fn kind(&self) -> PartKind {
+        match self {
+            Field::Instruction(_) => PartKind::Instruction,
+            Field::Condition(_) => PartKind::Condition,
+        }
+    }
+
+    /// Its part and editor, when it is another mod's.
+    fn addon(&self) -> Option<(&'static Editor, &Part)> {
+        match self {
+            Field::Instruction(i) => edited(PartKind::Instruction, i.addon()?),
+            Field::Condition(c) => edited(PartKind::Condition, c.addon()?),
+        }
+    }
+
+    /// Input `k` of another mod's editor.
+    fn addon_input(&self, k: usize) -> Option<&'static addon::Input> {
+        self.addon()?.0.inputs.get(k)
+    }
+
+    /// The title over scroll input `k` of another mod's editor.
+    fn addon_title(&self, k: usize) -> Option<&'static str> {
+        Some(self.addon_input(k)?.title.unwrap_or(UNTITLED))
+    }
+
+    /// Another mod's text box.
+    fn addon_box(&self) -> Option<&'static addon::Input> {
+        let inputs = &self.addon()?.0.inputs;
+        let typed = |i: &&addon::Input| matches!(i.kind, InputKind::Text | InputKind::Integer);
+        inputs.iter().find(typed)
+    }
+
+    /// Writes `value` under `key` in another mod's part (`ModularGuiLine.saveValues`).
+    fn write(&mut self, key: &str, value: Tag) {
+        let (Field::Instruction(Instruction::Addon(p)) | Field::Condition(Condition::Addon(p))) =
+            self
+        else {
+            return;
+        };
+        let mut data = data_of(p);
+        data.insert(key.into(), value);
+        let id = std::mem::take(&mut p.id);
+        *p = Part::new(id, super::saved::compound_to_bytes(&data));
+    }
+
+    /// `ModularGuiLine.saveValues`: every input of another mod's editor writes what it shows,
+    /// touched or not.
+    fn save_inputs(&mut self) {
+        let Some((editor, _)) = self.addon() else {
+            return;
+        };
+        for (k, input) in editor.inputs.iter().enumerate() {
+            let shown = match input.kind {
+                InputKind::Number { .. } | InputKind::Select(_) => Tag::Int(value(self, k)),
+                InputKind::Text | InputKind::Integer => {
+                    let mut text = TextEdit::new(TEXT_MAX);
+                    text.set_value(&box_text(self));
+                    Tag::String(text.value.as_str().into())
+                }
+            };
+            self.write(input.key, shown);
+        }
+    }
+}
+
 /// What the text box holds: a text, or a number typed in.
 fn box_text(f: &Field) -> String {
+    if let (Some((_, p)), Some(input)) = (f.addon(), f.addon_box()) {
+        let text = match data_of(p).get(&input.key.into()) {
+            Some(Tag::String(s)) => s.to_string_lossy(),
+            _ => String::new(),
+        };
+        // `EditBox.setValue` leaves out what its filter refuses.
+        return if text_allowed(f, &text) {
+            text
+        } else {
+            String::new()
+        };
+    }
     let mut f = f.clone();
     match text_mut(&mut f) {
         Some(t) => t.clone(),
@@ -579,11 +786,15 @@ fn box_text(f: &Field) -> String {
 /// `EditBox.setFilter`: three `*` at most in a station's or an address's filter, and a whole number
 /// in a threshold.
 fn text_allowed(f: &Field, text: &str) -> bool {
+    let whole = text.is_empty() || text.parse::<i32>().is_ok();
+    if let Some(input) = f.addon_box() {
+        return input.kind == InputKind::Text || whole;
+    }
     match f {
         Field::Instruction(Instruction::Destination(_) | Instruction::FetchPackages(_)) => {
             text.matches('*').count() <= 3
         }
-        Field::Condition(_) => text.is_empty() || text.parse::<i32>().is_ok(),
+        Field::Condition(_) => whole,
         Field::Instruction(_) => true,
     }
 }
@@ -618,7 +829,10 @@ impl Editing {
         if changed {
             self.offer_again();
         }
-        if let Some(t) = text_mut(&mut self.field) {
+        if let Some(input) = self.field.addon_box() {
+            let text = Tag::String(self.text.value.as_str().into());
+            self.field.write(input.key, text);
+        } else if let Some(t) = text_mut(&mut self.field) {
             t.clone_from(&self.text.value);
         } else if let Some(n) = digits_mut(&mut self.field) {
             *n = self.text.value.parse().unwrap_or(0);
@@ -725,6 +939,16 @@ fn shown_part(width: &dyn Fn(&str) -> f32, text: &TextEdit, room: f32) -> std::o
     start..end.unwrap_or(cursor)
 }
 
+/// The title of an input that names none (`ScrollInput.title`).
+const UNTITLED: &str = "create.gui.scrollInput.defaultTitle";
+
+/// The editor's tooltip, and where it is shown unless that's at the pointer.
+#[derive(Default)]
+struct EditorTip {
+    lines: Vec<Text>,
+    at: Option<[f32; 2]>,
+}
+
 struct Open {
     schedule: Schedule,
     stations: Vec<KnownStation>,
@@ -738,7 +962,7 @@ struct Open {
     size: [f32; 2],
     /// The tooltips the background pass found, drawn after the slots.
     tips: Vec<String>,
-    editor_tips: Vec<Text>,
+    editor_tips: EditorTip,
 }
 
 thread_local! {
@@ -775,7 +999,7 @@ pub(crate) fn open_screen(
             editing: None,
             size: [0.0, 0.0],
             tips: Vec::new(),
-            editor_tips: Vec::new(),
+            editor_tips: EditorTip::default(),
         })
     });
     let layout = crate::platform::MenuScreenLayout {
@@ -1034,6 +1258,20 @@ fn unknown_reason(host: &dyn ClientHost, p: &Part) -> Vec<String> {
 /// `getSummary`: the item drawn in a field and its text.
 fn summary(host: &dyn ClientHost, f: &Field) -> (Option<ItemStack>, String) {
     let named = |id: &str| stack_named(host, id);
+    if let Some((editor, p)) = f.addon() {
+        let text = match editor.summary {
+            Some(write) => {
+                let data = data_of(p);
+                let text =
+                    Role::ScheduleSummary
+                        .call(Id::on(&p.id, f.kind().name()), "summary", || write(&data));
+                text.map(|t| host.text_string(&t))
+            }
+            None => None,
+        };
+        let text = text.unwrap_or_else(|| type_name(host, f));
+        return (editor.icon.and_then(named), text);
+    }
     match f {
         Field::Instruction(Instruction::Destination(t)) => {
             (named("create:track_station"), t.clone())
@@ -1159,7 +1397,7 @@ fn render_input(
 fn card_height(e: &Entry) -> f32 {
     let rows = e.conditions.iter().map(Vec::len).max().unwrap_or(0) as f32;
     CARD_HEADER
-        + if e.shows_conditions() {
+        + if e.shows_conditions(KNOWN) {
             24.0 + rows * 18.0
         } else {
             4.0
@@ -1235,7 +1473,7 @@ fn screen_draw(
         place_slots(host, o.editing.as_ref().map(|e| slots_of(&e.field)));
         let mut tips = Vec::new();
         draw_schedule(host, draw, o, mouse, &mut tips);
-        let mut editor_tips = Vec::new();
+        let mut editor_tips = EditorTip::default();
         if o.editing.is_some() {
             draw_editor(host, draw, o, mouse, &mut editor_tips);
         }
@@ -1259,8 +1497,8 @@ pub fn screen_render_post(_host: &dyn ClientHost, event: &mut ScreenRenderPostEv
         let editor_tips = std::mem::take(&mut o.editor_tips);
         let tips = std::mem::take(&mut o.tips);
         if let Some(ed) = &o.editing {
-            if !editor_tips.is_empty() {
-                let _ = draw.gui_tooltip(&editor_tips, mouse);
+            if !editor_tips.lines.is_empty() {
+                let _ = draw.gui_tooltip(&editor_tips.lines, editor_tips.at.unwrap_or(mouse));
             }
             draw_offered(draw, ed, corner(o.size));
         } else if !tips.is_empty() {
@@ -1375,7 +1613,7 @@ fn draw_schedule(
                 );
                 y_offset += 10.0;
             }
-            if !e.shows_conditions() {
+            if !e.shows_conditions(KNOWN) {
                 continue;
             }
             // The conditions, scrolled across and cut to the card (`enableScissor(leftPos + 43,
@@ -1494,7 +1732,7 @@ fn draw_entry(
     let e = &s.entries[i];
     let h = card_height(e);
     let (x, y) = (at[0], at[1]);
-    let conditions = e.shows_conditions();
+    let conditions = e.shows_conditions(KNOWN);
     stretched(draw, CARD_LIGHT, [x, y + 1.0, CARD_WIDTH, h - 2.0]);
     stretched(draw, CARD_LIGHT, [x + 1.0, y, CARD_WIDTH - 2.0, h]);
     stretched(
@@ -1577,7 +1815,7 @@ fn draw_conditions(
                 w,
             );
         }
-        if e.instruction.supports_conditions() {
+        if e.instruction.supports_conditions_with(KNOWN) {
             sprite(
                 draw,
                 SHEET,
@@ -1590,7 +1828,7 @@ fn draw_conditions(
         }
         x_offset += w + 10.0;
     }
-    if e.instruction.supports_conditions() {
+    if e.instruction.supports_conditions_with(KNOWN) {
         sprite(draw, SHEET, CONDITION_NEW, [x + x_offset - 3.0, y + 29.0]);
     }
     // Shadows at the card's edges when the columns don't fit across it (the gradients turned
@@ -1652,23 +1890,21 @@ fn action(
         let text_w = host.text_width(&crate::platform::Text::literal(sum.1.as_str())) as f32;
         let field = (text_w + 20.0 + 16.0).max(100.0);
         if x > 25.0 && x <= 25.0 + field && y > 4.0 && y <= 20.0 {
-            if let Some(p) = e.instruction.addon() {
+            if let Some(p) = e.instruction.addon()
+                && edited(PartKind::Instruction, p).is_none()
+            {
                 return Some(unknown_reason(host, p));
             }
             push(Change::Edit(Target::Instruction(i)), 0);
             return Some(vec![
-                tr(
-                    host,
-                    &format!("create.schedule.instruction.{}", e.instruction.id()),
-                    &[],
-                ),
+                tr(host, &type_key("instruction", e.instruction.id()), &[]),
                 String::new(),
                 lmb,
             ]);
         }
         if x > 180.0 && x <= 192.0 {
             if y > 0.0 && y <= 14.0 {
-                if e.addon_parts().next().is_some() {
+                if opaque(e) {
                     push(Change::Remove(i), 0);
                     return Some(vec![tr(
                         host,
@@ -1680,7 +1916,7 @@ fn action(
                 return Some(vec![tr(host, "create.gui.schedule.remove_entry", &[])]);
             }
             if y > h - 14.0 {
-                if e.addon_parts().next().is_some() {
+                if opaque(e) {
                     return Some(vec![tr(
                         host,
                         crate::glue::lang::SCHEDULE_DUPLICATE_UNKNOWN,
@@ -1714,7 +1950,7 @@ fn action(
                 return Some(Vec::new());
             }
         }
-        if !e.shows_conditions() {
+        if !e.shows_conditions(KNOWN) {
             return None;
         }
         x -= 18.0;
@@ -1736,8 +1972,10 @@ fn action(
             if row >= 0 && (row as usize) < g.len() {
                 let row = row as usize;
                 let c = &g[row];
-                let can_remove = e.can_remove_condition(j);
-                if let Some(p) = c.addon() {
+                let can_remove = e.can_remove_condition(j, KNOWN);
+                if let Some(p) = c.addon()
+                    && edited(PartKind::Condition, p).is_none()
+                {
                     let mut lines = unknown_reason(host, p);
                     if can_remove {
                         lines.push(String::new());
@@ -1772,7 +2010,7 @@ fn action(
                 return Some(lines);
             }
             let n = g.len() as f32;
-            if e.instruction.supports_conditions()
+            if e.instruction.supports_conditions_with(KNOWN)
                 && y > 18.0 * n
                 && y <= 18.0 * n + 10.0
                 && x >= w / 2.0 - 5.0
@@ -1786,7 +2024,7 @@ fn action(
             }
             return None;
         }
-        if !e.instruction.supports_conditions() || x < 0.0 || x > 15.0 || y > 20.0 {
+        if !e.instruction.supports_conditions_with(KNOWN) || x < 0.0 || x > 15.0 || y > 20.0 {
             return None;
         }
         push(Change::Edit(Target::NewGroup { entry: i }), 0);
@@ -1801,6 +2039,20 @@ fn action(
     }
     push(Change::Edit(Target::NewEntry), 0);
     Some(vec![tr(host, "create.gui.schedule.add_entry", &[])])
+}
+
+/// The name of a part's type (`IScheduleInput.getTitleAs`, `Schedule.getTypeOptions`).
+fn type_name(host: &dyn ClientHost, f: &Field) -> String {
+    let (kind, id) = match f {
+        Field::Instruction(i) => ("instruction", i.id()),
+        Field::Condition(c) => ("condition", c.id()),
+    };
+    tr(host, &type_key(kind, id), &[])
+}
+
+fn type_key(kind: &str, id: &str) -> String {
+    let (namespace, path) = id.split_once(':').unwrap_or(("create", id));
+    format!("{namespace}.schedule.{kind}.{path}")
 }
 
 /// `getTitleAs`: a condition's lines in its tooltip.
@@ -1899,12 +2151,8 @@ fn title_lines(host: &dyn ClientHost, c: &Condition) -> Vec<String> {
                 format!(" #2 {}", freq_name(&freq[1])),
             ]
         }
-        Condition::Addon(p) => unknown_reason(host, p),
-        _ => vec![tr(
-            host,
-            &format!("create.schedule.condition.{}", c.id()),
-            &[],
-        )],
+        Condition::Addon(p) if edited(PartKind::Condition, p).is_none() => unknown_reason(host, p),
+        _ => vec![tr(host, &type_key("condition", c.id()), &[])],
     }
 }
 
@@ -1991,7 +2239,7 @@ fn apply(host: &dyn ClientHost, o: &mut Open, change: Change) {
                 }
                 Target::Condition { entry, col, row } => {
                     let e = &s.entries[entry];
-                    let can_remove = e.can_remove_condition(col);
+                    let can_remove = e.can_remove_condition(col, KNOWN);
                     (Field::Condition(e.conditions[col][row].clone()), can_remove)
                 }
                 Target::AppendCondition { .. } | Target::NewGroup { .. } => (
@@ -2087,6 +2335,7 @@ fn send_schedule(open: &Open, unanswered: Option<Unanswered>) {
 fn close_editor(o: &mut Open, stacks: Option<&[Stack]>) -> Option<[usize; 3]> {
     let mut ed = o.editing.take()?;
     let confirmed = stacks.is_some();
+    ed.field.save_inputs();
     if let Field::Condition(c) = &mut ed.field {
         for i in 0..c.slots() {
             let stack = stacks.and_then(|s| s.get(i)).cloned().unwrap_or_default();
@@ -2104,9 +2353,15 @@ fn close_editor(o: &mut Open, stacks: Option<&[Stack]>) -> Option<[usize; 3]> {
         }
         (Target::Instruction(n), Field::Instruction(i)) if confirmed => {
             if let Some(e) = s.entries.get_mut(n) {
+                // As a condition below: made another's, it is taken off.
+                if let Some(was) = e.instruction.addon()
+                    && i.addon().is_none_or(|p| p.id != was.id)
+                {
+                    o.removed.push(was.clone());
+                }
                 e.instruction = i;
                 // A station without conditions would be waited at for ever.
-                if e.instruction.supports_conditions() && e.conditions.is_empty() {
+                if e.instruction.supports_conditions_with(KNOWN) && e.conditions.is_empty() {
                     let delay = Condition::of("delay").unwrap_or(Condition::Powered);
                     e.conditions.push(vec![delay]);
                 }
@@ -2114,6 +2369,12 @@ fn close_editor(o: &mut Open, stacks: Option<&[Stack]>) -> Option<[usize; 3]> {
         }
         (Target::Condition { entry, col, row }, Field::Condition(c)) => {
             let groups = &mut s.entries[entry].conditions;
+            // Changed it stays the same condition; put away or made another's it is taken off.
+            if let Some(was) = groups[col][row].addon()
+                && !(confirmed && c.addon().is_some_and(|p| p.id == was.id))
+            {
+                o.removed.push(was.clone());
+            }
             if confirmed {
                 groups[col][row] = c;
                 return Some([entry, col, row]);
@@ -2144,16 +2405,32 @@ fn close_editor(o: &mut Open, stacks: Option<&[Stack]>) -> Option<[usize; 3]> {
 #[derive(Clone, Copy)]
 enum Input {
     Text,
-    /// A number in `min..max` stepped by `step`, shown with a suffix.
-    Number {
-        min: i32,
-        max: i32,
-        step: i32,
-    },
+    Number(ScrollInput),
     /// One of the options (lang keys).
     Select(&'static [&'static str]),
     /// A number typed in (`addIntegerTextInput`).
     Digits,
+}
+
+impl Input {
+    fn of(input: &addon::Input) -> Input {
+        match input.kind {
+            InputKind::Number {
+                min,
+                max,
+                step,
+                shift_step,
+                ..
+            } => Input::Number(
+                ScrollInput::new(min, max.saturating_add(1))
+                    .with_shift_step(shift_step)
+                    .with_steps(step, shift_step),
+            ),
+            InputKind::Select(options) => Input::Select(options),
+            InputKind::Text => Input::Text,
+            InputKind::Integer => Input::Digits,
+        }
+    }
 }
 
 const UNITS: [&str; 3] = [
@@ -2194,6 +2471,10 @@ const LINK_STATES: [&str; 2] = [
 
 /// `initConfigurationWidgets` of each part: `(x, width, input)`.
 fn inputs(f: &Field) -> Vec<(f32, f32, Input)> {
+    if let Some((editor, _)) = f.addon() {
+        let at = |i: &addon::Input| (f32::from(i.x), f32::from(i.width), Input::of(i));
+        return editor.inputs.iter().map(at).collect();
+    }
     match f {
         Field::Instruction(
             Instruction::Destination(_) | Instruction::Rename(_) | Instruction::FetchPackages(_),
@@ -2219,21 +2500,13 @@ fn inputs(f: &Field) -> Vec<(f32, f32, Input)> {
         Field::Instruction(Instruction::Throttle(_)) => vec![(
             0.0,
             50.0,
-            Input::Number {
-                min: 5,
-                max: 101,
-                step: 5,
-            },
+            Input::Number(ScrollInput::new(5, 101).with_steps(5, 25)),
         )],
         Field::Condition(Condition::Delay { .. } | Condition::Idle { .. }) => vec![
             (
                 0.0,
                 31.0,
-                Input::Number {
-                    min: 0,
-                    max: 121,
-                    step: 1,
-                },
+                Input::Number(ScrollInput::new(0, 121).with_shift_step(15)),
             ),
             (36.0, 85.0, Input::Select(&UNITS)),
         ],
@@ -2241,33 +2514,17 @@ fn inputs(f: &Field) -> Vec<(f32, f32, Input)> {
             (
                 0.0,
                 16.0,
-                Input::Number {
-                    min: 0,
-                    max: 24,
-                    step: 1,
-                },
+                Input::Number(ScrollInput::new(0, 24).with_shift_step(6)),
             ),
             (
                 18.0,
                 16.0,
-                Input::Number {
-                    min: 0,
-                    max: 60,
-                    step: 1,
-                },
+                Input::Number(ScrollInput::new(0, 60).with_shift_step(15)),
             ),
             (52.0, 62.0, Input::Select(&ROTATION_KEYS)),
         ],
         Field::Condition(Condition::PlayerCount { .. }) => vec![
-            (
-                0.0,
-                31.0,
-                Input::Number {
-                    min: 0,
-                    max: 21,
-                    step: 1,
-                },
-            ),
+            (0.0, 31.0, Input::Number(ScrollInput::new(0, 21))),
             (36.0, 85.0, Input::Select(&PLAYER_COUNT)),
         ],
         Field::Condition(Condition::Powered)
@@ -2278,6 +2535,15 @@ fn inputs(f: &Field) -> Vec<(f32, f32, Input)> {
 
 /// The value of input `k` of `f`.
 fn value(f: &Field, k: usize) -> i32 {
+    if let (Some((_, p)), Some(input)) = (f.addon(), f.addon_input(k)) {
+        // `ModularGuiLine.loadValues`: `getInt`, then `setState`.
+        let v = data_of(p).get(&input.key.into()).map_or(0, get_int);
+        return match input.kind {
+            InputKind::Number { min, max, .. } => v.clamp(min, max),
+            InputKind::Select(options) => v.clamp(0, options.len() as i32 - 1),
+            InputKind::Text | InputKind::Integer => v,
+        };
+    }
     match (f, k) {
         (Field::Instruction(Instruction::Throttle(v)), 0) => *v,
         (Field::Condition(Condition::Delay { value, .. } | Condition::Idle { value, .. }), 0) => {
@@ -2310,7 +2576,24 @@ fn value(f: &Field, k: usize) -> i32 {
     }
 }
 
+/// `CompoundTag.getInt` of any tag: the whole number of a numeric one.
+fn get_int(tag: &Tag) -> i32 {
+    match tag {
+        Tag::Byte(v) => i32::from(*v),
+        Tag::Short(v) => i32::from(*v),
+        Tag::Int(v) => *v,
+        Tag::Long(v) => *v as i32,
+        Tag::Float(v) => f32::from_bits(*v).floor() as i32,
+        Tag::Double(v) => f64::from_bits(*v).floor() as i32,
+        _ => 0,
+    }
+}
+
 fn set_value(f: &mut Field, k: usize, v: i32) {
+    if let Some(input) = f.addon_input(k) {
+        f.write(input.key, Tag::Int(v));
+        return;
+    }
     match (f, k) {
         (Field::Instruction(Instruction::Throttle(x)), 0) => *x = v,
         (Field::Condition(Condition::Delay { value, .. } | Condition::Idle { value, .. }), 0) => {
@@ -2363,12 +2646,15 @@ fn text_mut(f: &mut Field) -> Option<&mut String> {
     }
 }
 
-/// The editor's type options (`Schedule.INSTRUCTION_TYPES` / `CONDITION_TYPES`).
-fn types(f: &Field) -> (&'static str, Vec<&'static str>) {
-    match f {
-        Field::Instruction(_) => ("instruction", Instruction::IDS.to_vec()),
-        Field::Condition(_) => ("condition", Condition::IDS.to_vec()),
-    }
+/// The editor's type options (`Schedule.INSTRUCTION_TYPES` / `CONDITION_TYPES`): Create's, then
+/// other mods' as they were registered.
+fn types(f: &Field) -> (&'static str, Vec<String>) {
+    let (name, own, kind) = match f {
+        Field::Instruction(_) => ("instruction", &Instruction::IDS[..], PartKind::Instruction),
+        Field::Condition(_) => ("condition", &Condition::IDS[..], PartKind::Condition),
+    };
+    let own = own.iter().map(|id| (*id).to_owned());
+    (name, own.chain(addon::edited_ids(kind)).collect())
 }
 
 fn type_index(f: &Field) -> usize {
@@ -2381,10 +2667,22 @@ fn type_index(f: &Field) -> usize {
 
 fn with_type(f: &Field, i: usize) -> Field {
     let (_, ids) = types(f);
-    let id = ids[i.min(ids.len() - 1)];
+    let id = ids[i.min(ids.len() - 1)].as_str();
+    let addon = |kind| {
+        let defaults = &addon::editor(kind, id)?.defaults;
+        Some(Part::new(id, super::saved::compound_to_bytes(defaults)))
+    };
     match f {
-        Field::Instruction(_) => Field::Instruction(Instruction::of(id).unwrap_or_default()),
-        Field::Condition(_) => Field::Condition(Condition::of(id).unwrap_or(Condition::Powered)),
+        Field::Instruction(_) => Field::Instruction(
+            (addon(PartKind::Instruction).map(Instruction::Addon))
+                .or_else(|| Instruction::of(id))
+                .unwrap_or_default(),
+        ),
+        Field::Condition(_) => Field::Condition(
+            (addon(PartKind::Condition).map(Condition::Addon))
+                .or_else(|| Condition::of(id))
+                .unwrap_or(Condition::Powered),
+        ),
     }
 }
 
@@ -2471,7 +2769,7 @@ fn draw_editor(
     draw: &mut dyn DrawContext,
     o: &Open,
     mouse: [f32; 2],
-    tips: &mut Vec<Text>,
+    tips: &mut EditorTip,
 ) {
     let Some(ed) = &o.editing else {
         return;
@@ -2491,17 +2789,15 @@ fn draw_editor(
         false,
     );
     // The type (`scrollInputLabel`).
-    let name = tr(
-        host,
-        &format!("create.schedule.{kind}.{}", ids[type_index(&ed.field)]),
-        &[],
-    );
+    let name = tr(host, &type_key(kind, &ids[type_index(&ed.field)]), &[]);
     draw.text(&name, [left + 59.0, top + 69.0], 0xFFFF_FFFF, true);
     if inside(at(TYPE_INPUT, left, top), mouse) {
-        tips.push(Text::translate(
-            format!("create.schedule.{kind}_type"),
-            Vec::new(),
-        ));
+        let names: Vec<String> = ids
+            .iter()
+            .map(|id| tr(host, &type_key(kind, id), &[]))
+            .collect();
+        let title = tr(host, &format!("create.schedule.{kind}_type"), &[]);
+        tips.lines = selection_tooltip(host, title, &names, type_index(&ed.field));
     }
     // Its ghost slots, or its icon (`getSummary`, else `getSecondLineIcon`).
     let n = slots_of(&ed.field);
@@ -2532,9 +2828,10 @@ fn draw_editor(
             && over_slot([left + 54.0, top + 88.0], mouse)
         {
             let base = "create.schedule.instruction.address_filter_edit_box";
-            tips.push(Text::translate(base, Vec::new()));
+            tips.lines.push(Text::translate(base, Vec::new()));
             for k in 1..=3 {
-                tips.push(Text::translate(format!("{base}_{k}"), Vec::new()));
+                tips.lines
+                    .push(Text::translate(format!("{base}_{k}"), Vec::new()));
             }
         }
     }
@@ -2578,7 +2875,9 @@ fn draw_editor(
             Input::Text => {
                 draw_box(draw, ed, label_at, w - 9.0);
                 // Over the icon (`getSecondLineTooltip`).
-                if inside([left + 54.0, top + 88.0, 18.0, 18.0], mouse) {
+                if ed.field.addon().is_some() {
+                    addon_tip(host, &ed.field, k, r, mouse, &mut tips.lines);
+                } else if inside([left + 54.0, top + 88.0, 18.0, 18.0], mouse) {
                     let base = match ed.field {
                         Field::Instruction(Instruction::Rename(_)) => {
                             "create.schedule.instruction.name_edit_box"
@@ -2588,18 +2887,22 @@ fn draw_editor(
                         }
                         _ => "create.schedule.instruction.filter_edit_box",
                     };
-                    tips.push(Text::translate(base, Vec::new()));
+                    tips.lines.push(Text::translate(base, Vec::new()));
                     for n in 1..=3 {
                         let line = tr(host, &format!("{base}_{n}"), &[]);
                         if !line.starts_with("create.") {
-                            tips.push(Text::literal(line));
+                            tips.lines.push(Text::literal(line));
                         }
                     }
                 }
             }
-            Input::Number { .. } => {
+            Input::Number(_) => {
                 let v = value(&ed.field, k);
+                let addon = ed.field.addon_input(k);
                 let text = match ed.field {
+                    _ if let Some(InputKind::Number { suffix, .. }) = addon.map(|i| i.kind) => {
+                        format!("{v}{suffix}")
+                    }
                     Field::Instruction(Instruction::Throttle(_)) => format!("{v}%"),
                     Field::Condition(Condition::TimeOfDay { .. }) => two(v),
                     _ => v.to_string(),
@@ -2607,24 +2910,41 @@ fn draw_editor(
                 draw.text(&text, label_at, 0xFFFF_FFFF, true);
                 if inside(r, mouse) {
                     let key = match ed.field {
+                        _ if let Some(title) = ed.field.addon_title(k) => Some(title),
                         Field::Instruction(Instruction::Throttle(_)) => {
-                            "create.schedule.instruction.throttle_edit_box"
+                            Some("create.schedule.instruction.throttle_edit_box")
                         }
                         Field::Condition(Condition::TimeOfDay { .. }) if k == 0 => {
-                            "create.generic.daytime.hour"
+                            Some("create.generic.daytime.hour")
                         }
                         Field::Condition(Condition::TimeOfDay { .. }) => {
-                            "create.generic.daytime.minute"
+                            Some("create.generic.daytime.minute")
                         }
                         Field::Condition(Condition::PlayerCount { .. }) => {
-                            "create.schedule.condition.player_count.players"
+                            Some("create.schedule.condition.player_count.players")
                         }
-                        _ => "create.generic.duration",
+                        _ => Some("create.generic.duration"),
                     };
-                    tips.push(Text::translate(key, Vec::new()));
+                    if let Some(key) = key {
+                        tips.lines = scroll_tooltip(host, tr(host, key, &[]));
+                    }
+                    // `lockedTooltipX`, `lockedTooltipY`.
+                    if matches!(
+                        ed.field,
+                        Field::Condition(
+                            Condition::Delay { .. }
+                                | Condition::Idle { .. }
+                                | Condition::TimeOfDay { .. }
+                        )
+                    ) {
+                        tips.at = Some([r[0] - 15.0, r[1] + 35.0]);
+                    }
                 }
             }
-            Input::Digits => draw_box(draw, ed, label_at, w - 9.0),
+            Input::Digits => {
+                draw_box(draw, ed, label_at, w - 9.0);
+                addon_tip(host, &ed.field, k, r, mouse, &mut tips.lines);
+            }
             Input::Select(options) => {
                 let v = value(&ed.field, k).clamp(0, options.len() as i32 - 1) as usize;
                 // The operator shows its sign (`format`: " >").
@@ -2636,6 +2956,7 @@ fn draw_editor(
                 draw.text(&label, label_at, 0xFFFF_FFFF, true);
                 if inside(r, mouse) {
                     let key = match ed.field {
+                        _ if let Some(title) = ed.field.addon_title(k) => Some(title),
                         Field::Condition(Condition::TimeOfDay { .. }) => {
                             Some("create.schedule.condition.time_of_day.rotation")
                         }
@@ -2655,12 +2976,9 @@ fn draw_editor(
                         _ => Some("create.generic.timeUnit"),
                     };
                     if let Some(key) = key {
-                        tips.push(Text::literal(tr(host, key, &[String::new()]).trim_end()));
-                    }
-                    // `forOptions`: each option, the chosen one marked.
-                    for (i, opt) in options.iter().enumerate() {
-                        let mark = if i == v { "-> " } else { "> " };
-                        tips.push(Text::literal(format!("{mark}{}", tr(host, opt, &[]))));
+                        let title = tr(host, key, &[String::new()]);
+                        let names: Vec<String> = options.iter().map(|o| tr(host, o, &[])).collect();
+                        tips.lines = selection_tooltip(host, title.trim_end().into(), &names, v);
                     }
                 }
             }
@@ -2673,6 +2991,22 @@ fn draw_editor(
         icon_button(draw, [d[0], d[1]], I_TRASH, true, inside(d, mouse));
     }
     draw_slots(host, draw, o);
+}
+
+/// The title of input `k` of another mod's editor, over it.
+fn addon_tip(
+    host: &dyn ClientHost,
+    f: &Field,
+    k: usize,
+    at: [f32; 4],
+    mouse: [f32; 2],
+    tips: &mut Vec<Text>,
+) {
+    if inside(at, mouse)
+        && let Some(title) = f.addon_input(k).and_then(|i| i.title)
+    {
+        tips.push(Text::literal(tr(host, title, &[])));
+    }
 }
 
 /// The text box's text at `at`, `room` wide, with its cursor, its selection and the rest of the
@@ -2762,47 +3096,38 @@ fn text_width(host: &dyn ClientHost, s: &str) -> f32 {
     host.text_width(&Text::literal(s)) as f32
 }
 
-/// A step of the editor's input under `mouse`; true when one took it.
-fn step_editor(host: &dyn ClientHost, o: &mut Open, mouse: [f32; 2], up: bool) -> bool {
+/// A step of the editor's input under `mouse`; the pitch of its sound when one moved.
+fn step_editor(
+    host: &dyn ClientHost,
+    o: &mut Open,
+    mouse: [f32; 2],
+    up: bool,
+    shift: bool,
+) -> Option<f32> {
     let (left, top) = corner(o.size);
-    let Some(ed) = o.editing.as_mut() else {
-        return false;
-    };
+    let ed = o.editing.as_mut()?;
     if inside(at(TYPE_INPUT, left, top), mouse) {
-        let n = types(&ed.field).1.len();
-        let i = type_index(&ed.field);
-        let next = if up {
-            i.saturating_sub(1)
-        } else {
-            (i + 1).min(n - 1)
-        };
-        if next != i {
-            ed.field = with_type(&ed.field, next);
-            ed.fill_box(&o.schedule, &o.stations);
-            place_slots(host, Some(slots_of(&ed.field)));
-        }
-        return true;
+        let input = ScrollInput::options(types(&ed.field).1.len());
+        let next = input.scrolled(type_index(&ed.field) as i32, up, shift)?;
+        ed.field = with_type(&ed.field, next as usize);
+        ed.fill_box(&o.schedule, &o.stations);
+        place_slots(host, Some(slots_of(&ed.field)));
+        return Some(input.pitch(next));
     }
     for (k, (x, w, input)) in inputs(&ed.field).into_iter().enumerate() {
         if !inside(at(input_rect(x, w), left, top), mouse) {
             continue;
         }
-        match input {
-            Input::Text | Input::Digits => return false,
-            Input::Number { min, max, step } => {
-                let v = value(&ed.field, k);
-                let v = if up { v + step } else { v - step };
-                set_value(&mut ed.field, k, v.clamp(min, max - 1));
-            }
-            Input::Select(options) => {
-                let v = value(&ed.field, k);
-                let v = if up { v - 1 } else { v + 1 };
-                set_value(&mut ed.field, k, v.clamp(0, options.len() as i32 - 1));
-            }
-        }
-        return true;
+        let input = match input {
+            Input::Text | Input::Digits => return None,
+            Input::Number(input) => input,
+            Input::Select(options) => ScrollInput::options(options.len()),
+        };
+        let next = input.scrolled(value(&ed.field, k), up, shift)?;
+        set_value(&mut ed.field, k, next);
+        return Some(input.pitch(next));
     }
-    false
+    None
 }
 
 pub fn screen_mouse_scrolled(
@@ -2818,9 +3143,7 @@ pub fn screen_mouse_scrolled(
         return Flow::Cancel;
     }
     let stepped = OPEN.with_borrow_mut(|o| {
-        let Some(o) = o.as_mut() else {
-            return false;
-        };
+        let o = o.as_mut()?;
         if offered_row(host, o, mouse).is_some()
             && let Some(ed) = o.editing.as_mut()
         {
@@ -2830,10 +3153,10 @@ pub fn screen_mouse_scrolled(
             } else {
                 (ed.offer.first + 1).min(last)
             };
-            return false;
+            return None;
         }
         if o.editing.is_some() {
-            return step_editor(host, o, mouse, up);
+            return step_editor(host, o, mouse, up, event.modifiers & 1 != 0);
         }
         // Shift scrolls the columns of the card under the cursor.
         if host.modifiers().shift() {
@@ -2866,7 +3189,7 @@ pub fn screen_mouse_scrolled(
                 } else if !up && target != last {
                     o.chase_column(i, target + 1.0);
                 }
-                return false;
+                return None;
             }
         }
         // `mouseScrolled`: the list scrolls 12 a notch, within its length.
@@ -2880,10 +3203,10 @@ pub fn screen_mouse_scrolled(
         } else {
             0.0
         };
-        false
+        None
     });
-    if stepped {
-        click_sound(host);
+    if let Some(pitch) = stepped {
+        scroll_sound(host, pitch);
     }
     Flow::Cancel
 }
@@ -2960,9 +3283,6 @@ pub fn screen_mouse_pressed(
                 if !typed_before {
                     ed.offer_again();
                 }
-            }
-            if !ed.typing && step_editor(host, o, mouse, false) {
-                click_sound(host);
             }
             return;
         }
@@ -3200,7 +3520,7 @@ mod tests {
     fn unknown_parts_round_trip_on_items_wire_and_validate_lossless_edits() {
         use crate::glue::trains::saved::{compound_to_bytes, part_read};
         let validate_edit = |current: &Schedule, edited: &Schedule, removed: &[Part]| {
-            current.may_become(edited, removed, part_read)
+            current.may_become(edited, removed, part_read, |_, _| false)
         };
         let inst_data = compound_to_bytes(&Compound::from([(
             "route".into(),
@@ -3445,7 +3765,14 @@ mod tests {
                     };
                     client_message(&mut s, player, &encode(0, &removed, &[addon_part], None));
                     let held = player.inventory_slots(&s).unwrap()[0].1.clone();
-                    assert_eq!(schedule_of(&held), Some(removed));
+                    assert_eq!(schedule_of(&held), Some(removed.clone()));
+
+                    // Every entry taken out: an item like one never written.
+                    let mut emptied = removed;
+                    emptied.entries.clear();
+                    client_message(&mut s, player, &encode(0, &emptied, &[], None));
+                    let held = player.inventory_slots(&s).unwrap()[0].1.clone();
+                    assert_eq!(held, ItemStack::of(sched_item));
                 });
             },
         );
@@ -3647,7 +3974,7 @@ mod tests {
             editing: None,
             size: [0.0; 2],
             tips: Vec::new(),
-            editor_tips: Vec::new(),
+            editor_tips: EditorTip::default(),
         }
     }
 
@@ -3941,9 +4268,11 @@ mod tests {
         crate::platform::dispatch_screen_char_typed_pre(s, &view, c, 0, &mut None, &mut false);
     }
     fn wheel(s: &mut TestServer, mouse: [f32; 2]) {
+        wheel_with(s, mouse, -1.0, 0);
+    }
+    fn wheel_with(s: &mut TestServer, mouse: [f32; 2], by: f64, mods: u32) {
         let view = view(mouse);
-        let scroll = [0.0, -1.0];
-        crate::platform::dispatch_screen_mouse_scrolled_pre(s, &view, scroll, 0, &mut false);
+        crate::platform::dispatch_screen_mouse_scrolled_pre(s, &view, [0.0, by], mods, &mut false);
     }
     fn click(s: &mut TestServer, mouse: [f32; 2]) -> bool {
         let mut cancelled = false;
@@ -4174,6 +4503,510 @@ mod tests {
         assert_eq!((o.picked, o.first), (0, 0));
         (0..7).for_each(|_| o.cycle(9, false));
         assert_eq!((o.picked, o.first), (7, 1));
+    }
+
+    /// A condition whose mod registered an editor: offered after Create's own types with its
+    /// defaults, its inputs scrolled and typed into its `Data`, the keys it has no input for kept.
+    #[test]
+    fn another_mod_s_condition_is_added_and_edited_with_its_editor() {
+        use crate::api::trains::schedule::{Editor, Input as In, PartKind as Of, register_editor};
+        use crate::glue::trains::test_server::isolated_assembly;
+        const MODES: &[&str] = &["test.mode.a", "test.mode.b"];
+        isolated_assembly(
+            "glue::trains::schedule_screen::tests::another_mod_s_condition_is_added_and_edited_with_its_editor",
+            || {
+                let int = |v| Tag::Int(v);
+                let text = |v: &str| Tag::String(v.into());
+                let defaults =
+                    || Compound::from([("Speed".into(), int(40)), ("Kept".into(), Tag::Long(5))]);
+                let editor = Editor::new()
+                    .with_input(
+                        In::number("Speed", 0, 40, 5, 100)
+                            .with_step(5)
+                            .with_title("Limit"),
+                    )
+                    .with_input(In::select("Mode", 40, 40, MODES))
+                    .with_input(In::integer("Count", 80, 41))
+                    .with_defaults(defaults());
+                register_editor(Of::Condition, "test:limit", editor).unwrap();
+                let name = Editor::new().with_input(In::text("Name", 0, 121));
+                register_editor(Of::Condition, "test:named", name).unwrap();
+
+                let first = Field::Condition(Condition::Powered);
+                let own = Condition::IDS.len();
+                let (kind, ids) = types(&first);
+                assert_eq!(kind, "condition");
+                assert_eq!(ids[..own], Condition::IDS[..]);
+                assert_eq!(ids[own..], ["test:limit", "test:named"]);
+                let instructions = types(&Field::Instruction(Instruction::default())).1;
+                assert_eq!(instructions, Instruction::IDS);
+                for (id, key) in [
+                    ("test:limit", "test.schedule.condition.limit"),
+                    ("powered", "create.schedule.condition.powered"),
+                ] {
+                    assert_eq!(type_key(kind, id), key);
+                }
+
+                let mut f = with_type(&first, own);
+                assert_eq!(type_index(&f), own);
+                let data = |f: &Field| data_of(f.addon().unwrap().1);
+                assert_eq!(data(&f), defaults());
+                let limit = ScrollInput::new(5, 101)
+                    .with_shift_step(25)
+                    .with_steps(5, 25);
+                let line: Vec<_> = inputs(&f)
+                    .iter()
+                    .map(|(x, w, i)| (*x, *w, matches!(i, Input::Number(n) if *n == limit)))
+                    .collect();
+                assert_eq!(
+                    line,
+                    [(0.0, 40.0, true), (40.0, 40.0, false), (80.0, 41.0, false)]
+                );
+                assert_eq!(
+                    [0, 1].map(|k| f.addon_title(k)),
+                    [Some("Limit"), Some(UNTITLED)]
+                );
+                assert_eq!((value(&f, 0), value(&f, 1)), (40, 0));
+                assert_eq!(box_text(&f), "");
+                set_value(&mut f, 0, 65);
+                assert!(text_allowed(&f, "-12") && text_allowed(&f, ""));
+                assert!(!text_allowed(&f, "1x"));
+                f.write("Count", text("12"));
+                assert_eq!(box_text(&f), "12");
+                // The untouched ones are saved as shown too.
+                f.save_inputs();
+                let saved = |speed, count| {
+                    Compound::from([
+                        ("Speed".into(), int(speed)),
+                        ("Kept".into(), Tag::Long(5)),
+                        ("Mode".into(), int(0)),
+                        ("Count".into(), text(count)),
+                    ])
+                };
+                assert_eq!(data(&f), saved(65, "12"));
+                // Values out of an input's range show, and are saved, as its nearest.
+                f.write("Speed", int(900));
+                f.write("Mode", int(-3));
+                f.write("Count", text("many"));
+                assert_eq!((value(&f, 0), value(&f, 1)), (100, 0));
+                f.save_inputs();
+                assert_eq!(data(&f), saved(100, ""));
+
+                // Closed as it opened, the editor saves what it showed.
+                let mut o = opened(cargo(Stack::new()));
+                open_editor(&mut o, FIRST);
+                o.editing.as_mut().unwrap().field = with_type(&first, own);
+                close_editor(&mut o, Some(&[]));
+                let closed = Field::Condition(o.schedule.entries[0].conditions[0][0].clone());
+                assert_eq!(data(&closed), saved(40, ""));
+
+                let c = with_type(&first, own + 1);
+                assert!(text_allowed(&c, "a * b * c * d * e"), "any text");
+
+                // Only an entry whose every part has an editor may be copied.
+                let entry = |i: Instruction, c: &str| Entry {
+                    instruction: i,
+                    conditions: vec![vec![Condition::Addon(Part::new(c, Vec::new()))]],
+                };
+                let stop = || Instruction::Destination("A".into());
+                assert!(!opaque(&entry(stop(), "test:named")));
+                assert!(opaque(&entry(stop(), "test:other")));
+                let unknown = Instruction::Addon(Part::new("test:limit", Vec::new()));
+                assert!(opaque(&entry(unknown, "test:named")), "no condition");
+            },
+        );
+    }
+
+    /// The server takes a condition the client made or changed only where it has its editor too,
+    /// each input wrote what it can and the rest is as it was.
+    #[test]
+    fn the_server_checks_the_conditions_an_editor_made() {
+        use crate::api::trains::schedule::{Editor, Input as In, PartKind as Of, register_editor};
+        use crate::glue::trains::saved::compound_to_bytes;
+        let test =
+            "glue::trains::schedule_screen::tests::the_server_checks_the_conditions_an_editor_made";
+        editing(test, "minecraft:shulker_box", |s, player| {
+            let int = |v| Tag::Int(v);
+            let text = |v: &str| Tag::String(v.into());
+            let editor = Editor::new()
+                .with_input(In::number("Speed", 0, 40, 5, 100))
+                .with_input(In::select("Mode", 40, 40, &["a", "b"]))
+                .with_input(In::text("Name", 80, 41))
+                .with_defaults(Compound::from([("Kept".into(), Tag::Long(5))]));
+            register_editor(Of::Condition, "test:limit", editor).unwrap();
+            let digits = Editor::new().with_input(In::integer("Count", 0, 41));
+            register_editor(Of::Condition, "test:count", digits).unwrap();
+            let with = |parts: &[Part]| Schedule {
+                entries: vec![Entry {
+                    instruction: Instruction::Destination("A".into()),
+                    conditions: vec![parts.iter().cloned().map(Condition::Addon).collect()],
+                }],
+                ..Schedule::default()
+            };
+            let part = |id: &str, data: &[(&str, Tag)]| {
+                let data: Vec<_> = data.iter().map(|(k, v)| ((*k).into(), v.clone())).collect();
+                Part::new(id, compound_to_bytes(&data.into_iter().collect()))
+            };
+            let limit = |more: &[(&str, Tag)]| {
+                part("test:limit", &[&[("Kept", Tag::Long(5))], more].concat())
+            };
+            let mut send = |parts: &[Part]| {
+                let edited = with(parts);
+                s.told.clear();
+                client_message(s, player, &encode(0, &edited, &[], None));
+                let taken = held_schedule(s, player) == edited;
+                assert_eq!(s.told.is_empty(), taken, "a refusal is told");
+                taken
+            };
+            let long = |n: usize| text(&"é".repeat(n));
+            assert!(send(&[limit(&[])]), "as its defaults");
+            assert!(send(&[limit(&[
+                ("Speed", int(5)),
+                ("Mode", int(1)),
+                ("Name", long(256))
+            ])]));
+            assert!(send(&[
+                limit(&[("Speed", int(100))]),
+                limit(&[("Speed", int(6))])
+            ]));
+            for bad in [
+                ("Speed", int(4)),
+                ("Speed", int(101)),
+                ("Speed", Tag::Long(50)),
+                ("Mode", int(2)),
+                ("Mode", int(-1)),
+                ("Name", long(257)),
+                ("Name", int(1)),
+                ("Other", int(1)),
+            ] {
+                assert!(!send(&[limit(std::slice::from_ref(&bad))]), "{bad:?}");
+            }
+            assert!(!send(&[part("test:limit", &[])]), "a key left out");
+            assert!(!send(&[part("test:limit", &[("Kept", Tag::Long(6))])]));
+            assert!(!send(&[part("test:other", &[])]), "no editor");
+            for (count, taken) in [("12", true), ("", true), ("-3", true), ("1x", false)] {
+                assert_eq!(
+                    send(&[part("test:count", &[("Count", text(count))])]),
+                    taken
+                );
+            }
+            let mut more = limit(&[]);
+            more.raw = Tag::Compound(Compound::from([
+                ("Id".into(), text("test:limit")),
+                ("Data".into(), Tag::Compound(data_of(&more))),
+                ("Extra".into(), int(1)),
+            ]))
+            .to_network_bytes()
+            .unwrap();
+            assert!(!send(&[more.clone()]), "a key beside `Data`");
+
+            // What the schedule already held stays, and goes on as a base for changes.
+            let odd = part("test:limit", &[("Speed", int(900)), ("Own", int(7))]);
+            let held = with(&[odd.clone(), more.clone()]);
+            let stack = with_schedule(&s.stack("create:schedule", 1), &held);
+            player.set_inventory_slot(s, 0, Some(stack)).unwrap();
+            let mut send = |parts: &[Part]| {
+                let edited = with(parts);
+                client_message(s, player, &encode(0, &edited, &[], None));
+                held_schedule(s, player) == edited
+            };
+            assert!(
+                send(&[more.clone(), odd.clone(), odd.clone()]),
+                "moved, copied"
+            );
+            let changed = |own| {
+                part(
+                    "test:limit",
+                    &[("Speed", int(900)), ("Mode", int(1)), ("Own", int(own))],
+                )
+            };
+            assert!(!send(&[changed(8)]));
+            assert!(send(&[changed(7)]));
+            assert!(send(&[]), "taken off");
+
+            // One made and taken off again on the client was never here, whatever it held.
+            let gone = part("test:limit", &[("Speed", int(5000))]);
+            let kept = with(&[limit(&[])]);
+            client_message(s, player, &encode(0, &kept, &[gone], None));
+            assert_eq!(held_schedule(s, player), kept);
+
+            // The editor is a condition's: an instruction of that id is not the client's to make.
+            let mut other = kept.clone();
+            other.entries[0].instruction = Instruction::Addon(limit(&[]));
+            client_message(s, player, &encode(0, &other, &[], None));
+            assert_eq!(held_schedule(s, player), kept);
+        });
+    }
+
+    /// A condition put away or made another's in its editor is one the player took off, for a
+    /// server without the editor too; a number of any type shows as Java's `getInt` reads it, and
+    /// an input scrolls no further than it goes.
+    #[test]
+    fn an_edited_condition_is_taken_off_read_and_scrolled_as_in_java() {
+        use crate::api::trains::schedule::{Editor, Input as In, PartKind as Of, register_editor};
+        use crate::glue::trains::saved::{compound_to_bytes, part_read};
+        use crate::glue::trains::test_server::isolated_assembly;
+        let test = "glue::trains::schedule_screen::tests::an_edited_condition_is_taken_off_read_and_scrolled_as_in_java";
+        isolated_assembly(test, || {
+            let max = i32::MAX;
+            let editor = Editor::new()
+                .with_input(In::number("Speed", 0, 40, 0, 100))
+                .with_input(In::number("Most", 40, 40, max, max).with_step(max));
+            register_editor(Of::Condition, "test:speed", editor).unwrap();
+            let part = |v: Tag| {
+                let data = Compound::from([("Speed".into(), v)]);
+                Part::new("test:speed", compound_to_bytes(&data))
+            };
+            let was = part(Tag::Int(40));
+            let ends = [
+                (Some(Condition::Powered), true),
+                (None, true),
+                (Some(Condition::Addon(part(Tag::Int(50)))), false),
+                (Some(Condition::Addon(was.clone())), false),
+            ];
+            for (to, off) in ends {
+                let mut o = opened(cargo(Stack::new()));
+                open_editor(&mut o, FIRST);
+                o.schedule.entries[0].conditions[0][0] = Condition::Addon(was.clone());
+                let before = o.schedule.clone();
+                let stacks: Option<&[Stack]> = to.is_some().then_some(&[]);
+                let field = to.clone().unwrap_or(Condition::Addon(was.clone()));
+                o.editing.as_mut().unwrap().field = Field::Condition(field);
+                close_editor(&mut o, stacks);
+                assert_eq!(o.removed.len(), usize::from(off), "{to:?}");
+                let taken = before.may_become(&o.schedule, &o.removed, part_read, |_, _| false);
+                assert_eq!(taken, off, "without an editor: {to:?}");
+            }
+
+            for (v, shown) in [
+                (Tag::Byte(7), 7),
+                (Tag::Long(50), 50),
+                (Tag::Double(12.9f64.to_bits()), 12),
+                (Tag::String("9".into()), 0),
+            ] {
+                let f = Field::Condition(Condition::Addon(part(v)));
+                assert_eq!(value(&f, 0), shown);
+            }
+
+            let host = crate::platform::testing::FakeHost::new();
+            let mut o = opened(cargo(Stack::new()));
+            open_editor(&mut o, FIRST);
+            o.editing.as_mut().unwrap().field = Field::Condition(Condition::Addon(was));
+            let r = input_rect(40.0, 40.0);
+            let (left, top) = corner(o.size);
+            for up in [true, false] {
+                let at = [left + r[0] + 1.0, top + r[1] + 1.0];
+                assert_eq!(step_editor(&host, &mut o, at, up, false), None);
+                assert_eq!(value(&o.editing.as_ref().unwrap().field, 1), max);
+            }
+        });
+    }
+
+    /// `ScrollInput.mouseScrolled` with Shift: to the next multiple of the input's shift step.
+    #[test]
+    fn shift_steps_an_input_to_the_next_multiple() {
+        use crate::api::trains::schedule::{Editor, Input as In, PartKind as Of, register_editor};
+        use crate::glue::trains::saved::compound_to_bytes;
+        use crate::glue::trains::test_server::isolated_assembly;
+        let test =
+            "glue::trains::schedule_screen::tests::shift_steps_an_input_to_the_next_multiple";
+        isolated_assembly(test, || {
+            let editor = Editor::new()
+                .with_input(In::number("By", 0, 40, 0, 100).with_shift_step(20))
+                .with_input(In::number("Even", 40, 40, 0, 100).with_step(2));
+            register_editor(Of::Condition, "test:speed", editor).unwrap();
+            let data = Compound::from([("By".into(), Tag::Int(7)), ("Even".into(), Tag::Int(6))]);
+            let addon = Condition::Addon(Part::new("test:speed", compound_to_bytes(&data)));
+            let (delay, hour, minute, players) = (
+                Condition::Delay {
+                    value: 7,
+                    unit: TimeUnit::Seconds,
+                },
+                [0, 0],
+                [1, 1],
+                Condition::PlayerCount {
+                    count: 3,
+                    exact: false,
+                },
+            );
+            let time = Condition::TimeOfDay {
+                hour: 8,
+                minute: 7,
+                rotation: 0,
+            };
+            let (mut s, world) = TestServer::with_create(&[], &[]);
+            crate::glue::world::with_test_world(world, || {
+                for (condition, [k, input], up, shown) in [
+                    (delay.clone(), [0, 0], true, 15),
+                    (delay, [0, 0], false, 0),
+                    (time.clone(), hour, true, 12),
+                    (time, minute, true, 15),
+                    (players, [0, 0], true, 5),
+                    (addon.clone(), [0, 0], true, 20),
+                    (addon, [1, 1], true, 10),
+                ] {
+                    let mut o = opened(cargo(Stack::new()));
+                    o.size = [0.0; 2];
+                    open_editor(&mut o, FIRST);
+                    let field = Field::Condition(condition.clone());
+                    let (x, w, _) = inputs(&field).swap_remove(input);
+                    o.editing.as_mut().unwrap().field = field;
+                    OPEN.with_borrow_mut(|open| *open = Some(o));
+                    let mouse = middle(input_rect(x, w));
+                    wheel_with(&mut s, mouse, if up { 1.0 } else { -1.0 }, 1);
+                    let now = OPEN.with_borrow(|o| {
+                        value(&o.as_ref().unwrap().editing.as_ref().unwrap().field, k)
+                    });
+                    assert_eq!(now, shown, "{condition:?} {input}");
+                }
+            });
+        });
+    }
+
+    /// An instruction whose mod registered an editor: offered after Create's own, saved as it shows,
+    /// checked by the server, and taken off as another type is chosen. A condition's editor and
+    /// summary of the same id are not its.
+    #[test]
+    fn another_mod_s_instruction_is_edited_and_checked_by_its_own_kind() {
+        use crate::api::trains::schedule::{Editor, Input as In, PartKind as Of};
+        use crate::api::trains::schedule::{Start, register_editor, register_instruction};
+        use crate::glue::trains::saved::{compound_to_bytes, part_read};
+        let test = "glue::trains::schedule_screen::tests::another_mod_s_instruction_is_edited_and_checked_by_its_own_kind";
+        editing(test, "minecraft:shulker_box", |s, player| {
+            let part = |id: &str, k: &str, v: i32| {
+                let data = Compound::from([(k.into(), Tag::Int(v))]);
+                Part::new(id, compound_to_bytes(&data))
+            };
+            let wide = Editor::new().with_input(In::number("Speed", 0, 40, 5, 1000));
+            register_editor(Of::Condition, "test:limit", wide).unwrap();
+            let own = Instruction::IDS.len();
+            let first = Field::Instruction(Instruction::Rename("Old".into()));
+            assert_eq!(types(&first).1.len(), own, "a condition's editor");
+            let written = |_: &Compound| Text::literal("limited");
+            let editor = Editor::new()
+                .with_input(In::number("Speed", 0, 40, 5, 100))
+                .with_summary(written);
+            register_editor(Of::Instruction, "test:limit", editor).unwrap();
+            let (kind, ids) = types(&first);
+            assert_eq!(
+                (kind, &ids[own..]),
+                ("instruction", &["test:limit".to_owned()][..])
+            );
+            assert_eq!(type_key(kind, &ids[own]), "test.schedule.instruction.limit");
+            let f = with_type(&first, own);
+            assert_eq!(type_index(&f), own);
+
+            // The one's summary fails and is dropped, the other's is not.
+            let of = |kind: Of| Id::on("test:limit", kind.name());
+            let failed = Role::ScheduleSummary.call(of(Of::Condition), "summary", || {
+                panic!("the summary's own mistake")
+            });
+            assert_eq!(failed, None::<()>);
+            assert!(Role::ScheduleSummary.dropped(of(Of::Condition)));
+            let kept = Role::ScheduleSummary.call(of(f.kind()), "summary", || ());
+            assert_eq!(kept, Some(()));
+            assert_eq!(summary(&*s, &f).1, "limited");
+
+            // Closed as it opened it writes what it showed. One that takes conditions gets one.
+            register_instruction("test:limit", true, |_, _| Start::Next).unwrap();
+            let edit = |schedule: &Schedule, field: &Field| {
+                let mut o = opened(cargo(Stack::new()));
+                open_editor(&mut o, FIRST);
+                o.schedule = schedule.clone();
+                let ed = o.editing.as_mut().unwrap();
+                (ed.target, ed.field) = (Target::Instruction(0), field.clone());
+                close_editor(&mut o, Some(&[]));
+                o
+            };
+            let bare = Schedule {
+                entries: vec![Entry {
+                    instruction: Instruction::Rename("Old".into()),
+                    conditions: Vec::new(),
+                }],
+                ..Schedule::default()
+            };
+            let made = edit(&bare, &f);
+            let limit = |v| Instruction::Addon(part("test:limit", "Speed", v));
+            assert_eq!(made.schedule.entries[0].instruction, limit(5));
+            assert_eq!(made.schedule.entries[0].conditions.len(), 1);
+            assert!(made.schedule.entries[0].shows_conditions(KNOWN));
+            assert!(made.removed.is_empty() && !opaque(&made.schedule.entries[0]));
+
+            // Another type takes it off, which a server without the editor takes too.
+            let gone = edit(&made.schedule, &first);
+            assert_eq!(gone.removed.len(), 1);
+            let without = |to: &Open| {
+                made.schedule
+                    .may_become(&to.schedule, &to.removed, part_read, |_, _| false)
+            };
+            assert!(without(&gone));
+            let same = edit(&made.schedule, &Field::Instruction(limit(9)));
+            assert!(same.removed.is_empty() && !without(&same));
+
+            // The server goes by the instruction's editor, its range, and what it held.
+            let mut send = |i: Instruction, taken: bool| {
+                let mut edited = made.schedule.clone();
+                edited.entries[0].instruction = i;
+                s.told.clear();
+                client_message(s, player, &encode(0, &edited, &[], None));
+                assert_eq!(held_schedule(s, player) == edited, taken);
+                assert_eq!(s.told.is_empty(), taken, "a refusal is told");
+            };
+            for v in [5, 100, 60] {
+                send(limit(v), true);
+            }
+            send(limit(101), false);
+            send(Instruction::Addon(part("test:limit", "Own", 1)), false);
+            send(Instruction::Addon(part("test:other", "Speed", 5)), false);
+            // What a condition of that id holds is no base for an instruction.
+            let mut held = made.schedule.clone();
+            held.entries[0].conditions = vec![vec![Condition::Addon(part("test:limit", "Own", 1))]];
+            let stack = with_schedule(&s.stack("create:schedule", 1), &held);
+            player.set_inventory_slot(s, 0, Some(stack)).unwrap();
+            let mut edited = held.clone();
+            edited.entries[0].instruction = Instruction::Addon(part("test:limit", "Own", 1));
+            client_message(s, player, &encode(0, &edited, &[], None));
+            assert_eq!(held_schedule(s, player), held);
+        });
+    }
+
+    /// The check of a schedule looks at each of its conditions once: what an editor made of them is
+    /// one base, however many there are. A value no input writes stays one of its own.
+    #[test]
+    fn many_conditions_are_checked_against_few() {
+        use crate::api::trains::schedule::{Editor, Input as In, PartKind as Of, register_editor};
+        use crate::glue::trains::saved::compound_to_bytes;
+        use crate::glue::trains::test_server::isolated_assembly;
+        let test = "glue::trains::schedule_screen::tests::many_conditions_are_checked_against_few";
+        isolated_assembly(test, || {
+            let editor = Editor::new().with_input(In::number("Speed", 0, 40, 0, 1000));
+            register_editor(Of::Condition, "test:speed", editor).unwrap();
+            let part = |v: i32, own: i32| {
+                let data = [("Speed".into(), Tag::Int(v)), ("Own".into(), Tag::Int(own))];
+                Part::new("test:speed", compound_to_bytes(&Compound::from(data)))
+            };
+            let parts = (0..500)
+                .map(|v| part(v, 7))
+                .chain([part(-5, 7), part(3, 8)]);
+            let current = Schedule {
+                entries: vec![Entry::station(
+                    "A",
+                    vec![parts.map(Condition::Addon).collect()],
+                )],
+                ..Schedule::default()
+            };
+            let edits = Edits::of(&current);
+            assert_eq!(edits.conditions["test:speed"].bases.len(), 3);
+            for own in [7, 8] {
+                assert!(edits.may_leave(Of::Condition, &part(700, own)));
+            }
+            assert!(edits.may_leave(Of::Condition, &part(-5, 7)));
+            assert!(
+                !edits.may_leave(Of::Condition, &part(-5, 8))
+                    && !edits.may_leave(Of::Condition, &part(-6, 7))
+            );
+            assert!(!edits.may_leave(Of::Condition, &part(700, 9)));
+        });
     }
 
     #[test]

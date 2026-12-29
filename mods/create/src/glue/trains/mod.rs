@@ -82,8 +82,9 @@ pub(crate) mod conductor;
 pub(super) mod controls;
 mod coupling_draw;
 pub mod curve_pick;
-mod doors;
+pub(crate) mod doors;
 mod encoded;
+pub(crate) mod fuel;
 pub(crate) mod gui;
 mod horn;
 pub(crate) mod points;
@@ -98,7 +99,7 @@ mod signal;
 mod station_draw;
 pub(super) mod station_map;
 mod station_screen;
-mod status;
+pub(super) mod status;
 mod structure;
 mod structure_renderer;
 pub(crate) use structure_renderer::for_each_cart;
@@ -108,6 +109,7 @@ pub(crate) mod track_materials;
 mod track_preview;
 mod tracking;
 pub(in crate::glue) mod tracks;
+pub use tracks::light_changed;
 
 pub(crate) use actors::{
     carriage_kinds, carriage_switched, put_carriage_carried, take_carriage_carried,
@@ -115,16 +117,20 @@ pub(crate) use actors::{
 #[cfg(test)]
 pub(crate) use cargo::tick_interfaces;
 pub(crate) use cargo::{carriage_of, key as cargo_key};
+pub(crate) use railway::{railway_ready, remove_train};
 pub(crate) use railway_data::mark_unsaved as mark_railway_unsaved;
 #[cfg(test)]
 pub(crate) use railway_data::take_unsaved as take_railway_unsaved;
 
+#[cfg(test)]
+pub(in crate::glue) use carts::register_attachments as register_riders;
 pub use carts::{CONTRAPTION, Carts, assembler_mode, assembler_turn, set_assembler_mode};
 pub(crate) use carts::{
-    cart_blocks, cart_by_uuid, cart_key_of, cart_lent, cart_rider, cart_states, cart_structure,
-    cart_tanks, cart_uuid, is_cart_key, put_cart_carried, set_cart_states, set_cart_storage,
-    set_cart_tanks, take_cart_carried, with_cart_held, with_cart_storage,
+    cart_blocks, cart_by_uuid, cart_item_accesses, cart_key_of, cart_lent, cart_rider, cart_states,
+    cart_structure, cart_tanks, cart_uuid, is_cart_key, put_cart_carried, set_cart_states,
+    set_cart_storage, set_cart_tanks, take_cart_carried, with_cart_held, with_cart_storage,
 };
+pub(crate) use carts::{command_couple, couplings_of, uncouple};
 pub(crate) use carts::{held_move, hold_stalled, rider_logged_out};
 #[cfg(test)]
 pub(in crate::glue) use client::tests as client_tests;
@@ -142,7 +148,6 @@ pub(crate) use tracks::signal_state_of;
 
 pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player: u128) {
     changes::players_save(&*host, Some(player));
-    tracks::player_logged_out(player);
     schedule_screen::player_logged_out(player);
 }
 
@@ -279,6 +284,66 @@ pub(crate) fn carriage_states(key: [i32; 3]) -> Option<Vec<([i32; 3], BlockState
             .filter_map(|(o, s)| Some((o, car_state(s)?)))
             .collect(),
     )
+}
+
+/// `ConditionContext::blocks` of train `train`.
+pub(crate) fn carried_blocks(
+    cargo: crate::api::trains::schedule::Cargo<'_>,
+    train: u32,
+    block: &str,
+) -> Vec<crate::api::trains::schedule::CarriedBlock> {
+    use crate::api::trains::schedule::CarriedBlock;
+    cargo.read(|host| {
+        let host: &dyn Host = &*host;
+        let Some(wanted) = host.block_key(block) else {
+            return Vec::new();
+        };
+        let found: Vec<(usize, [i32; 3], BlockState)> = super::world::with_world(|w| {
+            let t = w.railway.trains.iter().find(|t| t.id == train)?;
+            let cars = t.cars.iter().enumerate();
+            Some(
+                cars.flat_map(|(c, blocks)| blocks.iter().map(move |&(at, s)| (c, at, s)))
+                    .filter_map(|(c, at, s)| Some((c, at, car_state(s)?)))
+                    .filter(|(_, _, s)| s.block() == wanted)
+                    .collect(),
+            )
+        })
+        .flatten()
+        .unwrap_or_default();
+        // The form this port keeps its own blocks in is no addon's to read.
+        let own = block.starts_with("create:");
+        let data = |carriage, local| {
+            let key = cargo_key(train, carriage);
+            crate::glue::contraptions::actors::carried_data(host, 0, key, local)
+        };
+        let block = |(carriage, local, state)| CarriedBlock {
+            carriage,
+            local,
+            state,
+            data: (!own).then(|| data(carriage, local)).flatten(),
+        };
+        found.into_iter().map(block).collect()
+    })
+}
+
+/// `ConditionContext::items` of train `train`.
+pub(crate) fn carried_stacks(
+    cargo: crate::api::trains::schedule::Cargo<'_>,
+    train: u32,
+) -> Vec<crate::platform::ItemStack> {
+    cargo.read(|host| cargo::stacks(host, 0, train, cargo.cars))
+}
+
+/// `ConditionContext::fluids` of train `train`.
+pub(crate) fn carried_fluids(
+    cargo: crate::api::trains::schedule::Cargo<'_>,
+    train: u32,
+) -> Vec<crate::platform::FluidStack> {
+    let fluids = cargo::fluids(0, train, cargo.cars);
+    cargo.read(|host| {
+        let stack = |(f, n)| crate::glue::fluids::handler::stack_of(&*host, f, n);
+        fluids.into_iter().filter_map(stack).collect()
+    })
 }
 
 /// The state numbered `id` on this side.

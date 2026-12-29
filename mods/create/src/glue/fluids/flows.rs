@@ -2,7 +2,10 @@
 
 use super::super::server::ServerLevel;
 use super::super::world::with_world;
-use crate::platform::{ClientHost, ParticleKey, ParticleOptions, Registrar, Tag};
+use crate::platform::{
+    BlockEntityDrawContext, ClientHost, Identifier, ModelRef, ParticleKey, ParticleOptions,
+    Registrar, Tag, TerrainModelOptions, TerrainShade, TerrainUvShift,
+};
 use create_engine::fluids::transport::Source;
 use create_engine::kinetics::Dir;
 use create_engine::tank::{Codes, Fluid};
@@ -185,9 +188,9 @@ pub(super) fn animated(entity: crate::platform::BlockEntityDataView<'_>) -> bool
     })
 }
 
-/// `TransparentStraightPipeRenderer`: the stream in a glass pipe, each flow from the side it
-/// comes in by to the middle, or from the middle out, as far as it got (`renderFluidStream`, 3/16
-/// of a block from the pipe's middle). Two whole halves along the axis are drawn as one.
+/// `GlassPipeVisual`: the stream in a glass pipe, each flow from the side it comes in by to the
+/// middle, or from the middle out, as far as it got. Another mod's fluid, whose flowing sprite the
+/// API doesn't name, is a box of its still one, two whole halves along the axis drawn as one.
 pub(super) fn draw(event: &mut crate::glue::Submit<'_>) {
     let flows = shown(event.entity.nbt());
     if flows.is_empty() {
@@ -202,6 +205,12 @@ pub(super) fn draw(event: &mut crate::glue::Submit<'_>) {
     let mut done = 0u8;
     for (s, p) in &drawn {
         if done & s.side.bit() != 0 {
+            continue;
+        }
+        // Its end shows while it still runs, and where nothing takes it on.
+        let on = drawn.iter().any(|(o, _)| o.side == s.side.opposite());
+        let ends = *p < 1.0 || if s.inbound { !on } else { s.open };
+        if draw_stream(&mut *event.draw, s, *p, ends) {
             continue;
         }
         let i = axis_index(s.side);
@@ -229,6 +238,90 @@ pub(super) fn draw(event: &mut crate::glue::Submit<'_>) {
         }
         super::client::fluid_box(&mut *event.draw, s.fluid, 250, min, max);
     }
+}
+
+/// The models of a stream and of its end (`FluidMesh`), then milk's box; and the sprites the first
+/// two are baked with.
+pub(super) const MODELS: [&str; 3] = [
+    "create:block/fluid_stream",
+    "create:block/fluid_surface",
+    "create:block/part_fluid_milk",
+];
+const BAKED: [&str; 2] = ["minecraft:block/water_flow", "minecraft:block/water_still"];
+
+thread_local! {
+    static BAKED_MODELS: Cell<[Option<ModelRef>; 3]> = const { Cell::new([None; 3]) };
+}
+
+pub(super) fn models_baked(host: &dyn ClientHost) {
+    let model = |id| {
+        let id = Identifier::parse(id).ok()?;
+        host.render_assets().model(&id).ok()
+    };
+    BAKED_MODELS.set(MODELS.map(model));
+}
+
+/// A block of milk, which the game has no fluid for, as unshaded as the others' boxes. Whether it
+/// drew.
+pub(super) fn draw_milk(draw: &mut dyn BlockEntityDrawContext) -> bool {
+    let options = TerrainModelOptions::default().with_shade(TerrainShade::Off);
+    BAKED_MODELS.get()[2].is_some_and(|m| draw.terrain_model(m, options).is_ok())
+}
+
+/// The flow `s`, `progress` of its half along: lit as the pipe is, by its own light if that is more,
+/// and not shaded by direction (`FluidMesh.material`). Whether it drew.
+fn draw_stream(
+    draw: &mut dyn BlockEntityDrawContext,
+    s: &Shown,
+    progress: f32,
+    ends: bool,
+) -> bool {
+    let (Some(still), Some(flowing), [Some(stream_model), Some(surface_model), _]) = (
+        still_sprite(s.fluid),
+        flowing_sprite(s.fluid),
+        BAKED_MODELS.get(),
+    ) else {
+        return false;
+    };
+    let stream = create_engine::pipe_stream::stream(s.side, s.inbound, progress);
+    let options = TerrainModelOptions::default()
+        .with_shade(TerrainShade::Off)
+        .with_tint(tint(s.fluid));
+    let light = draw.light();
+    let glows = s.fluid.without_components() == Fluid::Lava;
+    if glows {
+        draw.set_light(light & 0xFF | 0xF000);
+    }
+    draw.push();
+    if let Some((axis, degrees)) = stream.turn {
+        draw.rotate_about(axis, degrees, [0.5; 3]);
+    }
+    draw.translate([0.0, stream.start, 0.0]);
+    draw.push();
+    draw.scale([1.0, stream.length, 1.0]);
+    // Half the sprite a block along the pipe too.
+    let shift = TerrainUvShift::new(
+        BAKED[0],
+        flowing,
+        [1.0, stream.length * 0.5],
+        [0.0, stream.start * 0.5],
+    );
+    let mut drew = draw
+        .terrain_model(stream_model, options.with_uv_shift(shift))
+        .is_ok();
+    draw.pop();
+    if ends {
+        draw.translate([0.0, stream.length, 0.0]);
+        let shift = TerrainUvShift::new(BAKED[1], still, [1.0; 2], [0.0; 2]);
+        drew &= draw
+            .terrain_model(surface_model, options.with_uv_shift(shift))
+            .is_ok();
+    }
+    draw.pop();
+    if glows {
+        draw.set_light(light);
+    }
+    drew
 }
 
 fn axis_index(d: Dir) -> usize {
@@ -272,14 +365,19 @@ const IDLE_CHANCE: f64 = 1.0 / 1000.0;
 /// `PipeConnection.RIM_RADIUS`.
 const RIM_RADIUS: f64 = 1.0 / 4.0 + 1.0 / 64.0;
 
-/// `FluidFX.getFluidParticle`: `FluidStackParticle`, a crumb of the fluid's still sprite in
-/// 0.8 times its tint (`multiplyColor`).
-fn fluid_particle(keys: &Keys, fluid: Fluid) -> Option<ParticleOptions> {
-    let tint = match fluid {
+/// `IClientFluidTypeExtensions.getTintColor`, without its alpha.
+fn tint(fluid: Fluid) -> u32 {
+    match fluid {
         Fluid::Water => 0x3F_76E4,
         Fluid::Potion(p) => p.color(),
         _ => 0xFF_FFFF,
-    };
+    }
+}
+
+/// `FluidFX.getFluidParticle`: `FluidStackParticle`, a crumb of the fluid's still sprite in
+/// 0.8 times its tint (`multiplyColor`).
+fn fluid_particle(keys: &Keys, fluid: Fluid) -> Option<ParticleOptions> {
+    let tint = tint(fluid);
     let [r, g, b] = [16, 8, 0].map(|s| 0.8 * ((tint >> s) & 0xFF) as f32 / 255.0);
     let sprite = still_sprite(fluid)?;
     Some(ParticleOptions::item(keys.item, vec![sprite.into()]).with_color([r, g, b, 1.0]))
@@ -294,13 +392,27 @@ pub(crate) fn fluid_crumb(fluid: Fluid) -> Option<ParticleOptions> {
 /// mod's fluid, whose sprite the API doesn't name.
 fn still_sprite(fluid: Fluid) -> Option<&'static str> {
     Some(match fluid.without_components() {
-        Fluid::Water => "block/water_still",
-        Fluid::Lava => "block/lava_still",
+        Fluid::Water => "minecraft:block/water_still",
+        Fluid::Lava => "minecraft:block/lava_still",
         Fluid::Honey => "create:fluid/honey_still",
         Fluid::Chocolate => "create:fluid/chocolate_still",
         Fluid::Milk => "create:fluid/milk_still",
         Fluid::Tea => "create:fluid/tea_still",
         Fluid::Potion(_) => "create:fluid/potion_still",
+        Fluid::Other(_) => return None,
+    })
+}
+
+/// The fluid's flowing sprite (`getFlowingTexture`), likewise.
+fn flowing_sprite(fluid: Fluid) -> Option<&'static str> {
+    Some(match fluid.without_components() {
+        Fluid::Water => "minecraft:block/water_flow",
+        Fluid::Lava => "minecraft:block/lava_flow",
+        Fluid::Honey => "create:fluid/honey_flow",
+        Fluid::Chocolate => "create:fluid/chocolate_flow",
+        Fluid::Milk => "create:fluid/milk_flow",
+        Fluid::Tea => "create:fluid/tea_flow",
+        Fluid::Potion(_) => "create:fluid/potion_flow",
         Fluid::Other(_) => return None,
     })
 }

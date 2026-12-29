@@ -10,10 +10,15 @@ use super::super::states;
 use crate::platform::{
     BlockEntityDrawContext, BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockKey,
     BlockPart, BlockState, ClientHost, HostBlockStates, LevelHost, Registrar,
+    StateForPlacementEvent,
 };
 use create_engine::Block;
-use create_engine::door::{FoldStep, fold_pose, slide_offset, survives};
+use create_engine::door::{
+    Beside, FoldStep, clockwise, counter_clockwise, fold_pose, placed_hinge_right, slide_offset,
+    survives,
+};
 use create_engine::kinetics::Dir;
+use create_engine::place::horizontal_direction;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -76,6 +81,8 @@ struct Panel {
     from: f32,
     since: f64,
     target: f32,
+    /// Whether it came to rest since.
+    settled: bool,
 }
 
 impl Panel {
@@ -94,7 +101,8 @@ std::thread_local! {
     static PANELS: RefCell<HashMap<[i32; 3], Panel>> = RefCell::new(HashMap::new());
 }
 
-/// `SlidingDoorBlock.canSurvive` (its template's lower half needs a sturdy top below).
+/// `SlidingDoorBlock.canSurvive` (its template's lower half needs a sturdy top below) and
+/// `getStateForPlacement`.
 struct DoorSupport;
 
 #[crate::platform::sunrise_part]
@@ -107,6 +115,76 @@ impl BlockPart for DoorSupport {
         let (level, _) = states::level_view(level);
         door_survives(level, event.state, [event.pos.x, event.pos.y, event.pos.z])
     }
+
+    /// The template places a door beside a signal open and powered; Create's stands closed and
+    /// opens once it is there (`blocks::door_placed`). Any other is placed by the template.
+    fn state_for_placement(
+        &self,
+        level: crate::platform::LevelSide<'_>,
+        event: &mut StateForPlacementEvent<'_>,
+    ) -> Option<Option<BlockState>> {
+        let (level, _) = states::level_view(level);
+        let c = event.context;
+        let (yaw, _, _) = states::placement_view(c.source);
+        let pos = [c.pos.x, c.pos.y, c.pos.z];
+        placed_closed(level, event.state, horizontal_direction(yaw), pos, c.hit).map(Some)
+    }
+}
+
+/// The state of a door placed at `pos` beside a signal, closed; none without a signal or without
+/// room for the upper half (the template refuses).
+fn placed_closed(
+    level: &dyn LevelHost,
+    state: BlockState,
+    facing: Dir,
+    pos: [i32; 3],
+    hit: [f64; 3],
+) -> Option<BlockState> {
+    let above = [pos[0], pos[1].checked_add(1)?, pos[2]];
+    let signal = |p| level.has_neighbor_signal(p) == Some(true);
+    if !signal(pos) && !signal(above) {
+        return None;
+    }
+    let facts = level.block_states();
+    if above[1] >= level.min_y() + level.height()
+        || !upper_half_fits(level, level.block_state(above)?)
+    {
+        return None;
+    }
+    let beside = |side: Dir| {
+        let o = side.offset();
+        let at = |p: [i32; 3]| level.block_state([p[0] + o[0], p[1], p[2] + o[2]]);
+        let whole = |s| facts.collision_is_full_block(s) == Some(true);
+        let text = at(pos).and_then(|s| level.state_string(s));
+        Beside {
+            whole: [pos, above].map(|p| at(p).is_some_and(whole)),
+            door: text.is_some_and(|s| {
+                let (_, props) = states::split(&s);
+                props.iter().any(|(k, _)| *k == "hinge") && props.contains(&("half", "lower"))
+            }),
+        }
+    };
+    let right = placed_hinge_right(
+        facing,
+        beside(counter_clockwise(facing)),
+        beside(clockwise(facing)),
+        [hit[0] - f64::from(pos[0]), hit[2] - f64::from(pos[2])],
+    );
+    let facing = super::super::kinetics::dir_name(facing);
+    let state = level.state_with_property(state, "facing", facing)?;
+    level.state_with_property(state, "hinge", if right { "right" } else { "left" })
+}
+
+/// Whether a door's upper half may take the place of `above`: anything replaceable, and of snow a
+/// single layer (`SnowLayerBlock.canBeReplaced`).
+fn upper_half_fits(level: &dyn LevelHost, above: BlockState) -> bool {
+    if level.block_states().replaceable(above) != Some(true) {
+        return false;
+    }
+    level.state_string(above).is_some_and(|text| {
+        let (name, props) = states::split(&text);
+        name != "minecraft:snow" || props.contains(&("layers", "1"))
+    })
 }
 
 /// Whether the half of a sliding door `state` stands at `pos`.
@@ -183,22 +261,38 @@ fn draw_panel(host: &dyn ClientHost, event: &mut crate::glue::Submit<'_>, carrie
     let visible = !carried && prop("visible").as_deref() != Some("false");
     let now = draw.game_time() as f64 + f64::from(draw.partial());
     let target = if open { 1.0 } else { 0.0 };
+    let mut shut = false;
     let value = PANELS.with_borrow_mut(|panels| {
         let panel = panels.entry(event.pos).or_insert(Panel {
             from: target,
             since: now,
             target,
+            settled: true,
         });
         if panel.target != target {
             *panel = Panel {
                 from: panel.value(now),
                 since: now,
                 target,
+                settled: false,
             };
         }
-        panel.value(now)
+        let value = panel.value(now);
+        shut = !open && value == target && !panel.settled;
+        panel.settled = value == target;
+        value
     });
     let settled = value == target;
+    // `SlidingDoorMovementBehaviour.tick`; a standing one's is the server's.
+    if shut && let Some(at) = event.riding.and_then(|r| r.centre) {
+        let sound = crate::platform::SoundPlay::at(
+            "minecraft:block.iron_door.close",
+            crate::platform::SoundSource::Blocks,
+            at,
+        )
+        .with_volume(0.125);
+        host.play_local_sound(&sound, 0);
+    }
     if visible {
         return settled;
     }
@@ -278,7 +372,7 @@ pub(super) fn forget() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::glue::trains::test_server::{AIR, TestServer, isolated_assembly};
+    use crate::glue::trains::test_server::{AIR, STONE, TestServer, isolated_assembly};
     use crate::glue::world::with_test_world;
 
     #[test]
@@ -307,6 +401,71 @@ mod tests {
                             let answer = door_survives(&s.level_view(), state, [0, 64, 0]);
                             assert_eq!(answer, Some(stands), "{door} {half} on {below}");
                         }
+                    }
+                });
+            },
+        );
+    }
+
+    /// The template would place it open and powered, its block drawn; Create's opens as it ticks.
+    #[test]
+    fn every_sliding_door_placed_beside_a_signal_stands_closed() {
+        const AT: [i32; 3] = [4, 64, 4];
+        const HIT: [f64; 3] = [4.2, 64.0, 4.5];
+        isolated_assembly(
+            "glue::decor::doors::tests::every_sliding_door_placed_beside_a_signal_stands_closed",
+            || {
+                let mut extra = vec![
+                    ("minecraft:snow[layers=1]", 0),
+                    ("minecraft:snow[layers=2]", 1),
+                ];
+                for (door, _) in DOORS {
+                    let props: &[(&str, &[&str])] = &[
+                        ("facing", &["north", "south", "west", "east"]),
+                        ("half", &["lower", "upper"]),
+                        ("hinge", &["left", "right"]),
+                        ("open", &["false", "true"]),
+                        ("powered", &["false", "true"]),
+                    ];
+                    extra.extend(states::tests::every_state(door, props, &[]));
+                }
+                let (mut s, world) = TestServer::with_extra_states(&[], &extra, |r| {
+                    register(r);
+                    r.block_key("minecraft:snow");
+                });
+                with_test_world(world, || {
+                    for (door, _) in DOORS {
+                        let name = |facing: &str, hinge: &str| {
+                            format!(
+                                "{door}[facing={facing},half=lower,hinge={hinge},open=false,powered=false]"
+                            )
+                        };
+                        let default = s.state(&name("north", "left"));
+                        let place = |s: &TestServer, facing| {
+                            let state = placed_closed(&s.level_view(), default, facing, AT, HIT)?;
+                            (s as &dyn crate::platform::Host).block_state_string(state)
+                        };
+                        assert_eq!(place(&s, Dir::North), None, "{door}: the template's");
+                        for signal in [AT, [4, 65, 4]] {
+                            s.signals = [signal].into();
+                            assert_eq!(place(&s, Dir::North), Some(name("north", "left")));
+                            assert_eq!(place(&s, Dir::South), Some(name("south", "right")));
+                        }
+                        s.place([4, 65, 4], STONE);
+                        assert_eq!(place(&s, Dir::North), None, "{door}: no room");
+                        for (above, fits) in [
+                            ("minecraft:snow[layers=2]", false),
+                            ("minecraft:snow[layers=1]", true),
+                        ] {
+                            s.place([4, 65, 4], above);
+                            assert_eq!(place(&s, Dir::North).is_some(), fits, "{door}: {above}");
+                        }
+                        s.place([4, 65, 4], AIR);
+                        let top = [4, 319, 4];
+                        s.signals = [top].into();
+                        let state = placed_closed(&s.level_view(), default, Dir::North, top, HIT);
+                        assert_eq!(state, None, "{door}: over the top of the level");
+                        s.signals.clear();
                     }
                 });
             },

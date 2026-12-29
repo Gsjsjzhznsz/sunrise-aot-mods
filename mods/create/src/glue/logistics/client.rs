@@ -7,6 +7,7 @@
 use super::super::kept::Kept;
 use super::super::{nearby, states};
 use super::items::stack_of;
+use crate::glue::config;
 use crate::glue::kinetics;
 use crate::glue::names::Named as _;
 use crate::glue::owned::OwnedEquipment as _;
@@ -141,6 +142,7 @@ pub fn reset_arms() {
         c.ejectors.clear();
     });
     SELECTED.with_borrow_mut(Vec::clear);
+    ejector_target_message(&[]);
 }
 
 thread_local! {
@@ -270,7 +272,8 @@ fn arc_for(sel: [i32; 3], pos: [i32; 3]) -> Option<((bool, [i32; 3]), Dir, eject
     let valid_pos = [sel[0] - valid_x, sel[1] - diff[1], sel[2] - valid_z];
     // `getValidTargetDirection(validPos)`.
     let (dx, dz) = (sel[0] - valid_pos[0], sel[2] - valid_pos[2]);
-    if (dx, dz) == (0, 0) || dx.abs() > ejector::MAX_DISTANCE || dz.abs() > ejector::MAX_DISTANCE {
+    let most = config::told().max_ejector_distance;
+    if (dx, dz) == (0, 0) || dx.abs() > most || dz.abs() > most {
         return None;
     }
     let d = match (dx, dz) {
@@ -468,9 +471,7 @@ pub fn animated(
         | Block::BrassBeltFunnel
         | Block::AndesiteTunnel
         | Block::BrassTunnel => flapping(pos),
-        Block::Depot => {
-            CLIENT.with_borrow(|c| c.sliding.contains(&pos) || c.upright_depots.contains(&pos))
-        }
+        Block::Depot => depot_moves(pos),
         // A turning belt scrolls its texture every frame.
         Block::Belt => CLIENT.with_borrow(|c| {
             speeds_of(entity.nbt())[0] != 0.0
@@ -573,10 +574,6 @@ fn draw_chute_item(
     let Some(stack) = stack_of(host, &id, 1) else {
         return;
     };
-    // The light inside the chute is dark; the light outside isn't readable on a client.
-    if draw.light() == 0 {
-        draw.set_light(0xF0F0);
-    }
     draw.push();
     draw.translate([0.5, position, 0.5]);
     if package(&id) {
@@ -1276,14 +1273,12 @@ impl LogisticsEntity {
             draw_chute_item(&mut *event.draw, host, event.entity.nbt(), smart);
         }
         if create_engine::filter_box::shows(block) {
-            draw_filter_boxes(
-                &mut *event.draw,
-                host,
-                block,
-                &info,
-                event.entity.nbt(),
-                0.0,
-            );
+            if event.slots_seen(host) {
+                let now = event.draw.animation_time();
+                let button = crate::glue::contraptions::placed_button(event.pos, now);
+                let nbt = event.entity.nbt();
+                draw_filter_boxes(&mut *event.draw, host, block, &info, nbt, button);
+            }
             return;
         }
         draw_block_flaps(host, event, block, &info);
@@ -1291,7 +1286,9 @@ impl LogisticsEntity {
             block,
             Block::BrassFunnel | Block::BrassBeltFunnel | Block::SmartChute | Block::BrassTunnel
         ) {
-            draw_filter(&mut *event.draw, host, block, &info, event.entity.nbt());
+            if event.slots_seen(host) {
+                draw_filter(&mut *event.draw, host, block, &info, event.entity.nbt());
+            }
             return;
         }
         if !matches!(
@@ -1544,6 +1541,13 @@ fn draw_belt_contents(
         };
         let place = belt::item_place(&contents.segment, length, at, it.side_offset);
         let solid = layout.solid(host, &it.item);
+        draw.push();
+        draw.translate([place.at.x, place.at.y, place.at.z]);
+        if place.tilt != 0.0 {
+            draw.rotate_about(axis_vector(place.tilt_axis), place.tilt, [0.0; 3]);
+        }
+        super::shadow::draw(draw);
+        draw.pop();
         if super::items::upright(host, &it.item) {
             draw_upright_on_belt(draw, host, &place, it, solid, eye);
             continue;
@@ -1639,24 +1643,19 @@ fn upright_copies(
     }
 }
 
-/// `DepotRenderer.renderItemsOf` for one flat item lying in the middle of a block's top, turned
-/// by `angle`.
-pub(in crate::glue) fn draw_resting_item(
+/// The schedules on the station at `pos`, as a depot's stack.
+pub(in crate::glue) fn draw_station(
     draw: &mut dyn BlockEntityDrawContext,
-    host: &dyn Host,
-    id: &str,
-    angle: i32,
+    host: &dyn ClientHost,
+    pos: [i32; 3],
 ) {
-    draw.push();
-    draw.translate([0.5, 15.0 / 16.0, 0.5]);
-    draw.rotate_about(UP, angle as f32, [0.0; 3]);
-    for m in depot::stack_poses(1, false, false, &mut depot::JavaRandom::new(0)) {
-        draw.push();
-        pose(draw, m);
-        item(draw, host, id);
-        draw.pop();
-    }
-    draw.pop();
+    let t = draw.partial();
+    draw_depot(draw, host, pos, t, None);
+}
+
+/// Whether the stack on the depot or station at `pos` slides in or faces the camera.
+pub(in crate::glue) fn depot_moves(pos: [i32; 3]) -> bool {
+    CLIENT.with_borrow(|c| c.sliding.contains(&pos) || c.upright_depots.contains(&pos))
 }
 
 /// Draws a depot's stacks as Create's `DepotRenderer` does: the held stack at its offset, turned
@@ -1961,6 +1960,18 @@ fn draw_ejector(
             (here[1] - f64::from(pos[1])) as f32,
             (here[2] - f64::from(pos[2])) as f32,
         );
+        if package(id) {
+            // A package only spins, 4 px up and half again as large.
+            let at = rel + item_offset + Vec3::new(0.0, 4.0 / 16.0, 0.0);
+            draw.push();
+            draw.translate([at.x, at.y, at.z]);
+            draw.scale([1.5; 3]);
+            draw.rotate_about(UP, time * 20.0, [0.0; 3]);
+            draw.translate([-item_offset.x, -item_offset.y, -item_offset.z]);
+            item(draw, host, id);
+            draw.pop();
+            continue;
+        }
         let m = Mat4::from_translation(centre)
             * Mat4::from_scale(Vec3::new(0.5, 0.5, 0.5))
             * Mat4::from_rotation_y(turn.to_radians())
@@ -1988,9 +1999,6 @@ fn draw_filter(
 ) {
     // A brass tunnel's side filters (`tunnel::SIDE_FILTERS`), one per side.
     if block == Block::BrassTunnel {
-        let (Some(axis), Some(shape)) = (info.axis, info.tunnel) else {
-            return;
-        };
         let Some(Tag::List(ids)) = nbt.get(&super::tunnel::SIDE_FILTERS.into()) else {
             return;
         };
@@ -1998,10 +2006,7 @@ fn draw_filter(
             let Some(Tag::String(id)) = ids.get(side as usize) else {
                 continue;
             };
-            let id = id.to_string_lossy();
-            if let Some(slot) = create_engine::tunnel::filter_slot(axis, shape, side) {
-                draw_filter_stack(draw, host, &id, side, slot, 0.0);
-            }
+            draw_filter_stack(draw, host, &id.to_string_lossy(), block, info, &[side]);
         }
         return;
     }
@@ -2012,88 +2017,59 @@ fn draw_filter(
     if id.is_empty() {
         return;
     }
-    for side in [Dir::South, Dir::West, Dir::North, Dir::East, Dir::Up] {
-        let (slot, tilt) = match block {
-            Block::SmartChute => (create_engine::chute::filter_slot(side), 0.0),
-            _ => {
-                let Some(facing) = info.facing else {
-                    return;
-                };
-                let slot = create_engine::funnel::filter_slot(facing, info.belt_funnel, side);
-                let horizontal = facing.axis() != Axis::Y;
-                let tilted = horizontal
-                    && info.belt_funnel.is_none_or(|s| {
-                        matches!(
-                            s,
-                            create_engine::funnel::BeltShape::Pulling
-                                | create_engine::funnel::BeltShape::Pushing
-                        )
-                    });
-                (slot, if tilted { -22.5 } else { 0.0 })
-            }
-        };
-        let Some(slot) = slot else {
-            continue;
-        };
-        draw_filter_stack(draw, host, &id, side, slot, tilt);
-    }
+    draw_filter_stack(draw, host, &id, block, info, &Dir::ALL);
 }
 
-/// One filter slot's item `id`, at `slot` on side `side` of the block, tilted back `tilt`
-/// degrees (`FilteringRenderer`).
+/// Whether a block entity shows items in slots, which are drawn by the player's distance
+/// (`Submit::slots_seen`).
+pub(in crate::glue) fn shows_slots(block: Block, nbt: &Compound) -> bool {
+    let holds = |key: &str| match nbt.get(&key.into()) {
+        Some(Tag::String(id)) => !id.to_string_lossy().is_empty(),
+        Some(Tag::List(ids)) => !ids.is_empty(),
+        _ => false,
+    };
+    block == Block::RedstoneLink
+        || [super::FILTER_SHOWN, super::tunnel::SIDE_FILTERS]
+            .into_iter()
+            .chain([crate::glue::fluids::plumbing::FILTER])
+            .any(holds)
+}
+
+/// The item `id` in the filter slots of `block` on `sides` (`FilteringRenderer`).
 fn draw_filter_stack(
     draw: &mut dyn BlockEntityDrawContext,
     host: &dyn ClientHost,
     id: &str,
-    side: Dir,
-    slot: [f64; 3],
-    tilt: f32,
+    block: Block,
+    info: &create_engine::parts::StateInfo,
+    sides: &[Dir],
 ) {
-    if id.is_empty() {
-        return;
-    }
-    let Some(stack) = stack_of(host, id, 1) else {
+    let Some(stack) = stack_of(host, id, 1).filter(|_| !id.is_empty()) else {
         return;
     };
-    draw_side_item(draw, host, &stack, side, slot, tilt, 0.5);
+    for side in sides {
+        if let Some(pose) = create_engine::filter_box::on_side(block, info, *side) {
+            draw_posed_item(draw, host, &stack, &pose);
+        }
+    }
 }
 
-/// The item `stack` in the value box of scale `scale` at `slot` on side `side` of the block, tilted
-/// back `tilt` degrees (`FilteringRenderer`, `ValueBoxTransform.Sided`).
-pub(in crate::glue) fn draw_side_item(
+/// The item `stack` in the value box `pose` (`ValueBoxTransform.transform`).
+pub(in crate::glue) fn draw_posed_item(
     draw: &mut dyn BlockEntityDrawContext,
     host: &dyn ClientHost,
     stack: &crate::platform::ItemStack,
-    side: Dir,
-    slot: [f64; 3],
-    tilt: f32,
-    scale: f32,
+    pose: &create_engine::filter_box::Pose,
 ) {
     let id = super::items::id_of(host, stack);
-    lit_outside(draw);
-    // `Sided.rotate`: the side's horizontal angle plus 180°, then 90° up for the top, down for the
-    // bottom.
-    let y_rot = create_engine::decor::horizontal_angle(side) + 180.0;
-    let x_rot = match side {
-        Dir::Up => 90.0,
-        Dir::Down => 270.0,
-        _ => 0.0,
-    };
     draw.push();
-    draw.translate(slot.map(|v| v as f32));
-    draw.rotate_about(UP, y_rot, [0.0; 3]);
-    draw.rotate_about([1.0, 0.0, 0.0], x_rot + tilt, [0.0; 3]);
-    draw.scale([scale; 3]);
+    draw.translate(pose.at);
+    draw.rotate_about(UP, pose.turn[0], [0.0; 3]);
+    draw.rotate_about([1.0, 0.0, 0.0], pose.turn[1], [0.0; 3]);
+    draw.rotate_about([0.0, 0.0, 1.0], pose.turn[2], [0.0; 3]);
+    draw.scale([pose.scale; 3]);
     draw_boxed_item(draw, stack, &id, block_item(host, &id));
     draw.pop();
-}
-
-/// A slot on the face of a block that occludes would take the dark light inside it; the light
-/// outside isn't readable on a client, so it is drawn fully lit.
-fn lit_outside(draw: &mut dyn BlockEntityDrawContext) {
-    if draw.light() == 0 {
-        draw.set_light(0xF0F0);
-    }
 }
 
 /// `ValueBoxRenderer.renderItemIntoValueBox` in the box `draw` is posed to.
@@ -2133,7 +2109,6 @@ pub(in crate::glue) fn draw_filter_boxes(
     };
     let flat = block == Block::ContraptionControls;
     let solid = !flat && block_item(host, &id);
-    lit_outside(draw);
     for pose in filter_box::poses(block, info) {
         draw.push();
         if let Some(facing) = info.facing.filter(|_| flat) {
@@ -2342,9 +2317,18 @@ fn depot_items(
 
 #[cfg(test)]
 mod tests {
-    use super::decompose;
+    use super::{EJECTOR_SEL, decompose, ejector_target_message, reset_arms};
 
     /// A belt and a depot there is no more room for stay as they are known.
+    #[test]
+    fn a_client_that_starts_over_forgets_the_ejector_s_target() {
+        let target: Vec<u8> = [4i32, 64, 4].iter().flat_map(|v| v.to_le_bytes()).collect();
+        ejector_target_message(&target);
+        assert_eq!(EJECTOR_SEL.get(), Some([4, 64, 4]));
+        reset_arms();
+        assert_eq!(EJECTOR_SEL.get(), None);
+    }
+
     #[test]
     fn what_is_refused_for_room_keeps_what_it_had() {
         use super::{CLIENT, ClientBelt, ClientDepot, belt, belts_from_server, depots_from_server};

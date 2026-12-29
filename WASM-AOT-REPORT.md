@@ -1,6 +1,6 @@
 # Sunrise / Horizon 26.3 WASM 模组索引报告
 
-- 更新时间：`2026-12-27T23:25:05.934223+00:00`
+- 更新时间：`2026-12-29T02:44:00.328251+00:00`
 - Sunrise 引擎提交：`0ef91a05058d`（`quartz-sunrise-26-3-web` `wasm-port` + 本地零 JIT `wasmi`）
 - Release：`https://github.com/Gsjsjzhznsz/sunrise-aot-mods/releases/tag/wasm-aot-latest`
 - 可用模组：**88** 个（本次新增/更新 **0**，复用 **79**，失败 **2**）

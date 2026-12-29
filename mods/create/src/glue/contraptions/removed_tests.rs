@@ -114,7 +114,8 @@ fn moving(s: &mut TestServer, anchor: &str, pos: [i32; 3]) -> [i32; 3] {
                 let column = create_engine::elevator::column_of([x + 1, 0, z], Dir::West);
                 let blocks = vec![([0, 0, 0], stone)];
                 let anchor = [x, y - 3, z];
-                let e = create_engine::elevator::Elevator::new(y, anchor, 2, 9, column, 0, blocks);
+                let e =
+                    create_engine::elevator::Elevator::new(y, anchor, 2, 9, column, 0, blocks, 384);
                 d.lifts.elevators.insert(pos, e);
                 [x, y - 3, z]
             }
@@ -322,12 +323,13 @@ fn hold(s: &TestServer, key: [i32; 3], n: usize) {
     let stored = Stored {
         slots,
         internal: false,
+        ..Stored::default()
     };
     actors::set_carried_storage(0, key, vec![([0, 1, 0], stored)]);
 }
 
 fn held(key: [i32; 3]) -> usize {
-    actors::storage_stacks(0, key).len()
+    actors::own_stacks(0, key).len()
 }
 
 /// Column 0 is written as it is now and let go.
@@ -678,7 +680,14 @@ fn hold_at(s: &TestServer, key: [i32; 3], offsets: &[[i32; 3]], n: usize) {
     let full = |o: &[i32; 3]| {
         let slots = ITEMS[..n].iter().map(|i| Some(s.stack_of(i, 1))).collect();
         let internal = false;
-        (*o, Stored { slots, internal })
+        (
+            *o,
+            Stored {
+                slots,
+                internal,
+                ..Stored::default()
+            },
+        )
     };
     actors::set_carried_storage(0, key, offsets.iter().map(full).collect());
 }

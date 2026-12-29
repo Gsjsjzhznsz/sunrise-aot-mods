@@ -632,7 +632,7 @@ pub(crate) fn wrench_carriage(
     };
     let middle = local.map(|v| f64::from(v) + 0.5);
     let origin = f.to_world(middle).map(|v| v.floor() + 0.5);
-    super::relocate::wrenched(&mut *lv.host, lv.dim, player, at.train, origin);
+    super::relocate::wrenched(&mut *lv.host, player, at.train, origin);
 }
 
 /// What the train tells its driver: the HUD's prompt (`TrainPromptPacket`), or the approach
@@ -674,7 +674,8 @@ pub fn after_trains(lv: &mut ServerLevel<'_>) {
     for (player, train) in due {
         let Some((speed, throttle)) = with_world(|w| {
             let t = w.railway.trains.iter().find(|t| t.id == train)?;
-            let top = create_engine::trains::TOP_SPEED * create_engine::trains::MANUAL_SPEED;
+            let pace = t.train.pace();
+            let top = pace.top * pace.manual;
             let speed = (t.train.speed.abs() / top) as f32;
             Some((speed, t.train.throttle as f32))
         })

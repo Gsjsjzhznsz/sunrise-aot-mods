@@ -97,12 +97,14 @@
 //! indicator turns toward the floor called (`ContraptionControlsMovement` elevator mode).
 
 pub mod actor_draw;
+pub(in crate::glue) use actor_draw::placed_button;
 mod actor_state;
 pub mod actors;
 pub(crate) mod addon;
 pub(super) mod bearings;
 pub mod colliders;
 pub mod contacts;
+use crate::glue::config;
 use crate::glue::names::Named as _;
 pub(crate) use bearings::{Exception, LAST_EXCEPTION, exception, set_exception};
 
@@ -112,23 +114,28 @@ pub(crate) fn draw_key() -> &'static str {
 }
 mod blast;
 pub(crate) mod carried;
+pub(crate) mod cart_log;
 pub(crate) mod chassis;
 pub mod controller;
+pub(crate) mod dispensing;
 pub mod draw;
 pub mod footing;
 pub(crate) mod hinge;
 pub(crate) mod interface;
+pub(crate) mod joined;
 pub(crate) mod kept;
 mod landed_on;
 pub(super) mod lifts;
 pub(crate) mod log;
 pub(crate) mod lost_hands;
 pub(crate) mod mounted_fluids;
+pub(crate) mod mounted_items;
 pub(crate) use lifts::hanging_rope;
 pub(crate) mod mounted_menu;
 pub(crate) use mounted_menu::closed as container_closed;
 pub(crate) use mounted_menu::opened as container_opened;
 pub(crate) use mounted_menu::tick_ended as container_tick_ended;
+pub(crate) mod glue_client;
 pub(crate) mod moving_seats;
 pub(crate) mod poles;
 pub(crate) mod recorded;
@@ -136,8 +143,10 @@ pub(crate) mod rejoin;
 pub(crate) mod ropes;
 mod seated_view;
 pub mod seats;
+pub(crate) mod stand_in;
 mod stickers;
 pub(crate) mod superglue;
+mod working;
 
 use super::server::ServerLevel;
 use super::states;
@@ -146,9 +155,10 @@ use super::world::with_world;
 use crate::glue::subsystem::CommandCall;
 use crate::platform::{
     BlockClick, BlockState, BlockUpdateFlags, Compound, Flow, Host, HostBlockStates, ItemStack,
-    LeftClickBlockEvent, LevelRef, PlayerRef, Registrar, RegistrationContext, ServerHost,
+    LevelRef, PlayerRef, Registrar, RegistrationContext, ServerHost,
 };
 use create_engine::Block;
+use create_engine::cart_log::Place;
 use create_engine::contraption::{Found, Part, Sticky};
 use create_engine::kinetics::{Axis, Dir};
 use create_engine::movement_checks::{self, Facts, PushReaction, Tags};
@@ -198,6 +208,7 @@ impl Subsystem for Contraptions {
         stickers::register(r);
         superglue::register(r);
         mounted_menu::register(r);
+        cart_log::register(r);
     }
 
     fn world_opened(&self, host: &mut dyn crate::platform::ServerHost) {
@@ -230,6 +241,22 @@ impl Subsystem for Contraptions {
 
     fn world_saved(&self, _overworld: &mut ServerLevel<'_>, flushed: bool) {
         log::world_saved(flushed);
+    }
+
+    fn chunk_left_ticking(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2]) {
+        cart_log::chunk_left_ticking(lv, chunk);
+    }
+
+    fn entities_loaded(&self, dim: usize, chunk: [i32; 2]) {
+        cart_log::looked_at(Place::Entities(dim, chunk));
+    }
+
+    fn entities_unloaded(&self, _dim: usize, _chunk: [i32; 2]) {
+        cart_log::file_first();
+    }
+
+    fn player_saved(&self, _host: &mut dyn crate::platform::ServerHost, player: u128) {
+        cart_log::player_saved(player);
     }
 
     fn chunk_load(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compound) {
@@ -387,6 +414,10 @@ impl Subsystem for Contraptions {
                 crate::platform::Tag::Int(i32::from(o)),
             );
         }
+        // One with no range kept is at Create's default. Said outright: put down again it would start
+        // at half of a changed `maxChassisRange`.
+        let default = create_engine::contraption::CHASSIS_RANGE;
+        let range = range.or(create_engine::contraption::is_chassis(b).then_some(default));
         if let Some(r) = range {
             out.insert(CARRIED_RANGE.into(), crate::platform::Tag::Int(r));
         }
@@ -410,13 +441,14 @@ impl Subsystem for Contraptions {
             _ => None,
         };
         let (option, range) = (int(CARRIED_OPTION), int(CARRIED_RANGE));
+        let most = config::rules().max_chassis_range;
         with_world(|w| {
             let d = &mut w.dims[dim];
             if let Some(o) = option {
                 d.scroll_options.insert(pos, o.clamp(0, 255) as u8);
             }
             if let Some(r) = range {
-                d.chassis_range.insert(pos, r.clamp(1, 16));
+                d.chassis_range.insert(pos, r.clamp(1, most));
                 d.chassis_told.push(pos);
             }
         });
@@ -448,6 +480,7 @@ impl Subsystem for Contraptions {
         bearings::tick_pistons(lv);
         actors::tick_mounted(lv);
         lifts::tick_lifts(lv);
+        actors::show_changed(lv);
         superglue::tick(lv);
         mounted_menu::tick(lv);
         chassis::tell_clients(lv);
@@ -468,6 +501,10 @@ impl Subsystem for Contraptions {
         }
         if channel == rejoin::STANDS {
             rejoin::said(&*host, player, data);
+            return true;
+        }
+        if channel == superglue::CHANNEL {
+            let _ = superglue::removed(host, player, data);
             return true;
         }
         if channel != draw::CONTROLS_CHANNEL && channel != draw::CART_CHANNEL {
@@ -492,13 +529,16 @@ impl Subsystem for Contraptions {
         true
     }
 
-    /// The use key on contraption controls riding a moving structure (`ContraptionHandlerClient`
-    /// raycasts the structures the client draws).
+    /// The attack key on a glue area, and the use key on contraption controls riding a moving
+    /// structure (`ContraptionHandlerClient` raycasts the structures the client draws).
     fn interaction_key(
         &self,
         host: &mut dyn crate::platform::ClientHost,
         event: &mut crate::platform::InteractionKeyMappingTriggeredEvent,
     ) -> Flow {
+        if glue_client::attack_key(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
         draw::use_key(host, event)
     }
 
@@ -538,15 +578,19 @@ impl Subsystem for Contraptions {
             contacts::leaves_seat(data);
             return true;
         }
+        if channel == superglue::EFFECT {
+            let _ = glue_client::effect(host, data);
+            return true;
+        }
         if channel != superglue::CHANNEL {
             return false;
         }
-        superglue::from_server(data);
+        glue_client::from_server(data);
         true
     }
 
     fn client_tick(&self, host: &mut dyn crate::platform::ClientHost) {
-        superglue::client_tick(host);
+        glue_client::client_tick(host);
         chassis::client_tick(host);
         seated_view::tick(host);
     }
@@ -571,7 +615,7 @@ impl Subsystem for Contraptions {
     }
 
     fn client_reset(&self) {
-        superglue::client_reset();
+        glue_client::client_reset();
         chassis::client_reset();
         seated_view::client_reset();
     }
@@ -581,7 +625,7 @@ impl Subsystem for Contraptions {
         host: &dyn crate::platform::ClientHost,
         event: &mut crate::platform::SubmitCustomGeometryEvent<'_>,
     ) {
-        superglue::render(host, event);
+        glue_client::render(host, event);
         chassis::submit(host, event);
         draw::submit_carried_boards(host, event);
     }
@@ -591,7 +635,7 @@ impl Subsystem for Contraptions {
         host: &dyn crate::platform::ClientHost,
         event: &mut crate::platform::PrepareRenderBuffersEvent<'_>,
     ) {
-        superglue::prepare_render_buffers(host, event);
+        glue_client::prepare_render_buffers(host, event);
         chassis::prepare(event);
     }
 
@@ -604,12 +648,21 @@ impl Subsystem for Contraptions {
         superglue::right_click_block(&mut host, event)
     }
 
-    /// A left click with super glue in hand takes the glue off the block hit.
-    fn left_click_block(&self, host: &mut dyn ServerHost, event: &mut LeftClickBlockEvent) -> Flow {
-        if superglue::left_click(host, event) {
-            return Flow::Cancel;
-        }
-        Flow::Continue
+    /// Super glue in the off hand glues the block put down.
+    fn entity_place(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::glue::subsystem::Placed,
+    ) -> Flow {
+        superglue::entity_place(host, event)
+    }
+
+    fn image_place(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::glue::subsystem::Placed,
+    ) -> Flow {
+        superglue::entity_place(host, event)
     }
 
     fn register_commands(
@@ -981,7 +1034,7 @@ pub(crate) fn put_back_removed(lv: &mut ServerLevel<'_>) {
                 Structure::Bearing(facing, w) => {
                     bearings::land_removed(lv, r.pos, facing, w, &r.written);
                 }
-                Structure::Lift(held) => lifts::land_removed(lv, r.pos, &held, &r.written),
+                Structure::Lift(held) => lifts::land_removed(lv, r.pos, held, &r.written),
                 Structure::Unread => {}
             }
         }
@@ -1250,6 +1303,7 @@ pub(crate) fn put_back_blocks_keeping_drops(
     lv: &mut ServerLevel<'_>,
     blocks: &[Cell],
 ) -> (std::collections::HashSet<[i32; 3]>, Vec<Cell>) {
+    log::touch(lv.dim, blocks.iter().map(|b| b.0));
     let flags = super::server::update_all() | BlockUpdateFlags::MOVE_BY_PISTON;
     let mut keeping = Keeping {
         cells: Cells { lv, flags },
@@ -1469,11 +1523,13 @@ impl Landing for Cells<'_, '_> {
             }
             _ => None,
         };
+        let drops = !config::rules().no_drop_when_contraption_replace_blocks;
         let gone = if self.lv.create_block(p).is_none() {
-            self.lv.destroy_block(p, true)
+            self.lv.destroy_block(p, drops)
         } else {
             let old = self.lv.block(p);
-            let gone = crate::glue::kinetics::write_now(self.lv, p, |lv| lv.destroy_block(p, true));
+            let gone =
+                crate::glue::kinetics::write_now(self.lv, p, |lv| lv.destroy_block(p, drops));
             if gone {
                 crate::glue::broken_for_landing(self.lv, p, old);
             }
@@ -1938,16 +1994,39 @@ pub fn found(lv: &ServerLevel<'_>, p: [i32; 3]) -> Option<Found> {
         glued: actors::glued_at(lv.dim, p),
         sticker,
         necessary: movement_checks::necessary(&name, &props, &facts),
-        movable: movement_checks::allowed(class, &props, &facts),
+        movable: movement_checks::allowed(class, &props, &facts, &config::rules()),
         push_only: facts.push_reaction == Some(PushReaction::PushOnly),
         chassis,
         attached: movement_checks::attached(class, &props)
             | addon::attached(&name, &props)
             | joined_sides(lv.dim, p, &name, state),
-        unsupportive: movement_checks::unsupportive(class, &props, || facts.tags.brittle),
+        unsupportive: unsupportive(state, &name, &props, || facts.tags.brittle),
+        brittle: movement_checks::brittle(class, &props, || facts.tags.brittle),
+        carpet: movement_checks::wool_carpet(&name),
         belt: create_info(num(state)).and_then(|(_, i)| i.belt),
         pulley,
         part,
+    })
+}
+
+/// What a client reads of [`found`] for its outlines: whether the block at `p` must move, is brittle,
+/// what it hangs on to and the faces that push nothing.
+pub(super) fn shown(host: &dyn Host, level: LevelRef, p: [i32; 3]) -> Option<Found> {
+    let state = level.block_state(host, p)?;
+    let (name, props) = name_props(host, num(state))?;
+    if is_passable_name(Some(&name)) {
+        return None;
+    }
+    let facts = facts(host, level, p, state, None);
+    let class = class_name(state, &name);
+    Some(Found {
+        state: num(state),
+        sail_facing: sail_facing(&name, &props),
+        necessary: movement_checks::necessary(&name, &props, &facts),
+        attached: movement_checks::attached(class, &props) | addon::attached(&name, &props),
+        unsupportive: unsupportive(state, &name, &props, || facts.tags.brittle),
+        brittle: movement_checks::brittle(class, &props, || facts.tags.brittle),
+        ..Found::default()
     })
 }
 
@@ -1966,6 +2045,19 @@ pub(crate) fn class_name(state: BlockState, name: &str) -> &str {
         Some(Block::RopePulley) => "create:rope_pulley",
         _ => name,
     }
+}
+
+/// `BlockMovementChecks.isNotSupportive`: the faces of the block of `state` that push nothing in
+/// front of them, a `Dir::bit` each, those another mod registered too. `brittle` is whether it is
+/// in `create:brittle`.
+pub(crate) fn unsupportive(
+    state: BlockState,
+    name: &str,
+    props: &[(String, String)],
+    brittle: impl FnOnce() -> bool,
+) -> u8 {
+    movement_checks::unsupportive(class_name(state, name), props, brittle)
+        | addon::unsupportive(name, props)
 }
 
 /// An extended sticker's facing (`StickerBlock.EXTENDED`): the block it takes, unless that
@@ -1989,7 +2081,7 @@ pub(crate) fn pushes_nothing_toward(lv: &ServerLevel<'_>, p: [i32; 3], facing: D
         return false;
     };
     name_props(&*lv.host, num(state)).is_some_and(|(name, props)| {
-        movement_checks::unsupportive(class_name(state, &name), &props, || {
+        unsupportive(state, &name, &props, || {
             in_tag(&*lv.host, state, "create:brittle")
         }) & facing.bit()
             != 0
@@ -2027,6 +2119,39 @@ pub(crate) fn joined_sides(dim: usize, p: [i32; 3], name: &str, state: BlockStat
         })
     })
     .unwrap_or(0)
+}
+
+/// `SuperGlueEntity.isSideSticky` for the block `name` with `props`: its sides already
+/// sticky, a `Dir::bit` each.
+fn sticky_sides(name: &str, props: &[(String, String)]) -> u8 {
+    let facing = || prop(props, "facing").and_then(dir_of).map_or(0, Dir::bit);
+    match name {
+        "minecraft:slime_block" | "minecraft:honey_block" => 0x3f,
+        "create:sticky_mechanical_piston"
+        | "create:sticker"
+        | "create:gantry_carriage"
+        | "create:mechanical_bearing"
+        | "create:windmill_bearing"
+        | "create:clockwork_bearing" => facing(),
+        "create:cart_assembler" => Dir::Up.bit(),
+        "create:linear_chassis" | "create:secondary_linear_chassis" => {
+            let (top, bottom) = match prop(props, "axis").unwrap_or("y") {
+                "x" => (Dir::East, Dir::West),
+                "z" => (Dir::South, Dir::North),
+                _ => (Dir::Up, Dir::Down),
+            };
+            (if flag(props, "sticky_top") {
+                top.bit()
+            } else {
+                0
+            }) | (if flag(props, "sticky_bottom") {
+                bottom.bit()
+            } else {
+                0
+            })
+        }
+        _ => 0,
+    }
 }
 
 /// A block state turned `quarter`° about `axis` (`StructureTransform.apply`): its `facing` or
@@ -2244,6 +2369,8 @@ mod carried_parts_tests;
 mod carried_tests;
 #[cfg(test)]
 mod filter_tests;
+#[cfg(test)]
+mod glue_tests;
 #[cfg(test)]
 mod hinge_tests;
 #[cfg(test)]
@@ -2960,6 +3087,64 @@ mod tests {
                     assert_eq!(blocks, [([0, 0, 0], stone)]);
                     assert_eq!(lv.block_name(stone_at).as_deref(), Some(AIR));
                     assert_eq!(lv.block_name(barrel_at).as_deref(), Some(BARREL));
+                });
+            },
+        );
+    }
+
+    /// `Contraption.moveBlock` and a client's outlines read the same of a block of the world: what is
+    /// brittle, a carpet, what it hangs on to and the faces that push nothing.
+    #[test]
+    fn a_block_of_the_world_is_found_brittle_by_the_search_and_by_the_client() {
+        use crate::api::contraptions::{register_attachment, register_unsupportive};
+        use crate::glue::trains::test_server::{BARREL, STONE, TestServer, isolated_assembly};
+        use crate::glue::world::with_test_world;
+        use crate::platform::Direction;
+        const CARPET: &str = "minecraft:white_carpet";
+        const TORCH: &str = "minecraft:torch";
+        const PANEL: &str = "mymod:panel";
+
+        isolated_assembly(
+            "glue::contraptions::tests::a_block_of_the_world_is_found_brittle_by_the_search_and_by_the_client",
+            || {
+                let states = [(CARPET, 0), (TORCH, 0), (PANEL, 0)];
+                let (mut s, world) = TestServer::with_extra_states(&[], &states, |r| {
+                    for name in [CARPET, TORCH, BARREL, PANEL] {
+                        r.block_key(name);
+                    }
+                    register_attachment(r, PANEL, |_, d| d == Direction::Down).unwrap();
+                    register_unsupportive(r, PANEL, |_, d| d == Direction::East).unwrap();
+                });
+                s.tag_block("create:brittle", BARREL);
+                let (up, down, all) = (Dir::Up.bit(), Dir::Down.bit(), 0x3F);
+                let blocks = [
+                    (STONE, false, false, 0, 0),
+                    (CARPET, true, true, down, up),
+                    (TORCH, true, false, down, all),
+                    (BARREL, true, false, 0, all),
+                    (PANEL, false, false, down, Dir::East.bit()),
+                ];
+                for (x, (name, ..)) in (0..).zip(blocks) {
+                    s.place([x, 64, 0], name);
+                }
+                with_test_world(world, || {
+                    let lv = s.level();
+                    for (x, (name, brittle, carpet, attached, unsupportive)) in (0..).zip(blocks) {
+                        let f = found(&lv, [x, 64, 0]).unwrap();
+                        assert_eq!((f.brittle, f.carpet), (brittle, carpet), "{name}");
+                        assert_eq!(
+                            (f.attached, f.unsupportive),
+                            (attached, unsupportive),
+                            "{name}"
+                        );
+                        let c = shown(&*lv.host, lv.level, [x, 64, 0]).unwrap();
+                        assert_eq!(c.brittle, brittle, "{name}");
+                        assert_eq!(
+                            (c.attached, c.unsupportive),
+                            (attached, unsupportive),
+                            "{name}"
+                        );
+                    }
                 });
             },
         );

@@ -138,6 +138,8 @@ pub struct Train {
     pub derailed: bool,
     /// Blocks a tick along the track, signed by direction (`speed`).
     pub speed: f64,
+    /// For how many more ticks it burns what it burns now (`fuelTicks`); 0 without fuel.
+    pub fuel_ticks: i32,
     pub schedule: Option<Schedule>,
     /// The station it stands at (`getCurrentStation`), `None` when off the track or crashed.
     pub station: Option<Station>,
@@ -188,6 +190,7 @@ pub fn trains() -> Option<Vec<Train>> {
                 } else {
                     0.0
                 },
+                fuel_ticks: t.train.fuel.left,
                 schedule: t.schedule.as_ref().map(|sc| schedule(sc, &t.runtime)),
                 station: at(t.train.current_station()),
                 destination: at((t.train.bound && !t.train.crashed)
@@ -215,8 +218,8 @@ fn schedule(sc: &s::Schedule, rt: &s::Runtime) -> Schedule {
         .iter()
         .enumerate()
         .map(|(i, e)| {
-            let stop = e.instruction.supports_conditions()
-                && e.runnable_with(schedule::condition_registered);
+            let stop = e.instruction.supports_conditions_with(schedule::KNOWN)
+                && e.runnable_with(schedule::KNOWN);
             Entry {
                 instruction: instruction(&e.instruction),
                 transit: stop
@@ -224,7 +227,7 @@ fn schedule(sc: &s::Schedule, rt: &s::Runtime) -> Schedule {
                     .flatten()
                     .and_then(known),
                 dwell: stop
-                    .then(|| s::stay_duration_with(sc, i, schedule::condition_registered))
+                    .then(|| s::stay_duration_with(sc, i, schedule::KNOWN))
                     .and_then(known),
             }
         })
@@ -233,7 +236,7 @@ fn schedule(sc: &s::Schedule, rt: &s::Runtime) -> Schedule {
     let waited = entries
         .get(rt.current)
         .and_then(|e| e.dwell)
-        .zip(s::stayed_with(sc, rt, schedule::condition_registered))
+        .zip(s::stayed_with(sc, rt, schedule::KNOWN))
         .map(|(dwell, waited)| waited.clamp(0, dwell));
     Schedule {
         entries,
@@ -925,28 +928,36 @@ pub mod track {
 /// `ScheduleInstruction`, `ScheduleWaitCondition`).
 pub mod schedule {
     use super::*;
-    use crate::glue::addon_calls::Role;
+    use crate::glue::addon_calls::{Id, Role};
+    use create_engine::scroll_input::SHIFT_STEP;
     use std::sync::RwLock;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    /// Why [`register_condition`] refused a condition id.
+    /// Why [`register_condition`], [`register_instruction`] or [`register_editor`] refused.
     #[derive(Clone, Debug, PartialEq, Eq)]
     #[non_exhaustive]
     pub enum RegisterError {
         /// Not a `namespace:path` resource location.
         InvalidId { id: String },
-        /// In `create:` or `minecraft:`, which addons can't register conditions in.
+        /// In `create:` or `minecraft:`, which addons can't register parts in.
         ReservedNamespace { id: String },
+        /// An [`Editor`] with an input the schedule's editor can't show: no key, no width or
+        /// wider than [`MAX_INPUT`], no values or options to choose from, another's key, or a
+        /// second text box.
+        InvalidInputs { id: String },
     }
 
     impl std::fmt::Display for RegisterError {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             match self {
-                Self::InvalidId { id } => write!(f, "`{id}` is not a namespaced condition id"),
+                Self::InvalidId { id } => write!(f, "`{id}` is not a namespaced id"),
                 Self::ReservedNamespace { id } => write!(
                     f,
-                    "`{id}` is in a namespace another mod can't register schedule conditions in"
+                    "`{id}` is in a namespace another mod can't register schedule parts in"
                 ),
+                Self::InvalidInputs { id } => {
+                    write!(f, "the editor of `{id}` has an input it can't show")
+                }
             }
         }
     }
@@ -966,8 +977,8 @@ pub mod schedule {
     }
 
     /// What a registered [`ConditionFn`] is told of the train waiting on it (the `Level` and
-    /// `Train` given to `ScheduleWaitCondition.tickCompletion`). A copy: nothing in it reaches
-    /// back into the railway.
+    /// `Train` given to `ScheduleWaitCondition.tickCompletion`). Its fields are copies, and what its
+    /// methods read of the cargo is copied too: nothing in it changes the railway.
     #[non_exhaustive]
     pub struct ConditionContext<'a> {
         /// The train's live id, as [`Train::id`] (reassigned on reload).
@@ -988,6 +999,73 @@ pub mod schedule {
         /// without loading the chunk. `Some(false)` when the chunk is unloaded or doesn't tick
         /// entities; `None` only when the train stands at no station.
         pub station_entity_ticking: Option<bool>,
+        pub(crate) cargo: Cargo<'a>,
+    }
+
+    /// What a [`Cargo`] lends the server to.
+    pub(crate) type Lent<'f> = &'f mut dyn FnMut(&mut dyn crate::platform::ServerHost);
+
+    /// The carriages of the train a condition is asked about.
+    #[derive(Clone, Copy)]
+    pub(crate) struct Cargo<'a> {
+        /// Lends the server to what it is given.
+        pub host: &'a (dyn Fn(Lent<'_>) + 'a),
+        /// How many there are.
+        pub cars: usize,
+    }
+
+    impl Cargo<'_> {
+        /// What `read` reads through the server, with the world the condition doesn't see.
+        pub fn read<T: Default>(
+            &self,
+            read: impl FnOnce(&mut dyn crate::platform::ServerHost) -> T,
+        ) -> T {
+            let (mut read, mut out) = (Some(read), T::default());
+            (self.host)(&mut |host| {
+                if let Some(read) = read.take() {
+                    out = crate::glue::world::shown(|| read(host));
+                }
+            });
+            out
+        }
+    }
+
+    /// A block one of the train's carriages carries ([`ConditionContext::blocks`]).
+    #[derive(Clone, Debug, PartialEq)]
+    #[non_exhaustive]
+    pub struct CarriedBlock {
+        /// The carriage's index, from the front (`Train.carriages`).
+        pub carriage: usize,
+        /// The block's offset in its carriage (`StructureBlockInfo.pos`).
+        pub local: [i32; 3],
+        /// Its state now (`StructureBlockInfo.state`).
+        pub state: crate::platform::BlockState,
+        /// What its block entity holds as it rides (`StructureBlockInfo.nbt`), its type under `id`;
+        /// `None` without a block entity, and for each of Create's own blocks: this port keeps
+        /// theirs in a form of its own.
+        pub data: Option<Compound>,
+    }
+
+    impl ConditionContext<'_> {
+        /// The blocks named `block` the train's carriages carry (`Contraption.getBlocks` of each
+        /// `Train.carriages`), for a condition on what a mod's own blocks hold: the energy in its
+        /// accumulators, say. A condition is asked every tick: ask it for the blocks it needs.
+        pub fn blocks(&self, block: &str) -> Vec<CarriedBlock> {
+            crate::glue::trains::carried_blocks(self.cargo, self.train_id, block)
+        }
+
+        /// Every stack in the carriages' storage (`Carriage.storage.getAllItems`), as Create's
+        /// `ItemThresholdCondition` counts them.
+        pub fn items(&self) -> Vec<crate::platform::ItemStack> {
+            crate::glue::trains::carried_stacks(self.cargo, self.train_id)
+        }
+
+        /// The fluid in each of the carriages' tanks that isn't empty
+        /// (`Carriage.storage.getFluids`), as Create's `FluidThresholdCondition` counts them: not
+        /// those of a [storage kind of their own](super::fluids::register_mounted_fluid).
+        pub fn fluids(&self) -> Vec<crate::platform::FluidStack> {
+            crate::glue::trains::carried_fluids(self.cargo, self.train_id)
+        }
     }
 
     /// Evaluates a registered wait condition with the condition's saved `Data` compound.
@@ -1002,25 +1080,415 @@ pub mod schedule {
     /// The callback is asked on the server only, once a tick for each train waiting on it at the
     /// head of a column, while the railway evaluates conditions (`ScheduleRuntime.tickConditions`):
     /// never while the train is paused, travelling, cooling down or on an entry holding an
-    /// unregistered part. It must be pure: it is asked while the railway is held, so reads of
-    /// this module answer `None`, and it may not change the world. If it panics it is dropped
-    /// ([`crate::api`]), and trains whose schedule holds `id` pause as for an unregistered part.
+    /// unregistered part. It must be pure: the railway is closed to it, so reads of this module
+    /// answer `None` and only the context tells it of its train, and it may not change the world.
+    /// If it panics it is dropped ([`crate::api`]), and trains whose schedule holds `id` pause as
+    /// for an unregistered part.
     ///
     /// Re-registering `id` replaces the previous callback. Ids in `create:` or `minecraft:` and
     /// malformed ids are refused.
     pub fn register_condition(id: &str, callback: ConditionFn) -> Result<(), RegisterError> {
-        if !crate::api::is_id(id) {
-            return Err(RegisterError::InvalidId { id: id.to_owned() });
-        }
-        if id.starts_with("create:") || id.starts_with("minecraft:") {
-            return Err(RegisterError::ReservedNamespace { id: id.to_owned() });
-        }
+        addon_id(id)?;
         let mut list = CONDITIONS.write().unwrap_or_else(|e| e.into_inner());
         list.retain(|(existing, _)| existing != id);
         list.push((id.to_owned(), callback));
         Role::Condition.registered(id);
         ANY_CONDITION.store(true, Ordering::Relaxed);
         Ok(())
+    }
+
+    fn addon_id(id: &str) -> Result<(), RegisterError> {
+        if !crate::api::is_id(id) {
+            return Err(RegisterError::InvalidId { id: id.to_owned() });
+        }
+        if id.starts_with("create:") || id.starts_with("minecraft:") {
+            return Err(RegisterError::ReservedNamespace { id: id.to_owned() });
+        }
+        Ok(())
+    }
+
+    /// The registered parts, as the engine asks for them.
+    pub(crate) const KNOWN: s::Known<'static> = s::Known {
+        condition: &condition_registered,
+        instruction: &instruction_conditions,
+    };
+
+    /// What a registered [`InstructionFn`] is told of the train that comes to it (the
+    /// `ScheduleRuntime` and `Level` given to `ScheduleInstruction.start`). A copy, as
+    /// [`ConditionContext`] is.
+    #[non_exhaustive]
+    pub struct StartContext<'a> {
+        /// The train's live id, as [`Train::id`] (reassigned on reload).
+        pub train_id: u32,
+        /// The train's durable key, as [`Train::key`]: key saved addon state by it.
+        pub key: TrainKey,
+        /// Index of the instruction's schedule entry (`ScheduleRuntime.currentEntry`).
+        pub entry: usize,
+        /// The station the train stands at (`Train.getCurrentStation`), if any.
+        pub station: Option<&'a Station>,
+        /// Every station (`TrackGraph.getPoints(EdgePointType.STATION)` of each graph), as
+        /// [`stations`] lists them.
+        pub stations: &'a [Station],
+        /// The overworld's day time (`Level.getDayTime`, the level the railway ticks with).
+        pub day_time: i64,
+        /// The train is on its way and may look for its way again
+        /// (`Train.updateNavigationTarget`), as it does every 100 blocks and at cross signals.
+        /// It may turn out not to be due yet: the answer is then left unused.
+        pub on_the_way: bool,
+    }
+
+    /// What a registered instruction does (`ScheduleInstruction.start`).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum Start {
+        /// It is done: on to the next entry (`currentEntry++`), as Create's title and throttle
+        /// instructions go.
+        Next,
+        /// It waits: asked again after 40 ticks (`ScheduleRuntime.startCooldown`). Nobody is told, and
+        /// it needs no conductor. To have the train's owner told that there is no path, answer
+        /// [`Start::TravelTo`] with no station.
+        Retry,
+        /// To the station cheapest to reach whose name matches this filter (`*` any text), as
+        /// `DestinationInstruction` goes.
+        Travel(String),
+        /// To the one of these stations cheapest to reach (`Navigation.findPathTo`). Those that are
+        /// gone, in assembly mode or on another graph are skipped.
+        TravelTo(Vec<Station>),
+    }
+
+    /// Asked what a registered instruction does, with the instruction's saved `Data` compound.
+    pub type InstructionFn = fn(&StartContext<'_>, &Compound) -> Start;
+
+    struct Registered {
+        id: String,
+        conditions: bool,
+        start: InstructionFn,
+    }
+
+    static INSTRUCTIONS: RwLock<Vec<Registered>> = RwLock::new(Vec::new());
+
+    /// Registers a schedule instruction under `id` (`Schedule.INSTRUCTION_TYPES`), so entries with
+    /// that `Id` run instead of pausing their train.
+    ///
+    /// `takes_conditions` is `ScheduleInstruction.supportsConditions`: the train waits on the
+    /// entry's conditions once it is at the station the instruction sent it to. `start` is asked
+    /// on the server only, when the train comes to the entry and again after each
+    /// [`Start::Retry`] or failed departure; also on the way ([`StartContext::on_the_way`]).
+    /// [`Start::Travel`] and [`Start::TravelTo`] need a conductor, as Create's own do: without one the
+    /// owner is told, and it is asked again.
+    ///
+    /// Call it on both sides, from `Hooks::register`: the schedule's screen shows an entry's
+    /// conditions by `takes_conditions`.
+    ///
+    /// It is asked while the railway is held: reads of this module answer
+    /// `None`, and it may not change the world. If it panics it is dropped ([`crate::api`]) and
+    /// trains that come to such an entry pause.
+    ///
+    /// Re-registering `id` replaces the previous callback. Ids in `create:` or `minecraft:` and
+    /// malformed ids are refused.
+    pub fn register_instruction(
+        id: &str,
+        takes_conditions: bool,
+        start: InstructionFn,
+    ) -> Result<(), RegisterError> {
+        addon_id(id)?;
+        let mut list = INSTRUCTIONS.write().unwrap_or_else(|e| e.into_inner());
+        list.retain(|r| r.id != id);
+        list.push(Registered {
+            id: id.to_owned(),
+            conditions: takes_conditions,
+            start,
+        });
+        Role::Instruction.registered(id);
+        Ok(())
+    }
+
+    fn instruction<T>(id: &str, read: impl Fn(&Registered) -> T) -> Option<T> {
+        let list = INSTRUCTIONS.read().unwrap_or_else(|e| e.into_inner());
+        list.iter()
+            .find(|r| r.id == id && !Role::Instruction.dropped(id))
+            .map(read)
+    }
+
+    /// Whether the instruction registered as `id` takes conditions; `None` if there is none.
+    pub(crate) fn instruction_conditions(id: &str) -> Option<bool> {
+        instruction(id, |r| r.conditions)
+    }
+
+    pub(crate) fn instruction_fn(id: &str) -> Option<InstructionFn> {
+        instruction(id, |r| r.start)
+    }
+
+    /// Which of a schedule's parts an [`Editor`] is for.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum PartKind {
+        /// `Schedule.INSTRUCTION_TYPES`.
+        Instruction,
+        /// `Schedule.CONDITION_TYPES`.
+        Condition,
+    }
+
+    impl PartKind {
+        /// As in the name's translation.
+        pub(crate) fn name(self) -> &'static str {
+            match self {
+                Self::Instruction => "instruction",
+                Self::Condition => "condition",
+            }
+        }
+    }
+
+    /// The width of the editor's line of inputs, in pixels.
+    pub const MAX_INPUT: u8 = 121;
+
+    /// The most UTF-16 units a text box takes, as in Create's own parts.
+    pub const MAX_TEXT: usize = 256;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum InputKind {
+        Number {
+            min: i32,
+            max: i32,
+            step: i32,
+            shift_step: i32,
+            suffix: &'static str,
+        },
+        Select(&'static [&'static str]),
+        Text,
+        Integer,
+    }
+
+    /// One input of an [`Editor`]'s line (`ModularGuiLineBuilder`), which writes the part's `Data`
+    /// under its key.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Input {
+        pub(crate) key: &'static str,
+        pub(crate) x: u8,
+        pub(crate) width: u8,
+        pub(crate) kind: InputKind,
+        pub(crate) title: Option<&'static str>,
+    }
+
+    impl Input {
+        const fn new(key: &'static str, x: u8, width: u8, kind: InputKind) -> Self {
+            Self {
+                key,
+                x,
+                width,
+                kind,
+                title: None,
+            }
+        }
+
+        /// A number from `min` to `max`, both included, scrolled through and kept as an int
+        /// (`addScrollInput`).
+        pub const fn number(key: &'static str, x: u8, width: u8, min: i32, max: i32) -> Self {
+            let kind = InputKind::Number {
+                min,
+                max,
+                step: 1,
+                shift_step: SHIFT_STEP,
+                suffix: "",
+            };
+            Self::new(key, x, width, kind)
+        }
+
+        /// One of `options`, kept as its index, an int (`addSelectionScrollInput`). Each is a
+        /// translation key of the client's, or the text itself.
+        pub const fn select(
+            key: &'static str,
+            x: u8,
+            width: u8,
+            options: &'static [&'static str],
+        ) -> Self {
+            Self::new(key, x, width, InputKind::Select(options))
+        }
+
+        /// A text box, kept as a string (`addTextInput`) of up to [`MAX_TEXT`] UTF-16 units. An
+        /// editor has one box at most.
+        pub const fn text(key: &'static str, x: u8, width: u8) -> Self {
+            Self::new(key, x, width, InputKind::Text)
+        }
+
+        /// A text box that takes a whole number only, kept as a string as Create keeps it
+        /// (`addIntegerTextInput`).
+        pub const fn integer(key: &'static str, x: u8, width: u8) -> Self {
+            Self::new(key, x, width, InputKind::Integer)
+        }
+
+        /// Sets how far a [`number`](Self::number) goes at once (`withStepFunction`), and five
+        /// times that with Shift; nothing for the others.
+        #[must_use]
+        pub const fn with_step(mut self, by: i32) -> Self {
+            if let InputKind::Number {
+                step, shift_step, ..
+            } = &mut self.kind
+            {
+                *step = by;
+                *shift_step = by.saturating_mul(SHIFT_STEP);
+            }
+            self
+        }
+
+        /// Sets how far a [`number`](Self::number) goes at once with Shift, to a multiple of it
+        /// (`withShiftStep`); nothing for the others. Call it after
+        /// [`with_step`](Self::with_step), which sets it too.
+        #[must_use]
+        pub const fn with_shift_step(mut self, by: i32) -> Self {
+            if let InputKind::Number { shift_step, .. } = &mut self.kind {
+                *shift_step = by;
+            }
+            self
+        }
+
+        /// Sets the text after a [`number`](Self::number) (`Label.withSuffix`); nothing for the
+        /// others.
+        #[must_use]
+        pub const fn with_suffix(mut self, suffix: &'static str) -> Self {
+            if let InputKind::Number { suffix: text, .. } = &mut self.kind {
+                *text = suffix;
+            }
+            self
+        }
+
+        /// Sets the title of its tooltip (`titled`): a translation key, or the text itself.
+        #[must_use]
+        pub const fn with_title(mut self, title: &'static str) -> Self {
+            self.title = Some(title);
+            self
+        }
+
+        fn shows(&self) -> bool {
+            let chosen = match self.kind {
+                InputKind::Number {
+                    min,
+                    max,
+                    step,
+                    shift_step,
+                    ..
+                } => min <= max && step > 0 && shift_step > 0,
+                InputKind::Select(options) => !options.is_empty(),
+                InputKind::Text | InputKind::Integer => true,
+            };
+            let end = u16::from(self.x) + u16::from(self.width);
+            chosen && !self.key.is_empty() && self.width > 0 && end <= u16::from(MAX_INPUT)
+        }
+
+        /// Whether the input may have written `value`.
+        pub(crate) fn writes(&self, value: &crate::platform::Tag) -> bool {
+            use crate::platform::Tag;
+            let fits = |s: &str| s.encode_utf16().count() <= MAX_TEXT;
+            match (self.kind, value) {
+                (InputKind::Number { min, max, .. }, Tag::Int(v)) => (min..=max).contains(v),
+                (InputKind::Select(options), Tag::Int(v)) => {
+                    usize::try_from(*v).is_ok_and(|v| v < options.len())
+                }
+                (InputKind::Text, Tag::String(s)) => fits(&s.to_string_lossy()),
+                (InputKind::Integer, Tag::String(s)) => {
+                    let s = s.to_string_lossy();
+                    s.is_empty() || (fits(&s) && s.parse::<i32>().is_ok())
+                }
+                _ => false,
+            }
+        }
+
+        fn typed(&self) -> bool {
+            matches!(self.kind, InputKind::Text | InputKind::Integer)
+        }
+    }
+
+    /// Writes the short text a part shows in the schedule from its `Data` (`getSummary`).
+    pub type SummaryFn = fn(&Compound) -> crate::platform::Text;
+
+    /// How the schedule's editor shows a part (`IScheduleInput`). The part's name is the
+    /// translation `<namespace>.schedule.instruction.<path>` or
+    /// `<namespace>.schedule.condition.<path>`, as in Create.
+    #[derive(Clone, Default)]
+    pub struct Editor {
+        pub(crate) inputs: Vec<Input>,
+        pub(crate) defaults: Compound,
+        pub(crate) icon: Option<&'static str>,
+        pub(crate) summary: Option<SummaryFn>,
+    }
+
+    impl Editor {
+        /// An editor with no inputs, whose part shows its name.
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        /// Adds an input to the line (`initConfigurationWidgets`).
+        #[must_use]
+        pub fn with_input(mut self, input: Input) -> Self {
+            self.inputs.push(input);
+            self
+        }
+
+        /// The `Data` of a new part, as Create's constructors fill it in; empty unless set.
+        #[must_use]
+        pub fn with_defaults(mut self, data: Compound) -> Self {
+            self.defaults = data;
+            self
+        }
+
+        /// The item drawn beside the part (`getSummary`'s and `getSecondLineIcon`'s).
+        #[must_use]
+        pub fn with_icon(mut self, item: &'static str) -> Self {
+            self.icon = Some(item);
+            self
+        }
+
+        /// The text the part shows in the schedule instead of its name (`getSummary`).
+        #[must_use]
+        pub fn with_summary(mut self, summary: SummaryFn) -> Self {
+            self.summary = Some(summary);
+            self
+        }
+    }
+
+    type Editors = Vec<(PartKind, String, &'static Editor)>;
+    static EDITORS: RwLock<Editors> = RwLock::new(Vec::new());
+
+    /// Lets players put the part `id` in a schedule and change it, in the schedule's screen.
+    /// Without one, the screen keeps such a part as it is.
+    ///
+    /// Call it on both sides, from `Hooks::register`: the client shows the editor, and the server
+    /// takes a new or changed part only when it has one too, and what the inputs wrote is in their
+    /// range. It says nothing of what the part does: [`register_instruction`] and
+    /// [`register_condition`] do.
+    ///
+    /// Registering `id` again replaces its editor.
+    pub fn register_editor(kind: PartKind, id: &str, editor: Editor) -> Result<(), RegisterError> {
+        addon_id(id)?;
+        let boxes = editor.inputs.iter().filter(|i| i.typed()).count();
+        let mut keys = std::collections::HashSet::new();
+        let shown = |i: &Input| i.shows() && keys.insert(i.key);
+        if boxes > 1 || !editor.inputs.iter().all(shown) {
+            return Err(RegisterError::InvalidInputs { id: id.to_owned() });
+        }
+        let mut list = EDITORS.write().unwrap_or_else(|e| e.into_inner());
+        // Registered once a game, for as long as it runs.
+        let editor: &'static Editor = Box::leak(Box::new(editor));
+        match list.iter_mut().find(|(k, i, _)| *k == kind && i == id) {
+            Some(known) => known.2 = editor,
+            None => list.push((kind, id.to_owned(), editor)),
+        }
+        Role::ScheduleSummary.registered(Id::on(id, kind.name()));
+        Ok(())
+    }
+
+    pub(crate) fn editor(kind: PartKind, id: &str) -> Option<&'static Editor> {
+        let list = EDITORS.read().unwrap_or_else(|e| e.into_inner());
+        let of = list.iter().find(|(k, i, _)| *k == kind && i == id);
+        of.map(|(_, _, editor)| *editor)
+    }
+
+    /// The ids with an editor, in the order they were registered.
+    pub(crate) fn edited_ids(kind: PartKind) -> Vec<String> {
+        let list = EDITORS.read().unwrap_or_else(|e| e.into_inner());
+        let of = list.iter().filter(|(k, ..)| *k == kind);
+        of.map(|(_, id, _)| id.clone()).collect()
     }
 
     pub(crate) fn condition_registered(id: &str) -> bool {
@@ -1081,6 +1549,7 @@ pub mod schedule {
                 .map(|e| {
                     let (id, data, available) =
                         crate::glue::trains::saved::instruction_view(&e.instruction);
+                    let available = available || instruction_conditions(&id).is_some();
                     let instruction = PartView {
                         id,
                         data,
@@ -1234,6 +1703,132 @@ pub mod conductors {
             is_valid,
             on_schedule_update,
         )
+    }
+}
+
+/// Fuel of an addon's own for trains, such as fluid from its tanks (`Train.burnFuel`).
+///
+/// A running train burns the furnace fuel its carriages carry and is faster meanwhile
+/// ([`Train::fuel_ticks`]). A fuel registered here is asked when it looks for some and carries no
+/// such item.
+pub mod fuel {
+    use super::TrainKey;
+    use crate::glue::addon_calls::Role;
+    use crate::glue::trains::fuel::Tanks;
+    use crate::platform::{FluidStack, ServerHost};
+    use std::sync::RwLock;
+
+    /// Why [`register_fuel`] refused.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub enum RegisterError {
+        /// Not a `namespace:path` resource location.
+        InvalidId { id: String },
+        /// In `create:` or `minecraft:`, which addons can't register fuels in.
+        ReservedNamespace { id: String },
+    }
+
+    impl std::fmt::Display for RegisterError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Self::InvalidId { id } => write!(f, "`{id}` is not a namespaced id"),
+                Self::ReservedNamespace { id } => write!(
+                    f,
+                    "`{id}` is in a namespace another mod can't register train fuels in"
+                ),
+            }
+        }
+    }
+
+    impl std::error::Error for RegisterError {}
+
+    /// A train that looks for fuel, and the tanks its carriages carry.
+    pub struct FuelSearch<'a> {
+        host: &'a dyn ServerHost,
+        tanks: Tanks,
+        key: TrainKey,
+        back: bool,
+    }
+
+    impl<'a> FuelSearch<'a> {
+        pub(crate) fn new(host: &'a dyn ServerHost, tanks: Tanks, key: u128, back: bool) -> Self {
+            Self {
+                host,
+                tanks,
+                key: TrainKey(key),
+                back,
+            }
+        }
+
+        pub(crate) fn into_tanks(self) -> Tanks {
+            self.tanks
+        }
+
+        /// The server.
+        pub fn host(&self) -> &'a dyn ServerHost {
+            self.host
+        }
+
+        /// The train, as [`Train::key`](super::Train::key).
+        pub fn key(&self) -> TrainKey {
+            self.key
+        }
+
+        /// Its carriages in the order Create looks for fuel in: from the front, or from the back
+        /// while it runs backwards.
+        pub fn carriages(&self) -> impl Iterator<Item = usize> + use<> {
+            let (cars, back) = (self.tanks.carriages(), self.back);
+            (0..cars).map(move |i| if back { cars - 1 - i } else { i })
+        }
+
+        /// The fluid in each tank of carriage `carriage` that isn't empty. With `kind` `None`,
+        /// Create's tanks and the
+        /// [registered ones](super::fluids::register_mounted_fluid) without a storage kind of
+        /// their own; else those of that kind.
+        pub fn fluids(&mut self, carriage: usize, kind: Option<&str>) -> Vec<FluidStack> {
+            self.tanks.fluids(self.host, carriage, kind)
+        }
+
+        /// Takes up to `fluid.amount` of `fluid`, components and all, out of the tanks
+        /// [`fluids`](Self::fluids) reads. Returns how much. It is gone only if the train burns
+        /// what the callback answers.
+        pub fn drain(&mut self, carriage: usize, kind: Option<&str>, fluid: &FluidStack) -> u32 {
+            self.tanks.drain(self.host, carriage, kind, fluid)
+        }
+    }
+
+    /// Drains what a train is to burn and returns for how many ticks that lasts. With `None` or
+    /// no ticks, nothing it drained is taken. If it panics, it is dropped ([`crate::api`]).
+    pub type FuelFn = fn(&mut FuelSearch<'_>) -> Option<i32>;
+
+    static FUELS: RwLock<Vec<(String, FuelFn)>> = RwLock::new(Vec::new());
+
+    /// Registers a fuel for trains under `id` (`mymod:liquid_fuel`), or replaces it.
+    ///
+    /// It is asked on the server, in a tick a train may burn fuel, has none left and carries no
+    /// item that burns, until one of the registered fuels gives some. The train may turn out not
+    /// to burn in that tick (it arrives, say): then nothing is taken and it is asked again, so a
+    /// callback keeps no count of its own. Ids in `create:` or `minecraft:` and malformed ids are
+    /// refused.
+    pub fn register_fuel(id: &str, callback: FuelFn) -> Result<(), RegisterError> {
+        if !crate::api::is_id(id) {
+            return Err(RegisterError::InvalidId { id: id.to_owned() });
+        }
+        if id.starts_with("create:") || id.starts_with("minecraft:") {
+            return Err(RegisterError::ReservedNamespace { id: id.to_owned() });
+        }
+        let mut list = FUELS.write().unwrap_or_else(|e| e.into_inner());
+        match list.iter_mut().find(|(existing, _)| existing == id) {
+            Some(fuel) => fuel.1 = callback,
+            None => list.push((id.to_owned(), callback)),
+        }
+        Role::TrainFuel.registered(id);
+        Ok(())
+    }
+
+    /// The registered fuels.
+    pub(crate) fn registered() -> Vec<(String, FuelFn)> {
+        FUELS.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -1495,6 +2090,7 @@ mod tests {
         TrainOnTrack::new(
             id,
             create_engine::trains::Train {
+                paces: Default::default(),
                 points: Vec::new(),
                 bogeys: vec![Bogey::SMALL],
                 carriages: vec![CarriageShape {
@@ -1530,6 +2126,7 @@ mod tests {
                 waiting: false,
                 derailed: false,
                 crashed: false,
+                fuel: Default::default(),
                 backwards: false,
                 presence: Vec::new(),
             },
@@ -1920,6 +2517,10 @@ mod tests {
             day_time: 0,
             elapsed_ticks: 0,
             station_entity_ticking: None,
+            cargo: schedule::Cargo {
+                host: &|_| {},
+                cars: 0,
+            },
         }
     }
 
@@ -2018,5 +2619,66 @@ mod tests {
             assert_eq!(sc.waited, Some(6));
             assert_eq!(sc.entries[1].dwell, None);
         });
+    }
+
+    #[test]
+    fn a_schedule_editor_with_an_input_it_can_t_show_is_refused() {
+        use super::schedule::{Editor, Input, MAX_INPUT, PartKind, RegisterError};
+        use super::schedule::{edited_ids, editor, register_editor};
+        let id = "editor_test:part";
+        let try_with = |inputs: &[Input]| {
+            let editor = inputs.iter().fold(Editor::new(), |e, i| e.with_input(*i));
+            register_editor(PartKind::Condition, id, editor)
+        };
+        let refused = Err(RegisterError::InvalidInputs { id: id.into() });
+        for bad in [
+            Input::text("", 0, 50),
+            Input::text("A", 0, 0),
+            Input::text("A", 1, MAX_INPUT),
+            Input::number("A", 0, 50, 5, 4),
+            Input::number("A", 0, 50, 0, 4).with_step(0),
+            Input::select("A", 0, 50, &[]),
+        ] {
+            assert_eq!(try_with(&[bad]), refused, "{bad:?}");
+        }
+        assert_eq!(
+            try_with(&[Input::text("A", 0, 50), Input::integer("B", 50, 50)]),
+            refused,
+            "one text box at most"
+        );
+        assert_eq!(
+            try_with(&[Input::text("A", 0, 50), Input::number("A", 50, 50, 0, 9)]),
+            refused,
+            "one input to a key"
+        );
+        assert!(editor(PartKind::Condition, id).is_none());
+        for reserved in ["create:rename", "minecraft:x", "nonsense"] {
+            assert!(register_editor(PartKind::Condition, reserved, Editor::new()).is_err());
+        }
+
+        // The last one registered counts, for its own kind; it is listed once.
+        assert_eq!(try_with(&[Input::text("A", 0, MAX_INPUT)]), Ok(()));
+        let number = Input::number("N", 0, 50, 3, 3).with_suffix("%");
+        assert_eq!(try_with(&[number]), Ok(()));
+        assert_eq!(editor(PartKind::Condition, id).unwrap().inputs, [number]);
+        assert!(editor(PartKind::Instruction, id).is_none());
+        let listed = edited_ids(PartKind::Condition);
+        assert_eq!(listed.iter().filter(|i| *i == id).count(), 1);
+    }
+
+    #[test]
+    fn the_last_instruction_registered_for_an_id_counts() {
+        use super::schedule::{
+            Start, instruction_conditions, instruction_fn, register_instruction,
+        };
+        let id = "instruction_test:go";
+        assert_eq!(instruction_conditions(id), None);
+        assert!(register_instruction("create:throttle", true, |_, _| Start::Next).is_err());
+        assert!(register_instruction("no namespace", true, |_, _| Start::Next).is_err());
+        for takes in [true, false] {
+            register_instruction(id, takes, |_, _| Start::Retry).unwrap();
+            assert_eq!(instruction_conditions(id), Some(takes));
+        }
+        assert!(instruction_fn(id).is_some());
     }
 }

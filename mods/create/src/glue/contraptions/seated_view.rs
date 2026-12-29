@@ -8,6 +8,7 @@
 
 use super::colliders::Source;
 use super::contacts;
+use crate::glue::config;
 use crate::glue::trains;
 use crate::platform::text::TextStyle;
 use crate::platform::{
@@ -40,7 +41,8 @@ pub(super) fn tick(host: &mut dyn ClientHost) {
     });
     RIDE.set(ride);
     let carriage = matches!(ride, Some((_, _, Source::Carriage(..))));
-    ZOOM.with_borrow_mut(|z| z.tick(on.map(|stand| (stand, carriage))));
+    let zoom = config::client().mounted_zoom_multiplier;
+    ZOOM.with_borrow_mut(|z| z.tick(on.map(|stand| (stand, carriage)), zoom));
 }
 
 fn facing(host: &mut dyn ClientHost, ride: Ride, partial: f32) -> Option<Facing> {
@@ -59,7 +61,8 @@ fn facing(host: &mut dyn ClientHost, ride: Ride, partial: f32) -> Option<Facing>
 
 /// A frame is about to be drawn at `partial` into the frames after the last tick.
 pub(super) fn frame(host: &mut dyn ClientHost, partial: f32) {
-    let Some(ride) = RIDE.get() else {
+    let turning = config::client().rotate_when_seated;
+    let Some(ride) = RIDE.get().filter(|_| turning) else {
         return VIEW.with_borrow_mut(SeatedView::left);
     };
     if vehicle(&*host) != Some(ride.0) {
@@ -86,32 +89,31 @@ pub(super) fn camera_distance(event: &mut CameraDistanceEvent<'_>) {
 
 pub(super) fn client_commands(commands: &mut Vec<ClientCommandRegistration>) {
     let zoom = |multiplier: f32| ZOOM.with_borrow_mut(|z| z.zoom_out(multiplier));
-    commands.push(
-        Command::new("create util camera reset").executes_client(move |_, _| {
-            zoom(1.0);
-            Some(1)
-        }),
-    );
-    commands.push(
-        Command::new("create util camera <multiplier:number>").executes_client(
-            move |host, call| {
-                let Some(&CommandArgumentValue::Number(multiplier)) = call.argument("multiplier")
-                else {
-                    return None;
-                };
-                if multiplier < 1.0 {
-                    let bounds = [1.0, multiplier].map(|v| Text::literal(format!("{v:?}")));
-                    let mut style = TextStyle::default();
-                    style.color = Some("red".to_owned());
-                    let low = Text::translate("argument.float.low", bounds.to_vec());
-                    let _ = host.chat_line(low.with_style(style));
-                    return Some(0);
-                }
-                zoom(multiplier as f32);
+    for root in ["create util", "create u", "c util", "c u"] {
+        commands.push(
+            Command::new(&format!("{root} camera reset")).executes_client(move |_, _| {
+                zoom(1.0);
                 Some(1)
-            },
-        ),
-    );
+            }),
+        );
+        let usage = format!("{root} camera <multiplier:number>");
+        commands.push(Command::new(&usage).executes_client(move |host, call| {
+            let Some(&CommandArgumentValue::Number(multiplier)) = call.argument("multiplier")
+            else {
+                return None;
+            };
+            if multiplier < 1.0 {
+                let bounds = [1.0, multiplier].map(|v| Text::literal(format!("{v:?}")));
+                let mut style = TextStyle::default();
+                style.color = Some("red".to_owned());
+                let low = Text::translate("argument.float.low", bounds.to_vec());
+                let _ = host.chat_line(low.with_style(style));
+                return Some(0);
+            }
+            zoom(multiplier as f32);
+            Some(1)
+        }));
+    }
 }
 
 /// The client left its level. The camera's distance goes on into the next, as Create's does.

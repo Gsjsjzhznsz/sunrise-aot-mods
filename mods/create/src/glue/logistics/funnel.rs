@@ -8,6 +8,7 @@ use super::super::world::with_world;
 use super::belt::{belt_segment, insert_into_from};
 use super::info_at;
 use super::items::{self, face, random_angle, upright};
+use crate::glue::config;
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::platform::{Direction, HostBlockStates, ItemResource, StateConstraint};
@@ -131,18 +132,35 @@ fn take_filtered(
     pos: [i32; 3],
     behind: [i32; 3],
     side: Direction,
+    max: (u32, bool),
+) -> Option<crate::platform::ItemStack> {
+    take_accepted(lv, pos, behind, side, max, None)
+}
+
+/// [`take_filtered`] of what the depot at `onto` takes.
+fn take_accepted(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    behind: [i32; 3],
+    side: Direction,
     (amount, exact): (u32, bool),
+    onto: Option<[i32; 3]>,
 ) -> Option<crate::platform::ItemStack> {
     let dim = lv.dim;
     let filter = with_world(|w| w.dims[dim].chute_filters.get(&pos).cloned()).flatten();
-    let Some(filter) = filter else {
+    if filter.is_none() && onto.is_none() {
         return items::take_from(lv, behind, side, |_| true, amount, exact);
-    };
+    }
     let from = items::items_at(lv, behind, Some(side))?;
     items::extract_matching(
         lv,
         &*from,
-        |host, r| crate::glue::items::filters::passes(&*host, Some(&filter), r.as_stack()),
+        |host, r| {
+            crate::glue::items::filters::passes(&*host, filter.as_ref(), r.as_stack())
+                && onto.is_none_or(|onto| {
+                    super::depot::accepts(dim, onto, &items::id_of(&*host, r.as_stack()))
+                })
+        },
         amount,
         exact,
     )
@@ -197,8 +215,12 @@ fn belt_facing_below(lv: &ServerLevel<'_>, pos: [i32; 3]) -> Option<Option<Dir>>
 /// Whether a depot or a weighted ejector is below `pos` (`DepotBehaviour`'s input takes belt
 /// funnels, `allowingBeltFunnels`).
 fn depot_below(lv: &ServerLevel<'_>, pos: [i32; 3]) -> bool {
-    info_at(lv, [pos[0], pos[1] - 1, pos[2]])
-        .is_some_and(|(b, _)| matches!(b, Block::Depot | Block::WeightedEjector))
+    info_at(lv, [pos[0], pos[1] - 1, pos[2]]).is_some_and(|(b, _)| {
+        matches!(
+            b,
+            Block::Depot | Block::TrackStation | Block::WeightedEjector
+        )
+    })
 }
 
 /// Whether a weighted ejector is below `pos`.
@@ -444,7 +466,7 @@ fn push_onto_depot(
         return Some(Some(false));
     }
     let Some(moved) = lv.atomically(|lv| {
-        let stack = take_filtered(lv, pos, behind, side, max)?;
+        let stack = take_accepted(lv, pos, behind, side, max, Some(below))?;
         items::set_slot(lv, below, 0, Some(stack.clone())).then_some(stack)
     }) else {
         return Some(None);
@@ -662,7 +684,7 @@ pub fn tick_funnel_shapes(lv: &mut ServerLevel<'_>) {
 /// tick while blocked, and 8 ticks later when the inventory gave nothing (Create looks every
 /// tick then). An inserting, pulling or powered funnel is dormant until its state changes.
 pub(super) fn tick_funnel(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
-    use create_engine::funnel::{EXTRACTION_COOLDOWN, Mode, belt_mode};
+    use create_engine::funnel::{Mode, belt_mode};
     let dim = lv.dim;
     let now = lv.game_time().max(0) as u64;
     let schedule = |at: u64| {
@@ -710,11 +732,11 @@ pub(super) fn tick_funnel(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
         // Inserting, pulling from a belt (the belt does it), paused or invalid: dormant.
         _ => None,
     };
-    // `startCooldown` after a stack left: counted down over 8 ticks, the funnel acts on the
-    // 9th. Blocked, or the inventory empty (`awaitNewVersion`, a check each tick), it tries
+    // `startCooldown` after a stack left: counted down over `defaultExtractionTimer` ticks, the
+    // funnel acts on the next. Blocked, or the inventory empty (`awaitNewVersion`, a check each tick), it tries
     // again the next tick.
     schedule(match next {
-        Some(Some(true)) => now + u64::from(EXTRACTION_COOLDOWN) + 1,
+        Some(Some(true)) => now + config::rules().default_extraction_timer as u64 + 1,
         Some(_) => now + 1,
         // A belt funnel looks at the belt's way each tick (Create's mode is read each
         // tick): the belt reversed or started, it may push.

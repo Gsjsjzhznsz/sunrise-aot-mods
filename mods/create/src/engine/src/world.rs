@@ -5,9 +5,11 @@
 
 use crate::Block;
 use crate::block_entity_order::{BlockEntityOrder, View, Walk};
+use crate::config::{Server, Stress};
 use crate::kinetics::{Event, Kinetics, SolveStats};
-use crate::parts::{Settings, StateInfo, is_generating, is_kinetic, parts};
+use crate::parts::{Settings, StateInfo, is_generating, is_kinetic, parts, parts_with};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 fn entity_view(block: Block) -> Option<View> {
     matches!(block, Block::Chute | Block::SmartChute).then_some(View::Chute)
@@ -170,6 +172,7 @@ impl StateTable {
 /// One dimension's Create state.
 #[derive(Default)]
 pub struct Dimension {
+    config: Arc<Server>,
     pub kinetics: Kinetics,
     /// Kinetic block positions per loaded column, to forget them when it unloads.
     columns: HashMap<(i32, i32), Vec<[i32; 3]>>,
@@ -189,10 +192,12 @@ pub struct Dimension {
     /// whether the cranks tick among them.
     entities_ticking: bool,
     cranks_ticking: bool,
-    /// Sliding doors whose `open` changed (position, open before), for the glue to apply
-    /// Create's rules after the tick; and the lower halves whose panel still slides
-    /// (`SlidingDoorBlockEntity.animation`), the only doors that tick.
-    pub door_changes: Vec<([i32; 3], bool)>,
+    /// Sliding doors whose `open` changed, for the glue to apply Create's rules after the tick;
+    /// the lower halves that came to stand somewhere, to look at redstone then (`deferUpdate`);
+    /// and those whose panel still slides (`SlidingDoorBlockEntity.animation`), the only doors
+    /// that tick.
+    pub door_changes: Vec<crate::door::Change>,
+    pub doors_placed: Vec<[i32; 3]>,
     pub doors: HashMap<[i32; 3], crate::door::Slide>,
     /// Millstones and their state (`MillstoneBlockEntity.timer`, last recipe).
     pub millstones: HashMap<[i32; 3], crate::processing::Millstone>,
@@ -392,7 +397,8 @@ pub struct Dimension {
     /// Straight tracks that were placed: they look for a portal beside them in the next tick
     /// (`TrackBlock.onPlace` schedules `tick`, whose `connectToPortal` does).
     pub portal_checks: Vec<[i32; 3]>,
-    burner_saved: HashMap<[i32; 3], crate::burner::Burner>,
+    /// And whether its column held it, which an empty burner reads too.
+    burner_saved: HashMap<[i32; 3], (crate::burner::Burner, bool)>,
     /// Redstone links and their networks; the saved frequencies and input of links not placed
     /// yet; links whose input to read again (placed, a neighbour changed, toggled); receivers
     /// whose signal changed (their block and its neighbours to update).
@@ -456,6 +462,8 @@ pub struct Dimension {
     /// Crafters joined with the wrench (`ConnectedInput`), saved with their chunk; one alone
     /// has no entry.
     pub crafter_inputs: crate::crafter_input::Inputs,
+    /// Crafters whose group may have changed, for their casings to be joined anew.
+    pub crafter_regroup: Vec<[i32; 3]>,
     /// Crafters with a slot cover (`covered`), saved with their chunk.
     pub crafter_covers: HashSet<[i32; 3]>,
     /// Crafters whose neighbours changed, to look at their power; those seen unpowered (any
@@ -661,6 +669,30 @@ pub struct Dimension {
 }
 
 impl Dimension {
+    /// The crafters joined with the one at `pos` are to be looked at for their casings.
+    pub fn regroup_crafters(&mut self, pos: [i32; 3]) {
+        let group = crate::crafter_input::members(&self.crafter_inputs, pos);
+        self.crafter_regroup.extend(group);
+    }
+
+    /// `toggleConnection` between the crafters at `a` and `b`; one left alone has no entry.
+    pub fn toggle_crafters(&mut self, a: [i32; 3], b: [i32; 3]) {
+        self.regroup_crafters(a);
+        self.regroup_crafters(b);
+        crate::crafter_input::toggle(&mut self.crafter_inputs, a, b);
+        self.crafter_inputs
+            .retain(|_, i| *i != crate::crafter_input::Input::default());
+    }
+
+    /// A burner's block entity comes to `pos`.
+    fn add_burner(&mut self, pos: [i32; 3], burner: crate::burner::Burner) {
+        if burner.burning() {
+            self.burning.push(pos);
+        }
+        self.burners.insert(pos, burner);
+        self.burners_told.push(pos);
+    }
+
     /// The cell at `pos` holds `segment`, `before` until now: a chain that stopped there may go on,
     /// and one through a segment that was turned may go anywhere.
     fn belt_segment_came(
@@ -791,7 +823,7 @@ impl Dimension {
         }
         let fan = self.fans.get_mut(&pos).unwrap();
         if fan.cooldown == 0 {
-            fan.cooldown = crate::fan::CHECK_RATE;
+            fan.cooldown = self.config.fan_block_check_rate as u32;
             fan.rebuild = true;
         } else {
             fan.cooldown -= 1;
@@ -1068,8 +1100,9 @@ pub struct Windmill {
 
 impl Windmill {
     /// `getAngularSpeed` ([`crate::bearing::angular_speed`]) at the bearing's `speed`.
-    pub fn angular_speed(&self, speed: f32) -> f32 {
-        let generated = crate::contraption::windmill_speed(self.sails, self.clockwise);
+    pub fn angular_speed(&self, speed: f32, sails_per_rpm: i32) -> f32 {
+        let generated =
+            crate::contraption::windmill_speed(self.sails, sails_per_rpm, self.clockwise);
         match self.kind {
             BearingKind::Windmill => crate::bearing::angular_speed(true, generated, speed),
             BearingKind::Mechanical => crate::bearing::angular_speed(false, generated, speed),
@@ -1081,8 +1114,8 @@ impl Windmill {
     /// `MechanicalBearingBlockEntity.tick` turns whatever no actor holds, each tick at the speed
     /// it finds. A save made while one held the structure has it at none: from its first tick
     /// after, at `now`, it goes on at that of `speed`. Whether it stood so.
-    pub fn goes_on(&mut self, now: i64, speed: f32) -> bool {
-        let rpm = self.angular_speed(speed);
+    pub fn goes_on(&mut self, now: i64, speed: f32, sails_per_rpm: i32) -> bool {
+        let rpm = self.angular_speed(speed, sails_per_rpm);
         let stood = !self.stalled && self.turn.rpm == 0.0 && rpm != 0.0;
         if stood {
             self.turn.rebase(now - 1, rpm);
@@ -1570,7 +1603,7 @@ impl BlockEntityTicks {
             | Block::GlassFluidPipe
             | Block::EncasedFluidPipe
             | Block::SmartFluidPipe => EntityTurn::Pipe(p),
-            Block::Depot => EntityTurn::Depot(p),
+            Block::Depot | Block::TrackStation => EntityTurn::Depot(p),
             // The ejector is the depot behaviour it extends (`addBehaviours`), ticked with its
             // block entity.
             Block::WeightedEjector => EntityTurn::Ejector(p),
@@ -1729,6 +1762,8 @@ pub struct CreateWorld {
     copies: HashMap<(usize, [i32; 3]), [i32; 3]>,
     /// Those that were copied elsewhere since, whether or not a copy is left.
     copied: HashSet<[i32; 3]>,
+    /// The server's settings; [`Self::configure`] changes them.
+    config: Arc<Server>,
 }
 
 /// `minecraft:overworld` 0, `minecraft:the_nether` 1, `minecraft:the_end` 2.
@@ -1741,6 +1776,48 @@ pub fn dimension_index(id: &str) -> Option<usize> {
     }
 }
 
+impl Dimension {
+    /// The server's settings, for what of them the level's parts keep.
+    fn configure(&mut self, config: &Arc<Server>) {
+        self.config = config.clone();
+        self.kinetics.configure(config);
+        self.tanks.configure(config);
+        self.creative_tanks.configure(config);
+        self.links.range = config.link_range;
+        self.fluid_transport.range = config.mechanical_pump_range;
+        for psi in self.psis.values_mut() {
+            psi.timeout = config.psi_timeout;
+        }
+    }
+
+    /// The stress figures of every part changed: each network counts them now.
+    fn restress(&mut self, table: &StateTable) {
+        for (&pos, &state) in &self.states {
+            let settings = self.settings.get(&pos).copied().unwrap_or_default();
+            let Some((block, info)) = table.get(state) else {
+                continue;
+            };
+            let (Some(now), Some(part)) = (
+                self.kinetics.part(pos),
+                parts_with(block, info, &settings, &self.config.stress),
+            ) else {
+                continue;
+            };
+            if (now.impact, now.capacity) != (part.impact, part.capacity) {
+                let (impact, capacity) = (part.impact, part.capacity);
+                self.kinetics.change_addon_part(
+                    pos,
+                    crate::kinetics::Part {
+                        impact,
+                        capacity,
+                        ..now
+                    },
+                );
+            }
+        }
+    }
+}
+
 impl CreateWorld {
     pub fn new(table: StateTable) -> CreateWorld {
         CreateWorld {
@@ -1749,6 +1826,45 @@ impl CreateWorld {
             railway: Default::default(),
             copies: HashMap::new(),
             copied: HashSet::new(),
+            config: Arc::default(),
+        }
+    }
+
+    pub fn config(&self) -> &Arc<Server> {
+        &self.config
+    }
+
+    /// The server's settings, at its start or changed while it runs: what runs already goes by
+    /// them from now on. What is built (a belt, a tank, a train) stays.
+    pub fn configure(&mut self, config: Arc<Server>) {
+        self.railway.configure(&config);
+        let stress = config.stress != self.config.stress;
+        let sails = config.windmill_sails_per_rpm != self.config.windmill_sails_per_rpm;
+        self.config = config;
+        for dim in 0..self.dims.len() {
+            self.dims[dim].configure(&self.config);
+            if stress {
+                self.dims[dim].restress(&self.table);
+            }
+            if sails {
+                self.turn_windmills(dim);
+            }
+        }
+    }
+
+    /// Every running windmill at the speed its sails give now.
+    fn turn_windmills(&mut self, dim: usize) {
+        let d = &self.dims[dim];
+        let running = (d.windmills.iter())
+            .filter(|(_, w)| w.kind == BearingKind::Windmill)
+            .filter_map(|(pos, w)| Some((*pos, *d.states.get(pos)?, w.sails, w.clockwise)));
+        for (pos, state, sails, clockwise) in running.collect::<Vec<_>>() {
+            let per_rpm = self.config.windmill_sails_per_rpm;
+            let windmill = crate::contraption::windmill_speed(sails, per_rpm, clockwise);
+            let old = (self.dims[dim].settings.get(&pos))
+                .copied()
+                .unwrap_or_default();
+            self.set_settings(dim, pos, state, Settings { windmill, ..old });
         }
     }
 
@@ -1978,7 +2094,9 @@ impl CreateWorld {
             // `initialize`: an interface or contraption controls read their power when they join
             // (their own states change only as they are placed).
             Block::PortableStorageInterface | Block::PortableFluidInterface => {
-                d.psis.entry(pos).or_default();
+                d.psis
+                    .entry(pos)
+                    .or_insert_with(|| crate::psi::Stationary::new(&d.config));
                 d.psi_checks.push(pos);
             }
             Block::ContraptionControls => {
@@ -1999,6 +2117,9 @@ impl CreateWorld {
             d.gantry_checks.push(pos);
         }
         d.crafter_joined |= block == Block::MechanicalCrafter;
+        if block == Block::MechanicalCrafter && d.crafter_inputs.contains_key(&pos) {
+            d.crafter_regroup.push(pos);
+        }
         if block == Block::MechanicalCrafter && !d.crafters.contains_key(&pos) {
             d.crafters.insert(pos, crate::crafter::Crafter::default());
             d.crafter_checks.push(pos);
@@ -2129,18 +2250,18 @@ impl CreateWorld {
             d.mixers
                 .insert(pos, d.mixer_saved.remove(&pos).unwrap_or_default());
         }
-        // `BlazeBurnerBlock.newBlockEntity`: an empty burner (`blaze=none`) has none, so what was
-        // saved with it is not read; one lit later gets a new one then. One put out keeps its
-        // own, as the block stays the same.
-        if block == Block::BlazeBurner && info.heat == Some(crate::fan::Heat::None) {
-            d.burner_saved.remove(&pos);
-        } else if block == Block::BlazeBurner && !d.burners.contains_key(&pos) {
-            let b = d.burner_saved.remove(&pos).unwrap_or_default();
-            if b.burning() {
-                d.burning.push(pos);
+        // `BlazeBurnerBlock.newBlockEntity`: an empty burner (`blaze=none`) has none, so data
+        // placed with it is not read; one lit later gets a new one then. One put out keeps its
+        // own, as the block stays the same, also when its chunk loads (`BlockEntity.loadStatic`
+        // asks the type, not the block).
+        if block == Block::BlazeBurner && !d.burners.contains_key(&pos) {
+            let empty = info.heat == Some(crate::fan::Heat::None);
+            let saved = d.burner_saved.remove(&pos);
+            match saved {
+                Some((b, column)) if column || !empty => d.add_burner(pos, b),
+                _ if !empty => d.add_burner(pos, crate::burner::Burner::default()),
+                _ => {}
             }
-            d.burners.insert(pos, b);
-            d.burners_told.push(pos);
         }
         if block == Block::CrushingWheelController && !d.crushers.contains_key(&pos) {
             let c = d.crusher_saved.remove(&pos).unwrap_or_default();
@@ -2173,7 +2294,11 @@ impl CreateWorld {
             && !d.windmills.contains_key(&pos)
             && let Some(w) = d.windmill_saved.remove(&pos)
         {
-            let speed = crate::contraption::windmill_speed(w.sails, w.clockwise);
+            let speed = crate::contraption::windmill_speed(
+                w.sails,
+                d.config.windmill_sails_per_rpm,
+                w.clockwise,
+            );
             d.windmills.insert(pos, w);
             d.windmill_changes.push(pos);
             let old = d.settings.get(&pos).copied().unwrap_or_default();
@@ -2260,7 +2385,7 @@ impl CreateWorld {
                 .entry(pos)
                 .or_insert_with(|| crate::block_entity::SmartBlockEntity::new(60));
         }
-        if block == Block::Depot && !d.depots.contains_key(&pos) {
+        if matches!(block, Block::Depot | Block::TrackStation) && !d.depots.contains_key(&pos) {
             // Placed or loaded: clients draw what its block entity holds.
             d.depots.insert(pos, None);
             d.depot_changes.push(pos);
@@ -2335,7 +2460,7 @@ impl CreateWorld {
             d.kinetics.sequencer_state_changed(pos, info.sequence);
         }
         let settings = d.settings.get(&pos).copied().unwrap_or_default();
-        let part = parts(block, info, &settings);
+        let part = parts_with(block, info, &settings, &d.config.stress);
         if !same {
             d.kinetics.remove(pos);
         }
@@ -2628,12 +2753,18 @@ impl CreateWorld {
                 .table
                 .get(old)
                 .filter(|(o, _)| *o == b)
-                .map(|(_, o)| o.open);
-            // A door placed closed has nothing to do.
-            if was != Some(n.open) && (was.is_some() || n.open) {
-                self.dims[dim]
-                    .door_changes
-                    .push((pos, was.unwrap_or(false)));
+                .map(|(_, o)| (o.open, o.powered));
+            // `SlidingDoorBlock.onPlace`: its block entity, the lower half's, `deferUpdate`s.
+            if was.is_none() && !n.upper {
+                self.dims[dim].doors_placed.push(pos);
+            }
+            let (was_open, was_powered) = was.unwrap_or_default();
+            if was_open != n.open {
+                self.dims[dim].door_changes.push(crate::door::Change {
+                    pos,
+                    was_open,
+                    was_powered,
+                });
             }
         }
         // `AbstractChuteBlock.onPlace` / `onRemove`: the chute a chute leads into, and the
@@ -2918,6 +3049,15 @@ impl CreateWorld {
         if self.table.is_kinetic(old) && old_block != new_block {
             self.dims[dim].kinetics.gone_unread(pos);
         }
+        if new_block.is_some_and(crate::contraption::is_chassis)
+            && !old_block.is_some_and(crate::contraption::is_chassis)
+        {
+            // `ChassisBlockEntity.addBehaviours`: `range.setValue(max / 2)`.
+            let range = (self.config.max_chassis_range / 2).max(1);
+            if range != crate::contraption::CHASSIS_RANGE {
+                self.set_chassis_range(dim, &[pos], range);
+            }
+        }
         if is {
             if new_block.is_some_and(follows_power) && old_block != new_block {
                 self.dims[dim].redstone.push(pos);
@@ -3045,7 +3185,7 @@ impl CreateWorld {
         d.crafter_covers.remove(&pos);
         self.forget_filters(dim, pos);
         let station = crate::network::Place { dim, pos };
-        self.railway.auto_schedules.remove(&station);
+        self.railway.schedule_was_moved(station);
     }
 
     /// The filter of the one slot of the block at `pos` is gone, and doesn't drop.
@@ -3294,6 +3434,7 @@ impl CreateWorld {
         // What it held drops with its block entity's slot (`BrassTunnelBlockEntity.destroy`).
         d.brass.remove(&pos);
         if d.crafter_inputs.contains_key(&pos) {
+            d.regroup_crafters(pos);
             match facing {
                 Some(f) => crate::crafter_input::remove(&mut d.crafter_inputs, pos, f),
                 None => {
@@ -3467,7 +3608,9 @@ impl CreateWorld {
     /// Makes sure level `dim` has its state (a mod dimension opening).
     pub fn ensure_dimension(&mut self, dim: usize) {
         while self.dims.len() <= dim {
-            self.dims.push(Dimension::default());
+            let mut d = Dimension::default();
+            d.configure(&self.config);
+            self.dims.push(d);
         }
     }
 
@@ -3997,7 +4140,14 @@ impl CreateWorld {
         let d = &mut self.dims[dim];
         if d.states.get(&pos) == Some(&state)
             && let Some((block, info)) = self.table.get(state)
-            && update_parts_in_place(&mut d.kinetics, block, info, pos, &settings)
+            && update_parts_in_place(
+                &mut d.kinetics,
+                block,
+                info,
+                pos,
+                &settings,
+                &d.config.stress,
+            )
         {
             return;
         }
@@ -4090,6 +4240,7 @@ impl CreateWorld {
             kinetics,
             pos,
             cranks.then_some(&mut HandleTick {
+                stress: &self.config.stress,
                 table,
                 block_states,
                 settings,
@@ -4130,6 +4281,7 @@ impl CreateWorld {
                     k,
                     pos,
                     cranks.then_some(&mut HandleTick {
+                        stress: &self.config.stress,
                         table,
                         block_states,
                         settings,
@@ -4177,7 +4329,7 @@ impl CreateWorld {
         for pos in touched.drain(..) {
             if let Some(g) = d.gauges.get_mut(&pos)
                 && let Some((speed, stress, capacity, over)) = d.kinetics.network(pos)
-                && g.update(speed, stress, capacity, over)
+                && g.update(speed, stress, capacity, over, &self.config)
             {
                 d.gauge_changes.push(pos);
             }
@@ -4475,7 +4627,7 @@ impl CreateWorld {
         let settings = Settings { crank, ..old };
         self.dims[dim].settings.insert(pos, settings);
         if let Some((block, info)) = self.table.get(state)
-            && let Some(part) = parts(block, info, &settings)
+            && let Some(part) = parts_with(block, info, &settings, &self.config.stress)
         {
             self.dims[dim].kinetics.change_block_state(pos, part, true);
         }
@@ -5042,6 +5194,8 @@ impl CreateWorld {
     /// `DepotBehaviour.read`, after block_loaded and before the first depot tick.
     pub fn restore_depot(&mut self, dim: usize, pos: [i32; 3], saved: crate::depot::SavedDepot) {
         self.depot_put(dim, pos, saved.held);
+        self.railway
+            .schedule_was_moved(crate::network::Place { dim, pos });
         let d = &mut self.dims[dim];
         if !d.depots.contains_key(&pos) {
             return;
@@ -6480,7 +6634,7 @@ impl CreateWorld {
         let Some(live) = d.burners.get_mut(&pos) else {
             // An empty burner has no block entity to read it (`newBlockEntity`).
             if !empty {
-                d.burner_saved.insert(pos, saved);
+                d.burner_saved.insert(pos, (saved, false));
             }
             return;
         };
@@ -6492,6 +6646,21 @@ impl CreateWorld {
         }
         d.burner_checks.push(pos);
         d.burners_told.push(pos);
+    }
+
+    /// [`Self::read_burner`] of one that came with its column: it had a block entity when it was
+    /// saved, so it has one also where its block shows an empty burner.
+    pub fn load_burner(&mut self, dim: usize, pos: [i32; 3], saved: crate::burner::Burner) {
+        let there = self.block_at(dim, pos) == Some(Block::BlazeBurner);
+        let d = &mut self.dims[dim];
+        if d.burners.contains_key(&pos) {
+            self.read_burner(dim, pos, saved);
+        } else if there {
+            d.add_burner(pos, saved);
+            d.burner_checks.push(pos);
+        } else {
+            d.burner_saved.insert(pos, (saved, true));
+        }
     }
 
     /// `BlazeBurnerBlockEntity.applyCreativeFuel` on the burner at `pos`, whose block shows
@@ -6724,8 +6893,9 @@ impl CreateWorld {
     }
 
     pub fn windmill_assembled(&mut self, dim: usize, pos: [i32; 3], state: u32, w: Windmill) {
-        let speed = crate::contraption::windmill_speed(w.sails, w.clockwise);
         let d = &mut self.dims[dim];
+        let per_rpm = d.config.windmill_sails_per_rpm;
+        let speed = crate::contraption::windmill_speed(w.sails, per_rpm, w.clockwise);
         d.windmills.insert(pos, w);
         d.windmill_changes.push(pos);
         d.unsaved.push((pos[0] >> 4, pos[2] >> 4));
@@ -6756,7 +6926,8 @@ impl CreateWorld {
             return;
         }
         w.clockwise = clockwise;
-        let speed = crate::contraption::windmill_speed(w.sails, clockwise);
+        let per_rpm = d.config.windmill_sails_per_rpm;
+        let speed = crate::contraption::windmill_speed(w.sails, per_rpm, clockwise);
         d.windmill_changes.push(pos);
         d.unsaved.push((pos[0] >> 4, pos[2] >> 4));
         let old = d.settings.get(&pos).copied().unwrap_or_default();
@@ -7347,6 +7518,7 @@ impl CreateWorld {
         dim: usize,
         saved: impl Iterator<Item = ([i32; 3], crate::burner::Burner)>,
     ) {
+        let saved = saved.map(|(pos, b)| (pos, (b, true)));
         self.dims[dim].burner_saved.extend(saved);
     }
 
@@ -7530,7 +7702,7 @@ impl CreateWorld {
         else {
             return;
         };
-        if let Some(part) = parts(block, info, &settings) {
+        if let Some(part) = parts_with(block, info, &settings, &d.config.stress) {
             d.kinetics.read_part(pos, part);
         }
     }
@@ -7712,10 +7884,11 @@ impl CreateWorld {
         amount: u32,
     ) -> u32 {
         let d = &mut self.dims[dim];
+        let a_block = d.tanks.a_block;
         let Some((c, m)) = d.tanks.get_mut(pos) else {
             return 0;
         };
-        let capacity = m.capacity();
+        let capacity = m.capacity(a_block);
         let took = m.tank.fill_amount(fluid, amount, capacity);
         if took > 0 {
             d.tank_changes.push(c);
@@ -7990,7 +8163,7 @@ impl CreateWorld {
         }
         let mut sampled = std::mem::take(&mut d.boiler_sampled);
         for (tank, b) in d.boilers.iter_mut() {
-            let capacity = d.tanks.multis.get(tank).map_or(0, |m| m.capacity());
+            let capacity = (d.tanks.multis.get(tank)).map_or(0, |m| m.capacity(d.tanks.a_block));
             if b.data.tick(capacity, false) {
                 sampled.push(*tank);
             }
@@ -8406,7 +8579,8 @@ impl CreateWorld {
                 let speed = d.kinetics.speed(*p)?;
                 let state = *d.states.get(p)?;
                 let waterlogged = self.table.get(state)?.1.waterlogged;
-                b.ticks(speed, waterlogged).then_some((*p, speed))
+                b.ticks(speed, waterlogged, &self.config)
+                    .then_some((*p, speed))
             })
             .collect()
     }
@@ -8439,8 +8613,9 @@ fn update_parts_in_place(
     info: &StateInfo,
     pos: [i32; 3],
     settings: &Settings,
+    stress: &Stress,
 ) -> bool {
-    let part = parts(block, info, settings);
+    let part = parts_with(block, info, settings, stress);
     if part.is_some() != k.has_part(pos) {
         return false;
     }
@@ -8463,6 +8638,7 @@ fn engine_subclass_tick(k: &mut Kinetics, pos: [i32; 3], cranks: Option<&mut Han
 /// `HandCrankBlockEntity.tick` and `ValveHandleBlockEntity.tick`: the use a turned handle
 /// counts down, and the crank it stops turning (`updateGeneratedRotation`).
 struct HandleTick<'a> {
+    stress: &'a Stress,
     table: &'a StateTable,
     block_states: &'a HashMap<[i32; 3], u32>,
     settings: &'a mut HashMap<[i32; 3], Settings>,
@@ -8497,7 +8673,7 @@ impl HandleTick<'_> {
         if let Some(&state) = self.block_states.get(&pos)
             && let Some((block, info)) = self.table.get(state)
         {
-            update_parts_in_place(k, block, info, pos, &settings);
+            update_parts_in_place(k, block, info, pos, &settings, self.stress);
         }
     }
 }
@@ -8588,7 +8764,7 @@ impl CreateWorld {
             return;
         };
         let windmill = m.kind == BearingKind::Windmill;
-        let angular = m.angular_speed(speed);
+        let angular = m.angular_speed(speed, d.config.windmill_sails_per_rpm);
         m.turn.speed_changed(previous, speed, angular, m.stalled);
         if crate::bearing::sign_changed(previous, speed) {
             d.turned_structures.push(pos);
@@ -8861,6 +9037,70 @@ mod tests {
     fn level_tick(w: &mut CreateWorld) {
         let (_, writes) = w.tick(0, &mut Vec::new());
         show_writes(w, writes);
+    }
+
+    /// A changed `stressValues` holds for what stands already, and back again.
+    #[test]
+    fn changed_stress_values_reach_a_running_network() {
+        let mut w = motor_and("create:millstone", &[]);
+        w.block_changed(0, [0, 64, 0], 0, 10);
+        w.block_changed(0, [0, 65, 0], 0, 11);
+        let mut totals = |rules: &str| {
+            let (rules, trouble) = <Server as crate::config::Settings>::read(rules);
+            assert_eq!(trouble, []);
+            w.configure(Arc::new(rules));
+            w.tick(0, &mut Vec::new());
+            w.dims[0].kinetics.network_totals([0, 65, 0])
+        };
+        assert_eq!(totals(""), Some((4.0 * 16.0, 16384.0 * 16.0)));
+        let changed = "[kinetics.stressValues.v2.impact]\nmillstone = 0.5\n\
+                       [kinetics.stressValues.v2.capacity]\ncreative_motor = 2";
+        assert_eq!(totals(changed), Some((8.0, 32.0)));
+        assert_eq!(totals(""), Some((4.0 * 16.0, 16384.0 * 16.0)));
+    }
+
+    /// `ChassisBlockEntity.addBehaviours`: a new chassis starts at half of `maxChassisRange`.
+    #[test]
+    fn a_chassis_put_down_starts_at_half_the_largest_range() {
+        let props = [
+            ("axis", "x"),
+            ("sticky_bottom", "false"),
+            ("sticky_top", "false"),
+        ];
+        let chassis = ("create:linear_chassis", props.into_iter());
+        let table = StateTable::new(10, [chassis].into_iter());
+        let mut w = CreateWorld::new(table);
+        w.ensure_dimension(0);
+        w.block_changed(0, [0; 3], 0, 10);
+        assert_eq!(w.dims[0].chassis_range.get(&[0; 3]), None);
+        w.configure(Arc::new(Server {
+            max_chassis_range: 40,
+            ..Server::default()
+        }));
+        w.block_changed(0, [1, 0, 0], 0, 10);
+        assert_eq!(w.dims[0].chassis_range.get(&[1, 0, 0]), Some(&20));
+        assert_eq!(
+            w.dims[0].chassis_range.get(&[0; 3]),
+            None,
+            "the older one stays at 8"
+        );
+    }
+
+    /// What keeps a rule of its own follows a change, in each level.
+    #[test]
+    fn links_and_pumps_go_by_the_changed_ranges() {
+        let mut w = CreateWorld::new(StateTable::new(
+            10,
+            std::iter::empty::<(&str, std::iter::Empty<(&str, &str)>)>(),
+        ));
+        w.configure(Arc::new(Server {
+            link_range: 10,
+            mechanical_pump_range: 4,
+            ..Server::default()
+        }));
+        for d in &w.dims {
+            assert_eq!((d.links.range, d.fluid_transport.range), (10, 4));
+        }
     }
 
     #[test]
@@ -12507,7 +12747,7 @@ mod tests {
             }),
         };
         // A hinge turns at the speed it was asked to, whatever turns its block.
-        assert_eq!(hinge(0.0, -8.0).angular_speed(64.0), -8.0);
+        assert_eq!(hinge(0.0, -8.0).angular_speed(64.0, 8), -8.0);
         let pos = [0, 8, 0];
         w.hinge_loaded(0, pos, hinge(5.0, 10.0));
         assert_eq!(w.dims[0].windmills[&pos].turn.angle, 5.0);
@@ -12917,6 +13157,10 @@ mod tests {
     /// An ejector with nothing on it and nothing in its arc.
     struct EmptyArc;
     impl crate::ejector::World for EmptyArc {
+        fn scan_interval(&self) -> u32 {
+            120
+        }
+
         fn game_time(&self) -> i64 {
             0
         }
@@ -13987,7 +14231,10 @@ mod tests {
         let mut changed = w.take_gauge_changes(0);
         changed.sort();
         assert_eq!(changed, [[1, 64, 0], [2, 64, 0]]);
-        assert!(crate::gauge::speed_dial(16.0) == w.dims[0].gauges[&[2, 64, 0]].shown.dial);
+        assert!(
+            crate::gauge::speed_dial(16.0, &crate::config::Server::default())
+                == w.dims[0].gauges[&[2, 64, 0]].shown.dial
+        );
         assert_eq!(w.dims[0].gauges[&[1, 64, 0]].shown.dial, 0.0);
         // A press joins: the stressometer reads its stress, the speedometer is unchanged.
         w.block_changed(0, [3, 64, 0], 0, press);
@@ -15430,9 +15677,17 @@ mod tests {
         w.block_changed(0, [5, 0, 0], 0, 11);
         assert_eq!(
             w.dims[0].door_changes,
-            vec![([0, 0, 0], false), ([5, 0, 0], false)],
-            "opened, and placed open (powered); placed closed, the same state and removal \
-             are not changes"
+            [[0, 0, 0], [5, 0, 0]].map(|pos| crate::door::Change {
+                pos,
+                was_open: false,
+                was_powered: false,
+            }),
+            "opened, and placed open; placed closed, the same state and removal are not changes"
+        );
+        assert_eq!(
+            w.dims[0].doors_placed,
+            [[0, 0, 0], [5, 0, 0]],
+            "each placed door looks at redstone once"
         );
         assert!(w.dims[0].kinetics.is_empty(), "a door is no kinetic block");
     }
@@ -16231,7 +16486,7 @@ mod tests {
         assert_eq!(w.addon_fan_turns(0), [(source, true)]);
         // Every `fanBlockCheckRate` its current is due again.
         w.dims[0].fans.get_mut(&source).unwrap().rebuild = false;
-        let due = (0..crate::fan::CHECK_RATE + 1)
+        let due = (0..31)
             .filter(|_| {
                 let due = w.addon_fan_turns(0) == [(source, true)];
                 w.dims[0].fans.get_mut(&source).unwrap().rebuild = false;
@@ -17697,14 +17952,14 @@ mod tests {
                 extras: Default::default(),
                 hinge: None,
             };
-            assert_eq!(w.goes_on(500, speed), rpm != 0.0, "{kind:?} {speed}");
+            assert_eq!(w.goes_on(500, speed, 8), rpm != 0.0, "{kind:?} {speed}");
             assert_eq!(w.turn.angle_at(499), 90.0);
             let turned = crate::kinetics::convert_to_angular(rpm);
             assert_eq!(w.turn.angle_at(500), 90.0 + turned, "{kind:?} {speed}");
             assert_eq!(w.turn.limit, Some(45.0));
             // One that turns is left alone.
             let turn = w.turn;
-            assert!(rpm == 0.0 || !w.goes_on(510, 9.0));
+            assert!(rpm == 0.0 || !w.goes_on(510, 9.0, 8));
             assert_eq!(w.turn, turn);
         }
     }
@@ -19434,7 +19689,7 @@ mod tests {
         let mut applied_at = None;
         for t in 0..200 {
             let m = w.dims[0].mixers.get_mut(&at).unwrap();
-            if m.tick(32.0, 0) == crate::basin::MixStep::Apply {
+            if m.tick(32.0, 0, 30.0) == crate::basin::MixStep::Apply {
                 applied_at = Some(t);
                 break;
             }
@@ -19530,8 +19785,8 @@ mod tests {
             remaining: 90,
             ..Default::default()
         };
-        // `newBlockEntity` is null for `blaze=none`: what was saved with it is not read, placed
-        // first or loaded first.
+        // `newBlockEntity` is null for `blaze=none`: data placed with it is not read, whichever
+        // comes first.
         w.block_changed(0, at, 0, COLD_BURNER);
         w.read_burner(0, at, fed);
         assert!(!w.dims[0].burners.contains_key(&at));
@@ -19548,6 +19803,34 @@ mod tests {
         w.dims[0].burners.get_mut(&at).unwrap().remaining = 7;
         w.block_changed(0, at, BURNER, COLD_BURNER);
         assert_eq!(w.dims[0].burners[&at].remaining, 7);
+    }
+
+    /// `BlockEntity.loadStatic`: a burner put out keeps its block entity over a reload.
+    #[test]
+    fn a_burner_put_out_keeps_its_fuel_when_its_column_loads() {
+        use crate::burner::{Burner, Fuel};
+        let fed = Burner {
+            fuel: Fuel::Normal,
+            remaining: 900,
+            ..Default::default()
+        };
+        let mut w = basin_world();
+        let [read_first, placed_first, spent] = [[0, 8, 0], [0, 8, 2], [0, 8, 4]];
+        w.load_burner(0, read_first, fed);
+        w.block_changed(0, read_first, 0, COLD_BURNER);
+        w.block_changed(0, placed_first, 0, COLD_BURNER);
+        w.load_burner(0, placed_first, fed);
+        for at in [read_first, placed_first] {
+            assert_eq!(w.dims[0].burners[&at].remaining, 900);
+        }
+        let shown = w.tick_burners(0);
+        assert_eq!(shown.len(), 2);
+        assert!(shown.iter().all(|(_, h)| *h == crate::fan::Heat::Kindled));
+        // Without fuel left its next tick shows that it smoulders.
+        w.block_changed(0, spent, 0, COLD_BURNER);
+        w.dims[0].burner_checks.clear();
+        w.load_burner(0, spent, Burner::default());
+        assert_eq!(w.dims[0].burner_checks, [spent]);
     }
 
     #[test]

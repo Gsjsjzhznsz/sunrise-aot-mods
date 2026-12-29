@@ -279,6 +279,20 @@ pub fn burner(
     out
 }
 
+/// `BlazeBurnerMovementBehaviour.tick`: the large smoke of a burner's blaze on a structure, its
+/// centre `at` and having moved `by` in this tick: one tick in three, while it nearly stands.
+pub fn riding_burner(at: [f64; 3], by: [f64; 3], r: Rand<'_>) -> Option<Spawn> {
+    let at = add(
+        at,
+        mul(offset_randomly([0.0; 3], r, 0.125), [1.0, 0.0, 1.0]),
+    );
+    let stands = by.iter().map(|v| v * v).sum::<f64>().sqrt() < 1.0 / 64.0;
+    (next_int(r, 3) == 0 && stands).then_some(Spawn {
+        at,
+        motion: [0.0; 3],
+    })
+}
+
 /// `LitBlazeBurnerBlock.animateTick`: the smoke of a burner lit with flint and steel, from the
 /// level random's draws in Java's order: `nextDouble`, `nextBoolean` across, two `nextDouble`
 /// up, `nextDouble`, `nextBoolean` along.
@@ -297,6 +311,12 @@ pub fn lit_burner_smoke(pos: [i32; 3], x: (f64, bool), y: (f64, f64), z: (f64, b
 /// The same tick's crackle, one time in ten: its volume and pitch from two `nextFloat`s.
 pub fn lit_burner_crackle(volume: f32, pitch: f32) -> (f32, f32) {
     (0.25 + volume * 0.25, pitch * 0.7 + 0.6)
+}
+
+/// `BlazeBurnerBlock.animateTick`: the crackle of a burner with a blaze in it, one time in ten:
+/// its volume and pitch from two `nextFloat`s.
+pub fn burner_crackle(volume: f32, pitch: f32) -> (f32, f32) {
+    (0.5 + volume, pitch * 0.7 + 0.6)
 }
 
 /// The same tick's soul over a soul flame, one time in eight: `nextDouble`, `nextBoolean` across,
@@ -577,11 +597,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_carried_blaze_smokes_only_while_it_nearly_stands() {
+        let mut rng = crate::processing::Rng::new(7);
+        let mut r = || rng.next_float();
+        let mut smokes = |by| {
+            (0..300)
+                .filter_map(|_| riding_burner([4.5, 10.5, 2.5], by, &mut r))
+                .collect::<Vec<_>>()
+        };
+        let still = smokes([0.0, 0.0, 0.01]);
+        assert!((70..130).contains(&still.len()), "{}", still.len());
+        assert!(still.iter().all(|s| s.at[1] == 10.5
+            && (s.at[0] - 4.5).abs() <= 0.125
+            && (s.at[2] - 2.5).abs() <= 0.125
+            && s.motion == [0.0; 3]));
+        assert!(smokes([0.02, 0.0, 0.0]).is_empty());
+    }
+
+    #[test]
     fn a_lit_burner_smokes_within_a_third_across_and_two_blocks_up() {
         let s = lit_burner_smoke([4, 10, -2], (0.9, true), (0.5, 0.75), (0.3, false));
         assert_eq!(s.at, [4.0 + 0.5 + 0.3, 11.25, -2.0 + 0.5 - 0.1]);
         assert_eq!(s.motion, [0.0, 0.07, 0.0]);
         assert_eq!(lit_burner_crackle(1.0, 0.0), (0.5, 0.6));
+        assert_eq!(burner_crackle(0.0, 0.0), (0.5, 0.6));
+        assert_eq!(burner_crackle(1.0, 0.0), (1.5, 0.6));
     }
 
     #[test]

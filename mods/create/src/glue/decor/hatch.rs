@@ -13,7 +13,7 @@ use create_engine::kinetics::Dir;
 pub const TYPE: &str = "create:item_hatch";
 
 /// The key of the filter's stack in the hatch's block entity data (empty for none).
-pub(super) const FILTER: &str = "Filter";
+pub(crate) const FILTER: &str = "Filter";
 
 pub(super) fn register(r: &mut dyn Registrar) {
     let kind = r
@@ -64,7 +64,7 @@ impl HatchEntity {
         let Some(Tag::Compound(item)) = event.entity.nbt().get(&FILTER.into()) else {
             return;
         };
-        if item.is_empty() {
+        if item.is_empty() || !event.slots_seen(host) {
             return;
         }
         let Some(stack) = ItemStack::from_nbt(host, item) else {
@@ -97,6 +97,5 @@ impl HatchEntity {
             draw.translate([0.0, 0.0, -0.15]);
         }
         draw.item(&stack, ItemDisplayContext::Fixed, None, 0);
-        draw.keep();
     }
 }

@@ -2,9 +2,10 @@
 //! windmill bearing first (`BearingContraption`, `WindmillBearingBlockEntity`): the structure in
 //! front of the bearing, as Create gathers it, and the speed its sails give.
 
+use crate::config::Server;
 use crate::kinetics::{Axis, Dir};
 use crate::pos::{checked_add, dist_sq, saturating_add as add, saturating_sub};
-use crate::pulley::{MAX_ROPE_LENGTH, RopePart};
+use crate::pulley::RopePart;
 use std::collections::{HashSet, VecDeque};
 
 /// A block as the search reads it: its id, whether it counts as a sail, a `SailBlock`'s `facing`,
@@ -39,6 +40,11 @@ pub struct Found {
     /// The faces that push nothing in front of them (`BlockMovementChecks.isNotSupportive`: a
     /// drill's head, a sail's flat sides, anything brittle), a `Dir::bit` each.
     pub unsupportive: u8,
+    /// `BlockMovementChecks.isBrittle`: slime doesn't stick to it, and a chassis' or a piston's
+    /// reach ends before it.
+    pub brittle: bool,
+    /// A `WoolCarpetBlock`: brittle, but a piston takes it.
+    pub carpet: bool,
     /// A belt segment (`BeltBlock`): the whole belt moves with it (`moveBelt`).
     pub belt: Option<crate::belt::Segment>,
     /// What of a rope pulley it is, Create's or another mod's: a pulley takes the rope under it
@@ -218,6 +224,8 @@ impl Default for Found {
             sticker: None,
             attached: 0,
             unsupportive: 0,
+            brittle: false,
+            carpet: false,
             belt: None,
             pulley: None,
             part: None,
@@ -245,12 +253,13 @@ pub(crate) fn belt_neighbours(pos: [i32; 3], f: &Found) -> impl Iterator<Item = 
 /// world.
 fn hanging(
     pos: [i32; 3],
+    rope_length: i32,
     chunk: impl Fn([i32; 3]) -> Reach,
     at: impl Fn([i32; 3]) -> Option<Found>,
 ) -> (impl Iterator<Item = ([i32; 3], u32)>, Option<[i32; 3]>) {
     let mut rope = Vec::new();
     let mut under = None;
-    for i in 1..=MAX_ROPE_LENGTH + 1 {
+    for i in 1..=rope_length.saturating_add(1) {
         let p = add(pos, [0, -i, 0]);
         if !matches!(chunk(p), Reach::Loaded) {
             break;
@@ -333,7 +342,7 @@ fn radial_reach(
                 continue;
             }
             // `isMovementNecessary`, and nothing brittle.
-            let Some(f) = at(p).filter(|f| f.necessary && f.unsupportive != 0x3F) else {
+            let Some(f) = at(p).filter(|f| f.necessary && !f.brittle) else {
                 continue;
             };
             visited.insert(p);
@@ -364,6 +373,14 @@ fn unique(mut positions: Vec<[i32; 3]>) -> Vec<[i32; 3]> {
 
 /// `ChassisBlockEntity`'s range when not set (`maxChassisRange / 2`).
 pub const CHASSIS_RANGE: i32 = 8;
+
+pub fn is_chassis(block: crate::Block) -> bool {
+    use crate::Block::{LinearChassis, RadialChassis, SecondaryLinearChassis};
+    matches!(
+        block,
+        LinearChassis | SecondaryLinearChassis | RadialChassis
+    )
+}
 
 /// What joins chassis to one another (`addAttachedChasses`, `sameKind`): a radial one, or a
 /// linear one of either kind, and its axis.
@@ -441,7 +458,7 @@ pub fn chassis_included(
                 break;
             };
             // Up to air, a brittle block, or a face that pushes nothing on.
-            let Some(f) = at(current).filter(|f| f.necessary && f.unsupportive != 0x3F) else {
+            let Some(f) = at(current).filter(|f| f.necessary && !f.brittle) else {
                 break;
             };
             out.push(current);
@@ -547,12 +564,6 @@ pub enum Refused {
 /// A gathered structure: each block's offset from the bearing and state, and its sail count.
 pub type Gathered = (Vec<([i32; 3], u32)>, u32);
 
-/// `kinetics.maxBlocksMoved`.
-pub const MAX_BLOCKS: usize = 2048;
-/// `kinetics.minimumWindmillSails` and `windmillSailsPerRPM`.
-pub const MIN_SAILS: u32 = 8;
-pub const SAILS_PER_RPM: u32 = 8;
-
 /// `BlockMovementChecks.isBlockAttachedTowards`: a sail holds on to the blocks beside it in its
 /// own plane; other blocks to the sides they hang on (`Found::attached`).
 pub(crate) fn attached_towards(f: &Found, toward: Dir) -> bool {
@@ -564,15 +575,32 @@ pub(crate) fn not_supportive(f: &Found, facing: Dir) -> bool {
     f.unsupportive & facing.bit() != 0 || f.sail_facing.is_some_and(|d| facing.axis() == d.axis())
 }
 
+/// `SuperGlueEntity.isValidFace`: the faces of the block super glue holds on to, a `Dir::bit`
+/// each.
+pub fn glueable_faces(f: &Found) -> u8 {
+    Dir::ALL
+        .into_iter()
+        .filter(|d| attached_towards(f, *d) || f.necessary && !not_supportive(f, *d))
+        .fold(0, |acc, d| acc | d.bit())
+}
+
 /// `canStickTo` both ways, as vanilla pistons treat sticky blocks: slime and honey blocks stick
-/// to any block but each other, and to nothing a piston only pushes.
-pub(crate) fn sticks(a: &Found, b: &Found) -> bool {
+/// to any block but each other, and to nothing a piston only pushes. `Contraption.moveBlock` has
+/// `a` take nothing brittle this way, and nothing by a face of either that pushes nothing; `b` is
+/// `toward` of `a`.
+pub(crate) fn sticks(a: &Found, b: &Found, toward: Dir) -> bool {
     let either = a.sticky.is_some() || b.sticky.is_some();
     let clash = matches!(
         (a.sticky, b.sticky),
         (Some(Sticky::Slime), Some(Sticky::Honey)) | (Some(Sticky::Honey), Some(Sticky::Slime))
     );
-    either && !clash && !a.push_only && !b.push_only
+    either
+        && !clash
+        && !b.brittle
+        && !a.push_only
+        && !b.push_only
+        && !not_supportive(a, toward)
+        && !not_supportive(b, toward.opposite())
 }
 
 /// `BearingContraption.assemble` for a windmill bearing at `bearing` facing `facing`: the blocks
@@ -583,18 +611,20 @@ pub fn gather_windmill(
     facing: Dir,
     at: impl Fn([i32; 3]) -> Option<Found>,
 ) -> Result<Gathered, Refused> {
-    gather_windmill_loaded(bearing, facing, |_| Reach::Loaded, at)
+    gather_windmill_loaded(&Server::default(), bearing, facing, |_| Reach::Loaded, at)
 }
 
 /// [`gather_windmill`] with `chunk` saying whether a cell's chunk is loaded
 /// (`Contraption.moveBlock` checks it before it reads the block).
 pub fn gather_windmill_loaded(
+    rules: &Server,
     bearing: [i32; 3],
     facing: Dir,
     chunk: impl Fn([i32; 3]) -> Reach,
     at: impl Fn([i32; 3]) -> Option<Found>,
 ) -> Result<Gathered, Refused> {
-    gather_bearing_loaded(bearing, facing, MIN_SAILS, chunk, at)
+    let least = rules.minimum_windmill_sails as u32;
+    gather_bearing_loaded(rules, bearing, facing, least, chunk, at)
 }
 
 /// `BearingContraption.assemble` for any bearing: a windmill needs `min_sails` (a mechanical
@@ -605,11 +635,19 @@ pub fn gather_bearing(
     min_sails: u32,
     at: impl Fn([i32; 3]) -> Option<Found>,
 ) -> Result<Gathered, Refused> {
-    gather_bearing_loaded(bearing, facing, min_sails, |_| Reach::Loaded, at)
+    gather_bearing_loaded(
+        &Server::default(),
+        bearing,
+        facing,
+        min_sails,
+        |_| Reach::Loaded,
+        at,
+    )
 }
 
 /// [`gather_bearing`] with the loads of [`gather_windmill_loaded`].
 pub fn gather_bearing_loaded(
+    rules: &Server,
     bearing: [i32; 3],
     facing: Dir,
     min_sails: u32,
@@ -618,6 +656,7 @@ pub fn gather_bearing_loaded(
 ) -> Result<Gathered, Refused> {
     let start = add(bearing, facing.offset());
     let (blocks, sails) = gather_from_loaded(
+        rules,
         start,
         bearing,
         Steadies::Bearing {
@@ -639,7 +678,8 @@ pub fn gather_bearing_loaded(
 
 /// `Contraption.searchMovedStructure` from `start` with no forced direction: the block there
 /// and what holds on to it (slime, honey, sails in their plane, chassis), never a block `skip`
-/// names (`isAnchoringBlockAt`, a clock's other hand). Offsets from `origin`, and the sails.
+/// names (`isAnchoringBlockAt`, a clock's other hand); nothing from a brittle block. Offsets from
+/// `origin`, and the sails.
 pub fn gather_from(
     start: [i32; 3],
     origin: [i32; 3],
@@ -647,6 +687,7 @@ pub fn gather_from(
     at: impl Fn([i32; 3]) -> Option<Found>,
 ) -> Result<Gathered, Refused> {
     gather_from_loaded(
+        &Server::default(),
         start,
         origin,
         Steadies::Nothing,
@@ -659,6 +700,7 @@ pub fn gather_from(
 /// [`gather_from`] with the loads of [`gather_windmill_loaded`], on a structure whose bearings do
 /// as `steadies` says.
 pub fn gather_from_loaded(
+    rules: &Server,
     start: [i32; 3],
     origin: [i32; 3],
     steadies: Steadies,
@@ -672,7 +714,9 @@ pub fn gather_from_loaded(
         pushes: false,
         steadies,
     };
-    search_loaded([start], carrier, skip, chunk, at)
+    let brittle = matches!(chunk(start), Reach::Loaded) && at(start).is_some_and(|f| f.brittle);
+    let starts = (!brittle).then_some(start);
+    search_loaded(rules, starts, carrier, skip, chunk, at)
 }
 
 /// `GantryContraption.assemble` (`searchMovedStructure` from the carriage): the carriage and what
@@ -684,11 +728,19 @@ pub fn gather_gantry(
     moving: Dir,
     at: impl Fn([i32; 3]) -> Option<Found>,
 ) -> Result<Vec<([i32; 3], u32)>, Refused> {
-    gather_gantry_loaded(carriage, facing, moving, |_| Reach::Loaded, at)
+    gather_gantry_loaded(
+        &Server::default(),
+        carriage,
+        facing,
+        moving,
+        |_| Reach::Loaded,
+        at,
+    )
 }
 
 /// [`gather_gantry`] with the loads of [`gather_windmill_loaded`].
 pub fn gather_gantry_loaded(
+    rules: &Server,
     carriage: [i32; 3],
     facing: Dir,
     moving: Dir,
@@ -702,7 +754,7 @@ pub fn gather_gantry_loaded(
         pushes: false,
         steadies: Steadies::Nothing,
     };
-    search_loaded([carriage], carrier, |p| p == shaft, chunk, at).map(|(blocks, _)| blocks)
+    search_loaded(rules, [carriage], carrier, |p| p == shaft, chunk, at).map(|(blocks, _)| blocks)
 }
 
 /// What moves the structure a search gathers.
@@ -724,6 +776,7 @@ pub(crate) struct Carrier {
 /// names. Offsets from the carrier's origin, and the sails. `chunk` says whether a cell's chunk is
 /// loaded, as `Contraption.moveBlock` asks before it reads the block there.
 pub(crate) fn search_loaded(
+    rules: &Server,
     starts: impl IntoIterator<Item = [i32; 3]>,
     carrier: Carrier,
     skip: impl Fn([i32; 3]) -> bool,
@@ -782,7 +835,7 @@ pub(crate) fn search_loaded(
             }
         }
         if found.pulley == Some(RopePart::Pulley) {
-            let (rope, under) = hanging(pos, &chunk, &at);
+            let (rope, under) = hanging(pos, rules.max_rope_length, &chunk, &at);
             for (p, state) in rope {
                 if !visited.contains(&p) && ropes.insert(p) {
                     blocks.push((saturating_sub(p, origin), state));
@@ -810,7 +863,7 @@ pub(crate) fn search_loaded(
             if !other.necessary {
                 continue;
             }
-            if sticks(&found, &other)
+            if sticks(&found, &other, d)
                 || attached_towards(&other, d.opposite())
                 || glued_toward(&found, d)
                 || (pushed && !not_supportive(&found, d))
@@ -824,17 +877,17 @@ pub(crate) fn search_loaded(
         if !ropes.contains(&pos) {
             blocks.push((saturating_sub(pos, origin), found.state));
         }
-        if blocks.len() > MAX_BLOCKS {
+        if blocks.len() > rules.max_blocks_moved as usize {
             return Err(Refused::TooLarge);
         }
     }
     Ok((blocks, sails))
 }
 
-/// `WindmillBearingBlockEntity.getGeneratedSpeed`: a sail per 8 gives an rpm, 1 to 16,
+/// `WindmillBearingBlockEntity.getGeneratedSpeed`: an rpm for each `windmillSailsPerRPM`, 1 to 16,
 /// clockwise positive.
-pub fn windmill_speed(sails: u32, clockwise: bool) -> f32 {
-    let rpm = (sails / SAILS_PER_RPM).clamp(1, 16) as f32;
+pub fn windmill_speed(sails: u32, sails_per_rpm: i32, clockwise: bool) -> f32 {
+    let rpm = (sails / sails_per_rpm.max(1) as u32).clamp(1, 16) as f32;
     if clockwise { rpm } else { -rpm }
 }
 
@@ -1286,9 +1339,9 @@ mod tests {
         assert_eq!(sails, 17);
         assert_eq!(blocks.len(), 17, "the stone behind is not attached");
         assert!(blocks.iter().all(|(o, _)| o[2] == -1));
-        assert_eq!(windmill_speed(sails, true), 2.0);
-        assert_eq!(windmill_speed(200, false), -16.0);
-        assert_eq!(windmill_speed(3, true), 1.0);
+        assert_eq!(windmill_speed(sails, 8, true), 2.0);
+        assert_eq!(windmill_speed(200, 8, false), -16.0);
+        assert_eq!(windmill_speed(3, 8, true), 1.0);
     }
 
     #[test]
@@ -1298,6 +1351,7 @@ mod tests {
         let stone = |p: [i32; 3]| (p == [0, 0, 0]).then_some(Found::default());
         assert_eq!(
             gather_from_loaded(
+                &Server::default(),
                 [0, 0, 0],
                 [0, 0, 0],
                 Steadies::Nothing,
@@ -1315,6 +1369,7 @@ mod tests {
             }
         };
         let (blocks, _) = gather_from_loaded(
+            &Server::default(),
             [0, 0, 0],
             [0, 0, 0],
             Steadies::Nothing,
@@ -1327,6 +1382,7 @@ mod tests {
         // Above or below the world there is nothing, loaded or not (`isOutsideBuildHeight`).
         assert_eq!(
             gather_from_loaded(
+                &Server::default(),
                 [0, 0, 0],
                 [0, 0, 0],
                 Steadies::Nothing,
@@ -1354,7 +1410,132 @@ mod tests {
         };
         let (blocks, sails) = gather_windmill([0, 0, 0], Dir::North, at).unwrap();
         assert_eq!((blocks.len(), sails), (16, 16));
-        assert_eq!(windmill_speed(sails, true), 2.0);
+        assert_eq!(windmill_speed(sails, 8, true), 2.0);
+    }
+
+    /// `Contraption.moveBlock`'s `canStick`: slime takes no block by a face of either that pushes
+    /// nothing, and nothing brittle.
+    #[test]
+    fn slime_takes_nothing_brittle_nor_by_a_face_that_pushes_nothing() {
+        let taken = |slime: Found, beside: Found| {
+            let at = |p: [i32; 3]| match p {
+                [0, 0, 0] => Some(Found {
+                    sticky: Some(Sticky::Slime),
+                    ..slime.clone()
+                }),
+                [1, 0, 0] => Some(beside.clone()),
+                _ => None,
+            };
+            let gathered = gather_from_loaded(
+                &Server::default(),
+                [0, 0, 0],
+                [0, 0, 0],
+                Steadies::Nothing,
+                |_| false,
+                |_| Reach::Loaded,
+                at,
+            );
+            gathered.unwrap().0.len() == 2
+        };
+        let plain = Found::default();
+        let face = |dir: Dir| Found {
+            unsupportive: dir.bit(),
+            ..plain.clone()
+        };
+        assert!(taken(plain.clone(), plain.clone()));
+        assert!(!taken(plain.clone(), face(Dir::West)));
+        assert!(taken(plain.clone(), face(Dir::East)));
+        assert!(!taken(face(Dir::East), plain.clone()));
+        let sail = |facing| Found {
+            sail_facing: Some(facing),
+            ..plain.clone()
+        };
+        assert!(!taken(plain.clone(), sail(Dir::East)), "a sail's flat side");
+        // A carpet beside it hangs on to the block under it alone.
+        let carpet = Found {
+            brittle: true,
+            carpet: true,
+            attached: Dir::Down.bit(),
+            ..face(Dir::Up)
+        };
+        assert!(!taken(plain.clone(), carpet.clone()));
+        let hangs_on = Found {
+            attached: Dir::West.bit(),
+            ..carpet.clone()
+        };
+        assert!(taken(plain.clone(), hangs_on));
+    }
+
+    /// `searchMovedStructure` doesn't begin with a brittle block, a carpet neither, though a bearing
+    /// takes one that hangs on to what it does begin with.
+    #[test]
+    fn no_structure_begins_with_a_brittle_block() {
+        let torch = Found {
+            brittle: true,
+            unsupportive: 0x3F,
+            attached: Dir::Down.bit(),
+            ..Found::default()
+        };
+        let carpet = Found {
+            carpet: true,
+            unsupportive: Dir::Up.bit(),
+            ..torch.clone()
+        };
+        let bearing = |line: [Found; 2]| {
+            let at = |p: [i32; 3]| match p {
+                [0, y @ 1..=2, 0] => Some(line[y as usize - 1].clone()),
+                _ => None,
+            };
+            gather_bearing([0; 3], Dir::Up, 0, at).map(|(blocks, _)| blocks.len())
+        };
+        let stone = Found::default;
+        for brittle in [torch, carpet] {
+            assert_eq!(bearing([brittle.clone(), stone()]), Err(Refused::Empty));
+            assert_eq!(bearing([stone(), brittle]), Ok(2));
+        }
+        assert_eq!(bearing([stone(), stone()]), Ok(1));
+    }
+
+    /// `getIncludedBlockPositions`: a chassis' reach ends before what is brittle, a carpet too, and
+    /// takes a block that pushes nothing with any face, but nothing past it.
+    #[test]
+    fn a_chassis_reaches_a_block_that_pushes_nothing_and_stops_before_a_brittle_one() {
+        use crate::kinetics::Axis;
+        let chassis = |radial: bool| Chassis {
+            secondary: false,
+            axis: if radial { Axis::Y } else { Axis::X },
+            sticky_top: !radial,
+            sticky_bottom: false,
+            range: 3,
+            radial: radial.then_some(Dir::East.bit()),
+        };
+        let mute = Found {
+            unsupportive: 0x3F,
+            ..Found::default()
+        };
+        let brittle = Found {
+            brittle: true,
+            ..mute.clone()
+        };
+        let carpet = Found {
+            unsupportive: Dir::Up.bit(),
+            carpet: true,
+            ..brittle.clone()
+        };
+        for radial in [false, true] {
+            let reach = |second: &Found| {
+                let at = |p: [i32; 3]| match p {
+                    [0 | 1 | 3, 0, 0] => Some(Found::default()),
+                    [2, 0, 0] => Some(second.clone()),
+                    _ => None,
+                };
+                chassis_included([0; 3], chassis(radial), None, &at)
+            };
+            assert_eq!(reach(&Found::default()).len(), 3, "{radial}");
+            assert_eq!(reach(&mute), [[1, 0, 0], [2, 0, 0]], "{radial}");
+            assert_eq!(reach(&brittle), [[1, 0, 0]], "{radial}");
+            assert_eq!(reach(&carpet), [[1, 0, 0]], "{radial}");
+        }
     }
 
     #[test]
@@ -1624,7 +1805,15 @@ mod tests {
             cell.map(|(_, f)| f.clone())
         };
         let loaded = |_| Reach::Loaded;
-        let (blocks, _) = gather_from_loaded([0; 3], [0; 3], steadies, |_| false, loaded, at)?;
+        let (blocks, _) = gather_from_loaded(
+            &Server::default(),
+            [0; 3],
+            [0; 3],
+            steadies,
+            |_| false,
+            loaded,
+            at,
+        )?;
         Ok(blocks.into_iter().map(|(p, _)| p[0]).collect())
     }
 
@@ -1809,7 +1998,9 @@ mod tests {
                 _ => None,
             };
             let has = |blocks: &[([i32; 3], u32)]| blocks.iter().any(|(p, _)| *p == load);
-            let cart = crate::cart::gather([0; 3], 9, at).unwrap().unwrap();
+            let cart = crate::cart::gather(&crate::config::Server::default(), [0; 3], 9, at)
+                .unwrap()
+                .unwrap();
             let (turned, _) = gather_bearing([0; 3], Dir::Up, 0, at).unwrap();
             let clock = crate::clock::gather([0; 3], Dir::Up, at).unwrap().unwrap();
             [has(&cart), has(&turned), has(&clock.hour)]
@@ -1840,7 +2031,7 @@ mod tests {
             ),
             (
                 "gantry",
-                gather_gantry_loaded(start, Dir::Up, east, loaded, at),
+                gather_gantry_loaded(&Server::default(), start, Dir::Up, east, loaded, at),
             ),
         ] {
             assert!(blocks.unwrap().contains(&([1, 0, 1], 3)), "{carrier}");
@@ -1963,8 +2154,16 @@ mod tests {
         for end in [Reach::Unloaded, Reach::Outside] {
             let chunk = |p: [i32; 3]| if p[1] < -2 { end } else { Reach::Loaded };
             let at = hung(5, Some(solid(0)));
-            let got = gather_from_loaded([0; 3], [0; 3], Steadies::Nothing, |_| false, chunk, at)
-                .unwrap();
+            let got = gather_from_loaded(
+                &Server::default(),
+                [0; 3],
+                [0; 3],
+                Steadies::Nothing,
+                |_| false,
+                chunk,
+                at,
+            )
+            .unwrap();
             assert_eq!(got.0.len(), 3, "{end:?}");
         }
     }
@@ -2047,7 +2246,15 @@ mod tests {
             steadies: Steadies::Nothing,
         };
         let skip = |p| exclude.contains(&p);
-        search_loaded([start], carrier, skip, |_| Reach::Loaded, at).map(|g| g.0)
+        search_loaded(
+            &Server::default(),
+            [start],
+            carrier,
+            skip,
+            |_| Reach::Loaded,
+            at,
+        )
+        .map(|g| g.0)
     }
 
     #[test]

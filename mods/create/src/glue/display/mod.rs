@@ -33,17 +33,19 @@ pub(crate) mod clipboard;
 pub(crate) mod contact_screen;
 mod link_item;
 mod link_screen;
+mod saved_board;
 mod summary;
 
 use super::items::filters;
 use super::persist;
 use super::redstone::{block_at, info};
-use super::server::{ServerLevel, UPDATE_CLIENTS, update_all};
+use super::server::{ServerLevel, UPDATE_CLIENTS};
 use super::states;
 use super::subsystem::Subsystem;
 use super::world::with_world;
 use super::{nearby, net};
 use crate::glue::addon_calls::{Id, Role};
+use crate::glue::config;
 use crate::glue::names::Named as _;
 use crate::glue::subsystem::CommandCall;
 use crate::platform::{
@@ -167,6 +169,13 @@ impl Subsystem for Display {
         block: create_engine::Block,
         tag: &Compound,
     ) {
+        let own = tag.contains_key(&BOARD.into());
+        if block == create_engine::Block::DisplayBoard && !own {
+            if let Some(board) = saved_board::read(&*lv.host, tag) {
+                with_world(|w| w.dims[lv.dim].displays.boards.insert(pos, board));
+            }
+            return;
+        }
         load_entity(lv.dim, pos, block, tag);
     }
 
@@ -180,7 +189,7 @@ impl Subsystem for Display {
     fn saved_keys(&self, block: create_engine::Block) -> &'static [&'static str] {
         match block {
             create_engine::Block::DisplayLink => &[LINK],
-            create_engine::Block::DisplayBoard => &[BOARD],
+            create_engine::Block::DisplayBoard => saved_board::keys(),
             b if display::is_nixie(b) => &[NIXIE],
             _ => &[],
         }
@@ -228,6 +237,15 @@ impl Subsystem for Display {
         contact_screen::tick(host);
         clipboard::tick(host);
         link_screen::tick(host);
+        link_item::client_tick(host);
+    }
+
+    fn prepare_render_buffers(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut crate::platform::PrepareRenderBuffersEvent<'_>,
+    ) {
+        link_item::prepare_render_buffers(event);
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
@@ -322,6 +340,7 @@ impl Subsystem for Display {
 
     fn client_reset(&self) {
         client::reset();
+        link_item::client_forget();
         bulb::forget();
         clipboard::reset();
         contact_screen::reset();
@@ -1581,7 +1600,7 @@ fn update(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
             let speed = with_world(|w| w.speed(dim, controller))
                 .flatten()
                 .unwrap_or(0.0);
-            if speed.abs() < create_engine::gauge::MEDIUM_SPEED {
+            if speed.abs() < config::rules().medium_speed {
                 return;
             }
             // A board shows plain text (`FlapDisplaySection.refresh`: `getString()`).
@@ -2315,7 +2334,7 @@ fn predict_board(
     })?;
     host.block_entity(level, controller)?;
     let running = super::kinetics::shown_speeds(&*host, level, controller)[0].abs()
-        >= create_engine::gauge::MEDIUM_SPEED;
+        >= config::told().medium_speed;
     let named = click.stack.is_some_and(|s| {
         filters::plain_name(filters::component(&*host, s, "minecraft:custom_name")).is_some()
     });
@@ -2359,7 +2378,7 @@ pub(super) fn use_board(
     .flatten()?;
     let running = with_world(|w| w.speed(dim, controller))
         .flatten()
-        .is_some_and(|s| s.abs() >= create_engine::gauge::MEDIUM_SPEED);
+        .is_some_and(|s| s.abs() >= config::rules().medium_speed);
     let stack = click.stack;
     let item = stack.map(|s| s.item().name(&*lv.host));
     let named = stack.is_some_and(|s| {
@@ -2437,16 +2456,8 @@ fn board_placement(
     point: [f64; 3],
 ) -> Option<([i32; 3], BlockState)> {
     let at = board_target(lv, pos, point, facing)?;
-    let water = lv
-        .block_state(at)
-        .and_then(|s| lv.host.block_state_string(s))
-        .is_some_and(|t| t.starts_with("minecraft:water"));
     let facts = crate::platform::HostBlockStates::block_states(&*lv.host);
-    let props = [
-        ("up", "false"),
-        ("down", "false"),
-        ("waterlogged", if water { "true" } else { "false" }),
-    ];
+    let props = [("up", "false"), ("down", "false")];
     let state = lv
         .block_state(pos)
         .and_then(states::as_create)
@@ -2477,13 +2488,7 @@ fn place_board(
     let Some((at, state)) = board_placement(lv, pos, facing, click.hit.point) else {
         return InteractionResult::Pass;
     };
-    if !lv.set_state(at, state, update_all())
-        || !crate::glue::items::use_one(&mut *lv.host, player, click.hand)
-    {
-        return InteractionResult::Pass;
-    }
-    lv.place_sound(at);
-    InteractionResult::Success
+    crate::glue::interaction::helpers::place_in_world(lv, player, click, at, state)
 }
 
 /// `FlapDisplayBlock.PlacementHelper.getOffset`: the free side nearest the hit `point` of the
@@ -3482,6 +3487,94 @@ fn displays_from_nbt(dim: usize, data: &Compound) {
 mod tests {
     use super::{Dir, ItemStack, board_placement, count_stacks, panels_of};
     use crate::platform::{Identifier, prelude::ItemsHost, testing::FakeHost};
+
+    /// What `FlapDisplayBlockEntity.write` gives for a board two wide with a dyed, glowing line set
+    /// by hand and one a display link laid out.
+    #[test]
+    fn a_board_saved_by_create_keeps_its_text() {
+        use super::Display;
+        use crate::glue::subsystem::Subsystem as _;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use crate::glue::world::{with_test_world, with_world};
+        use crate::platform::{Compound, Tag};
+        use create_engine::display::Cycle;
+        isolated_assembly(
+            "glue::display::tests::a_board_saved_by_create_keeps_its_text",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(&[], &[], |_| {});
+                with_test_world(world, || {
+                    let string = |v: &str| Tag::String(v.into());
+                    let line = |key: &str, sections: Vec<Tag>| {
+                        Tag::Compound(Compound::from([
+                            ("Key".into(), string(key)),
+                            ("Sections".into(), Tag::List(sections)),
+                        ]))
+                    };
+                    let section = |width: f32, cycle: &str, text: &str, marks: &[&str]| {
+                        let mut c = Compound::from([
+                            ("Width".into(), Tag::Float(width.to_bits())),
+                            ("Cycle".into(), string(cycle)),
+                            ("Text".into(), string(text)),
+                        ]);
+                        for m in marks {
+                            c.insert((*m).into(), Tag::Byte(1));
+                        }
+                        Tag::Compound(c)
+                    };
+                    let plain = section(56.0, "alphabet", r#""Hello""#, &[]);
+                    let number =
+                        section(21.0, "number", r#"{"text":"12"}"#, &["RightAligned", "Gap"]);
+                    let saved = Compound::from([
+                        ("Controller".into(), Tag::Byte(1)),
+                        ("XSize".into(), Tag::Int(2)),
+                        ("YSize".into(), Tag::Int(1)),
+                        ("CustomLine0".into(), Tag::Byte(1)),
+                        ("GlowingLine0".into(), Tag::Byte(1)),
+                        ("Dye0".into(), string("LIGHT_BLUE")),
+                        ("Display0".into(), line("Default", vec![plain])),
+                        ("Display1".into(), line("Number", vec![number])),
+                    ]);
+                    let at = [0, 64, 0];
+                    let block = create_engine::Block::DisplayBoard;
+                    let keys = Display.saved_keys(block);
+                    assert!(
+                        saved
+                            .keys()
+                            .all(|k| keys.contains(&k.to_string_lossy().as_ref()))
+                    );
+                    Display.load_entity(&mut s.level(), at, block, &saved);
+                    let board =
+                        || with_world(|w| w.dims[0].displays.boards.get(&at).cloned()).flatten();
+                    let b = board().unwrap();
+                    assert_eq!((b.controller, b.x_size, b.y_size), (true, 2, 1));
+                    assert_eq!(b.colour, [Some(3), None]);
+                    assert_eq!(
+                        (b.glowing.clone(), b.manual.clone()),
+                        (vec![true, false], vec![true, false])
+                    );
+                    let lines = b.lines.as_ref().unwrap();
+                    assert_eq!(lines[0].sections[0].text.as_deref(), Some("Hello"));
+                    let n = &lines[1].sections[0];
+                    assert_eq!(
+                        (n.text.as_deref(), n.cycle, n.size),
+                        (Some("12"), Cycle::Number, 21.0)
+                    );
+                    assert!(n.right_aligned && n.has_gap && !n.single_flap && !n.wide);
+                    // The port's own data goes first, and a part of a board brings none.
+                    let mut out = crate::glue::entity_data::Entities::new();
+                    super::save_entities(0, [0, 0], &mut out);
+                    Display.load_entity(&mut s.level(), at, block, &out[&at]);
+                    assert_eq!(board().unwrap(), b);
+                    let part = Compound::from([("Controller".into(), Tag::Byte(0))]);
+                    Display.load_entity(&mut s.level(), [1, 64, 0], block, &part);
+                    assert!(
+                        with_world(|w| !w.dims[0].displays.boards.contains_key(&[1, 64, 0]))
+                            .unwrap()
+                    );
+                });
+            },
+        );
+    }
 
     #[test]
     fn beside_an_addon_board_the_item_places_creates_with_the_same_facing() {

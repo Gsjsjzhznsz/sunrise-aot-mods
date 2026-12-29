@@ -209,10 +209,28 @@ pub fn roll(recipe: &Recipe, rng: &mut Rng) -> Vec<(String, u8)> {
         .collect()
 }
 
+/// [`roll`] as stacks.
+pub fn roll_stacks(recipe: &Recipe, rng: &mut Rng) -> Vec<Stack> {
+    let made = roll(recipe, rng).into_iter();
+    made.map(|(item, n)| Stack::new(item, n)).collect()
+}
+
 /// `AllRecipeTypes.CAN_BE_AUTOMATED`: a recipe whose id ends in `_manual_only` is crafted by
 /// hand only.
 pub fn can_be_automated(id: &str) -> bool {
     !id.ends_with("_manual_only")
+}
+
+/// `AllRecipeTypes.shouldIgnoreInAutomation`: a recipe crafters, presses, mixers, saws and
+/// factory gauges leave alone: one for hands only, or one whose file's `type` is a serializer
+/// in the tag `create:automation_ignore` (`ignored`).
+pub fn ignored_in_automation(id: &str, serializer: &str, ignored: &[String]) -> bool {
+    !can_be_automated(id)
+        || ignored.iter().any(|i| {
+            i == serializer
+                || i.strip_prefix("minecraft:")
+                    .is_some_and(|bare| bare == serializer)
+        })
 }
 
 /// The name of a stack of item `id` that answers the component ingredients numbered `answered`,
@@ -400,9 +418,39 @@ pub fn add_to_list(list: &mut Vec<Stack>, mut stack: Stack, max: &impl Fn(&str) 
     }
 }
 
+/// `RecipeApplier.applyRecipeOn`: each of `count` items makes what `one` rolls and gives its
+/// crafting `remainder` back, all of it in stacks of at most `max`.
+pub fn apply_to_all(
+    count: u8,
+    remainder: Option<&str>,
+    max: impl Fn(&str) -> u8,
+    mut one: impl FnMut() -> Vec<Stack>,
+) -> Vec<Stack> {
+    let mut list = Vec::new();
+    for _ in 0..count {
+        let back = remainder.map(|r| Stack::new(r, 1));
+        for stack in one().into_iter().chain(back) {
+            add_to_list(&mut list, stack, &max);
+        }
+    }
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machines_leave_hand_only_and_tagged_recipes_alone() {
+        let tag = ["minecraft:crafting_shaped".to_owned(), "x:odd".to_owned()];
+        let shaped = "minecraft:crafting_shaped";
+        assert!(!ignored_in_automation("x:stick", shaped, &[]));
+        assert!(ignored_in_automation("x:stick_manual_only", shaped, &[]));
+        assert!(ignored_in_automation("x:stick", shaped, &tag));
+        assert!(ignored_in_automation("x:stick", "crafting_shaped", &tag));
+        assert!(ignored_in_automation("x:stick", "x:odd", &tag));
+        assert!(!ignored_in_automation("x:stick", "odd", &tag));
+    }
 
     #[test]
     fn a_file_over_its_types_limits_says_each_reason() {

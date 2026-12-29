@@ -12,17 +12,84 @@ use super::navigation::{ANY_TRAIN, ARRIVING_TRAIN, Control, IDLE_TRAIN, Nav, WAI
 use super::signals::Occupancy;
 use super::status::Status;
 use crate::bezier::Vec3;
+use crate::config::Server;
 use crate::graph::{Graph, Point};
 use crate::network::{Mark, Network, NodeKey, Place, key_position, side_of};
 use crate::schedule::{Probes, Runtime, Schedule};
 
-/// `trainTopSpeed` (28 m/s), `trainTurningTopSpeed` (14 m/s) and `trainAcceleration` (3 m/s²)
-/// in blocks a tick.
-pub const TOP_SPEED: f64 = 28.0 / 20.0;
+/// How fast a server lets trains run (`CTrains.trainStats`), in blocks a tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pace {
+    /// `trainTopSpeed`
+    pub top: f64,
+    /// `trainTurningTopSpeed`
+    pub turn: f64,
+    /// `trainAcceleration`
+    pub acceleration: f64,
+    /// `manualTrainSpeedModifier`: the share of the top speed it has driven by hand.
+    pub manual: f64,
+}
 
-pub const TURN_TOP_SPEED: f64 = 14.0 / 20.0;
+impl From<&Server> for Pace {
+    fn from(s: &Server) -> Pace {
+        Pace {
+            top: f64::from(s.train_top_speed) / 20.0,
+            turn: f64::from(s.train_turning_top_speed) / 20.0,
+            acceleration: f64::from(s.train_acceleration) / 400.0,
+            manual: f64::from(s.manual_train_speed_modifier),
+        }
+    }
+}
 
-pub const ACCELERATION: f64 = 3.0 / 400.0;
+impl Default for Pace {
+    fn default() -> Pace {
+        Pace::from(&Server::default())
+    }
+}
+
+/// A train's pace without fuel (`trainStats`) and with (`poweredTrainStats`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paces {
+    pub plain: Pace,
+    pub powered: Pace,
+}
+
+impl From<&Server> for Paces {
+    fn from(s: &Server) -> Paces {
+        let plain = Pace::from(s);
+        let powered = Pace {
+            top: f64::from(s.powered_train_top_speed) / 20.0,
+            turn: f64::from(s.powered_train_turning_top_speed) / 20.0,
+            acceleration: f64::from(s.powered_train_acceleration) / 400.0,
+            ..plain
+        };
+        Paces { plain, powered }
+    }
+}
+
+impl Default for Paces {
+    fn default() -> Paces {
+        Paces::from(&Server::default())
+    }
+}
+
+impl Paces {
+    /// The one of a train that has fuel left or not.
+    pub fn of(&self, powered: bool) -> Pace {
+        if powered { self.powered } else { self.plain }
+    }
+}
+
+impl Pace {
+    /// How far a train at `speed` runs until it stands.
+    pub fn braking(&self, speed: f64) -> f64 {
+        if speed == 0.0 {
+            return 0.0;
+        }
+        speed * speed / (2.0 * self.acceleration)
+    }
+}
+
 /// How far before a signal it waits at a train stops.
 pub(super) const SHORT_OF_SIGNAL: f64 = 0.5;
 
@@ -66,6 +133,8 @@ pub struct Train {
     /// The share of its top speed it may take (`throttle`: set by a schedule, or by the HUD's
     /// wheel in 1/18 steps; 1 at first).
     pub throttle: f64,
+    /// The server's, as its last tick had them ([`Railway::paces`]).
+    pub paces: Paces,
     /// The signals (a block of each) whose sections it holds past a cross signal until it enters
     /// them (`reservedSignalBlocks`).
     pub reserved: Vec<Place>,
@@ -87,11 +156,50 @@ pub struct Train {
     /// Crashed into another train (`Train.crash`: `graph = null`), the one derailment here that
     /// leaves the graph; a train derailed by stress keeps it. Saved beside `derailed`.
     pub crashed: bool,
+    /// What it burns to run at the powered pace.
+    pub fuel: Fuel,
     /// Driven this tick against the way its controls face, not to brake (`backwardsDriver`).
     pub backwards: bool,
     /// Where each carriage is in each level it is in (`Carriage.entities`), parallel to
     /// `carriages`. Worked out again from the points, not saved.
     pub presence: Vec<Vec<Dimensional>>,
+}
+
+/// A train's fuel (`Train.burnFuel`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fuel {
+    /// Ticks of it left (`fuelTicks`).
+    pub left: i32,
+    /// How long the next item of its cargo that burns would last, for a tick that looks for fuel
+    /// ([`Train::looks_for_fuel`]); set by the glue before the tick, not saved.
+    pub offered: i32,
+    /// What the last tick's look for fuel came to, not saved.
+    pub look: Refuelled,
+    /// A driver held the forward or the back key this tick ([`super::Railway::control`]), which
+    /// burns fuel whatever else the controls did; not saved.
+    pub(super) keyed: bool,
+}
+
+impl Fuel {
+    /// `left` ticks of it, as it was saved.
+    pub fn of(left: i32) -> Fuel {
+        Fuel {
+            left,
+            ..Fuel::default()
+        }
+    }
+}
+
+/// What a tick's look for fuel came to (`Train.burnFuel`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Refuelled {
+    /// It didn't look: it stands, or has fuel left.
+    #[default]
+    No,
+    /// It burns the item offered, for the glue to take.
+    Burnt,
+    /// It carries nothing that burns.
+    Nothing,
 }
 
 /// What a tick did.
@@ -138,6 +246,7 @@ impl Train {
             }
         }
         let mut t = Train {
+            paces: Paces::default(),
             points,
             bogeys: vec![Bogey::SMALL; under.len()],
             carriages: (0..under.len())
@@ -164,6 +273,7 @@ impl Train {
             waiting: false,
             derailed: false,
             crashed: false,
+            fuel: Fuel::default(),
             backwards: false,
             presence: Vec::new(),
         };
@@ -269,6 +379,50 @@ impl Train {
     /// Off the track: derailed, or the track under it is gone.
     pub fn off_track(&self) -> bool {
         self.derailed || !self.bound
+    }
+
+    /// How it runs now: `Train.maxSpeed`, `maxTurnSpeed` and `acceleration`, by its fuel.
+    pub fn pace(&self) -> Pace {
+        self.paces.of(self.fuel.left > 0)
+    }
+
+    /// Whether its driver burns fuel this tick (`CarriageContraptionEntity.control`), moving or not.
+    fn keyed(&self) -> bool {
+        self.fuel.keyed || self.manual.is_some_and(|m| m.throttle != 0.0)
+    }
+
+    /// It has left for its station and isn't there yet, as `Navigation.tick` burns fuel: also where
+    /// it waits at a signal.
+    fn under_way(&self) -> bool {
+        let Some(nav) = self.nav.as_ref().filter(|_| self.at_station.is_none()) else {
+            return false;
+        };
+        let stop = nav.signal.map(|d| d - SHORT_OF_SIGNAL);
+        stop.is_some_and(|s| s <= 0.0)
+            || stop.unwrap_or(nav.distance) + 0.25 - self.speed.abs() >= 1.0 / 32.0
+    }
+
+    /// Whether its next tick may look for fuel, for the glue to say what it carries
+    /// ([`Fuel::offered`]).
+    pub fn looks_for_fuel(&self) -> bool {
+        // Both burn where a driver holds the keys of a train on its way.
+        let burns = i32::from(self.nav.is_some()) + i32::from(self.keyed());
+        self.fuel.left < burns && !self.off_track()
+    }
+
+    /// `Train.burnFuel`: a tick of what it burns, or else the next item it carries.
+    fn burn_fuel(&mut self) {
+        let fuel = &mut self.fuel;
+        if fuel.left > 0 {
+            fuel.left -= 1;
+            return;
+        }
+        fuel.left = std::mem::take(&mut fuel.offered).max(0);
+        fuel.look = if fuel.left > 0 {
+            Refuelled::Burnt
+        } else {
+            Refuelled::Nothing
+        };
     }
 
     /// A bogey's geometry is not known (another mod's bogey whose block is not registered now):
@@ -558,8 +712,14 @@ impl Train {
         for d in self.presence.iter_mut().flatten() {
             d.range_changed = false;
         }
+        self.fuel.look = Refuelled::No;
         if self.off_track() {
             return Run::Still;
+        }
+        let keyed = self.keyed();
+        self.fuel.keyed = false;
+        if keyed {
+            self.burn_fuel();
         }
         // A bogey of unknown geometry: no wheel can be moved by it, so the train stands.
         if self.immobile() {
@@ -569,6 +729,10 @@ impl Train {
         // `Train.tick`: a stalled carriage holds the train where it is, its speed kept for when
         // the actor lets go (no faster than a block a tick).
         if self.stalled {
+            // `Navigation.tick` comes before that, and burns for it.
+            if self.under_way() {
+                self.burn_fuel();
+            }
             self.speed_before_stall.get_or_insert(self.speed);
             self.speed = 0.0;
             let (_, _, stress) = self.travel(&net.graph, 0.0, &mut Control::Steer(0), false);
@@ -612,9 +776,9 @@ impl Train {
                 return Run::Still;
             }
             self.speed = if self.speed > 0.0 {
-                (self.speed - ACCELERATION).max(0.0)
+                (self.speed - self.pace().acceleration).max(0.0)
             } else {
-                (self.speed + ACCELERATION).min(0.0)
+                (self.speed + self.pace().acceleration).min(0.0)
             };
             let (_, blocked, stress) =
                 self.travel(g, self.speed, &mut Control::Steer(steer), false);
@@ -628,7 +792,9 @@ impl Train {
             return Run::Moving;
         };
         let dir = if nav.behind { -1.0 } else { 1.0 };
-        let braking = self.speed * self.speed / (2.0 * ACCELERATION);
+        // `Navigation.tick` reckons the way to a stop with the pace it begins with.
+        let begun = self.pace();
+        let braking = begun.braking(self.speed);
         let look_ahead = if self.at_station.is_some() { 4.5 } else { 0.0 };
         let seen = self.scout(net, occ, me, &nav);
         (nav.signal, nav.cross, nav.at_signal) = (seen.signal, seen.cross, seen.at_signal);
@@ -637,6 +803,10 @@ impl Train {
             && s <= 0.0
         {
             nav.ticks_waiting += 1;
+            // `Navigation.tick` burns on at the signal, but not at a station before one.
+            if self.at_station.is_none() {
+                self.burn_fuel();
+            }
             self.speed = 0.0;
             self.nav = Some(nav);
             return Run::Still;
@@ -658,16 +828,18 @@ impl Train {
         if target - self.speed.abs() < 1.0 / 32.0 {
             self.speed = target.max(1.0 / 32.0) * dir;
         } else {
-            let max_approach = TOP_SPEED * (target / 10.0);
+            self.burn_fuel();
+            let pace = self.pace();
+            let max_approach = pace.top * (target / 10.0);
             if target < 10.0 && self.speed * dir > max_approach {
                 self.speed += (max_approach - self.speed.abs()) * 0.5 * dir;
             } else {
                 // `topSpeed *= train.throttle`, after the approach's full top speed.
-                let top = TOP_SPEED * self.throttle;
-                let turn_top = top.min(TURN_TOP_SPEED);
+                let top = pace.top * self.throttle;
+                let turn_top = top.min(pace.turn);
                 let mut target_speed = if target > braking { top * dir } else { 0.0 };
                 if let Some(curve) = seen.curve {
-                    let slowing = braking - turn_top * turn_top / (2.0 * ACCELERATION);
+                    let slowing = braking - begun.braking(turn_top);
                     let turn = if curve > slowing { top } else { turn_top } * dir;
                     if turn.abs() < target_speed.abs() {
                         target_speed = turn;
@@ -676,9 +848,9 @@ impl Train {
                 // `approachTargetSpeed`.
                 if (target_speed - self.speed).abs() >= 1.0e-5 {
                     self.speed = if self.speed < target_speed {
-                        (self.speed + ACCELERATION).min(target_speed)
+                        (self.speed + pace.acceleration).min(target_speed)
                     } else {
-                        (self.speed - ACCELERATION).max(target_speed)
+                        (self.speed - pace.acceleration).max(target_speed)
                     };
                 }
             }
@@ -857,6 +1029,7 @@ impl TrainOnTrack {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::network::SignalType;
     use crate::track::TrackShape;
     use crate::track_curves::Curves;
     use crate::trains::railway::Railway;
@@ -1082,9 +1255,9 @@ mod tests {
         // Facing south now: the pose turned a quarter.
         let (_, heading) = t.carriage_pose(&r.net.graph, 0);
         assert!(heading[2] > 0.99, "{heading:?}");
-        assert!(top <= TOP_SPEED + 1e-9);
+        assert!(top <= Pace::default().top + 1e-9);
         assert!(
-            in_turn <= TURN_TOP_SPEED + ACCELERATION + 1e-9,
+            in_turn <= Pace::default().turn + Pace::default().acceleration + 1e-9,
             "slowed for the turn: {in_turn}"
         );
         // And back the other way: it backs out (its front still faces south).
@@ -1145,6 +1318,218 @@ mod tests {
     }
 
     #[test]
+    fn a_train_with_fuel_runs_faster_and_burns_it_only_while_it_runs() {
+        let mut r = Railway::default();
+        let mut t = HashMap::new();
+        line(&mut t, [0, 64, 0], [1, 0, 0], 700, TrackShape::Xo);
+        for (p, s) in t {
+            r.set_track(at(p), s);
+        }
+        r.add_station(at([690, 64, 1]));
+        r.ensure(std::iter::once((0, &Curves::default())));
+        let i = assemble(&mut r, &[[9, 64, 0]], [1.0, 0.0, 0.0]);
+        let mut events = Vec::new();
+        // Standing, it looks for none.
+        r.trains[i].train.fuel.offered = 300;
+        assert!(!r.trains[i].train.looks_for_fuel());
+        r.tick(&mut events);
+        let train = &r.trains[i].train;
+        assert_eq!((train.fuel.left, train.fuel.look), (0, Refuelled::No));
+        let Paces { plain, powered } = train.paces;
+        assert_eq!(train.pace(), plain);
+
+        assert!(r.navigate(i, &[0]));
+        assert!(r.trains[i].train.looks_for_fuel());
+        r.tick(&mut events);
+        let train = &r.trains[i].train;
+        assert_eq!((train.fuel.left, train.fuel.look), (300, Refuelled::Burnt));
+        assert_eq!(train.pace(), powered);
+        assert!(r.trains[i].motion(&r.net, 0, false, 0).powered);
+        assert_eq!((powered.top, powered.turn), (2.0, 1.0));
+        for left in (0..300).rev() {
+            r.tick(&mut events);
+            assert_eq!(r.trains[i].train.fuel.left, left);
+            assert_eq!(r.trains[i].train.fuel.look, Refuelled::No);
+            if left == 1 {
+                assert!((r.trains[i].train.speed - powered.top).abs() < 1e-9);
+            }
+        }
+        // The tick that burns the last of it has none left (`maxSpeed` after `burnFuel`): it
+        // slows down to what any train runs at.
+        r.tick(&mut events);
+        assert_eq!(r.trains[i].train.fuel.look, Refuelled::Nothing);
+        for _ in 0..85 {
+            r.tick(&mut events);
+        }
+        assert!((r.trains[i].train.speed - plain.top).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_driver_burns_fuel_with_the_keys_held() {
+        let mut r = straight(200);
+        r.ensure(std::iter::once((0, &Curves::default())));
+        let i = assemble(&mut r, &[[12, 64, 0]], [1.0, 0.0, 0.0]);
+        let mut events = Vec::new();
+        let hold = |throttle| {
+            Some(Manual {
+                throttle,
+                steer: 0,
+                inverted: false,
+            })
+        };
+        r.trains[i].train.fuel.left = 50;
+        r.trains[i].train.manual = hold(1.0);
+        r.tick(&mut events);
+        assert_eq!(r.trains[i].train.fuel.left, 49);
+        // Held by an actor too, as `control` runs before the train's tick.
+        r.trains[i].train.stalled = true;
+        r.tick(&mut events);
+        assert_eq!(r.trains[i].train.fuel.left, 48);
+        r.trains[i].train.stalled = false;
+        // Let go, it coasts on none.
+        r.trains[i].train.manual = hold(0.0);
+        r.tick(&mut events);
+        assert_eq!(r.trains[i].train.fuel.left, 48);
+    }
+
+    #[test]
+    fn a_train_an_actor_holds_on_its_way_burns_on() {
+        let mut r = straight(300);
+        r.add_station(at([290, 64, 1]));
+        r.ensure(std::iter::once((0, &Curves::default())));
+        let i = assemble(&mut r, &[[12, 64, 0]], [1.0, 0.0, 0.0]);
+        let mut events = Vec::new();
+        r.trains[i].train.fuel.left = 50;
+        assert!(r.navigate(i, &[0]));
+        r.tick(&mut events);
+        r.trains[i].train.stalled = true;
+        for left in [48, 47] {
+            r.tick(&mut events);
+            assert_eq!(r.trains[i].train.fuel.left, left);
+        }
+        let left = |r: &mut Railway, change: &dyn Fn(&mut Train)| {
+            change(&mut r.trains[i].train);
+            r.tick(&mut Vec::new());
+            r.trains[i].train.fuel.left
+        };
+        // Also where it waits for a signal, but not at a station or where it has arrived.
+        let nav = |t: &mut Train, f: &dyn Fn(&mut Nav)| f(t.nav.as_mut().unwrap());
+        assert_eq!(left(&mut r, &|t| nav(t, &|n| n.signal = Some(0.1))), 46);
+        assert_eq!(left(&mut r, &|t| nav(t, &|n| n.signal = Some(30.0))), 45);
+        assert_eq!(left(&mut r, &|t| nav(t, &|n| n.signal = None)), 44);
+        assert_eq!(left(&mut r, &|t| t.at_station = Some(at([9, 64, 1]))), 44);
+        let away = |t: &mut Train| {
+            t.at_station = None;
+            nav(t, &|n| n.distance = -0.25);
+        };
+        assert_eq!(left(&mut r, &away), 44);
+    }
+
+    #[test]
+    fn with_fuel_a_train_has_the_powered_pace_by_hand_and_in_a_curve() {
+        for by_hand in [true, false] {
+            let mut r = l_shape();
+            r.add_station(at([11, 64, 40]));
+            r.ensure(std::iter::once((0, &l_curves())));
+            let i = assemble(&mut r, &[[-20, 64, 0]], [1.0, 0.0, 0.0]);
+            r.paces.powered.acceleration = 0.4;
+            let powered = r.paces.powered;
+            r.trains[i].train.fuel.left = 5000;
+            if by_hand {
+                r.trains[i].train.manual = Some(Manual {
+                    throttle: 1.0,
+                    steer: -1,
+                    inverted: false,
+                });
+            } else {
+                assert!(r.navigate(i, &[0]));
+            }
+            let (mut top, mut first, mut turning) = (0.0f64, None, None);
+            for _ in 0..45 {
+                r.tick(&mut Vec::new());
+                let t = &r.trains[i].train;
+                first = first.or(Some(t.speed));
+                top = top.max(t.speed);
+                if r.net.graph.edges[t.points[0].edge].turn.is_some() {
+                    turning = Some(t.speed);
+                }
+            }
+            let share = if by_hand { powered.manual } else { 1.0 };
+            assert_eq!(first, Some(powered.acceleration), "{by_hand}");
+            assert!((top - powered.top * share).abs() < 1e-9, "{by_hand} {top}");
+            assert_eq!(turning, Some(powered.turn), "{by_hand}");
+        }
+    }
+
+    #[test]
+    fn a_train_waiting_at_a_red_signal_burns_on_but_not_at_a_station_before_one() {
+        let mut r = straight(300);
+        r.add_signal(at([100, 64, 1]), SignalType::Entry, true);
+        r.add_station(at([98, 64, 1]));
+        r.add_station(at([280, 64, 1]));
+        r.ensure(std::iter::once((0, &Curves::default())));
+        let i = assemble(&mut r, &[[12, 64, 0]], [1.0, 0.0, 0.0]);
+        let to = |r: &mut Railway, x| {
+            let s = r.station_index(at([x, 64, 1])).unwrap();
+            assert!(r.navigate(i, &[s]));
+        };
+        let mut events = Vec::new();
+        to(&mut r, 280);
+        r.trains[i].train.fuel.left = 5000;
+        for _ in 0..1000 {
+            r.tick(&mut events);
+        }
+        let was = r.trains[i].train.fuel.left;
+        assert!(r.trains[i].train.nav.as_ref().unwrap().ticks_waiting > 0);
+        r.tick(&mut events);
+        assert_eq!(r.trains[i].train.speed, 0.0);
+        assert_eq!(r.trains[i].train.fuel.left, was - 1);
+        r.trains[i].train.at_station = Some(at([98, 64, 1]));
+        r.tick(&mut events);
+        assert_eq!(r.trains[i].train.fuel.left, was - 1);
+    }
+
+    #[test]
+    fn fuel_changes_the_acceleration_a_train_stops_with_too() {
+        let mut r = straight(700);
+        r.add_station(at([690, 64, 1]));
+        r.ensure(std::iter::once((0, &Curves::default())));
+        let i = assemble(&mut r, &[[12, 64, 0]], [1.0, 0.0, 0.0]);
+        r.paces.powered.acceleration = 4.0 * r.paces.plain.acceleration;
+        let Paces { plain, powered } = r.paces;
+        let mut events = Vec::new();
+        assert!(r.navigate(i, &[0]));
+        r.trains[i].train.fuel.offered = 2;
+        // The item burns before the train speeds up, and its last tick runs at the plain pace.
+        let mut speed = 0.0;
+        for gain in [powered, powered, plain] {
+            r.tick(&mut events);
+            speed += gain.acceleration;
+            assert!((r.trains[i].train.speed - speed).abs() < 1e-9, "{speed}");
+        }
+        // Halfway between where either pace starts to brake: with fuel it runs on, on the tick
+        // that burns the last of it too (the way to stop is reckoned before).
+        let between = (plain.braking(1.0) + powered.braking(1.0)) / 2.0;
+        for (fuel, brakes) in [(5, false), (1, false), (0, true)] {
+            let t = &mut r.trains[i].train;
+            (t.fuel.left, t.speed) = (fuel, 1.0);
+            t.nav.as_mut().unwrap().distance = between;
+            r.tick(&mut events);
+            assert_eq!(r.trains[i].train.speed < 1.0, brakes, "{fuel}");
+        }
+        // Coasting burns none and slows at the pace it has.
+        r.trains[i].train.nav = None;
+        for (fuel, pace) in [(5, powered), (0, plain)] {
+            r.trains[i].train.fuel.left = fuel;
+            r.trains[i].train.speed = 0.4;
+            r.tick(&mut events);
+            let t = &r.trains[i].train;
+            assert_eq!(t.fuel.left, fuel);
+            assert!((t.speed - (0.4 - pace.acceleration)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
     fn a_long_straight_run_reaches_top_speed() {
         let mut r = Railway::default();
         let mut t = HashMap::new();
@@ -1166,7 +1551,10 @@ mod tests {
             }
             assert!(ticks < 2000, "never arrived");
         }
-        assert!((top - TOP_SPEED).abs() < 1e-9, "reaches 28 m/s: {top}");
+        assert!(
+            (top - Pace::default().top).abs() < 1e-9,
+            "reaches 28 m/s: {top}"
+        );
         // 187 ticks (131 blocks) to reach top speed, as long to brake, the rest at 1.4 a tick.
         assert!((440..520).contains(&ticks), "{ticks}");
         let front = r.trains[i].train.points[0].at(&r.net.graph);
@@ -1215,7 +1603,7 @@ mod tests {
             r.ensure(std::iter::once((0, &Curves::default())));
             let i = assemble(&mut r, &[[9, 64, 0]], [1.0, 0.0, 0.0]);
             let trip = scheduled_trip(&mut r, i, to, percent);
-            let capped = TOP_SPEED * r.trains[i].train.throttle;
+            let capped = Pace::default().top * r.trains[i].train.throttle;
             let top = trip.iter().fold(0.0f64, |m, t| m.max(t.0));
             assert!((top - capped).abs() < 1e-9, "{percent}%: {top}");
             let front = r.trains[i].train.points[0].at(&r.net.graph);
@@ -1233,7 +1621,7 @@ mod tests {
         r.ensure(std::iter::once((0, &Curves::default())));
         let i = assemble(&mut r, &[[9, 64, 0]], [1.0, 0.0, 0.0]);
         let trip = scheduled_trip(&mut r, i, to, 20);
-        let capped = TOP_SPEED * r.trains[i].train.throttle;
+        let capped = Pace::default().top * r.trains[i].train.throttle;
         let near: Vec<f64> = trip
             .iter()
             .filter(|t| (6.0..9.0).contains(&t.1))
@@ -1256,7 +1644,7 @@ mod tests {
             r.ensure(std::iter::once((0, &curves)));
             let i = assemble(&mut r, &[[-230, 64, 0]], [1.0, 0.0, 0.0]);
             let trip = scheduled_trip(&mut r, i, to, percent);
-            let capped = TOP_SPEED * r.trains[i].train.throttle;
+            let capped = Pace::default().top * r.trains[i].train.throttle;
             let top = |turn| {
                 trip.iter()
                     .filter(|t| t.2 == turn)
@@ -1264,9 +1652,9 @@ mod tests {
             };
             assert!(top(false) <= capped + 1e-9, "{percent}%: {}", top(false));
             assert!(top(false) > 0.9 * capped.min(1.2), "{}", top(false));
-            let turning = capped.min(TURN_TOP_SPEED);
+            let turning = capped.min(Pace::default().turn);
             assert!(
-                (top(true) - turning).abs() <= ACCELERATION + 1e-9,
+                (top(true) - turning).abs() <= Pace::default().acceleration + 1e-9,
                 "{percent}%: {}",
                 top(true)
             );
@@ -1285,7 +1673,7 @@ mod tests {
             blocked |= events.iter().any(|e| e.run == Run::Blocked);
         }
         assert!(!blocked && !r.trains[i].train.derailed);
-        // Coasting loses `ACCELERATION` a tick: 25 ticks run 25 · 0.6 − 0.0075 · (1 + … + 25)
+        // Coasting loses `Pace::default().acceleration` a tick: 25 ticks run 25 · 0.6 − 0.0075 · (1 + … + 25)
         // = 12.5625 blocks, the link with no length in between. The front wheel started at 31.5
         // and the portal is at 41; the back wheel two blocks behind it.
         let t = &r.trains[i].train;

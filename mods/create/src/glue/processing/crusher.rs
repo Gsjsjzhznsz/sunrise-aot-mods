@@ -2,6 +2,7 @@
 //! (`CrushingWheelControllerBlockEntity`): the item it draws in, crushes and lets out.
 
 use super::{crusher_client, recipes, stacks};
+use crate::glue::config;
 use crate::glue::kinetics::dir_name;
 use crate::glue::logistics::{insert_into_from, items, random_angle, upright};
 use crate::glue::names::Named as _;
@@ -77,10 +78,11 @@ fn tell_heard(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
     let dim = lv.dim;
     let Some((audible, speed, input, entity)) = with_world(|w| {
         w.dims[dim].crushers.get(&pos).map(|(c, speed)| {
-            let input = c
-                .entity
-                .is_none()
-                .then(|| c.slots.first().map(|s| items::base(&s.0).to_owned()));
+            let input = c.entity.is_none().then(|| {
+                c.slots
+                    .first()
+                    .map(|s| super::basin::shown(&s.0).into_owned())
+            });
             (c.audible(), *speed, input.flatten(), c.entity)
         })
     })
@@ -351,7 +353,7 @@ impl BlockPart for Passage {
         };
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         touched(dim, pos, event.entity as u32);
-        if holds_entity(dim, pos, event.entity as u32) == Some(true) {
+        if !slowed_here(event.kind) && holds_entity(dim, pos, event.entity as u32) == Some(true) {
             let multiplier = crusher::stuck_multiplier(facing);
             event.run_before(InsideEffect::Freeze, move |view| {
                 view.make_stuck_in_block(multiplier);
@@ -373,6 +375,12 @@ fn is_unswept(kind: &str) -> bool {
             name,
             "armor_stand" | "tnt" | "falling_block" | "experience_orb"
         )
+}
+
+/// Whether a controller slows entities of `kind` itself ([`moving`]): the unswept ones, packages,
+/// and dropped items, whose next move `make_stuck_in_block` doesn't slow (API_GAPS.md).
+fn slowed_here(kind: &str) -> bool {
+    kind == "minecraft:item" || kind == PACKAGE || is_unswept(kind)
 }
 
 /// The entities in the controller at `pos` that the game tells no block of.
@@ -553,6 +561,19 @@ fn tick_crusher(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
                 let mut touching = touching.unwrap_or_default();
                 touching.extend(unswept(lv, pos));
                 c.entity = crushable(lv, pos, &touching);
+                if let Some(id) = c.entity {
+                    tick_entity(lv, pos, facing, speed, &mut c, id);
+                    // `entityInside` slows it from its first move on; a player's is their client's.
+                    if c.entity.is_some()
+                        && lv
+                            .host
+                            .entity(id)
+                            .and_then(|e| e.kind(&*lv.host))
+                            .is_some_and(|k| k.name(&*lv.host) != "minecraft:player")
+                    {
+                        STUCK.with_borrow_mut(|s| s.insert(id, facing));
+                    }
+                }
             }
         }
         let took = !c.slots.is_empty();
@@ -778,9 +799,6 @@ impl crate::platform::ResourceHandler<crate::platform::ItemResource> for Crusher
     }
 }
 
-/// `CrushingWheelControllerBlockEntity.CRUSHER_DAMAGE` (`crushingDamage`, 4 by default).
-const CRUSHING_DAMAGE: f32 = 4.0;
-
 const PACKAGE: &str = "create:package";
 
 /// The damage the wheels deal: Create's own `create:crush`.
@@ -850,8 +868,18 @@ fn tick_entity(
     };
     let sneaking = entity.is_shift_key_down(&*lv.host) == Some(true);
     let (motion, taken) = crusher::hold(pos, facing, speed, at, sneaking);
+    let _ = entity.set_delta_movement(&mut *lv.host, motion);
+    let host = &*lv.host;
+    if entity
+        .kind(host)
+        .is_some_and(|k| slowed_here(&k.name(host)))
+        && entity
+            .bounding_box(host)
+            .is_some_and(|b| crusher::overlaps(pos, 0.0, b))
+    {
+        STUCK.with_borrow_mut(|s| s.insert(id, facing));
+    }
     if let Some(item) = lv.host.item_entity(entity) {
-        let _ = entity.set_delta_movement(&mut *lv.host, motion);
         let _ = item.set_pickup_delay(&mut *lv.host, 20);
         if taken && let Some(stack) = item.stack(&*lv.host) {
             let item = items::key_of(&*lv.host, &stack);
@@ -863,31 +891,21 @@ fn tick_entity(
         }
         return;
     }
-    let _ = entity.set_delta_movement(&mut *lv.host, motion);
-    let host = &*lv.host;
-    if entity
-        .kind(host)
-        .is_some_and(|k| is_unswept(&k.name(host)) || k.name(host) == PACKAGE)
-        && entity
-            .bounding_box(host)
-            .is_some_and(|b| crusher::overlaps(pos, 0.0, b))
-    {
-        STUCK.with_borrow_mut(|s| s.insert(id, facing));
-    }
     crush_entity(lv, pos, facing, entity);
 }
 
 fn crush_entity(lv: &mut ServerLevel<'_>, pos: [i32; 3], facing: Dir, entity: EntityRef) {
     let out = crusher::entity_output(pos, facing);
     let cooldown = entity.damage_cooldown_time(&*lv.host).unwrap_or(0);
+    let damage = config::rules().crushing_damage as f32;
     let living = lv.host.living(entity);
     if living
         .and_then(|l| l.health(&*lv.host))
-        .is_some_and(|h| crusher::moves_out(h, CRUSHING_DAMAGE, cooldown))
+        .is_some_and(|h| crusher::moves_out(h, damage, cooldown))
     {
         entity.teleport_to(&mut *lv.host, out, None);
     }
-    let _ = entity.hurt(&mut *lv.host, CRUSH, CRUSHING_DAMAGE, None, None);
+    let _ = entity.hurt(&mut *lv.host, CRUSH, damage, None, None);
     if living.is_some_and(|l| l.alive(&*lv.host) != Some(true)) {
         entity.teleport_to(&mut *lv.host, out, None);
     }
@@ -1080,6 +1098,11 @@ mod tests {
                         told(gravel(), None),
                         Some(Tag::String("minecraft:gravel".into()))
                     );
+                    let whole = vec![("minecraft:gravel#0a00".to_owned(), 3)];
+                    assert_eq!(
+                        told(whole, None),
+                        Some(Tag::String("minecraft:gravel#0a00".into()))
+                    );
                     assert_eq!(told(gravel(), Some(7)), None);
                     assert!(told(gravel(), None).is_some());
                     assert_eq!(told(vec![], None), None);
@@ -1221,6 +1244,37 @@ mod tests {
                     note_below_still(&s.level());
                     assert!(!left_to_controller(0, C, FLINT), "standing still");
                     assert!(left_to_controller(0, C, GRAVEL));
+                });
+            },
+        );
+    }
+
+    /// `entityInside` takes an item and slows it in one call, and the controller's tick that follows
+    /// draws it down: it never moves at full speed, past the controller and onto a chute.
+    #[test]
+    fn a_dropped_item_is_held_and_slowed_in_the_tick_it_is_taken() {
+        isolated_assembly(
+            "glue::processing::crusher::tests::a_dropped_item_is_held_and_slowed_in_the_tick_it_is_taken",
+            || {
+                let (mut s, world) = TestServer::with_create(
+                    &[(WHEEL, 0), (CONTROLLER, 0), (CONTROLLER_VALID, 1)],
+                    &[GRAVEL],
+                );
+                with_test_world(world, || {
+                    s.place(C, CONTROLLER_VALID);
+                    with_world(|w| w.dims[0].crushers.insert(C, Default::default()));
+                    with_world(|w| w.dims[0].crushers.get_mut(&C).unwrap().1 = 1.28);
+                    let stack = s.stack(GRAVEL, 5);
+                    let item = loose(&mut s, 7100, "minecraft:item", 64.8, stack);
+                    let slowed = || STUCK.with_borrow_mut(|s| s.remove(&7100));
+                    touched(0, C, 7100);
+                    for tick in 0..3 {
+                        tick_crusher(&mut s.level(), C);
+                        assert_eq!(holds_entity(0, C, 7100), Some(true));
+                        assert_eq!(s.motions.len(), tick + 1);
+                        assert_eq!(s.motions[tick], (item, [0.0, -0.5, 0.0]));
+                        assert_eq!(slowed(), Some(Dir::Down), "tick {tick}");
+                    }
                 });
             },
         );

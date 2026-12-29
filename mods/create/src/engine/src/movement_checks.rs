@@ -4,6 +4,7 @@
 //! where it stands ([`Facts`]) the glue supplies.
 
 use crate::Block;
+use crate::config::{Movement, Server};
 use crate::contraption::{Part, PistonState};
 use crate::copycat::dir_named;
 use crate::dye::is_sliding_door;
@@ -114,7 +115,7 @@ fn diode(name: &str) -> bool {
 }
 
 /// `WoolCarpetBlock`: the sixteen wool carpets (not moss).
-fn wool_carpet(name: &str) -> bool {
+pub fn wool_carpet(name: &str) -> bool {
     name.starts_with("minecraft:") && name.ends_with("_carpet") && !name.ends_with("moss_carpet")
 }
 
@@ -133,27 +134,26 @@ fn chassis(name: &str) -> bool {
     )
 }
 
-/// `ContraptionMovementSetting.get(state) == UNMOVABLE`: the blocks Create's defaults refuse
-/// (`AllContraptionMovementSettings`, `CKinetics`; the port reads no config). A spawner and
-/// budding amethyst are `NO_PICKUP`: they move.
-fn unmovable_by_setting(name: &str) -> bool {
-    matches!(
-        name,
-        "minecraft:obsidian"
-            | "minecraft:crying_obsidian"
-            | "minecraft:respawn_anchor"
-            | "minecraft:reinforced_deepslate"
-    )
+/// `ContraptionMovementSetting.get` (`AllContraptionMovementSettings`).
+fn setting(name: &str, rules: &Server) -> Option<Movement> {
+    Some(match name {
+        "minecraft:spawner" => rules.movable_spawners,
+        "minecraft:budding_amethyst" => rules.amethyst_movement,
+        "minecraft:obsidian" | "minecraft:crying_obsidian" | "minecraft:respawn_anchor" => {
+            rules.movable_obsidian
+        }
+        "minecraft:reinforced_deepslate" => rules.movable_reinforced_deepslate,
+        _ => return None,
+    })
 }
 
-/// `ContraptionMovementSetting.get(state) == NO_PICKUP` (the same defaults): a cart's structure
-/// holding one can't be picked up.
-pub fn no_pickup(name: &str) -> bool {
-    matches!(name, "minecraft:spawner" | "minecraft:budding_amethyst")
+/// A cart's structure holding `name` can't be picked up (`isNoPickup`).
+pub fn no_pickup(name: &str, rules: &Server) -> bool {
+    setting(name, rules) == Some(Movement::NoPickup)
 }
 
 /// `BlockMovementChecksImpl.isMovementAllowedFallback`.
-pub fn allowed(name: &str, props: &impl Properties, facts: &Facts) -> bool {
+pub fn allowed(name: &str, props: &impl Properties, facts: &Facts, rules: &Server) -> bool {
     if chassis(name) {
         return true;
     }
@@ -163,7 +163,7 @@ pub fn allowed(name: &str, props: &impl Properties, facts: &Facts) -> bool {
     if facts.tags.relocation_not_supported || facts.tags.non_movable {
         return false;
     }
-    if unmovable_by_setting(name) {
+    if setting(name, rules) == Some(Movement::Unmovable) {
         return false;
     }
     // Move controllers only when they aren't moving.
@@ -191,7 +191,9 @@ pub fn allowed(name: &str, props: &impl Properties, facts: &Facts) -> bool {
     if matches!(name, "create:track" | "create:track_station") {
         return false;
     }
-    facts.push_reaction != Some(PushReaction::Block)
+    // Pistons don't push obsidian and reinforced deepslate. In Create's Minecraft that is a rule of
+    // the piston's, not of the block's `PushReaction`, so there the setting alone decides.
+    setting(name, rules).is_some() || facts.push_reaction != Some(PushReaction::Block)
 }
 
 /// `BlockMovementChecksImpl.isMovementNecessaryFallback`.
@@ -199,7 +201,9 @@ pub fn necessary(name: &str, props: &impl Properties, facts: &Facts) -> bool {
     if brittle(name, props, || facts.tags.brittle) {
         return true;
     }
-    if facts.tags.movable_empty_collider {
+    // `CartAssemblerBlock.getCollisionShape`: a full block to all but minecarts and players, where
+    // the state it is made from is as open as a rail.
+    if facts.tags.movable_empty_collider || name == "create:cart_assembler" {
         return true;
     }
     if facts.collision_empty {
@@ -210,7 +214,11 @@ pub fn necessary(name: &str, props: &impl Properties, facts: &Facts) -> bool {
 
 /// `BlockMovementChecksImpl.isBrittleFallback`: blocks that hang on to another and break
 /// without it. `tagged` is `create:brittle`, asked only where no class rule decides.
-pub fn brittle(name: &str, props: &impl Properties, tagged: impl FnOnce() -> bool) -> bool {
+pub fn brittle(
+    name: &str,
+    props: &(impl Properties + ?Sized),
+    tagged: impl FnOnce() -> bool,
+) -> bool {
     let id = path(name);
     if props.has("hanging")
         || id.ends_with("ladder")
@@ -335,7 +343,11 @@ pub fn attached(name: &str, props: &impl Properties) -> u8 {
 /// `BlockMovementChecksImpl.isNotSupportiveFallback`: the faces of a block that push nothing in
 /// front of them, a `Dir::bit` each (but a sail's, which the search reads from its facing).
 /// `tagged` is `create:brittle`, asked only of a block no rule of its own covers.
-pub fn unsupportive(name: &str, props: &impl Properties, tagged: impl FnOnce() -> bool) -> u8 {
+pub fn unsupportive(
+    name: &str,
+    props: &(impl Properties + ?Sized),
+    tagged: impl FnOnce() -> bool,
+) -> u8 {
     use Dir::Down;
     let facing = props.property("facing").and_then(dir_named);
     let front = facing.map_or(0, Dir::bit);
@@ -431,7 +443,7 @@ mod tests {
     }
 
     fn allowed_with(name: &str, facts: Facts) -> bool {
-        allowed(name, &props(&[]), &facts)
+        allowed(name, &props(&[]), &facts, &Server::default())
     }
 
     #[test]
@@ -487,9 +499,9 @@ mod tests {
         // `movableReinforcedDeepslate` to `UNMOVABLE`.
         for name in ["minecraft:spawner", "minecraft:budding_amethyst"] {
             assert!(allowed_with(name, Facts::default()), "{name}");
-            assert!(no_pickup(name), "{name}");
+            assert!(no_pickup(name, &Server::default()), "{name}");
         }
-        assert!(!no_pickup("minecraft:stone"));
+        assert!(!no_pickup("minecraft:stone", &Server::default()));
         for name in [
             "minecraft:obsidian",
             "minecraft:crying_obsidian",
@@ -498,6 +510,30 @@ mod tests {
         ] {
             assert!(!allowed_with(name, Facts::default()), "{name}");
         }
+    }
+
+    /// The game says of these that a piston can't push them.
+    #[test]
+    fn a_setting_moves_what_a_piston_cannot() {
+        let facts = Facts {
+            push_reaction: Some(PushReaction::Block),
+            ..Facts::default()
+        };
+        let movable = Server {
+            movable_obsidian: Movement::Movable,
+            movable_reinforced_deepslate: Movement::NoPickup,
+            ..Server::default()
+        };
+        for name in [
+            "minecraft:obsidian",
+            "minecraft:crying_obsidian",
+            "minecraft:respawn_anchor",
+            "minecraft:reinforced_deepslate",
+        ] {
+            assert!(!allowed_with(name, facts), "{name}");
+            assert!(allowed(name, &props(&[]), &facts, &movable), "{name}");
+        }
+        assert!(!allowed("minecraft:stone", &props(&[]), &facts, &movable));
     }
 
     #[test]
@@ -527,7 +563,8 @@ mod tests {
         assert!(allowed(
             "create:mechanical_piston",
             &props(&[("state", "moving")]),
-            &Facts::default()
+            &Facts::default(),
+            &crate::config::Server::default()
         ));
         assert!(allowed_with("create:sticky_mechanical_piston", block));
         for reaction in [
@@ -617,6 +654,11 @@ mod tests {
             }
         ));
         assert!(necessary("minecraft:cobweb", &props(&[]), &cobweb));
+        let open = Facts {
+            collision_empty: true,
+            ..Facts::default()
+        };
+        assert!(necessary("create:cart_assembler", &props(&[]), &open));
         // Brittle blocks go, tagged or by their class.
         let tagged = Facts {
             tags: Tags {
