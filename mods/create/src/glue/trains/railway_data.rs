@@ -103,6 +103,7 @@ pub fn open(lv: &mut ServerLevel<'_>) -> bool {
         saved::structure_from_nbt(w, &levels, &data);
         let ids = put_trains(w, saved_trains, key_salt);
         w.ensure_railway();
+        w.railway.points_loaded();
         (ids, before)
     })
     .unwrap_or_default();
@@ -115,6 +116,9 @@ pub fn open(lv: &mut ServerLevel<'_>) -> bool {
             && let Some(mut at) = ServerLevel::new(&mut *lv.host, &id)
         {
             super::tracks::validate_loaded(&mut at);
+            for chunk in crate::glue::columns_told(dim) {
+                super::track_materials::column_loaded(&at, chunk);
+            }
         }
     }
     super::station_map::forget_maps();

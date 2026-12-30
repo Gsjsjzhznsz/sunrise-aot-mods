@@ -12,7 +12,7 @@ use crate::platform::{
     RightClickBlockEvent, ServerHost, SoundSource,
 };
 use create_engine::Block as B;
-use create_engine::board;
+use create_engine::board::{self, Label};
 use create_engine::kinetics::Dir;
 use create_engine::world::StateTable;
 
@@ -254,23 +254,34 @@ pub(crate) fn wrench_fits(table: &StateTable, state: u32, wrench: bool) -> bool 
 }
 
 /// The title and option names of a block's `ScrollOptionBehaviour` (an icons board).
-pub(crate) fn option_names(block: B) -> Option<(&'static str, &'static [&'static str])> {
+pub(crate) fn option_names(block: B) -> Option<(Label, &'static [Label])> {
     Some(match block {
-        B::BrassTunnel => ("Distribution Method", &create_engine::tunnel::OPTIONS[..]),
+        B::BrassTunnel => (board::OUTPUTS_TITLE, &create_engine::tunnel::OPTIONS[..]),
         // `ArmBlockEntity.selectionMode`.
-        B::MechanicalArm => ("Distribution Method", &board::ARM_MODES[..]),
-        B::MechanicalBearing => ("Movement Mode", &board::ROTATION_MODES[..]),
-        B::MechanicalPiston | B::StickyMechanicalPiston | B::RopePulley => {
-            ("Movement Mode", &board::MOVEMENT_MODES[..])
-        }
+        B::MechanicalArm => (board::OUTPUTS_TITLE, &board::ARM_MODES[..]),
+        B::MechanicalBearing => (
+            Label::Key("contraptions.movement_mode"),
+            &board::ROTATION_MODES[..],
+        ),
+        B::MechanicalPiston | B::StickyMechanicalPiston | B::RopePulley => (
+            Label::Key("contraptions.movement_mode"),
+            &board::MOVEMENT_MODES[..],
+        ),
         // `contraptions.windmill.rotation_direction`, the windmill's and the steam engine's.
-        B::WindmillBearing | B::SteamEngine => {
-            ("Rotation Direction", &board::ROTATION_DIRECTIONS[..])
-        }
-        B::ClockworkBearing => ("Clock Hand Arrangement", &board::CLOCK_HANDS[..]),
-        B::MechanicalRoller => ("Roller Mode", &board::ROLLER_MODES[..]),
+        B::WindmillBearing | B::SteamEngine => (
+            Label::Key("contraptions.windmill.rotation_direction"),
+            &board::ROTATION_DIRECTIONS[..],
+        ),
+        B::ClockworkBearing => (
+            Label::Key("contraptions.clockwork.clock_hands"),
+            &board::CLOCK_HANDS[..],
+        ),
+        B::MechanicalRoller => (
+            Label::Key("contraptions.roller_mode"),
+            &board::ROLLER_MODES[..],
+        ),
         B::CartAssembler => (
-            "Cart Movement Mode",
+            Label::Key("contraptions.cart_movement_mode"),
             &create_engine::mounted::MODE_OPTIONS[..],
         ),
         _ => return None,
@@ -650,10 +661,14 @@ pub(crate) fn settings_at(
             }
             Some(Some(scroll_option(lv, pos, block)))
         }
-        // `TableClothFilteringBehaviour`: a shop's price tag.
-        b if crate::glue::stock::shop::is_cloth(b) => Some(
-            crate::glue::stock::shop::value_settings(lv, pos, player, pick, short.is_some()),
-        ),
+        // `TableClothFilteringBehaviour`: a shop's price tag, which takes settings with a price only
+        // (`acceptsValueSettings`).
+        b if crate::glue::stock::shop::is_cloth(b) => {
+            use crate::glue::stock::shop;
+            let priced = shop::price_of(lv.dim, pos).is_some();
+            let (pick, short) = (pick.filter(|_| priced), priced && short.is_some());
+            Some(shop::value_settings(lv, pos, player, pick, short))
+        }
         // `FilteringBehaviour`: a short click sets the filter, a pick its amount.
         B::BrassFunnel | B::BrassBeltFunnel | B::SmartChute => Some(
             crate::glue::logistics::amount::value_settings(lv, pos, player, pick, short.is_some()),

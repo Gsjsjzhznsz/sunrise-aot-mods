@@ -177,6 +177,9 @@ pub(in crate::glue) fn overlay_box(
 /// tooltips (`IHaveHoveringInformation.addToTooltip`) show with or without goggles, and an addon
 /// overlay icon (`IHaveCustomOverlayIcon.getIcon`) replaces the corner goggles item.
 pub(super) fn goggle_overlay(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
+    if crate::glue::overlay::hud_hidden_or_spectating(host) {
+        return;
+    }
     let Some((pos, lines, icon)) = collect_overlay(host, &|s| draw.text_width(s)) else {
         HOVER.set(None);
         return;
@@ -293,12 +296,12 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
         let (block, info) = t.get(block_at(host, pos))?;
         // A powered shaft tells nothing itself; its engine does (`addToEngineTooltip`).
         if block == create_engine::Block::PoweredShaft {
-            return Some((Some(block), 0.0, 0.0));
+            return Some((Some(block), 0.0, 0.0, true));
         }
         let stress = &config::told().stress;
         let part = create_engine::parts::parts_with(block, info, &Default::default(), stress);
-        Some(part.map_or((Some(block), 0.0, 0.0), |p| {
-            (Some(block), p.impact, p.capacity)
+        Some(part.map_or((Some(block), 0.0, 0.0, false), |p| {
+            (Some(block), p.impact, p.capacity, true)
         }))
     })
     .flatten()
@@ -306,7 +309,7 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
         // Another mod's registered part: what it says it is.
         let level = host.level(host.dimension())?;
         let p = super::super::addon_parts::client_part(host, level, pos)?;
-        Some((None, p.impact, p.capacity))
+        Some((None, p.impact, p.capacity, true))
     });
     let addon_tooltip = if goggles {
         super::super::goggles::tooltip_of(host, state)
@@ -351,7 +354,7 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
     };
     let rules = config::told();
     // `getTheoreticalSpeed`: what the network turns it at, overstressed or not.
-    let (speed, overstressed) = if kinetic.is_some() {
+    let (speed, overstressed) = if kinetic.is_some_and(|(.., turns)| turns) {
         host.level(host.dimension()).map_or((0.0, false), |l| {
             super::super::kinetics::shown_theory(host, l, pos)
         })
@@ -370,7 +373,7 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
             .into_iter()
             .map(OverlayLine::Runs)
     };
-    if let Some((block, impact, capacity)) = kinetic
+    if let Some((block, impact, capacity, _)) = kinetic
         && goggles
     {
         // `DeployerBlockEntity.addToGoggleTooltip`: its own header, a blank line, its stress.
@@ -425,7 +428,7 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
         );
         lines.extend(added.into_iter().map(|t| OverlayLine::Text(Box::new(t))));
     }
-    if let Some((block, _, _)) = kinetic {
+    if let Some((block, ..)) = kinetic {
         // `KineticBlockEntity.addToTooltip` (shown with or without goggles): an overstressed
         // network's warning, after a blank line.
         let before = lines.len();
@@ -443,8 +446,9 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
                 .into_iter()
                 .map(OverlayLine::Runs),
             );
-        } else if let Some(block) = block
-            && let Some(required) = create_engine::gauge::minimum_speed(block, &rules)
+        } else if let Some(required) = host
+            .level(host.dimension())
+            .and_then(|l| super::super::addon_parts::minimum_speed(host, l, pos, block, &rules))
         {
             // `notFastEnough`: turning (`getSpeed`), but slower than its speed level asks.
             let turning = host.level(host.dimension()).map_or(0.0, |l| {
@@ -456,9 +460,8 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
                 }
                 let title = translated(host, "create.tooltip.speedRequirement");
                 lines.push(OverlayLine::Runs(vec![(format!("    {title}"), 0xFFAA00)]));
-                let name = host
-                    .translate(&format!("block.create.{}", block.name()))
-                    .unwrap_or_else(|| block.name().to_owned());
+                let id = host.block_state_string(state).unwrap_or_default();
+                let name = block_name(host, super::super::states::split(&id).0);
                 lines.extend(
                     cut_hint(
                         text_width,
@@ -511,7 +514,7 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
             lines.extend(added.into_iter().map(|t| OverlayLine::Text(Box::new(t))));
         }
     }
-    if let Some((block, _, _)) = kinetic {
+    if let Some((block, ..)) = kinetic {
         // `IDisplayAssemblyExceptions.addExceptionToTooltip`: why its last assembly failed.
         if block.is_none_or(assembles)
             && let Some(text) = assembly_exception(host, pos)
@@ -1016,14 +1019,17 @@ pub(super) mod tests {
         register_goggle_tooltip,
     };
     use crate::api::kinetics::{KineticPart, register_part};
+    use crate::glue::interaction::board::tests::Drawn;
     use crate::glue::trains::test_server::{TestServer, game_kinds, isolated_assembly};
     use crate::platform::__private::game::BackendRefOf;
+    use crate::platform::HudMode;
     use crate::platform::prelude::*;
     use crate::platform::{
         BackendRef, BlockEntityRef, BlockEntityTypeKey, BlockHit, BlockKey, BlockPos, BlockState,
         BlockStateError, BlockStateRange, Compound, EntityRef, EquipmentSlot, FluidKey, Hand,
         Identifier, ItemKey, ItemStack, ItemStackView, LevelRef, LivingRef, PlayerRef, Tag, Text,
     };
+    use std::cell::Cell;
 
     pub(in crate::glue) struct TestClient {
         pub(in crate::glue) server: TestServer,
@@ -1060,6 +1066,7 @@ pub(super) mod tests {
             entity_stance,
             keys,
             level_blocks,
+            level_time,
             living,
             player_modes,
             player_world
@@ -1294,7 +1301,15 @@ pub(super) mod tests {
         }
     }
     impl LivingClientBackend for TestClient {}
+    impl LevelTimeBackend for TestClient {
+        fn level_game_time(&self, level: LevelRef) -> Option<i64> {
+            self.server.level_game_time(level)
+        }
+    }
     impl PlayerModesBackend for TestClient {
+        fn player_game_mode(&self, player: PlayerRef) -> Option<crate::platform::GameMode> {
+            self.server.player_game_mode(player)
+        }
         fn player_is_spectator(&self, player: PlayerRef) -> Option<bool> {
             self.server.player_is_spectator(player)
         }
@@ -1311,12 +1326,18 @@ pub(super) mod tests {
             self.server.player_is_secondary_use_active(player)
         }
     }
+    thread_local! {
+        static HUD: Cell<HudMode> = const { Cell::new(HudMode::AllVisible) };
+    }
     impl MenusClientHost for TestClient {
         fn local_player(&self) -> Option<PlayerRef> {
             Some(self.player)
         }
     }
     impl ClientViewClientHost for TestClient {
+        fn hud_mode(&self) -> HudMode {
+            HUD.get()
+        }
         fn crosshair_target(&self) -> Option<CrosshairTarget> {
             self.target
         }
@@ -1580,6 +1601,77 @@ pub(super) mod tests {
         );
     }
 
+    /// `KineticBlockEntity.addToTooltip` of a part that asks a speed level: the warning while it
+    /// turns slower, with or without goggles, none at rest or once it is fast enough.
+    #[test]
+    fn an_addons_part_too_slow_for_its_speed_level_says_so() {
+        use crate::api::kinetics::SpeedLevel;
+        isolated_assembly(
+            "glue::interaction::hud::tests::an_addons_part_too_slow_for_its_speed_level_says_so",
+            || {
+                const SLICER: &str = "mymod:slicer[needs=medium]";
+                static KIND: std::sync::OnceLock<BlockEntityTypeKey> = std::sync::OnceLock::new();
+                let (mut server, _) =
+                    TestServer::with_extra_states_and_items(&[(SLICER, 0)], &[], |r| {
+                        r.block_key("mymod:slicer");
+                        let kind = r
+                            .block_entity_type("mymod:slicer")
+                            .blocks(&["mymod:slicer"])
+                            .build();
+                        let _ = KIND.set(kind);
+                        register_part(r, "mymod:slicer", &kind, |_| {
+                            let part = KineticPart::shaft(crate::api::kinetics::Axis::Y);
+                            Some(part.with_minimum_speed(SpeedLevel::Medium))
+                        })
+                        .unwrap();
+                    });
+                server.fake.join(1, 1);
+                let player = server.fake.player(1).unwrap();
+                let (pos, state) = ([2, 64, 2], server.state(SLICER));
+                let mut client = TestClient {
+                    server,
+                    player,
+                    head: None,
+                    main_hand: None,
+                    target: Some(block_target(pos, state)),
+                };
+                for (rpm, warned) in [
+                    (16.0f32, true),
+                    (-29.0, true),
+                    (30.0, false),
+                    (0.0, false),
+                    // Then the server says 16 is medium.
+                    (-16.0, false),
+                    (15.0, true),
+                ] {
+                    if rpm == -16.0 {
+                        config::set_rules(create_engine::config::Server {
+                            medium_speed: 16.0,
+                            ..Default::default()
+                        });
+                    }
+                    let speeds = Tag::List(vec![Tag::Float(rpm.to_bits()); 2]);
+                    let data = Compound::from([
+                        (crate::glue::kinetics::SPEEDS.into(), speeds),
+                        (
+                            crate::glue::kinetics::THEORY.into(),
+                            Tag::Float(rpm.to_bits()),
+                        ),
+                    ]);
+                    client
+                        .server
+                        .with_entity(pos, SLICER, *KIND.get().unwrap(), data);
+                    let shown = collect_overlay(&client, &|s| s.len() as f32);
+                    let lines = shown.map(|(_, lines, _)| text_strings(&lines));
+                    assert_eq!(lines.is_some(), warned, "{rpm}: {lines:?}");
+                    if let Some(lines) = lines {
+                        assert_eq!(lines[0], "    create.tooltip.speedRequirement");
+                    }
+                }
+            },
+        );
+    }
+
     #[test]
     fn addon_hovering_tooltip_and_custom_overlay_icon_work_with_and_without_goggles() {
         use crate::api::goggles::{register_hovering_tooltip, register_overlay_icon};
@@ -1772,6 +1864,15 @@ pub(super) mod tests {
                 let (_, lines, icon) = collect_overlay(&client, &|s| s.len() as f32).unwrap();
                 assert_eq!(text_strings(&lines), vec!["    Hovering only"]);
                 assert!(icon.is_none());
+
+                let shown = |client: &TestClient| {
+                    let mut drawn = Drawn::default();
+                    goggle_overlay(client, &mut drawn);
+                    drawn.boxes > 0
+                };
+                assert!(shown(&client));
+                HUD.set(HudMode::AllHidden);
+                assert!(!shown(&client));
             },
         );
     }

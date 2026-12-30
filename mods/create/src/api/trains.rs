@@ -487,19 +487,120 @@ pub mod points {
     pub fn bound(level: LevelRef, pos: [i32; 3]) -> Option<bool> {
         crate::glue::trains::points::bound(level, pos)
     }
+
+    /// The train over the edge point at `pos` of `level` (`TrackObserver.getCurrentTrain`), as a
+    /// track observer knows it: from when its first wheels reach the point until 3 ticks after its
+    /// last left it, whichever way it runs and wherever it stops. A train taken apart there is
+    /// known for those 3 ticks too, though [`trains`](super::trains) no longer lists it.
+    ///
+    /// Server thread only. `None` without a train, for a block that is no bound point ([`bound`]),
+    /// on a client, and while the railway can't be read or Create is in the middle of a change, as
+    /// in some of its callbacks. Nothing tells of a change: ask it each tick, as `TrackObserverBlockEntity.tick` does, to give a redstone signal while a train
+    /// passes.
+    pub fn train_over(level: LevelRef, pos: [i32; 3]) -> Option<super::TrainKey> {
+        crate::glue::trains::points::train_over(level, pos).map(super::TrainKey)
+    }
+}
+
+/// What Create's train signals show (`SignalBlockEntity.getState`), for a block that follows one,
+/// as a semaphore does.
+pub mod signals {
+    use crate::platform::{ClientHost, LevelRef};
+    use create_engine::trains::SignalState;
+
+    /// A signal's state (`SignalBlockEntity.SignalState`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum State {
+        /// The section beyond is taken or reserved, or redstone holds the signal.
+        Red,
+        /// A cross signal some of whose signals ahead are free, not all.
+        Yellow,
+        /// The section beyond is free.
+        Green,
+        /// The signal stands on no track, or both its sides lead into one section: its red lamp
+        /// blinks.
+        Invalid,
+    }
+
+    impl State {
+        fn of(state: SignalState) -> Self {
+            match state {
+                SignalState::Red => Self::Red,
+                SignalState::Yellow => Self::Yellow,
+                SignalState::Green => Self::Green,
+                SignalState::Invalid => Self::Invalid,
+            }
+        }
+
+        /// Whether the red lamp is lit at `render_time`, in ticks (`isRedLight`): always when
+        /// red, 3 ticks in 40 when invalid. A renderer passes its draw's `animation_time`, the
+        /// clock Create's own lamp blinks by.
+        pub fn is_red_light(self, render_time: f64) -> bool {
+            let state = match self {
+                Self::Red => SignalState::Red,
+                Self::Invalid => SignalState::Invalid,
+                Self::Yellow | Self::Green => return false,
+            };
+            state.red_light_at(render_time)
+        }
+    }
+
+    /// The state Create's train signal at `pos` shows, for the track on the signal's own side. It
+    /// changes in the railway's tick, and nothing tells of it: a block that follows a signal asks
+    /// again each tick, as Java's does with the block entity.
+    ///
+    /// Server thread only; a client always gets `None`, a goggles callback in single player too:
+    /// it asks [`client_state`]. `None` for a position without a train signal, and as for
+    /// [`stations`](super::stations). It answers for a signal in an unloaded chunk as well, for the
+    /// railway runs on there.
+    pub fn state(level: LevelRef, pos: [i32; 3]) -> Option<State> {
+        crate::glue::trains::signal_state(level, pos).map(State::of)
+    }
+
+    /// [`state`] on a client, from what the signal's block entity was last sent, for a renderer.
+    /// `None` for a position without a train signal, or one not in a loaded chunk. It follows
+    /// [`state`] a tick or two later, and one just placed is `Invalid` until then.
+    pub fn client_state(host: &dyn ClientHost, level: LevelRef, pos: [i32; 3]) -> Option<State> {
+        crate::glue::trains::client_signal_state(host, level, pos).map(State::of)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_state_is_creates_and_an_invalid_ones_red_lamp_blinks() {
+            use SignalState::*;
+            let all = [Red, Yellow, Green, Invalid].map(State::of);
+            let named = [State::Red, State::Yellow, State::Green, State::Invalid];
+            assert_eq!(all, named);
+            assert_eq!(
+                named.map(|s| s.is_red_light(1.0)),
+                [true, false, false, true]
+            );
+            let lit = |s: State| [0.0, 2.9, 3.0, 39.0, 41.0].map(|t| s.is_red_light(t));
+            assert_eq!(lit(State::of(SignalState::Red)), [true; 5]);
+            let blinks = [true, true, false, false, true];
+            assert_eq!(lit(State::of(SignalState::Invalid)), blinks);
+            assert_eq!(lit(State::of(SignalState::Yellow)), [false; 5]);
+            assert_eq!(lit(State::of(SignalState::Green)), [false; 5]);
+        }
+    }
 }
 
 /// Another mod's bogey blocks and bogey styles (`AbstractBogeyBlock`, `BogeyStyle`,
 /// `BogeySizes`, `AbstractBogeyBlockEntity`'s `BogeyData`): blocks a station assembles into a
 /// train as it does Create's bogeys, each with its own wheel radius and wheel point spacing, and
 /// styles mapping each size to the block drawn for it. A moving carriage draws such a bogey as its
-/// selected block's own model, rigid at the bogey's pose. See `docs/addon-bogeys.md`.
+/// selected block's own model, rigid at the bogey's pose, unless its style has a renderer
+/// ([`register_renderer`](bogeys::register_renderer)). See `docs/addon-bogeys.md`.
 ///
 /// Register bogeys and styles at registration, on both sides; a block needs its bogey registered
 /// before a style names it, its default style may come later. Every read is of what was
 /// registered; none panics.
 pub mod bogeys {
-    use crate::platform::{BlockEntityTypeKey, Registrar};
+    use crate::platform::{BlockEntityDrawContext, BlockEntityTypeKey, Compound, Registrar};
 
     /// The key of a bogey block entity's data holding its style and any data of its own
     /// (`AbstractBogeyBlockEntity.BOGEY_DATA_KEY`).
@@ -541,6 +642,53 @@ pub mod bogeys {
         pub spacing: f64,
         /// The id of its default style, which may be registered after the bogey.
         pub default_style: String,
+        /// How far up from its anchor on the track, and out from it along the train, the coupling
+        /// to the next carriage hangs (`getConnectorAnchorOffset`), in blocks; Create's are 7/32
+        /// and 1.
+        pub coupling: [f64; 2],
+        /// Whether a carriage may stand on it alone (`allowsSingleBogeyCarriage`).
+        pub single: bool,
+        /// The track it runs on in any style that names none of its own; Create's own type alone
+        /// unless [`Geometry::with_tracks`] says otherwise.
+        pub tracks: TrackTypes,
+    }
+
+    /// The types of track a bogey runs on (`AbstractBogeyBlock.getTrackType`,
+    /// `getValidPathfindingTypes`), each as a material names it
+    /// ([`Material::with_track_type`](super::track::Material::with_track_type)) or
+    /// [`STANDARD_TRACK_TYPE`](super::track::STANDARD_TRACK_TYPE).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    #[non_exhaustive]
+    pub struct TrackTypes {
+        /// The type under its wheels: on any other its train stops, as at the end of a track.
+        pub on: String,
+        /// The types a train with this bogey looks for its way over. It takes those every one of
+        /// its bogeys names, and finds no way when there is none.
+        pub routes: Vec<String>,
+    }
+
+    impl TrackTypes {
+        /// Track of type `on`, which is also the one its train looks for its way over.
+        pub fn new(on: impl Into<String>) -> Self {
+            let on = on.into();
+            Self {
+                routes: vec![on.clone()],
+                on,
+            }
+        }
+
+        /// These with the types its train looks for its way over, in place of the one it runs on.
+        /// A way over another type than [`TrackTypes::on`] is found, but the train stops there.
+        pub fn with_routes(mut self, routes: Vec<String>) -> Self {
+            self.routes = routes;
+            self
+        }
+    }
+
+    impl Default for TrackTypes {
+        fn default() -> Self {
+            Self::new(super::track::STANDARD_TRACK_TYPE)
+        }
     }
 
     impl Geometry {
@@ -551,7 +699,30 @@ pub mod bogeys {
                 radius,
                 spacing,
                 default_style: default_style.into(),
+                coupling: [7.0 / 32.0, 1.0],
+                single: true,
+                tracks: TrackTypes::default(),
             }
+        }
+
+        /// The coupling to the next carriage hangs `up` over its anchor and `out` along the train
+        /// (`getConnectorAnchorOffset`).
+        pub fn with_coupling(mut self, up: f64, out: f64) -> Self {
+            self.coupling = [up, out];
+            self
+        }
+
+        /// No carriage may stand on it alone (`allowsSingleBogeyCarriage`): a station refuses to
+        /// assemble one, saying so.
+        pub fn in_pairs(mut self) -> Self {
+            self.single = false;
+            self
+        }
+
+        /// This geometry on `tracks`.
+        pub fn with_tracks(mut self, tracks: TrackTypes) -> Self {
+            self.tracks = tracks;
+            self
         }
     }
 
@@ -564,6 +735,15 @@ pub mod bogeys {
         pub blocks: Vec<(Size, String)>,
         /// The id of the group it is cycled in.
         pub cycle_group: String,
+        /// The sound its wheels make as they roll (`soundEvent`), `create:train2` unless told.
+        pub sound: String,
+        /// The particle its wheels throw off the track (`contactParticle`), `minecraft:crit` unless
+        /// told, and the one of its steam (`smokeParticle`), `minecraft:poof`. Particles without
+        /// options only, and ones that exist: the game doesn't load with an unknown one.
+        pub particles: [String; 2],
+        /// The track a bogey in this style runs on (`getTrackType` is asked with the style);
+        /// `None` for its block's own ([`Geometry::tracks`]).
+        pub tracks: Option<TrackTypes>,
     }
 
     impl Style {
@@ -572,7 +752,34 @@ pub mod bogeys {
             Self {
                 blocks,
                 cycle_group: cycle_group.into(),
+                sound: "create:train2".into(),
+                particles: ["minecraft:crit".into(), "minecraft:poof".into()],
+                tracks: None,
             }
+        }
+
+        /// Its wheels roll with the sound event `id` (`soundEvent`), a loop. A train sounds as one
+        /// bogey of its first carriage does.
+        pub fn with_sound(mut self, id: impl Into<String>) -> Self {
+            self.sound = id.into();
+            self
+        }
+
+        /// Its wheels throw the particle `contact` off the track and `smoke` as steam
+        /// (`contactParticle`, `smokeParticle`), each one without options.
+        pub fn with_particles(
+            mut self,
+            contact: impl Into<String>,
+            smoke: impl Into<String>,
+        ) -> Self {
+            self.particles = [contact.into(), smoke.into()];
+            self
+        }
+
+        /// This style with its bogeys on `tracks`, whatever their blocks run on.
+        pub fn with_tracks(mut self, tracks: TrackTypes) -> Self {
+            self.tracks = Some(tracks);
+            self
         }
 
         /// Its block for `size`.
@@ -588,16 +795,16 @@ pub mod bogeys {
     #[derive(Clone, Debug, PartialEq, Eq)]
     #[non_exhaustive]
     pub enum RegisterError {
-        /// Not a `namespace:path` id: the block, the style, a style's block, its cycle group or
-        /// the bogey's default style.
+        /// Not a `namespace:path` id: the block, the style, a style's block, its cycle group,
+        /// the bogey's default style or a track type.
         InvalidId { id: String },
-        /// A block, default style, style or style block in `create:` or `minecraft:`, which
-        /// addons can't register bogeys or styles in.
+        /// A block, default style, style, style block or track type (but `create:standard`) in
+        /// `create:` or `minecraft:`, which addons can't register bogeys or styles in.
         ReservedNamespace { id: String },
         /// Already registered as a bogey, or the style already registered; the first stands.
         Duplicate { id: String },
         /// A radius or spacing not finite, below [`MIN_GEOMETRY`], or over [`MAX_RADIUS`] or
-        /// [`MAX_SPACING`].
+        /// [`MAX_SPACING`], or a coupling not finite or farther than [`MAX_SPACING`].
         InvalidGeometry,
         /// The block, or its block entity type, has another role: it acts as one of Create's
         /// blocks (`create::api::blocks::acts_as`), is Create's own kinetic or bogey type, or is
@@ -609,6 +816,8 @@ pub mod bogeys {
         InvalidStyle { id: String },
         /// A style names a block not registered as a bogey (register the bogey first).
         UnknownBlock { id: String },
+        /// A renderer for a style that isn't registered or has no such size.
+        UnknownStyle { id: String },
     }
 
     impl std::fmt::Display for RegisterError {
@@ -623,7 +832,8 @@ pub mod bogeys {
                 Self::InvalidGeometry => write!(
                     f,
                     "a bogey's wheel radius and spacing must be finite, at least {MIN_GEOMETRY} \
-                     and at most {MAX_RADIUS} and {MAX_SPACING} blocks"
+                     and at most {MAX_RADIUS} and {MAX_SPACING} blocks, and its coupling finite \
+                     and at most {MAX_SPACING} blocks away"
                 ),
                 Self::InvalidBlock { id } => write!(
                     f,
@@ -635,11 +845,31 @@ pub mod bogeys {
                     "style `{id}` must name one block for each size it has, each size once"
                 ),
                 Self::UnknownBlock { id } => write!(f, "`{id}` is not a registered bogey"),
+                Self::UnknownStyle { id } => {
+                    write!(f, "`{id}` is not a registered style with that size")
+                }
             }
         }
     }
 
     impl std::error::Error for RegisterError {}
+
+    /// A bogey of a moving carriage as a [`BogeyRenderFn`] draws it.
+    #[derive(Clone, Copy, Debug)]
+    #[non_exhaustive]
+    pub struct BogeyRender<'a> {
+        /// How far its wheels have turned, in degrees (`wheelAngle`), by the wheel radius of the
+        /// placed bogey.
+        pub wheel_angle: f32,
+        /// Its `BogeyData` as the train was assembled; empty when it takes over 4096 bytes.
+        pub data: &'a Compound,
+    }
+
+    /// Draws a bogey (`BogeyRenderer.render`) from its anchor in the middle of the track, running
+    /// along z: where the wheels' origin of Create's bogey models is. The wheels turn about x by
+    /// `wheel_angle`. Called on clients, each frame, for each such bogey. It is told no
+    /// host: find the block states or models it draws before, at registration or in a client tick.
+    pub type BogeyRenderFn = fn(&mut dyn BlockEntityDrawContext, &BogeyRender<'_>);
 
     /// Registers `block`, whose block entity type is `kind`, as a bogey of `geometry`
     /// (`AbstractBogeyBlock`). Call it at registration, on both sides, after declaring the block
@@ -684,8 +914,7 @@ pub mod bogeys {
     /// registered already, and its cycle group. Call it at registration, on both sides, after
     /// the bogeys it names. Refused, as [`RegisterError`] says: an id that isn't namespaced, a
     /// style or block in `create:` or `minecraft:`, a style registered already, a style naming no
-    /// block, a size twice or a block twice, and a block that isn't a registered bogey. `r` is
-    /// asked nothing; it marks the call as registration's.
+    /// block, a size twice or a block twice, and a block that isn't a registered bogey.
     ///
     /// Whether the sizes agree with the blocks' own (each block's size is the one its default
     /// style names it under) is known only once every mod registered: a style naming a block
@@ -696,8 +925,23 @@ pub mod bogeys {
         style_id: &str,
         style: Style,
     ) -> Result<(), RegisterError> {
+        crate::glue::trains::bogeys::register_style(r, style_id, style)
+    }
+
+    /// Draws the bogeys of style `style_id` and `size` on moving carriages with `render`
+    /// (`BogeyStyle.Builder.size`'s renderer) in place of the style's block's own model, which
+    /// doesn't turn its wheels. Call it at registration, after the style's; a server ignores it.
+    ///
+    /// Refused: a style that isn't registered or has no block of that size, and one with a renderer
+    /// for it already. If it panics it is dropped ([`crate::api`]) and the block's model is drawn.
+    pub fn register_renderer(
+        r: &mut dyn Registrar,
+        style_id: &str,
+        size: Size,
+        render: BogeyRenderFn,
+    ) -> Result<(), RegisterError> {
         let _ = r;
-        crate::glue::trains::bogeys::register_style(style_id, style)
+        crate::glue::trains::bogeys::register_renderer(style_id, size, render)
     }
 
     /// The geometry `block` was registered with, `None` for a block that isn't a bogey.
@@ -748,7 +992,10 @@ pub mod bogeys {
 pub mod track {
     use crate::platform::{BlockEntityTypeKey, LevelRef, Registrar, ServerHost};
 
-    /// A standard-gauge track material's block, placing/refund item and, optionally, the blocks
+    /// The type of Create's own track, and of a material that names none (`TrackType.STANDARD`).
+    pub const STANDARD_TRACK_TYPE: &str = create_engine::track::STANDARD_TRACK_TYPE;
+
+    /// A track material's block, placing/refund item, track type and, optionally, the blocks
     /// drawn for its curves' pieces (`TrackMaterial`, its `TrackModelHolder`).
     #[derive(Clone, Debug, PartialEq, Eq)]
     #[non_exhaustive]
@@ -772,6 +1019,10 @@ pub mod track {
         /// `part_track_segment_right` (`TrackModelHolder.segment_right`); Create's own when
         /// `None` or unusable.
         pub right_rail: Option<String>,
+        /// The id of its type (`TrackMaterial.trackType`), which bogeys name to run on it
+        /// ([`TrackTypes`](super::bogeys::TrackTypes)). Only that: the track's shape, its curves
+        /// and its models are Create's whatever the type.
+        pub track_type: String,
     }
 
     impl Material {
@@ -784,7 +1035,15 @@ pub mod track {
                 tie: None,
                 left_rail: None,
                 right_rail: None,
+                track_type: STANDARD_TRACK_TYPE.to_owned(),
             }
+        }
+
+        /// This material as track of type `track_type` (`mymod:narrow`), which only bogeys that
+        /// name it run on: Create's own, and those that don't, stop on it and find no way over it.
+        pub fn with_track_type(mut self, track_type: impl Into<String>) -> Self {
+            self.track_type = track_type.into();
+            self
         }
 
         /// This material with its curves drawn from the blocks `tie`, `left_rail` and
@@ -818,12 +1077,12 @@ pub mod track {
     #[derive(Clone, Debug, PartialEq, Eq)]
     #[non_exhaustive]
     pub enum RegisterError {
-        /// The material id, block or item id, or a curve model block id, is not a
+        /// The material id, block or item id, track type or a curve model block id is not a
         /// `namespace:path` id, or the material id is longer than a curve keeps
         /// (1024 bytes, `create_engine::track::MATERIAL_MAX`).
         InvalidId { id: String },
-        /// The material id, block or item id is in `create:` or `minecraft:`, which addons
-        /// can't register track materials in.
+        /// The material id, block or item id, or a track type but `create:standard`, is in
+        /// `create:` or `minecraft:`, which addons can't register track materials in.
         ReservedNamespace { id: String },
         /// The material id, block or item is registered already; or the block or its block
         /// entity type already has another Create role (an addon acting as one of Create's

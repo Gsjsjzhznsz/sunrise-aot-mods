@@ -12,7 +12,7 @@
 //!   (`ScheduleScreen`), drawn as the mod's own screens.
 //! - `conductor`: schedules handed to a mob on a carriage seat behind controls, or held by a
 //!   station for the trains arriving there; `relocate`: moving a standing train with the
-//!   wrench.
+//!   wrench; `section_view`: the signal sections shown with a signal in hand.
 //! - `structure_renderer`: carriages and cart contraptions as players see them, drawn by the
 //!   client renderer of each level's `create:carriage_contraption` stand-in and of each cart's
 //!   `create:contraption` rider: blocks, block entities, actors and a carriage's bogeys
@@ -95,6 +95,7 @@ mod relocate;
 pub(crate) mod riding;
 pub(crate) mod saved;
 mod schedule_screen;
+mod section_view;
 mod signal;
 mod station_draw;
 pub(super) mod station_map;
@@ -127,8 +128,9 @@ pub(in crate::glue) use carts::register_attachments as register_riders;
 pub use carts::{CONTRAPTION, Carts, assembler_mode, assembler_turn, set_assembler_mode};
 pub(crate) use carts::{
     cart_blocks, cart_by_uuid, cart_item_accesses, cart_key_of, cart_lent, cart_rider, cart_states,
-    cart_structure, cart_tanks, cart_uuid, is_cart_key, put_cart_carried, set_cart_states,
-    set_cart_storage, set_cart_tanks, take_cart_carried, with_cart_held, with_cart_storage,
+    cart_structure, cart_tanks, cart_uuid, is_cart_key, keep_cabins, lost_its_structure,
+    put_cart_carried, set_cart_states, set_cart_storage, set_cart_tanks, take_cart_carried,
+    with_cart_held, with_cart_storage,
 };
 pub(crate) use carts::{command_couple, couplings_of, uncouple};
 pub(crate) use carts::{held_move, hold_stalled, rider_logged_out};
@@ -142,8 +144,9 @@ pub(crate) use controls::{
 pub use railway::Trains;
 pub(crate) use railway::{send_coming, set_carriage_states};
 pub use riding::seats_of;
+pub(crate) use signal::{client_state as client_signal_state, state as signal_state};
 pub(crate) use structure::turned_state;
-pub(crate) use structure_renderer::{carriage_anchor, cart_facing};
+pub(crate) use structure_renderer::{carriage_anchor, cart_between, cart_facing, turn_carts};
 pub(crate) use tracks::signal_state_of;
 
 pub(crate) fn player_logged_out(host: &mut dyn ServerHost, player: u128) {

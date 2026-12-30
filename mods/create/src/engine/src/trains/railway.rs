@@ -5,16 +5,17 @@ use super::assembly::AssemblyLength;
 use super::collision::Crash;
 use super::motion::Event;
 use super::navigation::Nav;
-use super::observers::{OBSERVER_KEEP_ALIVE, ObserverBlock};
+use super::observers::ObserverBlock;
 use super::points::EdgePoint;
 use super::signals::{Occupancy, SignalBlock, SignalState};
 use super::train::{Paces, Run, TrainOnTrack};
 use crate::config::Server;
-use crate::network::{Network, Place, SignalType, dot};
+use crate::network::{Laid, Network, Place, SignalType, dot};
 use crate::schedule::{Inputs, Known, KnownStation, Order, Schedule, station_matches};
-use crate::track::TrackShape;
+use crate::track::{TrackShape, TrackType};
 use crate::track_curves::Curves;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// GlobalStation's name until one is given.
 pub const DEFAULT_STATION_NAME: &str = "Track Station";
@@ -29,6 +30,9 @@ pub struct Railway {
     pub paces: Paces,
     pub(super) assembly_length: AssemblyLength,
     pub tracks: HashMap<Place, TrackShape>,
+    /// What other mods' track among them is laid from ([`Railway::lay_track`],
+    /// [`Railway::set_materials`]).
+    pub(super) laid: Laid,
     /// Each portal track and the track in the other level it is bound to (the block entity's
     /// `boundLocation`).
     pub portals: HashMap<Place, Place>,
@@ -79,8 +83,13 @@ pub struct Railway {
     /// were last told (its side's state); `lights_changed` holds the blocks to tell them of (None: the
     /// signal is gone).
     pub states: Vec<[SignalState; 2]>,
+    /// The graph is new: its sides' states haven't been worked out on it yet.
+    pub(super) states_new: bool,
     pub lights: HashMap<Place, SignalState>,
     pub lights_changed: Vec<(Place, Option<SignalState>)>,
+    /// How many ticks each light that turned green or yellow still doesn't turn red
+    /// (`SignalBlockEntity.switchToRedAfterTrainEntered`).
+    pub(super) light_holds: HashMap<Place, u8>,
     /// Signal blocks whose `type` may no longer be their side's, for the glue to set.
     pub signal_types_changed: Vec<Place>,
     /// Trains that met this tick (`collideWithOtherTrains`), for the glue's blast and awards.
@@ -94,6 +103,9 @@ pub struct Railway {
     /// the save keeps them), with the cost each charges; their picks are in `targets`. Each binds
     /// as a track observer when the graph is built.
     pub points: HashMap<Place, EdgePoint>,
+    /// The addon edge points a train stands over, or did until 3 ticks ago, as track observers
+    /// know theirs (`TrackObserver.currentTrain`).
+    pub(super) passed: HashMap<Place, super::points::Passed>,
     pub(super) observers_active: bool,
     pub(super) dirty: bool,
     pub(super) signals_dirty: bool,
@@ -115,9 +127,40 @@ impl Railway {
         self.assembly_length = AssemblyLength(rules.max_assembly_length);
     }
 
+    /// Create's own track at `pos`.
     pub fn set_track(&mut self, pos: Place, shape: TrackShape) {
-        if self.tracks.insert(pos, shape) != Some(shape) {
+        self.lay_track(pos, shape, None);
+    }
+
+    /// Track at `pos`, of another mod's `material` or Create's own.
+    pub fn lay_track(&mut self, pos: Place, shape: TrackShape, material: Option<Arc<str>>) {
+        let was = match material.clone() {
+            Some(m) => self.laid.blocks.insert(pos, m),
+            None => self.laid.blocks.remove(&pos),
+        };
+        if self.tracks.insert(pos, shape) != Some(shape) || was != material {
             self.dirty = true;
+        }
+    }
+
+    /// What the track already known at `pos` is laid from, when that is another mod's `material`.
+    pub fn found_material(&mut self, pos: Place, material: &Arc<str>) {
+        if self.tracks.contains_key(&pos) && self.laid.blocks.get(&pos) != Some(material) {
+            self.laid.blocks.insert(pos, material.clone());
+            self.dirty = true;
+        }
+    }
+
+    /// The other mods' material of each track block that isn't Create's own, in this game or not.
+    pub fn track_materials(&self) -> &HashMap<Place, Arc<str>> {
+        &self.laid.blocks
+    }
+
+    /// The track materials other mods have in this game, with their track types.
+    pub fn set_materials(&mut self, materials: HashMap<Arc<str>, TrackType>) {
+        if self.laid.materials != materials {
+            self.laid.materials = materials;
+            self.dirty |= !self.tracks.is_empty();
         }
     }
 
@@ -144,11 +187,14 @@ impl Railway {
         let signal = self.signals.remove(&pos).is_some();
         self.targets.remove(&pos);
         self.turned.remove(&pos);
+        self.laid.blocks.remove(&pos);
+        self.light_holds.remove(&pos);
         if signal && self.lights.remove(&pos).is_some() {
             self.lights_changed.push((pos, None));
         }
         let observer = self.observers.remove(&pos).is_some();
         let point = self.points.remove(&pos).is_some();
+        self.passed.remove(&pos);
         self.net.set_point_penalty(pos, None);
         self.assembling.remove(&pos);
         self.prev_train_names.remove(&pos);
@@ -201,6 +247,15 @@ impl Railway {
     /// Whether the schedule kept here for the station at `pos` is still to go into its slot.
     pub fn schedule_waits(&self, pos: Place) -> bool {
         self.auto_schedules.contains_key(&pos) && !self.moved_schedules.contains_key(&pos)
+    }
+
+    /// A train just assembled: what it stands over is looked at (`StationBlockEntity.assemble`'s
+    /// `collectInitiallyOccupiedSignalBlocks`), so that a track observer or an addon edge point
+    /// under it knows it before it first moves.
+    pub fn add_train(&mut self, train: TrainOnTrack) {
+        let id = train.id;
+        self.trains.push(train);
+        self.occupy_observers(|t| t.id == id);
     }
 
     /// `Train.invalid`: train `id` goes. The next tick runs even with no train left, so that the
@@ -290,6 +345,7 @@ impl Railway {
             t.train.remember(&self.net);
             t.way.forget();
         }
+        let known = self.known_states();
         let mut stations: Vec<Place> = self.stations.keys().copied().collect();
         stations.sort_unstable();
         let mut signals: Vec<(Place, SignalType)> =
@@ -299,6 +355,7 @@ impl Railway {
         let build = |r: &Railway| {
             Network::build_world(
                 &r.tracks,
+                &r.laid,
                 curves.clone(),
                 &r.portals,
                 &stations,
@@ -328,7 +385,8 @@ impl Railway {
             }
             self.curves_seen[dim] = c.revision;
         }
-        self.states = vec![[SignalState::Invalid; 2]; self.net.signals.len()];
+        self.keep_states(&known);
+        self.states_new = true;
         self.follow_signal_types();
         self.refresh_forced();
         self.occupancy.fill(&self.net, &[]);
@@ -353,8 +411,7 @@ impl Railway {
                 if self.navigate(i, &target) {
                     self.trains[i].train.hold_on_route(&self.net, reserved);
                 } else {
-                    self.trains[i].train.nav = None;
-                    self.trains[i].runtime.interrupted();
+                    self.trains[i].cancel_navigation();
                 }
             }
             self.trains[i].train.settle_announce();
@@ -476,6 +533,7 @@ impl Railway {
         self.trains.is_empty()
             && !self.signals_dirty
             && !self.observers_active
+            && self.light_holds.is_empty()
             && self.lights_changed.is_empty()
             && self.signal_types_changed.is_empty()
             && self.observer_changes.is_empty()
@@ -534,30 +592,17 @@ impl Railway {
     /// `known`.
     pub fn tick_with(&mut self, events: &mut Vec<Event>, known: Known) {
         events.clear();
+        self.tick_light_holds();
         if self.trains.is_empty() && !self.signals_dirty && !self.observers_active {
             return;
         }
         self.signals_dirty = false;
         // Observers: `tickPoints(true)`, then each train keeps those it stands over alive
         // (`tickOccupiedObservers` in `earlyTick`, before it moves).
-        if !self.observers.is_empty() {
+        let watched = !self.observers.is_empty() || !self.points.is_empty();
+        if watched {
             self.tick_observers();
-            let trains = &self.trains;
-            self.occupied.retain(|id, _| {
-                trains
-                    .iter()
-                    .any(|t| t.id == *id && t.train.bound && !t.train.crashed)
-            });
-            for (id, over) in &self.occupied {
-                for p in over {
-                    if let Some(o) = self.observers.get_mut(p)
-                        && !o.filtered
-                    {
-                        o.activated = OBSERVER_KEEP_ALIVE;
-                        o.train = Some(*id);
-                    }
-                }
-            }
+            self.keep_observers_alive();
         }
         for t in &mut self.trains {
             t.train.paces = self.paces;
@@ -589,6 +634,16 @@ impl Railway {
                 t.runtime
                     .tick_with(&schedule, t.train.nav.is_some(), inputs, &probes, known);
             t.probes = probes;
+            // Whoever holds the throttle drives, also with the schedule resumed by somebody else: it
+            // looks for its way once they let go. (Create's sets off each tick and pulls against them.)
+            let order = match order {
+                Order::Navigate(_) | Order::NavigateTo(_)
+                    if t.train.manual.is_some_and(|m| m.throttle != 0.0) =>
+                {
+                    Order::Nothing
+                }
+                order => order,
+            };
             if let Order::Throttle(p) = order {
                 // `ChangeThrottleInstruction`: `train.throttle`.
                 t.train.set_throttle(p);
@@ -644,9 +699,7 @@ impl Railway {
                     } else {
                         t.train.status.missing_conductor();
                     }
-                    t.train.nav = None;
-                    t.train.reserved.clear();
-                    t.runtime.interrupted();
+                    t.cancel_navigation();
                 }
             }
             self.trains[i].schedule = Some(schedule);
@@ -656,7 +709,16 @@ impl Railway {
             let was = t.train.running_speed();
             let probes = std::mem::take(&mut t.probes);
             let to_go = t.train.nav.as_ref().map(|n| (n.distance, n.ticks_waiting));
-            let run = t.train.tick(&self.net, &mut self.occupancy, t.id);
+            let mut run = t.train.tick(&self.net, &mut self.occupancy, t.id);
+            // `Train.tick` looks at the track under a train that stands, too.
+            if run == Run::Still && t.train.on_other_track(&self.net.graph) {
+                if t.train.nav.take().is_some() {
+                    t.train.reserved.clear();
+                    run = Run::Blocked;
+                } else {
+                    t.train.status.end_of_track();
+                }
+            }
             if run != Run::Still || was != 0.0 || t.train.presence.iter().any(|p| p.len() > 1) {
                 t.train.manage_entities(&self.net.graph);
             }
@@ -668,6 +730,7 @@ impl Railway {
                     }
                 }
                 Run::Blocked | Run::Derailed => t.runtime.interrupted(),
+                _ if to_go.is_some() && t.train.nav.is_none() => t.runtime.interrupted(),
                 _ => {}
             }
             match run {
@@ -688,7 +751,7 @@ impl Railway {
         }
         self.queue_turns(&turns);
         self.collide();
-        if !self.observers.is_empty() {
+        if watched {
             // The listeners as each moving train ran, then `tickPoints(false)`; the blocks
             // whose light changed are told (`TrackObserverBlockEntity.tick`).
             let moved: Vec<u32> = events.iter().map(|e| e.id).collect();

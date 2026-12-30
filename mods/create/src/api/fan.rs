@@ -4,7 +4,7 @@
 use crate::glue::addon_calls::Role;
 use crate::platform::{
     BlockState, Compound, Direction, EntityRef, FluidKey, Identifier, ItemStack, LevelRef,
-    ServerHost,
+    ParticleOptions, ServerHost,
 };
 use create_engine::fan::{self, Kind};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,16 +53,33 @@ pub struct FanItem<'a> {
     pub item: &'a str,
 }
 
-/// The server calls these methods except for `morph_air_flow`, which runs on the client.
+/// A particle a fan type lets out of its air ([`FanProcessingType::extra_particles`]).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ExtraParticle {
+    pub options: ParticleOptions,
+    /// How fast it goes along: a share of the air flow particle's speed of the tick before
+    /// (`speedMultiplier`). One that isn't finite lets nothing out.
+    pub speed: f32,
+}
+
+impl ExtraParticle {
+    pub const fn new(options: ParticleOptions, speed: f32) -> Self {
+        Self { options, speed }
+    }
+}
+
+/// The server calls these methods except for `morph_air_flow` and `extra_particles`, which run on
+/// the client.
 pub trait FanProcessingType: Send + Sync {
     /// Whether the block is this type's catalyst. The handler decides: no tag is derived from the
     /// type id; it may test the block, or tags of names it chooses with
     /// [`Catalyst::block_tagged`] and [`Catalyst::fluid_tagged`].
     fn is_valid_at(&self, catalyst: &Catalyst<'_>) -> bool;
     fn can_process(&self, input: &FanItem<'_>) -> bool;
-    /// `None` leaves the stack alone; an empty vector consumes it. Each stack must fit both its
-    /// own limit and its item's default limit, or the whole conversion is refused. A refused
-    /// conversion or a `None` is not tried again while the item stays in this type's air.
+    /// `None` leaves the stack alone; an empty vector consumes it. Each stack must fit its
+    /// own limit (its `max_stack_size`, else its item's), or the whole conversion is refused. A
+    /// refused conversion or a `None` is not tried again while the item stays in this type's air.
     fn process(&self, input: &FanItem<'_>) -> Option<Vec<ItemStack>>;
     fn affect_entity(&self, _host: &mut dyn ServerHost, _level: LevelRef, _entity: EntityRef) {}
     /// Once per affected current cell and fan tick, including the catalyst itself.
@@ -77,6 +94,13 @@ pub trait FanProcessingType: Send + Sync {
     /// RGBA channels in 0..=1. `random` is a fresh sample in 0..1.
     fn morph_air_flow(&self, _random: f32) -> [f32; 4] {
         [0.93, 0.93, 0.93, 0.25]
+    }
+    /// The particles an air flow particle in this type's air lets out this tick
+    /// (`AirFlowParticleAccess.spawnExtraParticle`, which Create calls in `morphAirFlow`). Each call
+    /// of `random` is a fresh sample in 0..1. Asked for every such particle every tick, up to 40
+    /// times in its life: let one out now and then, as Create's blasting does a flame one time in 32.
+    fn extra_particles(&self, _random: &mut dyn FnMut() -> f32) -> Vec<ExtraParticle> {
+        Vec::new()
     }
 }
 

@@ -21,6 +21,7 @@ use super::super::pipelines::Textured;
 use super::body;
 use super::quill::CHANNEL;
 use super::renderer::Preview;
+use super::sheets::Sheets;
 use super::transform::{Placing, block_pos, trace_until};
 use crate::glue::owned::OwnedEquipment as _;
 use crate::platform::{
@@ -290,6 +291,7 @@ thread_local! {
     static HANDLER: RefCell<Handler> = RefCell::new(Handler::new());
     /// Messages for the server, from hooks without a mutable client.
     static OUT: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+    static SHEETS: RefCell<Sheets> = RefCell::default();
 }
 
 pub(super) fn reset() {
@@ -304,6 +306,7 @@ pub(super) fn forget_models() {
             preview.clear_models();
         }
     });
+    SHEETS.with_borrow_mut(Sheets::forget);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -350,6 +353,10 @@ pub(super) fn tick(host: &mut dyn ClientHost) {
     for m in OUT.with_borrow_mut(std::mem::take) {
         net::send_to_server(host, CHANNEL, &m);
     }
+    HANDLER.with_borrow(|h| {
+        let wanted = h.preview.as_ref().map(Preview::sprites).unwrap_or_default();
+        SHEETS.with_borrow_mut(|s| s.keep(host, &wanted));
+    });
     let host: &dyn ClientHost = host;
     if game_mode(host) == Some(GameMode::Spectator) {
         HANDLER.with_borrow_mut(|h| {
@@ -1033,7 +1040,7 @@ pub(super) fn submit_custom_geometry(
             return;
         }
         if let Some(preview) = h.preview.as_mut() {
-            preview.render(host, event, &h.transformation);
+            SHEETS.with_borrow(|s| preview.render(host, event, &h.transformation, s));
         }
     });
     let Some(g) = geometry(event.view) else {
@@ -1073,6 +1080,16 @@ fn tr(host: &dyn ClientHost, key: &str) -> String {
     host.translate(key).unwrap_or_else(|| key.to_owned())
 }
 
+/// `AllKeys.TOOL_MENU.getBoundKey`: its name as Controls shows it, in capitals.
+fn menu_key(host: &dyn ClientHost) -> String {
+    crate::glue::keys::mod_label(host, MOD, TOOL_MENU)
+        .map_or_else(
+            || tr(host, "key.keyboard.left.alt"),
+            |key| host.text_string(&key),
+        )
+        .to_uppercase()
+}
+
 /// `AllGuiTextures.HUD_BACKGROUND` across `rect`, as `blit` repeats its 16 pixels.
 fn hud_background(draw: &mut dyn DrawContext, rect: [f32; 4], tint: u32) {
     let [x, y, w, h] = rect;
@@ -1106,6 +1123,9 @@ pub(super) fn render_gui_post(
     host: &dyn ClientHost,
     event: &mut crate::platform::RenderGuiPostEvent<'_>,
 ) {
+    if crate::glue::overlay::hud_hidden(host) {
+        return;
+    }
     let Some((tools, selection, focused, y_offset, slot)) = HANDLER.with_borrow(|h| {
         h.active.then(|| {
             (
@@ -1170,9 +1190,7 @@ pub(super) fn render_gui_post(
         let hint = if focused {
             tr(host, "create.gui.toolmenu.cycle")
         } else {
-            let key = crate::glue::keys::mod_binding(host, MOD, TOOL_MENU)
-                .unwrap_or_else(|| "key.keyboard.left.alt".to_owned());
-            let name = tr(host, &key).to_uppercase();
+            let name = menu_key(host);
             tr(host, "create.gui.toolmenu.focusKey")
                 .replace("%1$s", &name)
                 .replace("%s", &name)
@@ -1227,6 +1245,18 @@ mod tests {
         s.cycle(-1);
         s.cycle(-1);
         assert_eq!(s.tools[s.selection], Tool::MoveY);
+    }
+
+    /// Issue #1595: a letter, digit or mouse button has no name of its own in the language.
+    #[test]
+    fn the_menu_s_key_is_called_as_in_the_controls() {
+        crate::glue::trains::test_server::isolated_assembly(
+            "glue::schematics::tools::tests::the_menu_s_key_is_called_as_in_the_controls",
+            || {
+                let s = crate::glue::trains::test_server::TestServer::with_states(&[]);
+                assert_eq!(menu_key(&s), "BUTTON 4");
+            },
+        );
     }
 
     #[test]

@@ -12,7 +12,7 @@
 
 use crate::tank::Fluid;
 use std::any::Any;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 pub const FILTER: &str = "create:filter";
 pub const ATTRIBUTE_FILTER: &str = "create:attribute_filter";
@@ -111,6 +111,8 @@ pub enum Attribute {
     HasColor(String),
     /// `FluidContentsAttribute`: a fluid id.
     HasFluid(String),
+    /// Another mod's attribute type, by its id, and its value.
+    Addon(String, Option<String>),
 }
 
 const SINGLETONS: [(&str, Attribute); 18] = [
@@ -145,6 +147,7 @@ impl Attribute {
     /// The attribute type's id (`create:in_tag`).
     pub fn id(&self) -> String {
         let name = match self {
+            Attribute::Addon(id, _) => return id.clone(),
             Attribute::InTag(_) => "in_tag",
             Attribute::InItemGroup(_) => "in_item_group",
             Attribute::AddedBy(_) => "added_by",
@@ -176,6 +179,7 @@ impl Attribute {
             | Attribute::HasColor(v)
             | Attribute::HasFluid(v) => Some(v.clone()),
             Attribute::BookCopy(g) => Some(g.to_string()),
+            Attribute::Addon(_, v) => v.clone(),
             _ => None,
         }
     }
@@ -224,6 +228,8 @@ impl Attribute {
                 }
                 Attribute::InItemGroup(format!("{namespace}:{path}"))
             }
+            // Another mod's: the glue knows which are registered.
+            _ if name.contains(':') => Attribute::Addon(name.to_owned(), value.map(str::to_owned)),
             _ => return Err(Refused::Unknown(name.to_owned())),
         })
     }
@@ -257,6 +263,12 @@ pub trait Probe {
         let _ = attribute;
         false
     }
+    /// Whether `attribute` can be tested at all: not another mod's that is gone, which a filter
+    /// is tested without. Asked after [`Probe::attribute`], in which it may go.
+    fn knows(&self, attribute: &Attribute) -> bool {
+        let _ = attribute;
+        true
+    }
 }
 
 /// An item with no components (an item on a belt, a block's item).
@@ -275,6 +287,36 @@ pub trait Empties {
     /// none yet, when no filter keeps its answer.
     fn recipes(&self) -> Option<u64>;
 }
+
+/// The fluid in an item that holds one and is neither a potion, a bucket nor in a recipe
+/// (`Capabilities.FluidHandler.ITEM`): the glue tells it once it asked the item. Shared by a
+/// filter's clones, and no part of what makes two filters the same.
+#[derive(Clone, Debug, Default)]
+pub struct Held(Arc<OnceLock<Option<Fluid>>>);
+
+impl Held {
+    /// What the item holds, told once.
+    pub fn tell(&self, fluid: Option<Fluid>) {
+        let _ = self.0.set(fluid);
+    }
+
+    fn fluid(&self) -> Option<Fluid> {
+        self.0.get().copied().flatten()
+    }
+
+    /// Whether a filter still waits for the answer besides this one.
+    pub fn wanted(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
+}
+
+impl PartialEq for Held {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Held {}
 
 /// What a filter slot's stack is, as the glue reads it from the stack.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -297,6 +339,8 @@ pub struct Spec {
     /// The fluid a potion empties into, with its contents
     /// (`PotionFluidHandler.getFluidFromPotionItem`); any other item's is asked of [`Empties`].
     pub potion: Option<Fluid>,
+    /// Any other item's own fluid.
+    pub held: Held,
 }
 
 impl Spec {
@@ -317,6 +361,7 @@ pub enum Kind {
         item: Box<str>,
         components: Box<str>,
         potion: Option<Fluid>,
+        held: Held,
     },
     /// `ListFilterItemStack`.
     List {
@@ -399,6 +444,7 @@ impl Filter {
                 item: spec.item.as_str().into(),
                 components: spec.components.as_str().into(),
                 potion: spec.potion,
+                held: spec.held.clone(),
             },
             Some(FilterItem::List) => Kind::List {
                 entries: spec
@@ -534,6 +580,9 @@ impl Filter {
             Kind::Attributes { mode, tests } => {
                 for (attribute, inverted) in tests {
                     let matches = stack.attribute(attribute) != *inverted;
+                    if !stack.knows(attribute) {
+                        continue;
+                    }
                     match (matches, mode) {
                         (true, Mode::Blacklist) => return false,
                         (true, Mode::WhitelistDisj) => return true,
@@ -561,8 +610,13 @@ impl Filter {
     /// `match_nbt` (else any potion passes a potion's filter).
     fn test_fluid_nbt(&self, fluid: Fluid, match_nbt: bool, empties: &dyn Empties) -> bool {
         match &self.kind {
-            Kind::Item { item, potion, .. } => {
-                match potion.or_else(|| self.resolve_fluid(item, empties)) {
+            Kind::Item {
+                item, potion, held, ..
+            } => {
+                let own = potion
+                    .or_else(|| self.resolve_fluid(item, empties))
+                    .or_else(|| held.fluid());
+                match own {
                     Some(f) if match_nbt => f == fluid,
                     Some(f) => f.id() == fluid.id(),
                     // A bucket the game doesn't know for one, which the fluid names as its own.
@@ -778,6 +832,16 @@ mod tests {
             ),
             ..Spec::default()
         })
+    }
+
+    #[test]
+    fn another_mods_attribute_keeps_its_id_and_value() {
+        for value in [None, Some("mymod:tomato")] {
+            let a = Attribute::parse("mymod:has_filling", value).unwrap();
+            assert_eq!(a.id(), "mymod:has_filling");
+            assert_eq!(a.value().as_deref(), value);
+        }
+        assert!(Attribute::parse("create:has_filling", Some("x")).is_err());
     }
 
     #[test]

@@ -1842,6 +1842,13 @@ fn perform(
     grouped: Vec<([i32; 3], std::collections::VecDeque<st::Request<Key>>)>,
 ) {
     for (p, mut queue) in grouped {
+        // `flashLink`.
+        if !queue.is_empty()
+            && let Some(link) = link_of(lv, p)
+        {
+            waves(lv, link);
+            crate::glue::display::bulb::pulse(lv, link);
+        }
         let boxed = packages::perform_requests(lv, dim, p, &mut queue);
         let net =
             link_of(lv, p).and_then(|l| with(dim, |n| n.links.get(&l).and_then(|l| l.network)));
@@ -1875,6 +1882,20 @@ fn trigger_requester(lv: &mut ServerLevel<'_>, dim: usize, pos: [i32; 3]) {
     if let (Trigger::Send { .. }, Some(net)) = (&trigger, net) {
         broadcast(lv, dim, net, RequestType::Redstone, &order, None, &address);
     }
+    let denied = match trigger {
+        Trigger::Nothing => return,
+        Trigger::Denied => true,
+        Trigger::Send { any_in_stock } => !any_in_stock,
+    };
+    let told = create_engine::machine_fx::Told::Asked { pos, denied };
+    let range = create_engine::machine_fx::WAVES_RANGE;
+    crate::glue::processing::fx::tell_around(lv, pos, range, &told);
+}
+
+/// `WiFiEffectPacket.send`: the link or ticker at `pos` sends out its waves.
+pub(super) fn waves(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
+    use create_engine::machine_fx::{Told, WAVES_RANGE};
+    crate::glue::processing::fx::tell_around(lv, pos, WAVES_RANGE, &Told::Waves { pos });
 }
 
 /// `getAnalogOutputSignal` of a redstone requester: whether its last request went out. None
@@ -1979,8 +2000,8 @@ fn use_linked(
 
 /// The same clicks on the client, from what Create's client answers: `FactoryPanelBlock`,
 /// `StockTickerBlock` and `RedstoneRequesterBlock` take them (`SUCCESS`), a link has no use of
-/// its own. A linking item goes on to its own use unless sneaking (`with_item`: the click had
-/// an item to be used; an empty hand's second turn has none).
+/// its own, nor its template's. A linking item goes on to its own use unless sneaking (`with_item`:
+/// the click had an item to be used; an empty hand's second turn has none).
 fn predict_stock(
     host: &mut dyn crate::platform::ClientHost,
     state: crate::platform::BlockState,
@@ -2009,22 +2030,27 @@ fn predict_stock(
     match block {
         Block::RedstoneRequester => (!sneaking).then_some(InteractionResult::Success),
         Block::StockTicker => Some(InteractionResult::Success),
+        Block::StockLink if !with_item => Some(InteractionResult::Pass),
         _ => None,
     }
 }
 
 /// A click on a link, gauge, requester or ticker, after a linking item's: a requester opens its
 /// screen (`RedstoneRequesterBlockEntity.use`); a ticker opens its category editor when it has a
-/// keeper, else says it has none (`StockTickerBlock.useItemOn`); links and gauges take the click.
+/// keeper, else says it has none (`StockTickerBlock.useItemOn`); a gauge takes the click. A link
+/// leaves it to the item in hand.
 fn own_use(
     host: &mut dyn ServerHost,
     state: crate::platform::BlockState,
     click: &crate::platform::BlockClick<'_>,
 ) -> Option<InteractionResult> {
     let b = block_of(states::id(state)?)?;
+    if b == Block::StockLink {
+        return Some(InteractionResult::Pass);
+    }
     let player = crate::glue::clicker(&*host, click)?;
     let fake = crate::glue::is_fake(&*host, player);
-    // `RedstoneRequesterBlockEntity.use` passes a fake player's click, and a link has no use.
+    // `RedstoneRequesterBlockEntity.use` passes a fake player's click.
     if fake && b != Block::StockTicker {
         return None;
     }
@@ -2089,7 +2115,7 @@ fn own_use(
         }
         return Some(InteractionResult::Success);
     }
-    matches!(b, Block::StockLink | Block::FactoryGauge).then_some(InteractionResult::Success)
+    (b == Block::FactoryGauge).then_some(InteractionResult::Success)
 }
 
 /// The items placing links, tickers, gauges and requesters (`LogisticallyLinkedBlockItem`):
@@ -3392,7 +3418,10 @@ pub(crate) fn gauge_status(lv: &ServerLevel<'_>, link: [i32; 3]) -> Vec<(i64, St
             with(dim, |n| {
                 let g = n.gauges.get(&pp)?;
                 let (id, max) = match &g.filter {
-                    Some(k) => (k.0.item().name(host), body::stack_limit(host, &k.0)),
+                    Some(k) => (
+                        k.0.item().name(host),
+                        crate::glue::logistics::items::max_stack(host, &k.0),
+                    ),
                     None => ("minecraft:air".to_owned(), 64),
                 };
                 let mark = if g.demand(max) == 0 {
@@ -3870,6 +3899,35 @@ mod deployer_tests {
         );
     }
 
+    /// `PackagerLinkBlock` has no use: the wrench in hand turns it, a block in hand is placed.
+    #[test]
+    fn a_link_leaves_the_click_to_the_item() {
+        use crate::glue::deployer_clicks::{FAKE, PLAYER, middle, place, run, wrench_on};
+        const EAST: &str =
+            "create:stock_link[face=floor,facing=east,powered=false,waterlogged=false]";
+        run(
+            "glue::stock::deployer_tests::a_link_leaves_the_click_to_the_item",
+            &[(LINK, 0), (EAST, 1)],
+            &["minecraft:hopper"],
+            |s| {
+                use create_engine::kinetics::Dir;
+                place(s, POS, LINK);
+                for uuid in [PLAYER, FAKE] {
+                    for item in ["create:wrench", "minecraft:hopper"] {
+                        let held = s.stack(item, 1);
+                        let r = s.click(uuid, Some(&held), middle(Dir::Up), USES);
+                        assert_eq!(r, InteractionResult::Pass, "{item}");
+                    }
+                    let r = s.click(uuid, None, middle(Dir::Up), USES);
+                    assert_eq!(r, InteractionResult::Pass);
+                }
+                let turned = wrench_on(s, PLAYER, Dir::Up);
+                assert_eq!(turned, Some(InteractionResult::Success));
+                assert_eq!(s.blocks[&POS], s.state(EAST));
+            },
+        );
+    }
+
     /// `LogisticallyLinkedBlockItem.useOn`.
     #[test]
     fn a_deployer_tunes_a_linking_item() {
@@ -3939,6 +3997,62 @@ mod named_tests {
     fn at(mut m: Vec<u8>) -> Vec<u8> {
         POS.into_iter().for_each(|v| put_i32(&mut m, v));
         m
+    }
+
+    /// `RedstoneRequesterEffectPacket` and `WiFiEffectPacket` go to those within 32 blocks.
+    #[test]
+    fn those_near_a_requester_hear_whether_it_was_heard() {
+        use create_engine::machine_fx::{self as fx, Told};
+        const NEAR: u128 = 1;
+        isolated_assembly(
+            "glue::stock::named_tests::those_near_a_requester_hear_whether_it_was_heard",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(&[], &[(TICKER, 0)], |_| {});
+                with_test_world(world, || {
+                    let stands = |s: &mut TestServer, x: f64| {
+                        s.standing.retain(|(uuid, _)| *uuid != NEAR);
+                        s.standing.push((NEAR, [x, 64.0, 0.0]));
+                    };
+                    s.join(NEAR);
+                    s.online.push(NEAR);
+                    stands(&mut s, 31.0);
+                    let coal = s.stack("minecraft:coal", 1);
+                    let heard = |s: &mut TestServer| -> Vec<(u128, Told)> {
+                        let sent = std::mem::take(&mut s.sent).into_iter();
+                        let fx = sent.filter(|m| m.1 == fx::CHANNEL);
+                        fx.map(|m| (m.0, fx::decode(&m.2).unwrap())).collect()
+                    };
+                    let asks = |partial: bool, orders: bool| Req {
+                        network: Some(5),
+                        r: Requester {
+                            order: order_key(&Order::simple(if orders {
+                                vec![(coal.clone(), 1)]
+                            } else {
+                                Vec::new()
+                            })),
+                            allow_partial: partial,
+                            ..Requester::default()
+                        },
+                    };
+                    let asked = |denied| Told::Asked { pos: POS, denied };
+                    for (req, told) in [
+                        (asks(false, true), Some(asked(true))),
+                        (asks(true, true), Some(asked(true))),
+                        (asks(true, false), None),
+                    ] {
+                        with(0, |n| n.requesters.insert(POS, req));
+                        trigger_requester(&mut s.level(), 0, POS);
+                        let to_near = told.map(|t| (NEAR, t));
+                        assert_eq!(heard(&mut s), Vec::from_iter(to_near));
+                    }
+                    waves(&mut s.level(), POS);
+                    assert_eq!(heard(&mut s), [(NEAR, Told::Waves { pos: POS })]);
+                    stands(&mut s, 33.0);
+                    waves(&mut s.level(), POS);
+                    assert_eq!(heard(&mut s), []);
+                });
+            },
+        );
     }
 
     /// Runs `message` twice, with the box the server showed as the client names it: once known,

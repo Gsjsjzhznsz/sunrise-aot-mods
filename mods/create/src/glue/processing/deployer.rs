@@ -18,6 +18,7 @@
 
 use super::takes_from_side;
 use super::{press, recipes, stacks};
+use crate::glue::logistics::items;
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::glue::server::ServerLevel;
@@ -511,7 +512,7 @@ fn place(
     mut put: impl FnMut(Stack, u8) -> Option<Stack>,
 ) {
     for s in stacks_in {
-        let max = lv.host.max_stack_size(s.item()).unwrap_or(64).min(64) as u8;
+        let max = items::slot_limit(&*lv.host, &s) as u8;
         let st = engine_stack(&*lv.host, &s);
         if let Some(left) = put(st, max)
             && let Some(left) = item_stack(&left, |id, n| stacks::stack(&*lv.host, id, n))
@@ -546,7 +547,7 @@ pub(crate) fn hand_insert(
     };
     let host = &*lv.host;
     let valid = filter_test(host, dim, pos, stack) != Some(false);
-    let max = stacks::limit(host, &stacks::id(host, stack));
+    let max = items::slot_limit(host, stack) as u8;
     let took = d.insert_held(&engine_stack(host, stack), max, valid, simulate);
     if took > 0 && !simulate {
         with_world(|w| w.set_deployer(dim, pos, d));
@@ -692,7 +693,7 @@ impl crate::platform::ResourceHandler<crate::platform::ItemResource> for Deploye
         let stack = resource
             .map(|r| r.as_stack().clone())
             .or_else(|| self.slot(&*host, index));
-        stack.map_or(64, |s| host.max_stack_size(s.item()).unwrap_or(64))
+        stack.map_or(64, |s| items::max_stack(&*host, &s))
     }
     fn is_valid(
         &self,
@@ -720,7 +721,7 @@ impl crate::platform::ResourceHandler<crate::platform::ItemResource> for Deploye
             return Ok(0);
         };
         let st = engine_stack(&*host, &stack);
-        let max = host.max_stack_size(stack.item()).unwrap_or(64).min(64) as u8;
+        let max = items::slot_limit(&*host, &stack) as u8;
         let valid = self.passes(&*host, &stack) != Some(false);
         let n = d.insert_held(&st, max, valid, false);
         if n > 0 {
@@ -1084,21 +1085,16 @@ pub fn activate(
         .held
         .as_ref()
         .is_some_and(|(i, _)| i == "minecraft:flint_and_steel");
-    let (clicked, hit) = if flint {
-        let air = lv.block_name(reached).as_deref() == Some("minecraft:air");
-        let (at, face) = d.look.fire(reached, facing, air);
-        let o = face.offset();
-        let point = std::array::from_fn(|i| f64::from(at[i]) + 0.5 + f64::from(o[i]) * 0.5);
-        (at, BlockHit::new(point, o, false))
+    let (outcome, mut other) = if flint {
+        light(lv, pos, facing, d, reached)
     } else {
-        (reached, hit)
+        let action = PlayerAction::UseOn {
+            hand: Hand::Main,
+            pos: reached,
+            hit,
+        };
+        act_with(lv, pos, facing, d, action)
     };
-    let action = PlayerAction::UseOn {
-        hand: Hand::Main,
-        pos: clicked,
-        hit,
-    };
-    let (outcome, mut other) = act_with(lv, pos, facing, d, action);
     // Nothing used it: the held item's own use (`item.use`: buckets, bottles, snowballs...),
     // but an ender pearl's.
     let used = matches!(
@@ -1438,6 +1434,15 @@ fn fake_pose(
     (eye, look.yaw, look.pitch)
 }
 
+/// Whether every mod lets the deployers' fake player place `state` at `pos`.
+pub(crate) fn may_place(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    state: crate::platform::BlockState,
+) -> bool {
+    fake_player(lv).is_some_and(|p| crate::glue::items::may_place(lv.host, p, pos, state))
+}
+
 /// Positions the fake player and equips its main hand for a direct punch action.
 fn prepare_punch_player(
     lv: &mut ServerLevel<'_>,
@@ -1507,13 +1512,55 @@ fn act_with(
     d: &mut Deployer,
     action: PlayerAction,
 ) -> (Option<crate::platform::ActionOutcome>, Vec<ItemStack>) {
+    act(lv, pos, facing, d, action, false)
+}
+
+/// Flint and steel on the block `reached` or, that being air, on the one behind it (`Look::fire`),
+/// which is not used itself: only the item is (`stack.useOn`).
+fn light(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    facing: Dir,
+    d: &mut Deployer,
+    reached: [i32; 3],
+) -> (Option<crate::platform::ActionOutcome>, Vec<ItemStack>) {
+    let air = lv.is_air(reached);
+    let (at, faces) = d.look.fire(reached, facing, air);
+    let (mut outcome, mut other) = (None, Vec::new());
+    for face in faces {
+        let o = face.offset();
+        let point = std::array::from_fn(|i| f64::from(at[i]) + 0.5 + f64::from(o[i]) * 0.5);
+        let action = PlayerAction::UseOn {
+            hand: Hand::Main,
+            pos: at,
+            hit: BlockHit::new(point, o, false),
+        };
+        let (now, more) = act(lv, pos, facing, d, action, air);
+        outcome = now;
+        other.extend(more);
+        if outcome != Some(crate::platform::ActionOutcome::Passed) {
+            break;
+        }
+    }
+    (outcome, other)
+}
+
+/// [`act_with`], or with `item_only` as when sneaking, which skips the block's own use.
+fn act(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    facing: Dir,
+    d: &mut Deployer,
+    action: PlayerAction,
+    item_only: bool,
+) -> (Option<crate::platform::ActionOutcome>, Vec<ItemStack>) {
     let Some(fake) = fake_player(lv) else {
         return (None, Vec::new());
     };
     let stack = held_of(lv, d);
     let use_item = matches!(action, PlayerAction::UseItem { .. });
     let (eye, yaw, pitch) = fake_pose(pos, facing, &d.look, use_item);
-    let setup = PlayerActionSetup::new(stack, eye, yaw, pitch, false);
+    let setup = PlayerActionSetup::new(stack, eye, yaw, pitch, item_only);
     let result = {
         let _acting = Acting::of(d);
         fake.perform_action_scoped(&mut *lv.host, action, setup)

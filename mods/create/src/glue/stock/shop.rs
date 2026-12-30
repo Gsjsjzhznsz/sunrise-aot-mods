@@ -687,25 +687,28 @@ fn may_price(c: &Cloth, player: u128) -> bool {
 
 /// Whether a click of `player` on the cloth at `pos`, at `local` in it (None: a fake player's,
 /// which needs no aim), is on the price tag of a shop of theirs
-/// (`ValueSettingsInputHandler.onBlockActivated`). A fake player's sets the price at once; a real
-/// one's client says when its press was a short one ([`value_settings`]).
+/// (`ValueSettingsInputHandler.onBlockActivated`). A fake player's, and one on a tag with no price
+/// yet, sets the price at once; else the client says when its press was a short one
+/// ([`value_settings`]).
 pub(crate) fn click_price(
     lv: &mut ServerLevel<'_>,
     player: PlayerRef,
     pos: [i32; 3],
     local: Option<[f64; 3]>,
 ) -> bool {
-    let on = cloths(lv.dim, |m| {
-        m.get(&pos).is_some_and(|c| {
-            c.shop.is_some()
-                && may_price(c, player.uuid())
-                && local.is_none_or(|at| hits_price(c.facing, c.occluded, at))
-        })
+    let priced = cloths(lv.dim, |m| {
+        m.get(&pos)
+            .filter(|c| {
+                c.shop.is_some()
+                    && may_price(c, player.uuid())
+                    && local.is_none_or(|at| hits_price(c.facing, c.occluded, at))
+            })
+            .map(|c| c.price.is_some())
     });
-    if on && local.is_none() {
+    if priced == Some(false) || (priced.is_some() && local.is_none()) {
         value_settings(lv, pos, player, None, true);
     }
-    on
+    priced.is_some()
 }
 
 /// `TableClothBlock.useItemOn` after the placement helper: an empty hand or sneaking does
@@ -1101,15 +1104,7 @@ pub(super) fn checkout(lv: &mut ServerLevel<'_>, player: PlayerRef, ticker: [i32
         return;
     }
     // Room in the ticker's 27 slots.
-    let host = &*lv.host;
-    let mut occupied: i32 = payment
-        .by_count()
-        .iter()
-        .map(|(k, n)| {
-            let max = host.max_stack_size(k.0.item()).unwrap_or(64).max(1) as i32;
-            (n + max - 1) / max
-        })
-        .sum();
+    let mut occupied = payment_slots(&*lv.host, &payment);
     let used = with(dim, |n| {
         n.tickers.get(&ticker).map_or(0, |t| t.payments.len())
     });
@@ -1184,12 +1179,21 @@ pub(super) fn checkout(lv: &mut ServerLevel<'_>, player: PlayerRef, ticker: [i32
     }
 }
 
+/// The slots [`pay_into`] fills with `payment`.
+fn payment_slots(host: &dyn Host, payment: &Summary<Key>) -> i32 {
+    let slots = |(k, n): &(Key, i32)| {
+        let max = crate::glue::logistics::items::slot_limit(host, &k.0) as i32;
+        (n + max - 1) / max
+    };
+    payment.by_count().iter().map(slots).sum()
+}
+
 /// `ItemHandlerHelper.insertItemStacked` into the ticker's `receivedPayments`.
 fn pay_into(lv: &mut ServerLevel<'_>, ticker: [i32; 3], taken: Vec<ItemStack>) {
     let host = &*lv.host;
     let maxes: Vec<u32> = taken
         .iter()
-        .map(|s| host.max_stack_size(s.item()).unwrap_or(64).clamp(1, 64))
+        .map(|s| crate::glue::logistics::items::slot_limit(host, s))
         .collect();
     with(lv.dim, |n| {
         let Some(t) = n.tickers.get_mut(&ticker) else {
@@ -2175,6 +2179,34 @@ mod deployer_tests {
         );
     }
 
+    /// A payment is refused unless every slot it takes is free: what finds none would be lost.
+    #[test]
+    fn a_payment_counts_the_slots_it_takes() {
+        isolated_assembly(
+            "glue::stock::shop::deployer_tests::a_payment_counts_the_slots_it_takes",
+            || {
+                let (mut s, _) = TestServer::with_carts(&[], |_| {});
+                let ticker = [0, 64, 0];
+                for (size, slots) in [(99, 2), (64, 2), (16, 7)] {
+                    let mut coin = s.stack("minecraft:stone", 1);
+                    let own = [("minecraft:max_stack_size".into(), Tag::Int(size))];
+                    coin.set_components(Compound::from(own)).unwrap();
+                    let mut price = Summary::default();
+                    price.add(&Key::of(&coin), 99);
+                    assert_eq!(payment_slots(&s, &price), slots);
+                    with(0, |n| n.tickers.insert(ticker, Default::default()));
+                    pay_into(
+                        &mut s.level(),
+                        ticker,
+                        vec![body::with_count(&coin, 99).unwrap()],
+                    );
+                    let taken = with(0, |n| n.tickers[&ticker].payments.len());
+                    assert_eq!(taken, slots as usize);
+                }
+            },
+        );
+    }
+
     /// `TableClothFilteringBehaviour`: the owner's deployer sets the price from anywhere on the
     /// cloth, another's is a customer, and a player must hit the tag. None of it costs an item.
     #[test]
@@ -2210,6 +2242,57 @@ mod deployer_tests {
                 assert_eq!(price(s).as_deref(), Some("minecraft:coal"));
                 as_deployer(Some(PLAYER), || s.click(FAKE, None, top, &[]));
                 assert_eq!(price(s), None);
+            },
+        );
+    }
+
+    /// `TableClothFilteringBehaviour.acceptsValueSettings`: the owner's click gives a tag without a
+    /// price its price, a message doesn't; one with a price waits for the message.
+    #[test]
+    fn the_owner_s_click_prices_a_blank_tag_only() {
+        use crate::glue::deployer_clicks::{PLAYER, POS, place, run};
+        use crate::platform::prelude::PlayersHost as _;
+        const CLOTH: &str = "create:red_table_cloth[entity=true]";
+        run(
+            "glue::stock::shop::deployer_tests::the_owner_s_click_prices_a_blank_tag_only",
+            &[(CLOTH, 0)],
+            &["minecraft:dirt"],
+            |s| {
+                place(s, POS, CLOTH);
+                test_shop(POS, [9, 64, 9]);
+                let tag = cloths(0, |m| {
+                    let cloth = m.get_mut(&POS).unwrap();
+                    cloth.shop.as_mut().unwrap().owner = PLAYER;
+                    cloth.occluded = true;
+                    let slot = price_slot(cloth.facing, true);
+                    [0, 1, 2].map(|i| f64::from(POS[i]) + slot[i])
+                });
+                let message = |s: &mut TestServer| {
+                    let held = s.stack("minecraft:dirt", 1);
+                    s.act(PLAYER, Some(&held));
+                    let player = s.player(PLAYER).unwrap();
+                    let short = Some(false);
+                    crate::glue::interaction::values::settings_at(
+                        &mut s.level(),
+                        player,
+                        POS,
+                        None,
+                        short,
+                        false,
+                    );
+                    price_of(0, POS).map(|p| p.item().name(s))
+                };
+                assert_eq!(message(s), None);
+                for held in ["minecraft:coal", "minecraft:dirt"] {
+                    let held = s.stack(held, 1);
+                    assert!(
+                        s.click(PLAYER, Some(&held), (POS, Dir::Up, tag), &[])
+                            .consumes_action()
+                    );
+                    let price = price_of(0, POS).map(|p| p.item().name(s));
+                    assert_eq!(price.as_deref(), Some("minecraft:coal"));
+                }
+                assert_eq!(message(s).as_deref(), Some("minecraft:dirt"));
             },
         );
     }

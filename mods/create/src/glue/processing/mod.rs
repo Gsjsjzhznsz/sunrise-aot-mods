@@ -41,7 +41,7 @@ pub(crate) mod crusher;
 pub(crate) mod crusher_client;
 #[cfg(test)]
 mod data_tests;
-mod deployer;
+pub(super) mod deployer;
 mod fan;
 mod grid_stacks;
 #[cfg(test)]
@@ -50,7 +50,7 @@ pub(crate) use fan::flow_limit_from;
 pub(crate) mod filtering;
 mod fist;
 pub(crate) mod fx;
-mod millstone;
+pub(super) mod millstone;
 mod operator;
 pub(crate) mod persist;
 pub(in crate::glue) mod press;
@@ -77,6 +77,7 @@ pub(crate) use deployer::as_deployer;
 pub(crate) use deployer::attack_block as deployer_attacks;
 pub(crate) use deployer::held_stack as deployer_held_stack;
 pub(crate) use deployer::item_stack as deployer_item_stack;
+pub(crate) use deployer::may_place as deployer_may_place;
 pub(crate) use deployer::set_held_stack as set_deployer_held;
 pub(crate) use deployer::{hand_insert, handler_extract, handler_slots};
 pub(crate) use persist::{deployer_of as saved_deployer, deployers_from_nbt, deployers_to_nbt};
@@ -975,9 +976,9 @@ impl Subsystem for Processing {
     }
 
     /// The fans' push on the local player, at the start of its tick (its client moves it).
-    fn player_tick_pre(&self, host: HostSide, event: &mut crate::platform::PlayerTickPreEvent) {
+    fn player_tick_pre(&self, host: HostSide, player: crate::platform::PlayerRef) {
         if let HostSide::Client(host) = host {
-            air::push_player(host, event.player);
+            air::push_player(host, player);
         }
     }
 
@@ -985,6 +986,7 @@ impl Subsystem for Processing {
         if let Some(&ty) = air::AIR_FLOW_TYPE.get() {
             providers.register_sprite_set(ty, |_sprites| air::AirFlow);
         }
+        fx::particle_providers(providers);
     }
 
     fn client_reset(&self) {
@@ -1140,10 +1142,14 @@ fn predict_machine(
     }
     let pos = click.pos;
     match block {
-        // `BasinBlock.useItemOn`: an empty hand, or an item that gives or takes a fluid.
+        // `BasinBlock.useItemOn`: an empty hand, an item that gives or takes a fluid, or a sponge
+        // while there is any.
         Block::Basin => click
             .stack
-            .is_none_or(|s| crate::glue::fluids::clicks::client_takes(host, s))
+            .is_none_or(|s| {
+                crate::glue::fluids::clicks::client_takes(host, s)
+                    || stacks::id(host, s) == basin::SPONGE && client::basin_wet(host, pos)
+            })
             .then_some(create_engine::block_use::Answer::Success),
         Block::Deployer => {
             let wrench = crate::glue::items::is_wrench_stack(host, click.stack);
@@ -1738,7 +1744,12 @@ fn belt_input_room(
             return count;
         };
         let mut slots = stacks::beside(host, &held, &stack);
-        insert(&mut slots, id, count, stacks::limit(host, id))
+        insert(
+            &mut slots,
+            id,
+            count,
+            crate::glue::logistics::items::slot_limit(host, &stack) as u8,
+        )
     };
     match block {
         Block::MechanicalSaw => {

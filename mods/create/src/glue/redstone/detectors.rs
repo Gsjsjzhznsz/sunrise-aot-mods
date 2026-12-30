@@ -4,6 +4,7 @@
 
 use super::block_at;
 use crate::glue::items::filters;
+use crate::glue::logistics::items::{max_stack, slot_limit};
 use crate::glue::names::Named as _;
 use crate::glue::persist;
 use crate::glue::server::{ServerLevel, UPDATE_CLIENTS, update_all};
@@ -264,11 +265,6 @@ pub(crate) fn item_id(lv: &ServerLevel<'_>, stack: &ItemStack) -> String {
     stack.item().name(&*lv.host)
 }
 
-/// `getMaxStackSize` of `stack`'s item.
-pub(crate) fn max_stack(lv: &ServerLevel<'_>, stack: &ItemStack) -> u32 {
-    lv.host.max_stack_size(stack.item()).unwrap_or(64)
-}
-
 /// Every slot of the item handler at `pos`, whatever its sides (`bypassSidedness`): each one's
 /// item, count and largest stack there. None when there is none.
 fn container_slots(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> Option<Vec<Slot<ItemStack>>> {
@@ -283,10 +279,7 @@ fn container_slots(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> Option<Vec<Slot<I
             Some(r) if amount > 0 => Slot {
                 item: Some(r.as_stack().clone()),
                 count: amount,
-                max_stack: lv
-                    .host
-                    .max_stack_size(r.item())
-                    .unwrap_or(64)
+                max_stack: max_stack(&*lv.host, r.as_stack())
                     .min(handler.capacity(&mut *lv.host, i, Some(&r)).max(1)),
             },
             _ => Slot {
@@ -362,7 +355,7 @@ fn seen_at(
                     for i in 0..create_engine::vault::SLOTS as u32 {
                         slots.push(match slot_stack(lv, p, i) {
                             Some(s) => Slot {
-                                max_stack: max_stack(lv, &s).clamp(1, 64),
+                                max_stack: slot_limit(&*lv.host, &s),
                                 count: s.count(),
                                 item: Some(s),
                             },
@@ -462,15 +455,16 @@ fn capability_tanks(
 
 /// What a threshold switch finds at `target` (`updateCurrentLevel`), and how it is watched: a
 /// rope pulley is a `ThresholdSwitchObservable` (its rope's end from the bottom of the world
-/// up to the pulley), read every `lazyTick` as it moves; a belt segment's item handler
+/// up to the pulley), read every `lazyTick` as it moves, and so is a block another mod
+/// [registered](super::observables); a belt segment's item handler
 /// (`ItemHandlerBeltSegment`) is one slot holding the stack over that segment, also read every
 /// `lazyTick` (it has no inventory version); else what a smart observer sees.
 pub(crate) fn switch_seen(lv: &mut ServerLevel<'_>, target: [i32; 3]) -> (Seen, Watch) {
     let dim = lv.dim;
     match block_at(lv, target) {
-        Some((Block::RopePulley, _)) => {
+        Some((block @ (Block::RopePulley | Block::ElevatorPulley), _)) => {
             let seen = Seen {
-                custom: Some(pulley_reading(lv, target)),
+                custom: Some(pulley_reading(lv, target, block)),
                 ..Seen::default()
             };
             (seen, Watch::Lazy)
@@ -521,12 +515,15 @@ pub(crate) fn switch_seen(lv: &mut ServerLevel<'_>, target: [i32; 3]) -> (Seen, 
             (seen, Watch::Lazy)
         }
         _ => {
-            let (seen, watch) = seen_at(lv, target, false);
+            let (mut seen, watch) = seen_at(lv, target, false);
+            seen.custom = super::observables::reading(lv, target);
             // `lazyTick`: what a portable interface hands on can be a whole vault.
             let watch = match lv.create_block(target) {
                 Some(Block::PortableStorageInterface | Block::PortableFluidInterface) => {
                     Watch::Lazy
                 }
+                // Nothing tells of its data changing, a value it has yet to give included.
+                _ if super::observables::is_registered(lv, target) => Watch::Lazy,
                 _ => watch,
             };
             (seen.map_inventory(|stack| item_id(lv, &stack)), watch)
@@ -536,15 +533,23 @@ pub(crate) fn switch_seen(lv: &mut ServerLevel<'_>, target: [i32; 3]) -> (Seen, 
 
 /// `PulleyBlockEntity` as a `ThresholdSwitchObservable`: (the level's lowest y, the pulley's y
 /// less its offset, the pulley's y). A running pulley's offset is where it is
-/// (`getInterpolatedOffset(.5)`), a still one's its own rope and magnet hanging from it.
-fn pulley_reading(lv: &ServerLevel<'_>, pos: [i32; 3]) -> (i32, i32, i32) {
+/// (`getInterpolatedOffset(.5)`), a still one's its own rope and magnet hanging from it, or none
+/// where it is an elevator's (`ElevatorPulleyBlockEntity.disassemble`).
+fn pulley_reading(lv: &ServerLevel<'_>, pos: [i32; 3], block: Block) -> (i32, i32, i32) {
     let dim = lv.dim;
     let min = lv.level.height(&*lv.host).map_or(-64, |h| h.0);
-    let running = with_world(|w| w.dims[dim].lifts.pulleys.get(&pos).map(|p| p.offset)).flatten();
-    let offset = running.map_or_else(
-        || crate::glue::contraptions::hanging_rope(lv, pos),
-        |o| o as i32,
-    );
+    let running = with_world(|w| {
+        let lifts = &w.dims[dim].lifts;
+        match block {
+            Block::ElevatorPulley => lifts.elevators.get(&pos).map(|e| e.offset),
+            _ => lifts.pulleys.get(&pos).map(|p| p.offset),
+        }
+    });
+    let offset = match running.flatten() {
+        Some(offset) => offset as i32,
+        None if block == Block::ElevatorPulley => 0,
+        None => crate::glue::contraptions::hanging_rope(lv, pos),
+    };
     (min, pos[1] - offset, pos[1])
 }
 
@@ -559,14 +564,15 @@ fn look(lv: &mut ServerLevel<'_>, pos: [i32; 3], now: i64) {
         return;
     };
     let target = observe::target_pos(pos, t, f);
+    if !lv.is_loaded(target) {
+        // It stays as it is until its target is there to look at, which no notice tells: Create's
+        // switch loads it (`updateCurrentLevel`'s `getBlockEntity`).
+        with_world(|w| w.dims[dim].detectors.watch(pos, Watch::Lazy, now));
+        return;
+    }
     let filter = with_world(|w| w.dims[dim].detectors.filter(pos).cloned()).flatten();
     match block {
         Block::ContentObserver => {
-            if !lv.is_loaded(target) {
-                // It stays as it is until its target is there to look at, which no notice tells.
-                with_world(|w| w.dims[dim].detectors.watch(pos, Watch::Lazy, now));
-                return;
-            }
             let (seen, watch) = seen_at(lv, target, filter.is_some());
             let passes = filters::Detector {
                 host: &*lv.host,
@@ -971,6 +977,70 @@ mod tests {
     }
 
     #[test]
+    fn a_switch_reads_the_value_a_registered_block_has() {
+        use crate::api::threshold::{ObservableQuery, Reading, RegisterError, register_observable};
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use crate::platform::{Compound, Tag, Text};
+        const BATTERY: &str = "mymod:battery";
+        fn read(query: &ObservableQuery<'_>) -> Option<Reading> {
+            let Some(Tag::Int(current)) = query.data.get(&"Charge".into()) else {
+                return None;
+            };
+            Some(Reading::new(*current, 100).with_min(-5))
+        }
+        isolated_assembly(
+            "glue::redstone::detectors::tests::a_switch_reads_the_value_a_registered_block_has",
+            || {
+                thread_local!(static KIND: std::cell::Cell<Option<crate::platform::BlockEntityTypeKey>> =
+                    const { std::cell::Cell::new(None) });
+                let refused = register_observable("create:battery", read, |_| Text::literal(""));
+                assert!(matches!(
+                    refused,
+                    Err(RegisterError::ReservedNamespace { .. })
+                ));
+                register_observable(BATTERY, read, |v| {
+                    assert!(v < 1000, "boom");
+                    Text::literal(format!("{v} FE"))
+                })
+                .unwrap();
+                let (mut s, world) = TestServer::with_extra_states(&[], &[(BATTERY, 0)], |r| {
+                    r.block_key(BATTERY);
+                    KIND.set(Some(
+                        r.block_entity_type(BATTERY).blocks(&[BATTERY]).build(),
+                    ));
+                });
+                crate::glue::world::with_test_world(world, || {
+                    let at = [5, 64, 5];
+                    for (charge, want) in [
+                        (Some(40), Some((-5, 40, 100))),
+                        (Some(400), Some((-5, 400, 100))),
+                        (None, None),
+                    ] {
+                        let data = charge.map(|c| ("Charge".into(), Tag::Int(c)));
+                        s.with_entity(at, BATTERY, KIND.get().unwrap(), Compound::from_iter(data));
+                        let (seen, watch) = switch_seen(&mut s.level(), at);
+                        assert_eq!(seen.custom, want);
+                        // Without a value too: it may have one the next time.
+                        assert!(matches!(watch, Watch::Lazy));
+                    }
+                    // Showing no items either, it would otherwise be waited on for word of a change.
+                    let at = [6, 64, 5];
+                    s.place(at, BATTERY);
+                    assert!(container_slots(&mut s.level(), at).is_none());
+                    let (seen, watch) = switch_seen(&mut s.level(), at);
+                    assert_eq!((seen.custom, watch), (None, Watch::Lazy));
+                });
+                let shown = super::super::observables::format;
+                assert_eq!(shown(BATTERY, 7), Some(Text::literal("7 FE")));
+                assert_eq!(shown("mymod:other", 7), None);
+                // Dropped for its panic: a bare number, and no reading from then on.
+                assert_eq!(shown(BATTERY, 1000), Some(Text::literal("1000")));
+                assert_eq!(shown(BATTERY, 7), Some(Text::literal("7")));
+            },
+        );
+    }
+
+    #[test]
     fn an_observer_looks_again_at_a_target_that_is_not_loaded() {
         use crate::glue::trains::test_server::{TestServer, isolated_assembly};
         isolated_assembly(
@@ -1000,6 +1070,81 @@ mod tests {
                         .unwrap()
                     };
                     assert!(!s.level().is_loaded(target) && again(&mut s));
+                });
+            },
+        );
+    }
+
+    /// Create's switch loads the chunk of its block, so it never reads it as none.
+    #[test]
+    fn a_switch_keeps_its_level_while_its_target_is_not_loaded() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        isolated_assembly(
+            "glue::redstone::detectors::tests::a_switch_keeps_its_level_while_its_target_is_not_loaded",
+            || {
+                let name = "create:stockpile_switch[facing=north,level=3,target=wall]";
+                let (mut s, world) = TestServer::with_create(&[(name, 0)], &[]);
+                crate::glue::world::with_test_world(world, || {
+                    let pos = [5, 64, 0];
+                    s.place(pos, name);
+                    let (_, info) = block_at(&s.level(), pos).unwrap();
+                    let target =
+                        observe::target_pos(pos, info.target.unwrap(), info.facing.unwrap());
+                    s.unloaded.insert([target[0] >> 4, target[2] >> 4]);
+                    assert!(!s.level().is_loaded(target));
+                    let was = with_world(|w| {
+                        let d = &mut w.dims[0].detectors;
+                        d.placed(pos, true, target);
+                        let s = d.switches.get_mut(&pos).unwrap();
+                        (s.level, s.max, s.state, s.powered) = (150, 320, true, true);
+                        d.take_checks(0);
+                        s_of(d, pos)
+                    })
+                    .unwrap();
+                    look(&mut s.level(), pos, 0);
+                    let (now, again) = with_world(|w| {
+                        let d = &mut w.dims[0].detectors;
+                        let now = s_of(d, pos);
+                        (now, (1..=100).any(|t| !d.take_checks(t).is_empty()))
+                    })
+                    .unwrap();
+                    assert_eq!((now, again), (was, true));
+                });
+            },
+        );
+    }
+
+    fn s_of(d: &create_engine::observe::Detectors, pos: [i32; 3]) -> (i32, i32, bool, bool) {
+        let s = &d.switches[&pos];
+        (s.level, s.max, s.state, s.powered)
+    }
+
+    #[test]
+    fn a_switch_reads_the_height_of_an_elevator() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use create_engine::elevator::{ColumnKey, Elevator};
+        const PULLEY: &str = "create:elevator_pulley[facing=north]";
+        isolated_assembly(
+            "glue::redstone::detectors::tests::a_switch_reads_the_height_of_an_elevator",
+            || {
+                let (mut s, world) = TestServer::with_create(&[(PULLEY, 0)], &[]);
+                crate::glue::world::with_test_world(world, || {
+                    let at = [0, 70, 0];
+                    s.place(at, PULLEY);
+                    let min = s.level().level.height(&s).map_or(-64, |h| h.0);
+                    let read = |s: &mut TestServer| {
+                        let (seen, watch) = switch_seen(&mut s.level(), at);
+                        (seen.custom, watch)
+                    };
+                    assert_eq!(read(&mut s), (Some((min, 70, 70)), Watch::Lazy));
+                    let column = ColumnKey {
+                        x: 1,
+                        z: 0,
+                        side: Dir::West,
+                    };
+                    let e = Elevator::new(70, [0, 66, 0], 3, 20, column, 0, vec![], 384);
+                    with_world(|w| w.dims[0].lifts.elevators.insert(at, e));
+                    assert_eq!(read(&mut s), (Some((min, 67, 70)), Watch::Lazy));
                 });
             },
         );

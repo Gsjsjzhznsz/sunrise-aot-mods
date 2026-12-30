@@ -92,6 +92,14 @@ impl Source {
         }
     }
 
+    /// Where its own motion in the client's tick `now` began.
+    pub fn stood(self, now: i64) -> Option<Pose> {
+        match self {
+            Source::Anchor(p, hand) => super::draw::stood(p, hand, now),
+            Source::Carrier | Source::Carriage(..) => self.pose(now, 0.0),
+        }
+    }
+
     /// Whether it is another carriage of the train `other` is one of.
     pub fn is_fellow(self, other: Source) -> bool {
         let train = |s| match s {
@@ -216,6 +224,14 @@ pub fn shape(dim: usize, owner: Owner) -> Option<Arc<Shape>> {
 /// Where structure `owner` in level `dim` stands, as placed last in a level tick.
 pub fn pose(dim: usize, owner: Owner) -> Option<Pose> {
     PLACED.with_borrow(|m| m.get(&(dim, owner)).map(|p| p.pose))
+}
+
+/// [`pose`] of one that was placed at tick `now`.
+pub(super) fn pose_at(dim: usize, owner: Owner, now: i64) -> Option<Pose> {
+    PLACED.with_borrow(|m| {
+        let placed = m.get(&(dim, owner)).filter(|p| p.tick == now);
+        placed.map(|p| p.pose)
+    })
 }
 
 /// Where a player `[half their width, height]` who had the place `at` (in its blocks' space) on
@@ -382,6 +398,12 @@ impl Subsystem for Colliders {
         contacts::client_pass(host);
     }
 
+    fn player_tick_pre(&self, host: HostSide, player: crate::platform::PlayerRef) {
+        if let HostSide::Client(host) = host {
+            contacts::others_stay(host, player.entity());
+        }
+    }
+
     fn player_tick(&self, host: HostSide, event: &mut PlayerTickPostEvent) {
         if let HostSide::Client(host) = host {
             contacts::stand(host, event.player.entity());
@@ -439,6 +461,7 @@ impl Subsystem for Colliders {
 
     fn level_tick(&self, lv: &mut ServerLevel<'_>) {
         place_anchored(lv);
+        super::cabins::tick(lv);
         let (dim, now) = (lv.dim, lv.game_time());
         let gone: Vec<Placed> = PLACED.with_borrow_mut(|m| {
             let keys: Vec<(usize, Owner)> = m
@@ -477,6 +500,7 @@ impl Subsystem for Colliders {
                 .collect()
         });
         super::bearings::tell_away(lv);
+        super::cabins::tell(lv);
         contacts::publish_carriers(lv, sources(dim));
         contacts::server_pass(lv, &placing);
         super::footing::tick(lv, &placing);
@@ -718,7 +742,7 @@ fn place_anchored(lv: &mut ServerLevel<'_>) {
     }
 }
 
-fn anchored_blocks(dim: usize, owner: Owner) -> Vec<([i32; 3], u32)> {
+pub(super) fn anchored_blocks(dim: usize, owner: Owner) -> Vec<([i32; 3], u32)> {
     with_world(|w| {
         let d = &w.dims[dim];
         let l = &d.lifts;
@@ -731,6 +755,7 @@ fn anchored_blocks(dim: usize, owner: Owner) -> Vec<([i32; 3], u32)> {
                 .or_else(|| l.pulleys.get(&p).map(|m| &m.blocks))
                 .or_else(|| l.elevators.get(&p).map(|m| &m.blocks))
                 .or_else(|| l.clocks.get(&p).map(|m| &m.hour))
+                .or_else(|| d.cabins.iter().find(|c| c.key == p).map(|c| &c.blocks))
                 .cloned(),
             Owner::Anchor(p, _) => l
                 .clocks

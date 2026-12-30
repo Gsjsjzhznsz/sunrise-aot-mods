@@ -630,7 +630,7 @@ impl Train {
         // before any carriage moves.
         let mut max_stress = stress.iter().fold(0.0_f64, |m, s| m.max(s.abs()));
         if distance == 0.0 || self.waiting {
-            return (0.0, false, max_stress);
+            return (0.0, self.on_other_track(g), max_stress);
         }
         let (leading_mod, trailing_mod) = if approaching {
             (0.75, 0.0)
@@ -663,7 +663,7 @@ impl Train {
                 behind,
                 control,
             );
-            blocked |= stopped;
+            blocked |= stopped || self.carriage_on_other_track(g, i);
             max_stress = max_stress.max(self.carriage_stress(g, i));
             if index == 0 {
                 distance = moved;
@@ -969,9 +969,16 @@ impl TrainOnTrack {
     /// an `auto` one.
     pub fn set_schedule(&mut self, schedule: Schedule, auto: bool) {
         self.runtime = Runtime::for_schedule(&schedule, auto);
-        self.train.nav = None;
         self.train.status.new_schedule();
         self.schedule = Some(schedule);
+    }
+
+    /// `Navigation.cancelNavigation`: its way is given up, and a schedule on it looks for one again.
+    pub fn cancel_navigation(&mut self) {
+        if self.train.nav.take().is_some() {
+            self.train.reserved.clear();
+            self.runtime.interrupted();
+        }
     }
 
     /// `hasForwardConductor` (`forward`) or `hasBackwardConductor`.

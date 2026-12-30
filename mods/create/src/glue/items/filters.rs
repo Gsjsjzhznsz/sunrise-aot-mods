@@ -41,13 +41,13 @@ use crate::glue::names::Named as _;
 use crate::glue::owned::OwnedInventory as _;
 use crate::glue::owned::OwnedPlace as _;
 use crate::glue::subsystem::CommandCall;
-use crate::platform::HostTransaction;
 use crate::platform::{
-    CommandArgumentValue, CommandSource, Compound, CreativeModeTabs, CreativeTabPermissions, Hand,
-    Host, HostBlockStates as _, HostSide, Identifier, InteractionResult, ItemPart, ItemStack,
-    MenuContainer, MenuPickAllEvent, PlayerRef, ServerHost, SoundSource, Tag, Text, UseItemEvent,
-    UseOnEvent,
+    ClientHost, CommandArgumentValue, CommandSource, Compound, CreativeModeTabs,
+    CreativeTabPermissions, Hand, Host, HostBlockStates as _, HostSide, Identifier,
+    InteractionResult, ItemPart, ItemStack, MenuContainer, MenuPickAllEvent, PlayerRef, ServerHost,
+    SoundSource, Tag, Text, TooltipEvent, UseItemEvent, UseOnEvent,
 };
+use crate::platform::{HostTransaction as _, ITEM_FLUIDS, ScratchError};
 use create_engine::filter::{
     self, ATTRIBUTES_KEY, Attribute, BLACKLIST_KEY, Empties, Filter, ITEMS_KEY, LIST_SLOTS,
     MODE_KEY, Mode, Passes, Probe, RESPECT_NBT_KEY, Spec,
@@ -56,7 +56,7 @@ use create_engine::ghost_menu;
 use create_engine::tank::Fluid;
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 thread_local! {
     static ITEM_GROUPS_DIRTY: Cell<bool> = const { Cell::new(true) };
@@ -175,11 +175,18 @@ pub(crate) fn spec(host: &dyn Host, stack: &ItemStack) -> Spec {
     let item = stack.item().name(host);
     let typed = filter::FilterItem::of(&item).is_some() && has_components(stack);
     if !typed {
+        let potion = crate::glue::logistics::items::potion_name(host, stack)
+            .and_then(|n| create_engine::tank::potion_fluid(&n));
+        let held = filter::Held::default();
+        let components = components(stack);
+        if potion.is_none() && held_fluid(host, &item).is_none() {
+            ask_later((item.clone(), components.clone()), stack, &held);
+        }
         return Spec {
             item,
-            components: components(stack),
-            potion: crate::glue::logistics::items::potion_name(host, stack)
-                .and_then(|n| create_engine::tank::potion_fluid(&n)),
+            components,
+            potion,
+            held,
             ..Spec::default()
         };
     }
@@ -223,6 +230,11 @@ fn settings(host: &dyn Host, item: String, patch: Option<&Compound>) -> Spec {
                             return None;
                         };
                         let kind = text(a.get(&"type".into()))?;
+                        // An addon's no longer registered, as Create leaves out one it can't read.
+                        let own = kind.starts_with("create:") || !kind.contains(':');
+                        if !own && !crate::api::attributes::registered(&kind) {
+                            return None;
+                        }
                         let value = text(a.get(&"value".into()));
                         Some((kind, value, flag(e.get(&"inverted".into()))))
                     })
@@ -403,6 +415,81 @@ fn held_fluid(host: &dyn Host, id: &str) -> Option<Fluid> {
     game().or_else(|| Fluid::of_bucket(id))
 }
 
+/// An item and its components, as a [`Spec`] has them.
+type Asked = (String, String);
+
+/// Items in filters whose own fluid handler is still to be asked: that takes the server.
+static TO_ASK: Mutex<Vec<(Asked, filter::Held, ItemStack)>> = Mutex::new(Vec::new());
+/// What the items asked so far hold, for a filter made anew each time it is tested.
+static ANSWERS: Mutex<BTreeMap<Asked, Option<Fluid>>> = Mutex::new(BTreeMap::new());
+
+fn answers() -> std::sync::MutexGuard<'static, BTreeMap<Asked, Option<Fluid>>> {
+    ANSWERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Asks the items again: another world, or its recipes were reloaded.
+pub(crate) fn forget_answers() {
+    answers().clear();
+}
+
+fn ask_later(asked: Asked, stack: &ItemStack, held: &filter::Held) {
+    if let Some(fluid) = answers().get(&asked) {
+        return held.tell(*fluid);
+    }
+    let mut list = TO_ASK.lock().unwrap_or_else(PoisonError::into_inner);
+    // A client compiles filters too, with no server to ask for them.
+    if list.len() >= 256 {
+        list.retain(|(_, held, _)| held.wanted());
+    }
+    list.push((asked, held.clone(), stack.clone()));
+}
+
+/// `FilterItemStack.resolveFluid` for the filters made since the last call: what their items'
+/// fluid handlers (`Capabilities.FluidHandler.ITEM`) give.
+pub(crate) fn ask_items(host: &mut dyn ServerHost) {
+    let next = || TO_ASK.lock().unwrap_or_else(PoisonError::into_inner).pop();
+    while let Some((asked, held, stack)) = next() {
+        let known = answers().get(&asked).copied();
+        let fluid = known.unwrap_or_else(|| {
+            let mut known = answers();
+            if known.len() >= 256 {
+                known.clear();
+            }
+            // First, so that one that panics isn't asked again.
+            known.insert(asked.clone(), None);
+            drop(known);
+            let fluid = drained(host, stack);
+            answers().insert(asked, fluid);
+            fluid
+        });
+        held.tell(fluid);
+    }
+}
+
+/// `GenericItemEmptying.emptyItem`, simulated, of an item with a fluid handler: the first fluid
+/// that `drain(1000)` gives.
+fn drained(host: &mut dyn ServerHost, mut stack: ItemStack) -> Option<Fluid> {
+    stack.set_count(1).ok()?;
+    let found = host.scratch_stack(stack, |host, tx, place| {
+        let Some(handler) = place.capability(host, &ITEM_FLUIDS) else {
+            return Err(None);
+        };
+        let fluid = (0..handler.size(host)).find_map(|i| {
+            let resource = handler.resource(host, i)?;
+            let out = handler.extract(host, tx, &resource, 1000).ok()?;
+            (out > 0).then_some(resource)
+        });
+        // Only a look: whatever left the copy is rolled back.
+        Err::<(), _>(fluid)
+    });
+    match found {
+        Err(ScratchError::Aborted(Some(resource))) => {
+            crate::glue::fluids::handler::fluid_of(&*host, &resource)
+        }
+        _ => None,
+    }
+}
+
 /// `DyeColor.byFireworkColor`'s colours: the colour each dye gives a firework star, a vanilla fact
 /// the game shows; as arismoko/horizon (MIT) has them (`THIRD_PARTY_NOTICES.md`).
 const FIREWORK_COLORS: [(&str, i32); 16] = [
@@ -515,9 +602,9 @@ fn shulker_level(host: &dyn Host, stack: &ItemStack, id: &str) -> Option<i32> {
     let full = (0..27).all(|i| {
         filled.iter().any(|(s, st)| {
             *s == i
-                && st
-                    .as_ref()
-                    .is_some_and(|st| st.count() == host.max_stack_size(st.item()).unwrap_or(64))
+                && st.as_ref().is_some_and(|st| {
+                    st.count() == crate::glue::logistics::items::max_stack(host, st)
+                })
         })
     });
     Some(if full { i32::MAX } else { size })
@@ -607,6 +694,12 @@ impl Probe for Looked<'_> {
     fn address(&self) -> String {
         address(self.stack)
     }
+    fn knows(&self, a: &Attribute) -> bool {
+        match a {
+            Attribute::Addon(id, _) => crate::api::attributes::registered(id),
+            _ => true,
+        }
+    }
     /// The item facts an attribute reads (`AllItemAttributeTypes`' singletons and the valued
     /// ones on the stack).
     fn attribute(&self, a: &Attribute) -> bool {
@@ -627,7 +720,7 @@ impl Probe for Looked<'_> {
             Attribute::Damaged => max_damage > 0 && stack.damage() > 0,
             Attribute::BadlyDamaged => filter::badly_damaged(stack.damage(), max_damage),
             Attribute::NotStackable => filter::not_stackable(
-                host.max_stack_size(item).unwrap_or(64),
+                crate::glue::logistics::items::max_stack(host, stack),
                 max_damage,
                 stack.damage(),
             ),
@@ -687,6 +780,9 @@ impl Probe for Looked<'_> {
             Attribute::Blastable => recipe(&self.id, |r| &r.blasting),
             Attribute::FluidContainer => fluid_container(self.host, &self.id),
             Attribute::HasFluid(f) => held_fluid(self.host, &self.id).is_some_and(|h| h.id() == f),
+            Attribute::Addon(id, value) => {
+                crate::api::attributes::applies(host, stack, id, value.as_deref())
+            }
             Attribute::HasColor(c) => colors_of(host, stack, &self.id).contains(c),
             Attribute::ShulkerFillLevel(l) => shulker_level(host, stack, &self.id)
                 .is_some_and(|size| shulker_level_holds(l, size)),
@@ -849,7 +945,7 @@ pub(crate) fn deny(lv: &mut ServerLevel<'_>, player: PlayerRef) {
             &mut *lv.host,
             "create:deny",
             at.map(|v| v.floor() + 0.5),
-            SoundSource::Blocks,
+            SoundSource::Players,
             1.0,
             1.0,
             None,
@@ -1075,6 +1171,101 @@ impl ItemPart for FilterPart {
     fn use_on(&self, host: HostSide, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
         used(host, event.player, event.hand)
     }
+
+    fn tooltip(&self, host: &dyn ClientHost, event: &mut TooltipEvent<'_, '_>) {
+        append_summary(host, event);
+    }
+}
+
+/// `FilterItem.appendHoverText`: what the filter is set to, unless Shift shows its description.
+pub(crate) fn append_summary(host: &dyn ClientHost, event: &mut TooltipEvent<'_, '_>) {
+    if crate::glue::keys::shift(host) {
+        return;
+    }
+    let lines = summary(host, event.stack);
+    if lines.is_empty() {
+        return;
+    }
+    for line in std::iter::once(Text::literal(" ")).chain(lines) {
+        let _ = event.lines.push((line, u32::MAX));
+    }
+}
+
+/// How many of a filter's items or attributes its tooltip names.
+const NAMED: usize = 4;
+
+/// `makeSummary` of the three filters: the rule and the first items or attributes, or the
+/// address; nothing for a blank one.
+fn summary(host: &dyn ClientHost, stack: &ItemStack) -> Vec<Text> {
+    let colored = |text: String, color: &str| {
+        let mut style = crate::platform::text::TextStyle::default();
+        style.color = Some(color.to_owned());
+        Text::literal(text).with_style(style)
+    };
+    let rule = |key: &str| {
+        let key = format!("create.gui.{key}");
+        colored(host.translate(&key).unwrap_or(key), "gold")
+    };
+    let c = custom(stack);
+    let (rule, mut named, more) = match filter::FilterItem::of(&stack.item().name(host)) {
+        Some(filter::FilterItem::List) => {
+            let slots = decode_items(host, c.get(&ITEMS_KEY.into()), LIST_SLOTS);
+            let mut named = Vec::new();
+            let mut more = false;
+            for item in &slots {
+                if named.len() == NAMED {
+                    more = true;
+                    break;
+                }
+                if let Some(item) = item {
+                    let name = host.hover_name(item).unwrap_or_default();
+                    named.push(colored("- ".to_owned(), "gray").append(name));
+                }
+            }
+            let deny = flag(c.get(&BLACKLIST_KEY.into()));
+            let rule = rule(["filter.allow_list", "filter.deny_list"][usize::from(deny)]);
+            (rule, named, more)
+        }
+        Some(filter::FilterItem::Attribute) => {
+            let set = spec(host, stack);
+            let mode = set.mode.as_deref().and_then(Mode::parse);
+            let rule = rule(match mode {
+                Some(Mode::WhitelistConj) => "attribute_filter.allow_list_conjunctive",
+                Some(Mode::WhitelistDisj) => "attribute_filter.allow_list_disjunctive",
+                _ => "attribute_filter.deny_list",
+            });
+            let all = set.attributes.unwrap_or_default();
+            let more = all.len() > NAMED;
+            let named = all
+                .into_iter()
+                .take(NAMED)
+                .map(|(kind, value, inverted)| {
+                    let line = attr_line(host, &kind, value);
+                    Text::literal(format!(
+                        "- {}",
+                        filter_screen::format(host, &line, inverted)
+                    ))
+                })
+                .collect();
+            (rule, named, more)
+        }
+        Some(filter::FilterItem::Package) => {
+            let address = address(stack);
+            if address.trim().is_empty() {
+                return Vec::new();
+            }
+            return vec![colored("-> ".to_owned(), "gray").append(colored(address, "gold"))];
+        }
+        None => return Vec::new(),
+    };
+    if named.is_empty() {
+        return Vec::new();
+    }
+    named.insert(0, rule);
+    if more {
+        named.push(colored("- ...".to_owned(), "dark_gray"));
+    }
+    named
 }
 
 /// `FilterItem.use`: success (and the screen, on the server) for the main hand when not
@@ -1112,7 +1303,7 @@ struct Held {
 
 impl Held {
     fn of(host: &dyn Host, stack: ItemStack) -> Held {
-        let max = host.max_stack_size(stack.item()).unwrap_or(64).max(1);
+        let max = crate::glue::logistics::items::max_stack(host, &stack);
         Held {
             count: stack.count(),
             stack,
@@ -1743,6 +1934,12 @@ pub(super) fn player_tick(host: &mut dyn ServerHost, player: PlayerRef) {
     }
 }
 
+/// What an addon shows for a value, no longer than a value may be.
+fn cut(mut shown: String) -> String {
+    shown.truncate(shown.floor_char_boundary(crate::api::attributes::MAX_VALUE));
+    shown
+}
+
 /// How an attribute reads (`getTranslationKey`, `getTranslationParameters`).
 fn attr_line(host: &dyn Host, kind: &str, value: Option<String>) -> filter_screen::AttrLine {
     let name = kind.strip_prefix("create:").unwrap_or(kind);
@@ -1823,7 +2020,15 @@ fn attr_line(host: &dyn Host, kind: &str, value: Option<String>) -> filter_scree
             None,
             false,
         ),
-        _ => (name.to_owned(), value.clone(), false),
+        _ => {
+            use crate::api::attributes::{Shown, line};
+            match line(host, name, value.as_deref()) {
+                Some((key, Some(Shown::Key(arg)))) => (key.to_string(), Some(cut(arg)), true),
+                Some((key, Some(Shown::Text(arg)))) => (key.to_string(), Some(cut(arg)), false),
+                Some((key, None)) => (key.to_string(), None, false),
+                None => (name.to_owned(), value.clone(), false),
+            }
+        }
     };
     filter_screen::AttrLine {
         kind: kind.to_owned(),
@@ -2061,6 +2266,9 @@ fn attributes_of(host: &dyn Host, stack: &ItemStack) -> Vec<filter_screen::AttrL
             Some(generation.to_string()),
         ));
     }
+    for (kind, value) in crate::api::attributes::all_of(host, stack) {
+        out.push(attr_line(host, &kind, value));
+    }
     out
 }
 
@@ -2094,9 +2302,7 @@ pub(super) fn client_message(host: &mut dyn ServerHost, player: PlayerRef, data:
                 kind,
                 value,
             } if attribute => {
-                if s.options.iter().any(|(k, v)| *k == kind && *v == value) {
-                    s.chosen.push((kind, value, inverted));
-                }
+                choose(&s.options, &mut s.chosen, (kind, value, inverted));
             }
             M::Add { .. } => {}
             M::Clear if attribute => s.chosen.clear(),
@@ -2109,6 +2315,19 @@ pub(super) fn client_message(host: &mut dyn ServerHost, player: PlayerRef, data:
     );
     if cleared {
         clear_list(host, player);
+    }
+}
+
+/// Adds an attribute the screen offered and that isn't chosen yet, as the screen's buttons allow
+/// (`AttributeFilterScreen.referenceItemChanged`): a client may send it again and again.
+fn choose(
+    options: &[(String, Option<String>)],
+    chosen: &mut Vec<(String, Option<String>, bool)>,
+    (kind, value, inverted): (String, Option<String>, bool),
+) {
+    let offered = options.iter().any(|(k, v)| *k == kind && *v == value);
+    if offered && !chosen.iter().any(|(k, v, _)| *k == kind && *v == value) {
+        chosen.push((kind, value, inverted));
     }
 }
 
@@ -2400,6 +2619,241 @@ mod tests {
         );
     }
 
+    /// #1213: another mod's canister, no bucket and in no recipe, tells its fluid through its own
+    /// handler, by itself and in a list.
+    #[test]
+    fn a_filter_finds_the_fluid_in_an_item_that_is_no_bucket() {
+        use crate::api::filter::CompiledFilter;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use crate::platform::{FluidStack, ItemComponentFluidTank};
+        const CANISTER: &str = "filterprobe:canister";
+        isolated_assembly(
+            "glue::items::filters::tests::a_filter_finds_the_fluid_in_an_item_that_is_no_bucket",
+            || {
+                let (mut s, _) = TestServer::with_extra_states_and_items(
+                    &[],
+                    &[filter::FILTER, CANISTER, "minecraft:stone"],
+                    |r| {
+                        r.item_capability(&ITEM_FLUIDS, CANISTER, |_, place| {
+                            let tank = crate::platform::ComponentId::new("minecraft:custom_data")?;
+                            Some(Box::new(ItemComponentFluidTank::new(
+                                place.clone(),
+                                tank,
+                                4000,
+                            )))
+                        });
+                    },
+                );
+                s.resolve_fluids(&["minecraft:water", "minecraft:lava"]);
+                let [water, lava] = ["minecraft:water", "minecraft:lava"]
+                    .map(|id| FluidStack::new(s.fluid_key(id).unwrap(), 1));
+                let mut full = s.stack(CANISTER, 1);
+                set_custom(
+                    &mut full,
+                    &[
+                        ("id", Some(Tag::String("minecraft:lava".into()))),
+                        ("amount", Some(Tag::Int(300))),
+                    ],
+                );
+                let empty = s.stack(CANISTER, 1);
+                let encoded = super::encode_items(&s, &[Some(empty.clone()), Some(full.clone())]);
+                let deny = custom_filter(
+                    &s,
+                    &[
+                        (ITEMS_KEY, Some(encoded)),
+                        (BLACKLIST_KEY, Some(Tag::Byte(1))),
+                    ],
+                );
+                let full_item = full.clone();
+                let [full, empty, stone, deny] = [full, empty, s.stack("minecraft:stone", 1), deny]
+                    .map(|stack| CompiledFilter::compile(&s, &stack));
+                // A copy made before the item is asked hears the answer too.
+                let copy = full.clone();
+                super::ask_items(&mut s);
+                for f in [&full, &copy] {
+                    assert!(f.test_fluid(&s, &lava) && !f.test_fluid(&s, &water));
+                }
+                assert!(!deny.test_fluid(&s, &lava) && deny.test_fluid(&s, &water));
+                // One made for this test alone knows what the item told before.
+                let again = || CompiledFilter::compile(&s, &full_item);
+                assert!(again().test_fluid(&s, &lava) && !again().test_fluid(&s, &water));
+                super::forget_answers();
+                assert!(!again().test_fluid(&s, &lava));
+                for f in [&empty, &stone] {
+                    assert!(!f.test_fluid(&s, &lava) && !f.test_fluid(&s, &water));
+                }
+            },
+        );
+    }
+
+    /// Another mod's attributes (`create::api::attributes`): offered after Create's for the item
+    /// laid in the screen, tested by a filter that chose one, left out once they are gone or
+    /// panicked.
+    #[test]
+    fn a_filter_tests_an_addons_attributes() {
+        use crate::api::attributes::{
+            AttributeType, MAX_VALUE, MAX_VALUES, RegisterError, Shown, register_attribute,
+        };
+        use crate::api::filter::CompiledFilter;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+
+        isolated_assembly(
+            "glue::items::filters::tests::a_filter_tests_an_addons_attributes",
+            || {
+                fn id(host: &dyn Host, stack: &ItemStack) -> String {
+                    crate::glue::logistics::items::id_of(host, stack)
+                }
+                let edible =
+                    AttributeType::flag("edible", |host, stack| id(host, stack).ends_with("bread"));
+                let letter = AttributeType::valued(
+                    "letter",
+                    |host, stack| {
+                        let id = id(host, stack);
+                        let path = id.split_once(':').map_or("", |p| p.1);
+                        path.chars().take(2).map(String::from).collect()
+                    },
+                    |host, stack, value| id(host, stack).contains(value),
+                )
+                .shown_as(|_, v| Shown::Key(format!("letter.{v}")));
+                let boom = AttributeType::flag("boom", |_, _| panic!("boom"));
+                register_attribute("test:edible", edible.clone()).unwrap();
+                register_attribute("test:letter", letter).unwrap();
+                register_attribute("test:boom", boom).unwrap();
+                assert_eq!(
+                    register_attribute("create:edible", edible.clone()),
+                    Err(RegisterError::ReservedNamespace {
+                        id: "create:edible".into()
+                    })
+                );
+                assert!(register_attribute("edible", edible.clone()).is_err());
+
+                let (s, _) = TestServer::with_extra_states_and_items(
+                    &[],
+                    &[
+                        "create:attribute_filter",
+                        "minecraft:bread",
+                        "minecraft:dirt",
+                    ],
+                    |_| {},
+                );
+                let (bread, dirt) = (s.stack("minecraft:bread", 1), s.stack("minecraft:dirt", 1));
+                let offered = |stack| {
+                    let lines = super::attributes_of(&s, stack).into_iter();
+                    let own = lines.filter(|l| l.kind.starts_with("test:"));
+                    own.map(|l| (l.kind, l.value, l.key, l.arg, l.arg_key))
+                        .collect::<Vec<_>>()
+                };
+                let line = |kind: &str, value: Option<&str>, key: &str, arg: Option<&str>| {
+                    let own = |v: Option<&str>| v.map(str::to_owned);
+                    let named = arg.is_some();
+                    (kind.to_owned(), own(value), key.to_owned(), own(arg), named)
+                };
+                assert_eq!(
+                    offered(&bread),
+                    [
+                        line("test:edible", None, "edible", None),
+                        line("test:letter", Some("b"), "letter", Some("letter.b")),
+                        line("test:letter", Some("r"), "letter", Some("letter.r")),
+                    ]
+                );
+                assert_eq!(offered(&dirt).len(), 2);
+
+                let filter = |tests: &[(&str, Option<&str>, bool)]| {
+                    let mut filter = s.stack("create:attribute_filter", 1);
+                    let own = |(k, v, i): &(&str, Option<&str>, bool)| {
+                        ((*k).to_owned(), v.map(str::to_owned), *i)
+                    };
+                    let tests: Vec<_> = tests.iter().map(own).collect();
+                    super::write_attributes(&mut filter, Mode::WhitelistConj, &tests);
+                    let filter = CompiledFilter::compile(&s, &filter);
+                    [&bread, &dirt].map(|stack| filter.test(&s, stack))
+                };
+                assert_eq!(filter(&[("test:edible", None, false)]), [true, false]);
+                assert_eq!(filter(&[("test:edible", None, true)]), [false, true]);
+                assert_eq!(filter(&[("test:letter", Some("d"), false)]), [true, true]);
+                assert_eq!(
+                    filter(&[("test:letter", Some("dirt"), false)]),
+                    [false, true]
+                );
+                // Too long or too many for the screen's message.
+                let long = AttributeType::valued(
+                    "long",
+                    |_, _| {
+                        let mut all = vec!["x".repeat(MAX_VALUE + 1), "y".repeat(MAX_VALUE)];
+                        all.extend((0..2 * MAX_VALUES).map(|i| i.to_string()));
+                        all
+                    },
+                    |_, _, _| true,
+                )
+                .shown_as(|_, v| Shown::Text(format!("{v}{}", "\u{e9}".repeat(MAX_VALUE))));
+                register_attribute("test:long", long).unwrap();
+                let lines = super::attributes_of(&s, &dirt).into_iter();
+                let lines: Vec<_> = lines.filter(|l| l.kind == "test:long").collect();
+                assert_eq!(lines.len(), MAX_VALUES);
+                assert_eq!(lines[0].value, Some("y".repeat(MAX_VALUE)));
+                assert!(lines.iter().all(|l| {
+                    let arg = l.arg.as_ref().unwrap().len();
+                    (MAX_VALUE - 1..=MAX_VALUE).contains(&arg)
+                }));
+                let sent = filter_screen::ToClient::Options(lines);
+                let read = filter_screen::ToClient::decode(&sent.encode());
+                assert_eq!(read, Some(sent));
+
+                // One that panics while a filter tests it is left out of that test, and of the
+                // next, also inverted.
+                let late = AttributeType::flag("late", |_, _| panic!("late"));
+                register_attribute("test:late", late).unwrap();
+                let mut stack = s.stack("create:attribute_filter", 1);
+                let late = ("test:late".to_owned(), None, true);
+                super::write_attributes(&mut stack, Mode::WhitelistDisj, &[late]);
+                let late = CompiledFilter::compile(&s, &stack);
+                assert_eq!([&dirt, &dirt].map(|d| late.test(&s, d)), [false, false]);
+                // Neither does the filter's screen list it.
+                assert_eq!(super::spec(&s, &stack).attributes, Some(Vec::new()));
+                // Registered again, it is tested again.
+                let mended = AttributeType::flag("late", |_, _| false);
+                register_attribute("test:late", mended).unwrap();
+                let late = CompiledFilter::compile(&s, &stack);
+                assert_eq!([&dirt, &dirt].map(|d| late.test(&s, d)), [true, true]);
+
+                // Registered again, it is another where it stood.
+                let twig = AttributeType::flag("twig", |_, _| true);
+                register_attribute("test:edible", twig).unwrap();
+                let twig = line("test:edible", None, "twig", None);
+                assert_eq!(offered(&dirt).first(), Some(&twig));
+                register_attribute("test:edible", edible).unwrap();
+
+                // Gone, or dropped for its panic: the filter is what is left of it.
+                for gone in ["test:gone", "test:boom"] {
+                    let both = [("test:edible", None, false), (gone, None, false)];
+                    assert_eq!(filter(&both), [true, false], "{gone}");
+                }
+            },
+        );
+    }
+
+    #[test]
+    fn an_attribute_is_chosen_once_and_only_if_offered() {
+        let own = |kind: &str, value: &str| (kind.to_owned(), Some(value.to_owned()));
+        let options = [own("mymod:a", "1"), own("mymod:a", "2")];
+        let mut chosen = Vec::new();
+        for (value, inverted) in [
+            ("1", false),
+            ("1", false),
+            ("1", true),
+            ("2", true),
+            ("3", false),
+        ] {
+            let (kind, value) = own("mymod:a", value);
+            super::choose(&options, &mut chosen, (kind, value, inverted));
+        }
+        let kept: Vec<_> = chosen
+            .iter()
+            .map(|c| (c.1.as_deref().unwrap(), c.2))
+            .collect();
+        assert_eq!(kept, [("1", false), ("2", true)]);
+    }
+
     /// #1202: what the menu saves once every item is taken out of a deny list.
     #[test]
     fn an_emptied_deny_list_passes_everything() {
@@ -2474,6 +2928,53 @@ mod tests {
                 let blank = s.stack("create:filter", 1);
                 let held = list(blank.clone(), false);
                 assert!(passes(&held, &blank) && !passes(&held, &dirt));
+            },
+        );
+    }
+
+    /// `makeSummary` of `FilterItem`, `ListFilterItem`, `AttributeFilterItem` and
+    /// `PackageFilterItem`.
+    #[test]
+    fn a_filters_tooltip_names_its_first_four() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use crate::platform::text::TextContent;
+
+        isolated_assembly(
+            "glue::items::filters::tests::a_filters_tooltip_names_its_first_four",
+            || {
+                let (s, _) = TestServer::with_extra_states_and_items(
+                    &[],
+                    &["create:filter", "create:attribute_filter", "minecraft:dirt"],
+                    |_| {},
+                );
+                let lines = |stack: &ItemStack| {
+                    let plain = |line: &Text| match &line.content {
+                        TextContent::Literal(text) => text.clone(),
+                        other => panic!("{other:?}"),
+                    };
+                    let lines = super::summary(&s, stack).into_iter();
+                    let whole = lines
+                        .map(|l| plain(&l) + &l.children.iter().map(plain).collect::<String>());
+                    whole.collect::<Vec<_>>()
+                };
+                let list = |held: usize, gap: usize, deny| {
+                    let mut slots = vec![None; gap];
+                    slots.extend(vec![Some(s.stack("minecraft:dirt", 1)); held]);
+                    let slots = super::encode_items(&s, &slots);
+                    let deny = Tag::Byte(i8::from(deny));
+                    custom_filter(&s, &[(ITEMS_KEY, Some(slots)), (BLACKLIST_KEY, Some(deny))])
+                };
+                let (allow, deny) = (
+                    "create.gui.filter.allow_list",
+                    "create.gui.filter.deny_list",
+                );
+                let (dirt, more) = ("- minecraft:dirt", "- ...");
+                assert!(lines(&s.stack("create:filter", 1)).is_empty());
+                assert_eq!(lines(&list(2, 3, false)), [allow, dirt, dirt]);
+                assert_eq!(
+                    lines(&list(5, 0, true)),
+                    [deny, dirt, dirt, dirt, dirt, more]
+                );
             },
         );
     }

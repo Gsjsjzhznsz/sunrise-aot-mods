@@ -116,6 +116,7 @@ impl Subsystem for Trains {
     /// known: which are active here, and which of their curve model blocks can be drawn.
     fn world_opened(&self, host: &mut dyn ServerHost) {
         let _ = super::track_materials::check(&*host);
+        super::track_materials::tell_railway();
     }
 
     fn entity_renderers(&self, renderers: &mut dyn crate::platform::EntityRenderers) {
@@ -230,6 +231,7 @@ impl Subsystem for Trains {
     /// `track_curves`): moved into it once, the column then written without them.
     fn chunk_load(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compound) {
         tracks::validate_column(lv, chunk);
+        super::track_materials::column_loaded(lv, chunk);
         let dim = lv.dim;
         let trains = saved::trains_from_nbt(&*lv.host, dim, data);
         let names = saved::stations_of(data.get(&"station_names".into()));
@@ -434,6 +436,18 @@ impl Subsystem for Trains {
         super::conductor::tick(lv);
         super::station_screen::tick(lv);
         super::relocate::preview(lv);
+        super::section_view::refresh(lv);
+    }
+
+    fn right_click_block(
+        &self,
+        host: crate::platform::HostSide,
+        event: &mut crate::platform::RightClickBlockEvent<'_>,
+    ) -> crate::platform::Flow {
+        if let crate::platform::HostSide::Client(host) = host {
+            tracks::extend_click(host, event);
+        }
+        crate::platform::Flow::Continue
     }
 
     fn entity_interact(
@@ -483,6 +497,7 @@ impl Subsystem for Trains {
             super::schedule_screen::CHANNEL => super::schedule_screen::server_message(data),
             super::relocate::CHANNEL => super::relocate::server_message(data),
             super::station_map::CHANNEL => super::station_map::from_server(data),
+            super::section_view::CHANNEL => super::section_view::from_server(data),
             tracks::CURVE_DIG => super::curve_pick::dig_answered(data),
             tracks::CURVE_PARTICLES => super::curve_pick::destroy_particles(host, data),
             tracks::TARGET_CHECK => super::curve_pick::hover_answered(data),
@@ -498,6 +513,7 @@ impl Subsystem for Trains {
         super::client::tick(host);
         super::structure_renderer::client_tick(host);
         super::curve_pick::tick(host);
+        super::section_view::client_tick(&*host);
         super::track_preview::tick(host);
     }
 
@@ -575,6 +591,7 @@ impl Subsystem for Trains {
         super::carriage_draw::submit_custom_geometry(host, event);
         super::structure_renderer::submit_carried_boards(host, event);
         super::curve_pick::submit_custom_geometry(host, event);
+        super::section_view::submit_custom_geometry(host, event);
         super::track_preview::submit_custom_geometry(host, event);
     }
 
@@ -614,6 +631,7 @@ impl Subsystem for Trains {
         super::station_draw::client_reset();
         super::station_map::client_reset();
         super::relocate::client_reset();
+        super::section_view::client_reset();
         super::client::reset();
         super::structure_renderer::reset();
         super::station_screen::reset();
@@ -1523,7 +1541,7 @@ fn probe_schedules(
                         })
                         .map(|s| {
                             if *full {
-                                let max = lv.host.max_stack_size(s.item()).unwrap_or(64);
+                                let max = crate::glue::logistics::items::max_stack(&*lv.host, s);
                                 i32::from(s.count() == max)
                             } else {
                                 s.count() as i32
@@ -1536,6 +1554,8 @@ fn probe_schedules(
                         .then(|| crate::glue::items::filter_screen::stack_of(&*lv.host, item))
                         .flatten()
                         .map(|s| crate::glue::items::filters::filter_of(&*lv.host, &s));
+                    // Tested at once: "less than" would pass before the item is asked.
+                    crate::glue::items::filters::ask_items(&mut *lv.host);
                     super::cargo::fluids(dim, id, cars)
                         .into_iter()
                         .filter(|(f, _)| {

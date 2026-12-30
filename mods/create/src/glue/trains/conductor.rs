@@ -82,9 +82,9 @@ pub fn take_schedule(train: u32) -> Option<Option<Schedule>> {
         let mut s = t.schedule.take()?;
         s.saved_progress = t.runtime.current;
         let auto = t.runtime.auto;
+        t.cancel_navigation();
         t.runtime = Runtime::new();
         t.runtime.paused = true;
-        t.train.nav = None;
         super::railway_data::mark_unsaved();
         Some((!auto).then_some(s))
     })
@@ -143,6 +143,18 @@ fn conductor_seat(train: u32, car: usize, local: [i32; 3], host: &dyn ServerHost
     conductor_sides(host, &blocks, heading, local)
         .into_iter()
         .any(|c| c)
+}
+
+/// Whether the seat `at` is a conductor's, and whether its train runs a schedule.
+pub(super) fn on_seat(host: &dyn ServerHost, at: Target) -> (bool, bool) {
+    with_world(|w| {
+        let t = w.railway.trains.iter().find(|t| t.id == at.train)?;
+        let blocks = t.cars.get(usize::from(at.car))?;
+        let sides = conductor_sides(host, blocks, t.heading, at.local);
+        Some((sides != [false; 2], t.schedule.is_some()))
+    })
+    .flatten()
+    .unwrap_or_default()
 }
 
 /// One registered addon conductor block: its validity predicate and optional schedule update.

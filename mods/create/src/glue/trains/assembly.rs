@@ -11,7 +11,7 @@ use super::changes::{self, Landing};
 use super::railway::{railway_ready, send_train_clear, send_trains};
 use super::structure::{found_carrying, turned_state};
 use crate::glue::config;
-use crate::glue::contraptions::{Exception, exception};
+use crate::glue::contraptions::{Exception, bearings::cells_of, exception, gather_with_windmills};
 use crate::glue::logistics::{self, items};
 use crate::glue::names::Named as _;
 use crate::platform::{
@@ -212,13 +212,14 @@ pub fn failure(dim: usize, pos: [i32; 3]) -> Option<Failure> {
     FAILURES.with_borrow(|f| f.get(&(dim, pos)).cloned())
 }
 
-/// `exception`: the station keeps why it failed (`create.train_assembly.*`).
-fn assembly_failed(lv: &ServerLevel<'_>, pos: [i32; 3], e: AssemblyError) {
+/// `exception`: the station keeps why it failed (`create.train_assembly.*`); `carriage` is the one
+/// whose structure was looked at last, from 1.
+fn assembly_failed(lv: &ServerLevel<'_>, pos: [i32; 3], e: AssemblyError, carriage: i32) {
     let failure = Failure {
         key: format!("create.train_assembly.{}", e.key()),
         args: e.args(),
         block: None,
-        carriage: -1,
+        carriage: if e.names_carriage() { carriage } else { -1 },
     };
     let dim = lv.dim;
     FAILURES.with_borrow_mut(|f| f.insert((dim, pos), failure));
@@ -628,6 +629,15 @@ pub fn assemble_by(lv: &mut ServerLevel<'_>, pos: [i32; 3], owner: Option<u128>)
         [0, _, 1] => "south",
         _ => "north",
     };
+    // The windmills on it come apart before its carriages are laid out; what refuses one does so
+    // again there.
+    for b in bogeys.iter().map(|b| b.pos) {
+        let on_track = |p| run.contains(&p);
+        let gather = |lv: &ServerLevel<'_>| {
+            create_engine::contraption::gather_from(b, b, on_track, |p| found_carrying(lv, p))
+        };
+        let _ = gather_with_windmills(lv, gather, |(blocks, _)| cells_of(b, blocks));
+    }
     // Each carriage's structure from its first bogey (`CarriageContraption.assemble`): what
     // sticks to it, not the track.
     let mut gathered: HashMap<usize, Vec<([i32; 3], u32)>> = HashMap::new();
@@ -644,8 +654,12 @@ pub fn assemble_by(lv: &mut ServerLevel<'_>, pos: [i32; 3], owner: Option<u128>)
                 return Structure::default();
             }
         };
+        let alone = |k: &create_engine::trains::Bogey| {
+            (k.addon.as_ref()).is_none_or(|a| super::bogeys::carries_alone(&a.block))
+        };
         let mut s = Structure {
             blocks: blocks.len(),
+            needs_two: !bogeys[i].kind.as_ref().is_none_or(alone),
             ..Structure::default()
         };
         for (o, state) in &blocks {
@@ -681,7 +695,7 @@ pub fn assemble_by(lv: &mut ServerLevel<'_>, pos: [i32; 3], owner: Option<u128>)
     let laid = match laid {
         Ok(l) => l,
         Err(e) => {
-            assembly_failed(lv, pos, e);
+            assembly_failed(lv, pos, e, gathered.len() as i32);
             return false;
         }
     };
@@ -745,7 +759,7 @@ fn commit_assembly(
     let Some(mut train) =
         with_world(|w| Train::assembled(&w.railway.net, dim, origin, dir, laid, &kinds)).flatten()
     else {
-        assembly_failed(lv, pos, AssemblyError::NoBogeys);
+        assembly_failed(lv, pos, AssemblyError::NoBogeys, -1);
         return false;
     };
     // `removeBlocksFromWorld` runs only once every carriage's cells can be cleared: nothing is
@@ -818,7 +832,7 @@ fn commit_assembly(
         // `lastDisassembledTrainName`.
         let name = r.prev_train_names.remove(&place).unwrap_or_default();
         let key = r.next_key(key_salt);
-        r.trains.push(TrainOnTrack {
+        r.add_train(TrainOnTrack {
             id,
             key,
             train,
@@ -856,6 +870,11 @@ fn commit_assembly(
             local,
         };
         super::riding::sit_entity(lv.host, dim, rider, at);
+        let b = bogeys[laid.carriages[c].first].pos;
+        crate::glue::contraptions::seats::vacated(
+            lv,
+            [b[0] + local[0], b[1] + local[1], b[2] + local[2]],
+        );
     }
     let taken = laid.carriages.iter().zip(&cars).flat_map(|(shape, car)| {
         let b = bogeys[shape.first].pos;
@@ -1227,8 +1246,7 @@ pub(super) mod tests {
             blocks: 2,
             bogeys: vec![[0, 4][i]],
             forward: i == 0,
-            backward: false,
-            sideways: false,
+            ..Structure::default()
         })
         .unwrap();
         let mut s = TestServer::with_states(&ALL);
@@ -1245,7 +1263,7 @@ pub(super) mod tests {
             ([19, 65, 0], stone),
             ([20, 65, 0], stone),
         ]);
-        assembly_failed(&s.level(), TARGET.station, AssemblyError::NoControls);
+        assembly_failed(&s.level(), TARGET.station, AssemblyError::NoControls, 1);
         AssemblyFixture {
             world,
             server: s,
@@ -1647,7 +1665,7 @@ pub(super) mod tests {
     pub(in crate::glue::trains) const SIGN_AT: [i32; 3] = [15, 67, 0];
     const CLOTH: &str = "create:white_table_cloth";
     /// Another mod's block whose actor reads its data as it stops ([`PLATE_READ`]).
-    const PLATE: &str = "example:plate";
+    pub(in crate::glue::trains) const PLATE: &str = "example:plate";
     thread_local! {
         static PLATE_READ: std::cell::RefCell<Vec<Option<Compound>>> =
             const { std::cell::RefCell::new(Vec::new()) };
@@ -1740,6 +1758,7 @@ pub(super) mod tests {
                         .build(),
                 );
                 r.block_key(PLATE);
+                crate::api::contraptions::register_seat(r, PLATE).unwrap();
                 use crate::api::contraptions::{MovementEvent, register_movement_behaviour};
                 register_movement_behaviour(r, PLATE, |host, c, event| {
                     if event == MovementEvent::StopMoving {
@@ -1802,6 +1821,29 @@ pub(super) mod tests {
                 let text = seen[0].as_ref().and_then(|d| d.get(&"front_text".into()));
                 assert_eq!(text, sign_text().get(&"front_text".into()));
                 assert_eq!(s.entity_data[&SIGN_AT], sign_text());
+            },
+        );
+    }
+
+    /// `StationBlockEntity.assemble`'s `collectInitiallyOccupiedSignalBlocks`.
+    #[test]
+    fn a_track_observer_under_a_train_just_assembled_is_lit() {
+        use crate::glue::trains::test_server::isolated_assembly;
+        isolated_assembly(
+            "glue::trains::assembly::tests::a_track_observer_under_a_train_just_assembled_is_lit",
+            || {
+                let (mut s, mut world) = kept_rig();
+                let observer = at([15, 64, 1]);
+                world.railway.add_observer(observer, false);
+                world.ensure_railway();
+                with_test_world(world, || {
+                    assert!(assemble(&mut s.level(), TARGET.station));
+                    let lit = with_world(|w| {
+                        w.railway.tick(&mut Vec::new());
+                        w.railway.observers[&observer].lit
+                    });
+                    assert_eq!(lit, Some(true));
+                });
             },
         );
     }

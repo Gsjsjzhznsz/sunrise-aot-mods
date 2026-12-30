@@ -40,7 +40,7 @@ pub(in crate::glue) const WOOL: &str = "minecraft:red_wool";
 pub(in crate::glue) const SPAWNER: &str = "minecraft:spawner";
 pub(in crate::glue) const ASSEMBLER: &str = "create:cart_assembler";
 /// Assemblers on a regular rail: along x, along z, and along x pointing the other way.
-pub(super) const ASSEMBLER_EAST_WEST: &str =
+pub(in crate::glue) const ASSEMBLER_EAST_WEST: &str =
     "create:cart_assembler[backwards=false,powered=false,rail_type=regular,shape=east_west]";
 pub(in crate::glue) const ASSEMBLER_NORTH_SOUTH: &str =
     "create:cart_assembler[backwards=false,powered=false,rail_type=regular,shape=north_south]";
@@ -78,6 +78,9 @@ const SEAT_KINDS_FROM: u32 = 900;
 /// The id of the item entity that declares the kind, and past it those spawned with
 /// [`TestServer::item_entities`] set.
 const ITEM_ENTITIES_FROM: u32 = 7000;
+/// The kinds of mobs that hunt ([`TestServer::hunts`]), and the first id they are declared by.
+const HUNTERS: [&str; 3] = ["minecraft:zombie", "minecraft:wolf", "minecraft:bee"];
+const HUNTER_KINDS_FROM: u32 = 9_000_000;
 /// The first id of the fake players' entities.
 /// A block's own answer to a click on the server.
 pub(in crate::glue) type BlockUse = fn(
@@ -228,6 +231,7 @@ fn plain_blocks(r: &mut dyn Registrar) {
         "minecraft:lectern",
         "minecraft:nether_portal",
         "minecraft:iron_chain",
+        "minecraft:snow",
     ] {
         r.block_key(name);
     }
@@ -300,6 +304,16 @@ pub(super) struct FakeMob {
     pub(super) persistent: bool,
     /// Where a summoned one stands.
     pub(super) at: Option<[f64; 3]>,
+}
+
+/// What a mob is after.
+#[derive(Clone, Copy, Default)]
+pub(in crate::glue) struct Hunt {
+    pub(in crate::glue) target: Option<EntityRef>,
+    /// Who hurt it last.
+    pub(in crate::glue) attacker: Option<EntityRef>,
+    /// Whether its revenge goal runs.
+    pub(in crate::glue) avenging: bool,
 }
 
 /// A minecart the fake level holds: what the cart tests' own cart records are made from.
@@ -415,6 +429,8 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) returned_late: Option<Vec<ItemStack>>,
     /// Where the client's open menu shows its slots.
     pub(in crate::glue) screen_slots: std::cell::RefCell<HashMap<usize, [f32; 2]>>,
+    /// The sounds its client heard alone, with their pitch.
+    pub(in crate::glue) heard: std::cell::RefCell<Vec<(String, f32)>>,
     /// The players who died and have not respawned.
     pub(in crate::glue) dead: Vec<EntityRef>,
     pub(super) carts: Vec<FakeCart>,
@@ -451,6 +467,7 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) spawned: Vec<String>,
     /// Whether the one entity is what a structure is stood on by.
     pub(in crate::glue) structure_stands: bool,
+    pub(in crate::glue) dedicated: bool,
     pub(in crate::glue) rider: Option<EntityRef>,
     pub(in crate::glue) mounted: Option<(EntityRef, EntityRef)>,
     pub(super) removed: Vec<(EntityRef, RemovalReason)>,
@@ -523,6 +540,18 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) picked: Option<crate::platform::ClipHit>,
     /// What each player wears on the chest.
     pub(in crate::glue) chests: HashMap<u128, ItemStack>,
+    /// What each placed player wears in the other armour slots.
+    pub(in crate::glue) worn: Vec<(u128, crate::platform::EquipmentSlot, ItemStack)>,
+    /// What every player may do, none told by default.
+    pub(in crate::glue) abilities: Option<crate::platform::PlayerAbilities>,
+    /// The mobs with a target selector, and what it does.
+    pub(in crate::glue) hunts: HashMap<EntityRef, Hunt>,
+    /// How many messages the client tried to send.
+    pub(in crate::glue) asked_to_send: Vec<(String, Vec<u8>)>,
+    /// The ticks each entity has lived.
+    pub(in crate::glue) ticks: i32,
+    /// The states that can't stand where they are asked about (`canSurvive`).
+    pub(in crate::glue) falls: Vec<BlockState>,
     /// The writes whose neighbours are asked for their shape (`BlockPart::update_shape`) once the
     /// held notices are out: the game asks then of the mod's own writes, not inside them.
     held_shapes: Vec<([i32; 3], BlockState)>,
@@ -555,6 +584,8 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) protected: HashSet<[i32; 3]>,
     /// The placements the listeners were asked about.
     pub(in crate::glue) asked_to_place: Vec<([i32; 3], BlockState)>,
+    /// Another mod's handler panics when asked about a placement.
+    pub(in crate::glue) placing_panics: bool,
     /// The connection groups published.
     pub(in crate::glue) groups: HashMap<[i32; 3], u64>,
     /// The statistics counted for players, in order: the key and by how much.
@@ -579,12 +610,17 @@ pub(in crate::glue) struct TestServer {
     pub(in crate::glue) places_on: Vec<[i32; 3]>,
     /// Every player sneaks (`isShiftKeyDown`).
     pub(in crate::glue) sneaking: bool,
+    /// Its client holds shift, or whatever Create's modifiers are bound to.
+    pub(in crate::glue) shift: bool,
+    pub(in crate::glue) sprint: bool,
     /// The world border: its least and greatest x and z.
     pub(in crate::glue) border: Option<[f64; 4]>,
     /// What a ray meets in the level (`BlockGetter.clip`); None: unreadable.
     pub(in crate::glue) clip: Option<crate::platform::ClipOutcome>,
     /// The fake players told to act and who each acted for, in order.
     pub(in crate::glue) acted: Vec<(u128, u128)>,
+    /// Where a block's neighbours were told of it (`update_neighbors`), in order.
+    pub(in crate::glue) neighbors_told: Vec<[i32; 3]>,
     /// The players the level has (`online_players`).
     pub(in crate::glue) online: Vec<u128>,
     /// The chunks a player has in view, for those a test gave some; the others see every chunk.
@@ -696,6 +732,7 @@ impl TestServer {
             menu_saves: None,
             returned_late: None,
             screen_slots: std::cell::RefCell::default(),
+            heard: std::cell::RefCell::default(),
             dead: Vec::new(),
             carts: Vec::new(),
             portal_waits: Vec::new(),
@@ -712,6 +749,7 @@ impl TestServer {
             unreadable: false,
             refuses_summons: false,
             structure_stands: false,
+            dedicated: false,
             game_time: 0,
             day_time: 0,
             spawned: Vec::new(),
@@ -750,6 +788,13 @@ impl TestServer {
             random: None,
             picked: None,
             chests: HashMap::new(),
+            worn: Vec::new(),
+            abilities: None,
+            hunts: HashMap::new(),
+            asked_to_send: Vec::new(),
+            sprint: false,
+            ticks: 0,
+            falls: Vec::new(),
             held_shapes: Vec::new(),
             reshaped: 0,
             standing: Vec::new(),
@@ -766,6 +811,7 @@ impl TestServer {
             in_the_way_of: Vec::new(),
             protected: HashSet::new(),
             asked_to_place: Vec::new(),
+            placing_panics: false,
             groups: HashMap::new(),
             stats: Vec::new(),
             spectators: Vec::new(),
@@ -778,9 +824,11 @@ impl TestServer {
             owner: None,
             places_on: Vec::new(),
             sneaking: false,
+            shift: false,
             border: None,
             clip: None,
             acted: Vec::new(),
+            neighbors_told: Vec::new(),
             online: Vec::new(),
             views: HashMap::new(),
             thrown: Vec::new(),
@@ -998,6 +1046,9 @@ impl TestServer {
             SEAT_KINDS_FROM + 2,
             crate::glue::contraptions::seats::ENTITY_TYPE,
         );
+        for (i, kind) in HUNTERS.into_iter().enumerate() {
+            server.fake.level.entity(HUNTER_KINDS_FROM + i as u32, kind);
+        }
         server.fake.resolve_entity_types().unwrap();
         let mut world = CreateWorld::new(states::open(&server).unwrap());
         // `chunk_load` tells of every column; these are loaded (`level_is_loaded`).
@@ -1024,6 +1075,18 @@ impl TestServer {
             at: None,
         });
         entity
+    }
+
+    /// Stands the mob `entity` at `at`.
+    pub(in crate::glue) fn place_mob(&mut self, entity: EntityRef, at: [f64; 3]) {
+        let mob = self.mobs.iter_mut().find(|m| m.entity == entity);
+        mob.unwrap().at = Some(at);
+    }
+
+    /// The mob `entity` is gone from the level.
+    pub(in crate::glue) fn take_mob(&mut self, entity: EntityRef) {
+        let mob = self.mobs.iter_mut().find(|m| m.entity == entity);
+        mob.unwrap().gone = true;
     }
 
     /// A villager on `vehicle`.
@@ -1329,9 +1392,9 @@ impl TestServer {
             .slots[slot] = stack;
     }
 
-    /// Refuses a stack over its item's stack size, as the game does.
+    /// Refuses a stack over its own size, as the game does.
     fn in_stack_size(&self, stack: &ItemStack) -> Result<(), StackWriteError> {
-        let maximum = self.fake.max_stack_size(stack.item()).unwrap_or(64);
+        let maximum = crate::glue::logistics::items::max_stack(self, stack);
         if stack.count() > maximum {
             return Err(StackWriteError::CountExceeded { maximum });
         }
@@ -1733,6 +1796,7 @@ crate::platform::__mod_api_impl_server_host_areas!(
 crate::platform::__mod_api_impl_backend_areas!(
     TestServer,
     except(
+        client_input,
         entity_air_fluids,
         block_entities,
         block_states,
@@ -1764,6 +1828,7 @@ crate::platform::__mod_api_impl_backend_areas!(
         level_world_border,
         living,
         minecarts,
+        mobs,
         player_fakes,
         player_interaction,
         player_inventory,
@@ -1803,6 +1868,7 @@ crate::platform::__mod_api_impl_backend_mut_areas!(
         level_ticking,
         living,
         minecarts,
+        mobs,
         payloads,
         player_cooldowns,
         player_fakes,
@@ -2030,7 +2096,11 @@ impl ConfigHost for TestServer {
         self.world.as_ref().unwrap().path().to_owned()
     }
     fn dist(&self) -> crate::platform::Dist {
-        crate::platform::Dist::Client
+        if self.dedicated {
+            crate::platform::Dist::DedicatedServer
+        } else {
+            crate::platform::Dist::Client
+        }
     }
 
     fn dimension(&self) -> &'static str {
@@ -2298,16 +2368,46 @@ impl ProjectilesServerHost for TestServer {
 
 /// The seat tests' mobs have no vanilla `Mob` side here (no sitting pose to set).
 impl MobsHost for TestServer {
-    fn mob(&self, _: EntityRef) -> Option<crate::platform::MobRef> {
-        None
+    fn mob(&self, entity: EntityRef) -> Option<crate::platform::MobRef> {
+        (self.hunts.contains_key(&entity)).then(|| crate::platform::MobRef::new(entity))
     }
 }
 
-/// The placed players are the fake level's only living entities.
+impl crate::platform::prelude::MobsBackend for TestServer {
+    fn mob_target(&self, mob: crate::platform::MobRef) -> Option<crate::platform::LivingRef> {
+        let target = self.hunts.get(&mob.entity())?.target?;
+        Some(crate::platform::LivingRef::new(target))
+    }
+
+    fn mob_target_goals(
+        &self,
+        mob: crate::platform::MobRef,
+    ) -> Option<Vec<crate::platform::MobGoalEntry>> {
+        Some(vec![crate::platform::MobGoalEntry {
+            priority: 1,
+            id: "minecraft:hurt_by_target",
+            running: self.hunts.get(&mob.entity())?.avenging,
+        }])
+    }
+}
+
+impl crate::platform::prelude::MobsBackendMut for TestServer {
+    fn mob_set_target(
+        &mut self,
+        mob: crate::platform::MobRef,
+        target: Option<crate::platform::LivingRef>,
+    ) -> bool {
+        let hunt = self.hunts.get_mut(&mob.entity());
+        hunt.map(|h| h.target = target.map(|t| t.entity()))
+            .is_some()
+    }
+}
+
+/// The placed players and the hunting mobs are the fake level's only living entities.
 impl LivingHost for TestServer {
     fn living(&self, entity: EntityRef) -> Option<crate::platform::LivingRef> {
-        self.standing(entity)
-            .map(|_| crate::platform::LivingRef::new(entity))
+        (self.standing(entity).is_some() || self.hunts.contains_key(&entity))
+            .then(|| crate::platform::LivingRef::new(entity))
     }
 }
 
@@ -2791,10 +2891,11 @@ impl LevelBlockUpdatesBackendMut for TestServer {
     fn level_update_neighbors(
         &mut self,
         _: LevelRef,
-        _: [i32; 3],
+        pos: [i32; 3],
         _: BlockState,
         _: NeighbourUpdate,
     ) -> Result<bool, LevelWriteError> {
+        self.neighbors_told.push(pos);
         Ok(true)
     }
 }
@@ -3096,6 +3197,10 @@ impl BlockEntitiesHost for TestServer {
 /// itself ([`BlockStatesHost`]).
 pub(in crate::glue) struct LevelView<'a>(pub(in crate::glue) &'a TestServer);
 
+impl crate::platform::LevelRandomHost for LevelView<'_> {}
+
+impl crate::platform::HitHost for LevelView<'_> {}
+
 impl LevelHost for LevelView<'_> {
     fn min_y(&self) -> i32 {
         MIN_Y
@@ -3185,6 +3290,10 @@ impl ItemsHost for TestServer {
 
     fn item_burn_time(&self, item: ItemKey) -> Option<i32> {
         (self.item_key_id(item) == Some(COAL)).then_some(1600)
+    }
+
+    fn item_compost_chance(&self, _: ItemKey) -> Option<f32> {
+        None
     }
 
     fn max_stack_size(&self, item: ItemKey) -> Option<u32> {
@@ -3633,6 +3742,10 @@ fn merge_compound(into: &mut Compound, from: Compound) {
 }
 
 impl ItemsBackend for TestServer {
+    fn item_resource_use_duration(&self, _: &ItemStack) -> Option<i32> {
+        Some(0)
+    }
+
     fn item_equippable_slot(&self, _: &ItemStack) -> Option<String> {
         None
     }
@@ -3831,6 +3944,10 @@ impl crate::platform::prelude::MenusClientHost for TestServer {
 
 /// Its client runs.
 impl crate::platform::prelude::ClientViewClientHost for TestServer {
+    fn tick_rate(&self) -> Option<crate::platform::ClientTickRate> {
+        None
+    }
+
     fn is_paused(&self) -> bool {
         false
     }
@@ -3888,9 +4005,18 @@ impl crate::platform::prelude::PayloadsClientHost for TestServer {
     fn send_payload_to_server(
         &mut self,
         _: &crate::platform::PayloadId,
-        _: crate::platform::PayloadBytes,
+        bytes: crate::platform::PayloadBytes,
     ) -> Result<crate::platform::PayloadAccepted, crate::platform::PayloadSendError> {
+        self.asked_to_send
+            .extend(crate::glue::net::decode(&bytes.0));
         Err(crate::platform::PayloadSendError::Disconnected)
+    }
+}
+
+/// Its client has no language: a text shows its key.
+impl crate::platform::prelude::ConfigClientHost for TestServer {
+    fn translate(&self, _: &str) -> Option<String> {
+        None
     }
 }
 
@@ -3916,6 +4042,60 @@ impl crate::platform::prelude::ScreensClientHost for TestServer {
 
     fn mod_screen(&self) -> Option<&str> {
         None
+    }
+
+    fn is_key_down(&self, _: &str) -> bool {
+        self.shift
+    }
+}
+
+/// Create's own keys, all bound to one, and the game's, down with `sprint`.
+impl crate::platform::prelude::ClientInputClientHost for TestServer {
+    fn vanilla_key_mapping(
+        &self,
+        _: &str,
+    ) -> Result<crate::platform::VanillaKeyMappingRef, crate::platform::MappingError> {
+        let one = std::num::NonZeroU64::MIN;
+        Ok(crate::platform::__private::vanilla_key_mapping_ref(one, 0))
+    }
+
+    fn mod_key_mapping(
+        &self,
+        _: &str,
+        _: &str,
+    ) -> Result<crate::platform::ModKeyMappingRef, crate::platform::ModKeyRefusal> {
+        let one = std::num::NonZeroU64::MIN;
+        Ok(crate::platform::__private::mod_key_mapping_ref(one, 0))
+    }
+}
+
+impl crate::platform::prelude::ClientInputClientBackend for TestServer {
+    fn vanilla_key_mapping_is_down(
+        &self,
+        _: crate::platform::VanillaKeyMappingRef,
+    ) -> Result<bool, crate::platform::MappingError> {
+        Ok(self.sprint)
+    }
+
+    fn vanilla_key_mapping_translated_key_message(
+        &self,
+        _: crate::platform::VanillaKeyMappingRef,
+    ) -> Result<crate::platform::Text, crate::platform::MappingError> {
+        Err(crate::platform::MappingError::Unavailable)
+    }
+
+    fn mod_key_mapping_binding(
+        &self,
+        _: crate::platform::ModKeyMappingRef,
+    ) -> Result<(&str, crate::platform::ClientModifiers), crate::platform::ModKeyRefusal> {
+        Ok(("key.keyboard.left.shift", Default::default()))
+    }
+
+    fn mod_key_mapping_translated_key_message(
+        &self,
+        _: crate::platform::ModKeyMappingRef,
+    ) -> Result<crate::platform::Text, crate::platform::MappingError> {
+        Ok(crate::platform::Text::literal("Button 4"))
     }
 }
 
@@ -3950,9 +4130,11 @@ impl crate::platform::prelude::EffectsClientHost for TestServer {
 
     fn play_local_sound(
         &self,
-        _: &crate::platform::SoundPlay,
+        sound: &crate::platform::SoundPlay,
         _: u32,
     ) -> Option<crate::platform::SoundRef> {
+        let heard = (sound.identifier.to_string(), sound.pitch);
+        self.heard.borrow_mut().push(heard);
         None
     }
 }
@@ -4022,6 +4204,15 @@ impl crate::platform::prelude::LevelTicketsBackendMut for TestServer {
 }
 
 impl LevelBlocksBackend for TestServer {
+    fn level_can_survive(
+        &self,
+        _: LevelRef,
+        _: [i32; 3],
+        state: BlockState,
+    ) -> Result<bool, crate::platform::LevelReadError> {
+        Ok(!self.falls.contains(&state))
+    }
+
     fn level_block(&self, level: LevelRef, pos: [i32; 3]) -> Option<BlockKey> {
         self.level_block_state(level, pos).map(|s| s.block())
     }
@@ -4063,6 +4254,15 @@ impl LevelBlocksBackend for TestServer {
 }
 
 impl LevelBlocksBackendMut for TestServer {
+    fn level_set_placed_by(
+        &mut self,
+        _: LevelRef,
+        _: [i32; 3],
+        _: Option<&ItemStack>,
+    ) -> Result<bool, crate::platform::LevelWriteError> {
+        Ok(true)
+    }
+
     fn level_dispense_default(
         &mut self,
         _: LevelRef,
@@ -4599,6 +4799,10 @@ impl LevelSpawningBackendMut for TestServer {
         if kind == "create:stationary_contraption" && !self.structure_stands {
             return None;
         }
+        // Nor for the footing of each of several players.
+        if self.dedicated {
+            return None;
+        }
         self.spawned.push(kind.to_owned());
         let rider = EntityRef::new(level.epoch(), 10);
         let last = self.rider.replace(rider);
@@ -4780,6 +4984,11 @@ impl EntityDataBackendMut for TestServer {
         );
         Some(nbt)
     }
+
+    fn entity_merge_nbt(&mut self, entity: EntityRef, nbt: Compound) -> bool {
+        let mob = self.mobs.iter_mut().find(|m| m.entity == entity && !m.gone);
+        mob.map(|m| m.nbt.extend(nbt)).is_some()
+    }
 }
 
 impl EntityPositionBackend for TestServer {
@@ -4867,8 +5076,25 @@ impl LivingBackend for TestServer {
             && let Some(stack) = self.chests.get(&uuid)
         {
             read(ItemStackView::from_stack(stack));
+        } else if let Some((_, _, stack)) =
+            (self.worn.iter()).find(|(u, s, _)| (*u, *s) == (uuid, slot))
+        {
+            read(ItemStackView::from_stack(stack));
         }
         Some(())
+    }
+
+    fn living_last_attacker(&self, living: crate::platform::LivingRef) -> Option<EntityRef> {
+        self.hunts.get(&living.entity())?.attacker
+    }
+
+    /// The game's client answers none, for its own player either.
+    fn living_player(&self, living: crate::platform::LivingRef) -> Option<PlayerRef> {
+        if self.me.is_some() {
+            return None;
+        }
+        let (uuid, _) = self.standing(living.entity())?;
+        self.fake.player(uuid)
     }
 
     fn living_alive(&self, _: crate::platform::LivingRef) -> Option<bool> {
@@ -5022,7 +5248,7 @@ impl PlayerModesBackend for TestServer {
     }
 
     fn player_abilities(&self, _: PlayerRef) -> Option<crate::platform::PlayerAbilities> {
-        None
+        self.abilities
     }
 }
 
@@ -5071,6 +5297,7 @@ impl crate::platform::prelude::PlayerInteractionBackendMut for TestServer {
         state: BlockState,
     ) -> Option<bool> {
         self.asked_to_place.push((pos, state));
+        assert!(!self.placing_panics, "a handler's own");
         Some(self.protected.contains(&pos))
     }
 
@@ -5383,6 +5610,10 @@ impl EntityRidingBackendMut for TestServer {
 }
 
 impl EntityLifetimeBackend for TestServer {
+    fn entity_tick_count(&self, _: EntityRef) -> Option<i32> {
+        Some(self.ticks)
+    }
+
     fn entity_is_alive(&self, entity: EntityRef) -> Option<bool> {
         if self.dead.contains(&entity) || self.removed.iter().any(|(e, _)| *e == entity) {
             return Some(false);

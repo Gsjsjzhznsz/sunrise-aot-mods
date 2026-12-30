@@ -13,10 +13,16 @@
 //! in the log for each reason.
 
 use crate::api::trains::bogeys::{
-    BOGEY_DATA_KEY, BOGEY_STYLE_KEY, Geometry, RegisterError, Size, Style,
+    BOGEY_DATA_KEY, BOGEY_STYLE_KEY, BogeyRender, BogeyRenderFn, Geometry, MAX_SPACING,
+    RegisterError, Size, Style, TrackTypes,
 };
-use crate::platform::{BlockEntityTypeKey, BlockState, Compound, Host, Registrar, Tag};
-use create_engine::trains::{AddonBogey, Bogey, BogeySize};
+use crate::glue::addon_calls::{Id, Role};
+use crate::platform::{
+    BlockEntityDrawContext, BlockEntityTypeKey, BlockState, Compound, Host, ParticleKey, Registrar,
+    Tag,
+};
+use create_engine::track::track_type;
+use create_engine::trains::{AddonBogey, Bogey, BogeyLook, BogeySize, RunsOn};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
 
@@ -31,6 +37,10 @@ struct Registered {
 static BOGEYS: RwLock<Vec<Registered>> = RwLock::new(Vec::new());
 /// Each registered style and its id, in order of registration.
 static STYLES: RwLock<Vec<(String, Style)>> = RwLock::new(Vec::new());
+/// Each style's particles, by its id.
+static PARTICLES: RwLock<Vec<(String, [ParticleKey; 2])>> = RwLock::new(Vec::new());
+/// What draws a style's bogeys of a size on moving carriages.
+static RENDERERS: RwLock<Vec<(String, Size, BogeyRenderFn)>> = RwLock::new(Vec::new());
 /// Whether any bogey is registered: a game without one reads no registry on assembly.
 static ANY: AtomicBool = AtomicBool::new(false);
 /// The diagnostics logged, each once.
@@ -72,10 +82,14 @@ pub(crate) fn register_bogey(
             id: geometry.default_style,
         });
     }
+    valid_tracks(&geometry.tracks)?;
     if is_registered_id(block) {
         return Err(RegisterError::Duplicate { id: id() });
     }
-    if !create_engine::trains::valid_geometry(geometry.radius, geometry.spacing) {
+    let hangs = |v: &f64| v.is_finite() && v.abs() <= MAX_SPACING;
+    if !create_engine::trains::valid_geometry(geometry.radius, geometry.spacing)
+        || !geometry.coupling.iter().all(hangs)
+    {
         return Err(RegisterError::InvalidGeometry);
     }
     if has_other_role(block, kind) {
@@ -93,8 +107,40 @@ pub(crate) fn register_bogey(
     Ok(())
 }
 
+/// Whether each of `tracks` can be a track type.
+fn valid_tracks(tracks: &TrackTypes) -> Result<(), RegisterError> {
+    use crate::api::trains::track::RegisterError as Refused;
+    for id in std::iter::once(&tracks.on).chain(&tracks.routes) {
+        super::track_materials::valid_track_type(id).map_err(|why| match why {
+            Refused::ReservedNamespace { id } => RegisterError::ReservedNamespace { id },
+            _ => RegisterError::InvalidId { id: id.clone() },
+        })?;
+    }
+    Ok(())
+}
+
+/// The track a bogey `block` in style `style` runs on (`getTrackType(getStyle())`): the style's (the
+/// block's default one's when no mod registered it), else the block's own; Create's for a block
+/// none did.
+fn runs_on(block: &str, style: &str) -> RunsOn {
+    let geometry = geometry_of(block);
+    let tracks = style_of(style)
+        .or_else(|| style_of(&geometry.as_ref()?.default_style))
+        .and_then(|s| s.tracks)
+        .or(geometry.map(|g| g.tracks))
+        .unwrap_or_default();
+    RunsOn {
+        track: track_type(&tracks.on),
+        routes: tracks.routes.iter().map(|id| track_type(id)).collect(),
+    }
+}
+
 /// `create::api::trains::bogeys::register_style`.
-pub(crate) fn register_style(style_id: &str, style: Style) -> Result<(), RegisterError> {
+pub(crate) fn register_style(
+    r: &mut dyn Registrar,
+    style_id: &str,
+    style: Style,
+) -> Result<(), RegisterError> {
     let id = |s: &str| s.to_owned();
     if !crate::api::is_id(style_id) {
         return Err(RegisterError::InvalidId { id: id(style_id) });
@@ -106,6 +152,16 @@ pub(crate) fn register_style(style_id: &str, style: Style) -> Result<(), Registe
         return Err(RegisterError::InvalidId {
             id: style.cycle_group,
         });
+    }
+    let [contact, smoke] = &style.particles;
+    if let Some(bad) = [&style.sound, contact, smoke]
+        .into_iter()
+        .find(|id| !crate::api::is_id(id))
+    {
+        return Err(RegisterError::InvalidId { id: bad.clone() });
+    }
+    if let Some(tracks) = &style.tracks {
+        valid_tracks(tracks)?;
     }
     if style_of(style_id).is_some() {
         return Err(RegisterError::Duplicate { id: id(style_id) });
@@ -128,11 +184,134 @@ pub(crate) fn register_style(style_id: &str, style: Style) -> Result<(), Registe
             return Err(RegisterError::UnknownBlock { id: id(block) });
         }
     }
+    let particles = [contact, smoke].map(|id| r.particle_key(id));
+    PARTICLES
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((style_id.to_owned(), particles));
     STYLES
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .push((style_id.to_owned(), style));
     Ok(())
+}
+
+fn size_name(size: Size) -> &'static str {
+    match size {
+        Size::Small => "small",
+        Size::Large => "large",
+    }
+}
+
+/// `create::api::trains::bogeys::register_renderer`.
+pub(crate) fn register_renderer(
+    style_id: &str,
+    size: Size,
+    render: BogeyRenderFn,
+) -> Result<(), RegisterError> {
+    let id = || style_id.to_owned();
+    if style_of(style_id).is_none_or(|s| s.block(size).is_none()) {
+        return Err(RegisterError::UnknownStyle { id: id() });
+    }
+    let mut renderers = RENDERERS.write().unwrap_or_else(|e| e.into_inner());
+    if renderers
+        .iter()
+        .any(|(s, z, _)| s == style_id && *z == size)
+    {
+        return Err(RegisterError::Duplicate { id: id() });
+    }
+    renderers.push((id(), size, render));
+    Role::BogeyRenderer.registered(Id::on(style_id, size_name(size)));
+    Ok(())
+}
+
+/// Whether a carriage may stand on bogey `block` alone (`allowsSingleBogeyCarriage`).
+pub(super) fn carries_alone(block: &str) -> bool {
+    geometry_of(block).is_none_or(|g| g.single)
+}
+
+/// What a client shows and sounds another mod's bogey by, looked up once as its train's blocks come.
+#[derive(Clone, Debug)]
+pub(super) struct Look {
+    /// The style drawn, sounding and throwing particles: the one its data names, else its block's
+    /// default one (`AbstractBogeyBlockEntity.getStyle`).
+    style: String,
+    /// Whether that is the style its data names: a style that isn't registered draws the placed
+    /// block.
+    named: bool,
+    data: Compound,
+    pub sound: String,
+    /// `contactParticle` and `smokeParticle`, none for a style that isn't registered.
+    pub particles: Option<[ParticleKey; 2]>,
+    /// [`Geometry::coupling`].
+    pub coupling: [f64; 2],
+}
+
+/// [`Look`] of a bogey as the server told it.
+pub(super) fn look(told: &BogeyLook) -> Look {
+    let geometry = geometry_of(&told.block);
+    let named = style_of(&told.style).is_some();
+    let style = match &geometry {
+        Some(g) if !named => g.default_style.clone(),
+        _ => told.style.clone(),
+    };
+    let sound = style_of(&style).map(|s| s.sound);
+    let particles = (PARTICLES.read().unwrap_or_else(|e| e.into_inner()))
+        .iter()
+        .find(|(id, _)| *id == style)
+        .map(|(_, p)| *p);
+    Look {
+        style,
+        named,
+        data: super::saved::compound_from_bytes(&told.data),
+        sound: sound.unwrap_or_else(|| STOCK_SOUND.to_owned()),
+        particles,
+        coupling: geometry.map_or(STOCK_COUPLING, |g| g.coupling),
+    }
+}
+
+/// The rolling sound and the coupling's place of Create's bogeys (`BogeyStyle.Builder`,
+/// `StandardBogeyBlock.getConnectorAnchorOffset`).
+pub(super) const STOCK_SOUND: &str = create_engine::trains::LOOPS[1];
+pub(super) const STOCK_COUPLING: [f64; 2] = [7.0 / 32.0, 1.0];
+
+impl Look {
+    /// Has the style's renderer for `size` draw the bogey, its wheels turned `wheel_angle`
+    /// degrees, from its anchor along z. False when there is none, or it panicked.
+    pub fn draw(
+        &self,
+        draw: &mut dyn BlockEntityDrawContext,
+        size: BogeySize,
+        wheel_angle: f32,
+    ) -> bool {
+        let render = (RENDERERS.read().unwrap_or_else(|e| e.into_inner()))
+            .iter()
+            .find(|(s, z, _)| self.named && *s == self.style && engine_size(*z) == size)
+            .map(|(_, z, f)| (*z, *f));
+        let Some((size, render)) = render else {
+            return false;
+        };
+        let bogey = BogeyRender {
+            wheel_angle,
+            data: &self.data,
+        };
+        crate::glue::contraptions::draw::guarded(draw, |draw| {
+            let id = Id::on(&self.style, size_name(size));
+            Role::BogeyRenderer.call(id, "render", || render(draw, &bogey))
+        })
+    }
+
+    /// Whether [`Look::draw`] has something to call.
+    pub fn draws(&self, size: BogeySize) -> bool {
+        (RENDERERS.read().unwrap_or_else(|e| e.into_inner()))
+            .iter()
+            .any(|(s, z, _)| {
+                self.named
+                    && *s == self.style
+                    && engine_size(*z) == size
+                    && !Role::BogeyRenderer.dropped(Id::on(s, size_name(*z)))
+            })
+    }
 }
 
 /// Whether `block`, or its block entity type `kind`, acts as one of Create's blocks, is Create's
@@ -535,6 +714,7 @@ fn select(
     if style_in(&kept).is_none() {
         kept.insert(BOGEY_STYLE_KEY.into(), Tag::String(style.as_str().into()));
     }
+    let runs_on = runs_on(block, &style);
     let record = AddonBogey {
         block: block.to_owned(),
         style,
@@ -547,7 +727,7 @@ fn select(
     };
     let bogey = Bogey::addon(engine_size(own.size), own.radius, own.spacing, record)
         .ok_or(Unresolved::NotRegistered(block.to_owned()))?;
-    Ok(Placed::Bogey(bogey))
+    Ok(Placed::Bogey(bogey.running_on(runs_on)))
 }
 
 /// The bogey a saved train names, read again: `record` (as saved, its geometry `radius` and
@@ -575,7 +755,9 @@ pub(crate) fn loaded(
     record.shown = number(&record.model);
     record.physical = geometry.is_some();
     let (radius, spacing) = geometry.map_or((radius, spacing), |g| (g.radius, g.spacing));
-    Bogey::addon(size, radius, spacing, record).unwrap_or(Bogey::stock(size))
+    let runs_on = runs_on(&record.block, &record.style);
+    Bogey::addon(size, radius, spacing, record)
+        .map_or(Bogey::stock(size), |b| b.running_on(runs_on))
 }
 
 /// A train put an addon bogey back at `pos`: the block entity there, when it is of the bogey's
@@ -713,7 +895,28 @@ mod tests {
         let large = |b: &str| (Size::Large, b.to_owned());
         let point_answer = crate::api::trains::points::register_point(r, POINT, &points, point);
         assert_eq!(point_answer, Ok(()));
+        let narrow = TrackTypes::new("mymod:narrow")
+            .with_routes(vec!["mymod:narrow".into(), "create:standard".into()]);
         let answers = [
+            (
+                "bad type",
+                api::register_bogey(
+                    r,
+                    "mymod:other",
+                    &kind,
+                    api::Geometry::new(0.5, 2.0, "mymod:wide")
+                        .with_tracks(TrackTypes::default().with_routes(vec!["narrow".into()])),
+                ),
+            ),
+            (
+                "reserved type",
+                api::register_style(
+                    r,
+                    "mymod:typed",
+                    api::Style::new(vec![], "mymod:group")
+                        .with_tracks(TrackTypes::new("create:wide")),
+                ),
+            ),
             // A style naming a bogey before it is registered.
             (
                 "style first",
@@ -756,7 +959,7 @@ mod tests {
                     r,
                     "mymod:short_bogey",
                     &kind,
-                    api::Geometry::new(0.25, 1.0, "mymod:short"),
+                    api::Geometry::new(0.25, 1.0, "mymod:short").with_tracks(narrow.clone()),
                 ),
             ),
             (
@@ -781,7 +984,8 @@ mod tests {
                 api::register_style(
                     r,
                     "mymod:long",
-                    api::Style::new(vec![large("mymod:long_bogey")], "mymod:lengths"),
+                    api::Style::new(vec![large("mymod:long_bogey")], "mymod:lengths")
+                        .with_tracks(narrow.clone()),
                 ),
             ),
             (
@@ -909,6 +1113,25 @@ mod tests {
                 ),
             ),
             (
+                "coupling nan",
+                api::register_bogey(
+                    r,
+                    "mymod:other",
+                    &kind,
+                    api::Geometry::new(0.5, 2.0, "mymod:wide").with_coupling(0.2, f64::NAN),
+                ),
+            ),
+            (
+                "coupling far",
+                api::register_bogey(
+                    r,
+                    "mymod:other",
+                    &kind,
+                    api::Geometry::new(0.5, 2.0, "mymod:wide")
+                        .with_coupling(api::MAX_SPACING * 2.0, 1.0),
+                ),
+            ),
+            (
                 "point",
                 api::register_bogey(
                     r,
@@ -991,6 +1214,24 @@ mod tests {
                     r,
                     "mymod:grouped",
                     api::Style::new(vec![large("mymod:wide_bogey")], "Group"),
+                ),
+            ),
+            (
+                "bad sound",
+                api::register_style(
+                    r,
+                    "mymod:grouped",
+                    api::Style::new(vec![large("mymod:wide_bogey")], "mymod:group")
+                        .with_sound("Hum"),
+                ),
+            ),
+            (
+                "bad smoke",
+                api::register_style(
+                    r,
+                    "mymod:grouped",
+                    api::Style::new(vec![large("mymod:wide_bogey")], "mymod:group")
+                        .with_particles("mymod:dust", "Steam"),
                 ),
             ),
         ];
@@ -1131,6 +1372,16 @@ mod tests {
                     })
                 );
                 assert_eq!(
+                    answer("bad type"),
+                    Err(RegisterError::InvalidId { id: id("narrow") })
+                );
+                assert_eq!(
+                    answer("reserved type"),
+                    Err(RegisterError::ReservedNamespace {
+                        id: id("create:wide")
+                    })
+                );
+                assert_eq!(
                     answer("again"),
                     Err(RegisterError::Duplicate {
                         id: id("mymod:wide_bogey")
@@ -1164,7 +1415,7 @@ mod tests {
                         id: id("create:style")
                     })
                 );
-                for bad in ["nan", "flat", "long"] {
+                for bad in ["nan", "flat", "long", "coupling nan", "coupling far"] {
                     assert_eq!(answer(bad), Err(RegisterError::InvalidGeometry), "{bad}");
                 }
                 assert_eq!(
@@ -1220,6 +1471,9 @@ mod tests {
                     answer("bad group"),
                     Err(RegisterError::InvalidId { id: id("Group") })
                 );
+                for (bad, name) in [("bad sound", "Hum"), ("bad smoke", "Steam")] {
+                    assert_eq!(answer(bad), Err(RegisterError::InvalidId { id: id(name) }));
+                }
                 assert!(!api::can_assemble("mymod:other"));
                 for (role, refused) in OTHERS.lock().unwrap().iter() {
                     assert!(*refused, "{role} took a bogey block or its type");
@@ -1385,6 +1639,12 @@ mod tests {
                         with_world(|w| w.railway.trains[0].motion(&w.railway.net, 0, true, 0))
                             .unwrap();
                     assert_eq!(told.kinds[0].block, Some(fancy_wet));
+                    let look = told.kinds[0].look.as_deref();
+                    let told = look.map(|l| (l.block.as_str(), l.style.as_str(), &l.data));
+                    assert_eq!(
+                        told,
+                        Some(("mymod:wide_bogey", "mymod:fancy", &record.data))
+                    );
                     let kept = super::super::saved::compound_from_bytes(&record.data);
                     assert_eq!(
                         Some(&kept),
@@ -1694,6 +1954,139 @@ mod tests {
         );
     }
 
+    /// `allowsSingleBogeyCarriage`: the station takes nothing and says so.
+    #[test]
+    fn a_bogey_for_pairs_carries_no_carriage_alone() {
+        isolated_assembly(
+            "glue::trains::bogeys::tests::a_bogey_for_pairs_carries_no_carriage_alone",
+            || {
+                let (mut s, world) = rig();
+                for r in BOGEYS.write().unwrap().iter_mut() {
+                    r.geometry = r.geometry.clone().in_pairs();
+                }
+                s.place([15, 65, 0], SMALL_BOGEY);
+                s.place([15, 66, 0], TRAIN_CONTROLS);
+                bogey(&mut s, 19, WIDE, Compound::new());
+                s.place([19, 66, 0], STONE);
+                with_test_world(world, || {
+                    assert!(!assemble(&mut s.level(), STATION));
+                    let said = failure(0, STATION).map(|f| (f.key, f.carriage));
+                    let why = "create.train_assembly.single_bogey_carriage";
+                    assert_eq!(said, Some((why.to_owned(), 2)));
+                    assert_eq!(state_at(&mut s, [19, 65, 0]).as_deref(), Some(WIDE));
+                    // A block joins it to Create's bogey, on which the carriage may stand.
+                    for x in 16..19 {
+                        s.place([x, 66, 0], STONE);
+                    }
+                    assert!(assemble(&mut s.level(), STATION));
+                    assert_eq!(train_bogeys().len(), 2);
+                });
+            },
+        );
+    }
+
+    /// A style's renderer draws its bogeys in place of their block, told its data and the wheels'
+    /// turn; its sound and particles are the style's, and an unregistered style's the default's.
+    #[test]
+    fn a_styles_renderer_sound_and_particles_are_its_bogeys() {
+        use crate::glue::contraptions::recorded::Recorder;
+        use crate::platform::testing::FakeHost;
+        fn render(draw: &mut dyn BlockEntityDrawContext, b: &BogeyRender<'_>) {
+            assert_eq!(b.data.get(&"Paint".into()), Some(&Tag::Int(3)));
+            draw.push();
+            draw.rotate_about([1.0, 0.0, 0.0], b.wheel_angle, [0.0; 3]);
+        }
+        fn broken(_: &mut dyn BlockEntityDrawContext, _: &BogeyRender<'_>) {
+            panic!("the addon's own mistake");
+        }
+        isolated_assembly(
+            "glue::trains::bogeys::tests::a_styles_renderer_sound_and_particles_are_its_bogeys",
+            || {
+                let (_s, _world) = TestServer::with_extra_states(&[], &STATES, |r| {
+                    setup(r);
+                    let style = api::Style::new(
+                        vec![(Size::Large, "mymod:wide_bogey".into())],
+                        "mymod:group",
+                    )
+                    .with_sound("mymod:hum")
+                    .with_particles("mymod:dust", "mymod:steam");
+                    api::register_style(r, "mymod:loud", style).unwrap();
+                    let renderer = |r: &mut dyn Registrar, style, size| {
+                        api::register_renderer(r, style, size, render)
+                    };
+                    assert_eq!(renderer(r, "mymod:loud", Size::Large), Ok(()));
+                    let id = || "mymod:loud".to_owned();
+                    assert_eq!(
+                        renderer(r, "mymod:loud", Size::Large),
+                        Err(RegisterError::Duplicate { id: id() })
+                    );
+                    assert_eq!(
+                        renderer(r, "mymod:loud", Size::Small),
+                        Err(RegisterError::UnknownStyle { id: id() })
+                    );
+                    api::register_renderer(r, "mymod:fancy", Size::Large, broken).unwrap();
+                });
+                let data = Compound::from([("Paint".into(), Tag::Int(3))]);
+                let told = |style: &str| BogeyLook {
+                    block: "mymod:wide_bogey".into(),
+                    style: style.into(),
+                    data: super::super::saved::compound_to_bytes(&data),
+                };
+                let loud = look(&told("mymod:loud"));
+                assert_eq!(loud.sound, "mymod:hum");
+                let gone = look(&told("mymod:gone"));
+                assert_eq!(gone.sound, STOCK_SOUND);
+                assert!(gone.particles.is_some_and(|p| Some(p) != loud.particles));
+                assert_eq!(gone.coupling, STOCK_COUPLING);
+
+                let host = FakeHost::new();
+                let drawn = |look: &Look| {
+                    let mut out = Recorder::new(&host, 0, 0, 0.0);
+                    let did = look.draw(&mut out, BogeySize::Large, -30.0);
+                    (did, out.finish().lines())
+                };
+                let (did, lines) = drawn(&loud);
+                assert!(did);
+                // What it left pushed is popped, and it leaves nothing unlit.
+                let turned = "rotate [1.0, 0.0, 0.0] -30 [0.0, 0.0, 0.0]";
+                assert_eq!(lines, ["push", turned, "pop", "unlit false"]);
+                assert!(!loud.draws(BogeySize::Small));
+                assert!(!gone.draws(BogeySize::Large));
+
+                // On a carriage it stands for the block's model, after the pose.
+                let model = crate::platform::LevelHost::block_state(&host, [0, 0, 0]);
+                let posed = |look: Look| {
+                    let frame = create_engine::train_controls::Frame {
+                        pivot: [0.0; 3],
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        heading: [0, 1],
+                    };
+                    let bogey = super::super::client::Bogey {
+                        size: BogeySize::Large,
+                        look: Some(std::sync::Arc::new(look)),
+                        model,
+                        frame,
+                        wheel: -30.0,
+                    };
+                    let mut out = Recorder::new(&host, 0, 0, 0.0);
+                    super::super::structure_renderer::draw_bogey(&mut out, [0.0; 3], &bogey);
+                    out.finish().lines()
+                };
+                let drawn_so = posed(look(&told("mymod:loud")));
+                assert!(drawn_so.contains(&turned.to_owned()));
+                assert!(!drawn_so.contains(&"other".to_owned()));
+                let own_block = posed(look(&told("mymod:gone")));
+                assert!(own_block.contains(&"other".to_owned()));
+
+                let fancy = look(&told("mymod:fancy"));
+                assert!(fancy.draws(BogeySize::Large));
+                assert!(!drawn(&fancy).0);
+                assert!(!fancy.draws(BogeySize::Large), "dropped");
+            },
+        );
+    }
+
     #[test]
     fn a_bogey_that_does_not_resolve_assembles_nothing_and_says_why_once() {
         isolated_assembly(
@@ -1880,5 +2273,43 @@ mod tests {
             })
             .flatten()
             .collect()
+    }
+
+    /// A bogey runs on its style's track, else its block's, assembled and read back from a save.
+    #[test]
+    fn a_bogey_runs_on_the_track_its_style_or_its_block_names() {
+        isolated_assembly(
+            "glue::trains::bogeys::tests::a_bogey_runs_on_the_track_its_style_or_its_block_names",
+            || {
+                let (s, _world) = rig();
+                let track = |t: &str| track_type(t);
+                let narrow = RunsOn {
+                    track: track("mymod:narrow"),
+                    routes: vec![track("mymod:narrow"), track("create:standard")],
+                };
+                let of = |state: &str, data: Option<Compound>| {
+                    let state = s.state(state);
+                    let Placed::Bogey(bogey) = placed(&s, state, || data) else {
+                        panic!("no bogey");
+                    };
+                    let record = (**bogey.addon.as_ref().unwrap()).clone();
+                    let (size, radius, spacing) = (bogey.size, bogey.radius, bogey.spacing);
+                    assert_eq!(loaded(&s, size, radius, spacing, record), bogey);
+                    bogey.runs_on.as_deref().cloned()
+                };
+                // Its block's, its default style's, and Create's for one that names none.
+                assert_eq!(of(SHORT, None), Some(narrow.clone()));
+                assert_eq!(of(LONG, None), Some(narrow.clone()));
+                assert_eq!(of(WIDE, None), None);
+                // Another style's over its block's; the block's for one no mod registered.
+                let long = style_data("mymod:long", &[]);
+                assert_eq!(of(WIDE, Some(long)), Some(narrow.clone()));
+                let gone = style_data("mymod:gone", &[]);
+                assert_eq!(of(SHORT, Some(gone.clone())), Some(narrow.clone()));
+                // The default style's, where that is what names it.
+                assert_eq!(of(LONG, Some(gone)), Some(narrow));
+                assert_eq!(Bogey::SMALL.runs_on, None);
+            },
+        );
     }
 }

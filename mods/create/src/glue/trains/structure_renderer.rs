@@ -549,6 +549,26 @@ pub(crate) fn cart_facing(
     ))
 }
 
+/// Where the structure on the cart's rider `rider` stands in the last client tick and in this one,
+/// between which it is drawn.
+pub(crate) fn cart_between(
+    host: &mut dyn ClientHost,
+    rider: u32,
+) -> Option<[create_engine::collider::Pose; 2]> {
+    let pose = cart_pose(host, rider)?.turned(&mut shared(), rider);
+    let entity = host.entity(rider)?;
+    let at = |i: usize| {
+        let feet = entity.position_at(&*host, i as f32)?;
+        Some(mounted::posed_at(
+            std::array::from_fn(|k| feet[k] + f64::from(pose.offset[k])),
+            f64::from(pose.initial),
+            f64::from(pose.yaw[i]),
+            f64::from(pose.pitch[i]),
+        ))
+    };
+    Some([at(0)?, at(1)?])
+}
+
 fn cart_pose(host: &mut dyn ClientHost, rider: u32) -> Option<CartPose> {
     issued_pose()?
         .get_existing(host, Holder::Entity(rider), |p| p.copied().flatten())
@@ -557,7 +577,7 @@ fn cart_pose(host: &mut dyn ClientHost, rider: u32) -> Option<CartPose> {
 }
 
 /// Each client tick, before anything reads them: the carts' turns go on to what was last heard.
-fn turn_carts(host: &mut dyn ClientHost) {
+pub(crate) fn turn_carts(host: &mut dyn ClientHost) {
     let riders: Vec<u32> = shared().turns.keys().copied().collect();
     for rider in riders {
         let pose = cart_pose(host, rider);
@@ -610,7 +630,6 @@ pub fn reset() {
 /// Each client tick: stand-ins that came or changed have their blocks taken up, and what
 /// moves is recorded again (`renderBlockEntities`, `ActorVisual`s).
 pub fn client_tick(host: &mut dyn ClientHost) {
-    turn_carts(host);
     let host = &*host;
     let (queued, stale) = {
         let mut s = shared();
@@ -719,6 +738,7 @@ pub fn client_tick(host: &mut dyn ClientHost) {
                         || b.create.is_some_and(|(block, _)| {
                             block == create_engine::Block::Controls
                                 || block == create_engine::Block::BlazeBurner
+                                || block == create_engine::Block::MechanicalBearing
                                 || actor_draw::draws(block)
                         })
                 });
@@ -928,16 +948,22 @@ fn is_addon_bogey_cell(at: [f32; 3], cells: &[[f32; 3]]) -> bool {
 
 /// `CarriageContraptionEntityRenderer.render` for a carriage's bogeys: each posed where its
 /// anchor is, turned as its track runs (the heading's quarter from the partials, which run
-/// along z), its wheels turned. Another mod's bogey is its selected block's model, rigid, posed
+/// along z), its wheels turned. Another mod's bogey is drawn there by its style's renderer
+/// (`BogeyStyle.render`), else it is its selected block's model, rigid, posed
 /// as the carriage's blocks are at its anchor (its block a block over the track, centred on it):
 /// neither Create's parts nor its own placed renderer, nor its wheels turning.
-fn draw_bogey(draw: &mut dyn BlockEntityDrawContext, position: [f64; 3], b: &client::Bogey) {
+pub(super) fn draw_bogey(
+    draw: &mut dyn BlockEntityDrawContext,
+    position: [f64; 3],
+    b: &client::Bogey,
+) {
     let f = &b.frame;
     draw.push();
     draw.translate(std::array::from_fn(|i| (f.pivot[i] - position[i]) as f32));
     draw.rotate_about(UP, f.yaw as f32, [0.0; 3]);
     tilt(draw, f);
-    if let Some(model) = b.model {
+    let look = b.look.as_deref().filter(|l| l.draws(b.size));
+    if let Some(model) = b.model.filter(|_| look.is_none()) {
         draw.translate([-0.5, 1.0, -0.5]);
         draw.level_light();
         draw.block(model);
@@ -949,7 +975,13 @@ fn draw_bogey(draw: &mut dyn BlockEntityDrawContext, position: [f64; 3], b: &cli
         .to_degrees();
     draw.rotate_about(UP, quarter as f32, [0.0; 3]);
     draw.level_light();
-    super::bogey::parts(&mut Drawing(draw), b.size, b.wheel as f32);
+    match look {
+        // One that panics now draws its block from the next frame on.
+        Some(look) => {
+            look.draw(draw, b.size, b.wheel as f32);
+        }
+        None => super::bogey::parts(&mut Drawing(draw), b.size, b.wheel as f32),
+    }
     draw.pop();
 }
 
@@ -1145,6 +1177,7 @@ mod tests {
         let host = FakeHost::new();
         let bogey = client::Bogey {
             size: BogeySize::Small,
+            look: None,
             model: None,
             frame: Frame {
                 pivot: [5.0, 65.0, 7.0],
@@ -1178,6 +1211,7 @@ mod tests {
         let model = crate::platform::LevelHost::block_state(&host, [0, 0, 0]).unwrap();
         let bogey = client::Bogey {
             size: BogeySize::Large,
+            look: None,
             model: Some(model),
             frame: Frame {
                 pivot: [5.0, 65.0, 7.0],

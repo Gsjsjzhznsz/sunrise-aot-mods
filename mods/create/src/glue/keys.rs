@@ -1,10 +1,30 @@
 //! Key mappings by name: vanilla's (`key.jump`) and the mod's own, resolved when asked.
 
-use crate::platform::{ClientHost, MappingError, Text};
+use crate::platform::{ClientHost, KeyRegistration, MappingError, Registrar, Text};
+
+const SHIFT: &str = "shift_modifier";
+const CTRL: &str = "ctrl_modifier";
+
+/// `AllKeys.SHIFT_MODIFIER`, `CTRL_MODIFIER` and `ALT_MODIFIER`, which nothing of Create's reads.
+pub fn register(r: &mut dyn Registrar) {
+    for (id, key) in [
+        (SHIFT, "key.keyboard.left.shift"),
+        (CTRL, "key.keyboard.left.control"),
+        ("alt_modifier", "key.keyboard.left.alt"),
+    ] {
+        let label = format!("create.keyinfo.{id}");
+        r.register_key_mapping(KeyRegistration::new(id, key).label(&label));
+    }
+}
+
+/// `AllKeys.shiftDown`: the key it is bound to is held.
+pub fn shift(host: &dyn ClientHost) -> bool {
+    mod_binding(host, "create", SHIFT).is_some_and(|key| host.is_key_down(&key))
+}
 
 /// `AllKeys.ctrlDown`.
 pub fn ctrl(host: &dyn ClientHost) -> bool {
-    host.is_key_down("key.keyboard.left.control") || host.modifiers().control()
+    mod_binding(host, "create", CTRL).is_some_and(|key| host.is_key_down(&key))
 }
 
 /// `KeyMapping.isDown` of vanilla's mapping `name`.
@@ -38,6 +58,12 @@ pub fn label(host: &dyn ClientHost, name: &str) -> Option<Text> {
 pub fn mod_binding(host: &dyn ClientHost, owner: &str, id: &str) -> Option<String> {
     let mapping = host.mod_key_mapping(owner, id).ok()?;
     mapping.binding(host).ok().map(|(key, _)| key.to_owned())
+}
+
+/// `KeyMapping.getTranslatedKeyMessage` of the mod's mapping `id`.
+pub fn mod_label(host: &dyn ClientHost, owner: &str, id: &str) -> Option<Text> {
+    let mapping = host.mod_key_mapping(owner, id).ok()?;
+    mapping.translated_key_message(host).ok()
 }
 
 /// Whether the mod's mapping `id` is held.

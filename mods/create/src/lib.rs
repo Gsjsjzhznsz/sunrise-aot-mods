@@ -122,6 +122,14 @@ impl Hooks for Create {
         }
     }
 
+    fn add_section_geometry(
+        &self,
+        _cx: &RegistrationContext,
+        event: &mut crate::platform::AddSectionGeometryEvent<'_>,
+    ) {
+        (event.renderers).register(std::sync::Arc::new(glue::decor::GirderFinder));
+    }
+
     /// `AllBlocks.CONTROLLER_RAIL.color(..)`: the controller rail's middle in the redstone
     /// colour of its `power` (`RedStoneWireBlock.getColorForPower`).
     fn register_block_tint_sources(
@@ -474,6 +482,7 @@ impl Hooks for Create {
 
     fn player_logged_out(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         glue::equipment::player_logged_out(event.player);
+        glue::cardboard::player_logged_out(event.player);
         glue::schematics::player_logged_out(event.player);
         glue::trains::player_logged_out(host, event.player);
         glue::trains::rider_logged_out(host, event.player);
@@ -611,6 +620,31 @@ impl Hooks for Create {
         glue::interaction::register_pipelines(event);
     }
 
+    fn register_render_state_modifiers(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterRenderStateModifiersEvent<'_>,
+    ) {
+        glue::cardboard::render_state_modifiers(event.modifiers);
+    }
+
+    fn register_entity_layers(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterEntityLayersEvent<'_>,
+    ) {
+        glue::worn::layers(event.layers);
+        glue::hats::layers(event.layers);
+    }
+
+    fn register_client_item_extensions(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterClientItemExtensionsEvent<'_>,
+    ) {
+        glue::worn::register(event.extensions);
+    }
+
     fn register_item_models(
         &self,
         _context: &RegistrationContext,
@@ -652,11 +686,27 @@ impl Hooks for Create {
 
     fn render_hand(
         &self,
-        _host: &dyn ClientHost,
+        host: &dyn ClientHost,
         event: &mut crate::platform::RenderHandEvent<'_, '_>,
     ) -> Flow {
         glue::equipment::grip_hand(event.render);
-        Flow::Continue
+        glue::items::gadgets::render_hand(host, event)
+    }
+
+    fn render_arm(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::RenderArmEvent<'_>,
+    ) -> Flow {
+        glue::worn::render_arm(host, event.left, event.draw)
+    }
+
+    fn left_click_empty(
+        &self,
+        host: &mut dyn ClientHost,
+        _event: &mut crate::platform::LeftClickEmptyEvent,
+    ) {
+        glue::items::client_left_click_empty(host);
     }
 
     fn register_special_model_renderer(
@@ -694,14 +744,16 @@ impl Hooks for Create {
     }
 
     /// The controller between two crushing wheels is air in Create: nothing is drawn round it.
-    /// A chain looked at is outlined in place of the block (`hideVanillaBlockSelection`).
+    /// A chain looked at is outlined in place of the block (`hideVanillaBlockSelection`), and a
+    /// track by its own lines (`TrackBlockOutline`).
     fn block_highlight(
         &self,
-        _host: &dyn ClientHost,
+        host: &dyn ClientHost,
         event: &mut crate::platform::BlockHighlightEvent,
     ) -> Flow {
         if glue::processing::crusher_client::is_controller(event.state)
             || glue::packages::frog_target::hides_highlight()
+            || glue::trains::curve_pick::block_highlight(host, event)
         {
             return Flow::Cancel;
         }
@@ -717,7 +769,37 @@ impl Hooks for Create {
     }
 
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut BreakBlockEvent<'_>) -> Flow {
+        let nothing = (host.players().acting_player())
+            .is_some_and(|p| glue::items::gadgets::server_mines_nothing(host, p, event.pos));
+        if nothing {
+            return Flow::Cancel;
+        }
         until_cancel(|s| s.break_block(host, event))
+    }
+
+    /// Nor does it crack for who can't break it.
+    fn player_break_speed(
+        &self,
+        host: HostSide,
+        event: &mut crate::platform::PlayerBreakSpeedEvent,
+    ) -> Flow {
+        use glue::items::gadgets;
+        let nothing = match host {
+            HostSide::Server(host) => {
+                let entity = host.entity(event.player);
+                let player = entity.and_then(|e| host.living(e)?.player(&*host));
+                player.is_some_and(|p| gadgets::server_mines_nothing(host, p, event.pos))
+            }
+            HostSide::Client(host) => host
+                .local_player()
+                .filter(|p| p.entity().id() == event.player)
+                .is_some_and(|p| gadgets::client_mines_nothing(&*host, p, event.pos)),
+        };
+        if nothing {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
     }
 
     fn block_drops(
@@ -840,7 +922,7 @@ impl Hooks for Create {
 
     fn player_tick_pre(&self, mut host: HostSide, event: &mut crate::platform::PlayerTickPreEvent) {
         for s in SUBSYSTEMS {
-            s.player_tick_pre(reborrow(&mut host), event);
+            s.player_tick_pre(reborrow(&mut host), event.player);
         }
     }
 
@@ -874,6 +956,7 @@ impl Hooks for Create {
     ) {
         if let HostSide::Server(host) = host {
             glue::equipment::entity_ticked(&*host, event.entity);
+            glue::cardboard::entity_ticked(host, event.entity);
             glue::processing::stacks::take_landed(host, event.dimension, event.entity);
         }
     }
@@ -933,6 +1016,7 @@ impl Hooks for Create {
         event: &mut crate::platform::GetArmPoseEvent<'_>,
     ) -> Option<crate::platform::ArmPose> {
         glue::packages::riding::get_arm_pose(host, event)
+            .or_else(|| glue::items::gadgets::get_arm_pose(event))
     }
 
     fn arm_pose_transform(
@@ -941,6 +1025,51 @@ impl Hooks for Create {
         event: &mut crate::platform::ArmPoseTransformEvent<'_>,
     ) {
         glue::packages::riding::arm_pose_transform(event);
+    }
+
+    fn entity_size(
+        &self,
+        host: &dyn crate::platform::Host,
+        event: &mut crate::platform::EntitySizeEvent<'_>,
+    ) {
+        glue::cardboard::entity_size(host, event);
+    }
+
+    fn living_visibility(
+        &self,
+        host: &dyn crate::platform::Host,
+        event: &mut crate::platform::LivingVisibilityEvent,
+    ) {
+        glue::cardboard::living_visibility(host, event);
+    }
+
+    fn living_change_target(
+        &self,
+        host: &dyn crate::platform::Host,
+        event: &mut crate::platform::LivingChangeTargetEvent<'_>,
+    ) -> Flow {
+        glue::cardboard::change_target(host, event)
+    }
+
+    fn render_player_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::RenderPlayerPreEvent<'_>,
+    ) -> Flow {
+        glue::cardboard::render_player(host, event)
+    }
+
+    fn register_gui_layers(
+        &self,
+        _context: &RegistrationContext,
+        event: &mut crate::platform::RegisterGuiLayersEvent<'_>,
+    ) {
+        glue::cardboard::gui_layers(event.layers);
+        event.layers.register(
+            "create:remaining_air".into(),
+            crate::platform::GuiLayerPlacement::Above("minecraft:air_level".into()),
+            Box::new(glue::equipment::air_layer),
+        );
     }
 
     fn living_travel_moved(

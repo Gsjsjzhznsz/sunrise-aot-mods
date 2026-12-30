@@ -17,6 +17,7 @@ use crate::glue::config;
 use crate::glue::names::Named as _;
 use crate::glue::owned::LevelLists as _;
 use crate::glue::owned::OwnedInventory as _;
+use crate::platform::client::hud_layout::PoseOp;
 use crate::platform::{
     ActiveEffect, AttachmentCodec, AttachmentDescriptor, AttachmentError, AttachmentKey,
     AttachmentSyncCodec, BlockEntityDrawContext, BlockFace, ClientHost, ClipHit, ClipOutcome,
@@ -171,8 +172,6 @@ const FLIGHT_CODEC: AttachmentCodec<Flight> = AttachmentCodec {
 };
 
 static ITEM_PARTICLE: OnceLock<ParticleKey> = OnceLock::new();
-/// `AllDataComponents.SHAPER_SWAP`: the main hand's cannon lets the off hand's fire next.
-const SWAP: &str = "create:shaper_swap";
 
 thread_local! {
     /// The players whose main arm is the left (`Player.getMainArm`, from their client's
@@ -184,10 +183,6 @@ thread_local! {
 /// `Inventory.EQUIPMENT_SLOT_MAPPING`: this is the physical offhand slot in the
 /// player's inventory view, not `ItemPlace`'s slot number.
 const OFFHAND_SLOT: u32 = 40;
-
-fn marked_for_swap(stack: &ItemStack) -> bool {
-    matches!(custom(stack).get(&SWAP.into()), Some(Tag::Byte(b)) if *b != 0)
-}
 
 /// The air particle (`AirParticle` with `AirParticleData(1, 1/4)`): from where it spawns to its
 /// velocity's end, twirling, 4 ticks a block (at most 60), a quarter visible.
@@ -499,12 +494,14 @@ impl ItemPart for CannonPart {
             HostSide::Client(host) => {
                 let player = host.player(event.player)?;
                 if event.hand == Hand::Main
-                    && marked_for_swap(event.stack)
+                    && super::gadgets::marked_for_swap(event.stack)
                     && held(host, player, Hand::Off).is_some_and(|s| s.item() == event.stack.item())
                 {
                     return None;
                 }
-                ammo(host, player).map(|_| InteractionResult::Success)
+                ammo(host, player)?;
+                super::gadgets::used(&*host, event.stack, event.hand);
+                Some(InteractionResult::Consume)
             }
         }
     }
@@ -517,6 +514,34 @@ impl ItemPart for CannonPart {
         {
             *event.bar = Some(bar);
         }
+    }
+
+    /// `PotatoCannonItemRenderer.DECORATOR`: the ammunition it would fire, small in the icon's
+    /// lower left.
+    fn item_decorations(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut crate::platform::ItemDecorationsEvent<'_>,
+    ) {
+        let Some((_, round, _)) = host.local_player().and_then(|p| ammo(host, p)) else {
+            return;
+        };
+        let at = [
+            PoseOp::Translate(event.x, event.y + 8.0),
+            PoseOp::Scale(0.5, 0.5),
+        ];
+        let _ = event
+            .draw
+            .scope(&at, None, &mut |draw| draw.item(&round, [0.0; 2], 0));
+    }
+
+    fn should_cause_reequip_animation(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut crate::platform::ShouldCauseReequipAnimationEvent<'_>,
+    ) {
+        event.reequip =
+            event.slot_changed || event.old.is_none_or(|old| old.item() != event.stack.item());
     }
 
     /// `PotatoCannonItem.appendHoverText`: the ammunition found and what it does.
@@ -659,7 +684,7 @@ fn pay(host: &mut dyn ServerHost, player: PlayerRef, paid: &Use<'_>) -> bool {
                 .edit(host, tx, |stack| {
                     if stack.original().project().as_ref() == Some(expected) {
                         matched = true;
-                        super::edit_custom(stack, &[(SWAP, value)]);
+                        super::edit_custom(stack, &[(super::gadgets::SWAP, value)]);
                     }
                 })
                 .map_err(|_| ())?;
@@ -668,11 +693,11 @@ fn pay(host: &mut dyn ServerHost, player: PlayerRef, paid: &Use<'_>) -> bool {
         if main && other_cannon.is_some() {
             marker(host, selected_slot as i32, cannon, Some(Tag::Byte(1)))?;
         } else if !main {
-            if custom(cannon).contains_key(&SWAP.into()) {
+            if custom(cannon).contains_key(&super::gadgets::SWAP.into()) {
                 marker(host, -106, cannon, None)?;
             }
             if let Some(other) = other_cannon
-                && custom(other).contains_key(&SWAP.into())
+                && custom(other).contains_key(&super::gadgets::SWAP.into())
             {
                 marker(host, selected_slot as i32, other, None)?;
             }
@@ -708,6 +733,11 @@ fn pay(host: &mut dyn ServerHost, player: PlayerRef, paid: &Use<'_>) -> bool {
     true
 }
 
+/// `mainHand == (getMainArm() == RIGHT)`: the barrel is on the side of the hand holding it.
+pub(super) fn holds_right(player: PlayerRef, hand: Hand) -> bool {
+    (hand == Hand::Main) != LEFT_HANDED.with_borrow(|l| l.contains(&player.uuid()))
+}
+
 fn fire(host: &mut dyn ServerHost, event: &UseItemEvent<'_>) -> bool {
     let Some(player) = crate::glue::player_of(&*host, event.player) else {
         return false;
@@ -716,7 +746,7 @@ fn fire(host: &mut dyn ServerHost, event: &UseItemEvent<'_>) -> bool {
     let other_hand = if main { Hand::Off } else { Hand::Main };
     let cannon = event.stack;
     let other_cannon = held(host, player, other_hand).filter(|stack| stack.same_item(cannon));
-    if main && other_cannon.is_some() && marked_for_swap(cannon) {
+    if main && other_cannon.is_some() && super::gadgets::marked_for_swap(cannon) {
         return false;
     }
     let Some(selected_slot) = player.selected_slot(host).map(|slot| slot as u32) else {
@@ -741,8 +771,7 @@ fn fire(host: &mut dyn ServerHost, event: &UseItemEvent<'_>) -> bool {
     let Some(level) = entity.level(host) else {
         return false;
     };
-    // `mainHand == (getMainArm() == RIGHT)`: the barrel on the side of the hand holding it.
-    let right_side = main != LEFT_HANDED.with_borrow(|l| l.contains(&player.uuid()));
+    let right_side = holds_right(player, event.hand);
     let barrel = potato::barrel(eye, yaw, pitch, right_side, [0.75, -0.15, 1.5]);
     let side = potato::barrel(eye, yaw, pitch, right_side, [-0.05, 0.0, 0.0]);
     let correction = [side[0] - eye[0], side[1] - eye[1], side[2] - eye[2]];
@@ -856,6 +885,7 @@ fn fire(host: &mut dyn ServerHost, event: &UseItemEvent<'_>) -> bool {
         pitch_shift,
         None,
     );
+    super::gadgets::shot(host, player, event.hand, None);
     true
 }
 

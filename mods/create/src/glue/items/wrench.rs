@@ -182,7 +182,7 @@ fn predict(
             .then_some(InteractionResult::Success);
     }
     let back = sneaking(&*host, player);
-    Some(if block == Block::Nozzle && !back {
+    Some(if create_engine::wrench::refuses(block.name()) && !back {
         InteractionResult::Fail
     } else if !back && held_by_head(&*host, block, state) {
         InteractionResult::Pass
@@ -192,7 +192,7 @@ fn predict(
 }
 
 /// `MechanicalPistonBlock.onWrenched` answering PASS: the piston's head is out.
-fn held_by_head(
+pub(super) fn held_by_head(
     host: &dyn crate::platform::Host,
     block: Block,
     state: crate::platform::BlockState,
@@ -260,8 +260,7 @@ fn wrenched(
     block: Block,
     clicked: Dir,
 ) -> InteractionResult {
-    // `NozzleBlock.onWrenched`: FAIL (it is only picked up).
-    if block == Block::Nozzle {
+    if create_engine::wrench::refuses(block.name()) {
         return InteractionResult::Fail;
     }
     // `LargeWaterWheelBlock.onWrenched` and `WaterWheelStructuralBlock.onWrenched`: PASS.
@@ -351,6 +350,7 @@ fn pickup(host: &dyn crate::platform::Host, state: crate::platform::BlockState) 
 
 thread_local! {
     static ASKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static TURNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether `break_block` is told of a wrench's question ([`refused`]): Create's blocks, which hear
@@ -371,6 +371,24 @@ pub(crate) fn refused(
     let canceled = player.break_canceled(&mut *lv.host, pos);
     ASKING.set(false);
     canceled == Some(true)
+}
+
+/// [`refused`] for a turn: the block stays, so neither a wand of symmetry nor an extendo grip
+/// hears a break ([`turning`]).
+pub(crate) fn turn_refused(
+    lv: &mut ServerLevel<'_>,
+    player: crate::platform::PlayerRef,
+    pos: [i32; 3],
+) -> bool {
+    TURNING.set(true);
+    let refused = refused(lv, player, pos);
+    TURNING.set(false);
+    refused
+}
+
+/// Whether `break_block` is told of a turn's question.
+pub(crate) fn turning() -> bool {
+    TURNING.get()
 }
 
 /// `onSneakWrenched` and `onItemUseOnOther`: `Block.getDrops` with the wrench, back into the
@@ -445,14 +463,19 @@ fn turned(
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
     let facts = lv.host.block_states();
+    if create_engine::wrench::faces_nowhere(block.name()) {
+        return None;
+    }
     // A `facing` that never points up is a horizontal one (HORIZONTAL_FACING).
-    let horizontal = props.contains_key("facing") && state.with(&facts, "facing", "up").is_err();
+    let horizontal = create_engine::wrench::faces_sideways(block.name())
+        || props.contains_key("facing") && state.with(&facts, "facing", "up").is_err();
     let turned = match block {
         // `PumpBlock.getRotatedBlockState`: a pump turns around, whichever face is clicked, and
         // so does another mod's pump acting as Create's (a class extending `PumpBlock`).
         Block::MechanicalPump => create_engine::wrench::reversed(&props),
         Block::RoseQuartzLamp => create_engine::wrench::switched(&props),
         Block::ItemVault => create_engine::wrench::turned_vault(&props, clicked),
+        Block::MechanicalSaw => create_engine::wrench::turned_saw(&props, clicked),
         Block::ContentObserver | Block::StockpileSwitch if clicked.axis() != Axis::Y => {
             create_engine::wrench::directed(&props, clicked)
         }

@@ -41,9 +41,12 @@ mod deploy;
 mod quill;
 pub(crate) use quill::face_of;
 mod renderer;
+pub(crate) mod riding;
 mod saved_data;
 mod screens;
 mod settings;
+mod sheets;
+mod shots;
 pub(crate) use quill::leave;
 pub(crate) use settings::{chunk_sent, chunk_unwatched, player_logged_in};
 mod tools;
@@ -98,8 +101,9 @@ use create_engine::schematicannon::{
     self as cn, Blueprint, Cannon, CannonWorld, Configure, EMPTY_SCHEMATIC, Entry, Like, Loaded,
     Options, Printer, Requirement, Spot,
 };
-use create_engine::structure_log::{Payer, Store};
+use create_engine::structure_log::Taken;
 use saved_data::Access;
+pub(in crate::glue) use saved_data::from_java;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -131,8 +135,14 @@ fn place_flags() -> BlockUpdateFlags {
     BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE
 }
 
-/// What a cannon's clients are told of it: its aim, its missing item and the rest of its screen.
-type Shown = (Option<[i32; 3]>, Option<cn::Held>, Vec<i32>);
+/// What a cannon's clients are told of it: its aim, its missing item, the rest of its screen
+/// and its last shot.
+type Shown = (
+    Option<[i32; 3]>,
+    Option<cn::Held>,
+    Vec<i32>,
+    Option<([i32; 3], u64)>,
+);
 
 /// A level's cannons and when each wants its next tick.
 #[derive(Default)]
@@ -142,8 +152,6 @@ struct Dim {
     wake_of: HashMap<[i32; 3], u64>,
     /// What was last given to clients.
     sent: HashMap<[i32; 3], Shown>,
-    /// What each cannon took and placed.
-    paid: HashMap<[i32; 3], Payer<Slots>>,
 }
 
 impl Dim {
@@ -161,7 +169,6 @@ impl Dim {
         self.cannons.remove(&pos);
         self.unwake(pos);
         self.sent.remove(&pos);
-        self.paid.remove(&pos);
     }
     fn unwake(&mut self, pos: [i32; 3]) {
         if let Some(old) = self.wake_of.remove(&pos) {
@@ -227,13 +234,6 @@ fn present() -> bool {
     CANNONS.with_borrow(Option::is_some)
 }
 
-/// The game writes column `chunk` of level `dim` as it is now.
-pub(crate) fn written(dim: usize, chunk: [i32; 2]) {
-    if present() {
-        with(dim, |d| d.paid.values_mut().for_each(|p| p.written(chunk)));
-    }
-}
-
 /// The engine's number for `state`.
 fn intern(state: BlockState) -> u32 {
     INTERNED.with_borrow_mut(|t| {
@@ -297,21 +297,8 @@ thread_local! {
     static TURNS: RefCell<sch::Turns> = RefCell::default();
     /// The blocks and items [`name_unknown_item`] has logged.
     static UNKNOWN: RefCell<HashSet<(String, String)>> = RefCell::default();
-    static CAME: RefCell<Vec<Came>> = const { RefCell::new(Vec::new()) };
     /// Whether the table's screen drew this frame: the wheel then chooses its schematic.
     static TABLE_OPEN: Cell<bool> = const { Cell::new(false) };
-}
-
-/// How many ticks after a column came nothing else has had time to change a store in it.
-const JUST: u64 = 20;
-
-/// A column that came lately.
-struct Came {
-    at: u64,
-    dim: usize,
-    chunk: [i32; 2],
-    /// Whether no level tick came since.
-    new: bool,
 }
 
 pub struct Schematics;
@@ -345,6 +332,7 @@ impl Subsystem for Schematics {
         deploy::tick(host);
         tools::tick(host);
         upload::client_tick(host);
+        shots::client_tick(host);
     }
 
     fn client_logging_out(&self) {
@@ -356,6 +344,7 @@ impl Subsystem for Schematics {
         deploy::reset();
         tools::reset();
         screens::reset();
+        shots::reset();
     }
 
     fn interaction_key(
@@ -441,7 +430,7 @@ impl Subsystem for Schematics {
         event: &mut crate::platform::ScreenMouseScrolledPreEvent<'_>,
     ) -> Flow {
         if TABLE_OPEN.get() && event.scroll[1] != 0.0 && host.mod_screen().is_none() {
-            screens::scroll_table(host, event.scroll[1], event.modifiers & 1 != 0);
+            screens::scroll_table(host, event.scroll[1], super::keys::shift(host));
             return Flow::Cancel;
         }
         deploy::screen_mouse_scrolled(host, event)
@@ -481,6 +470,7 @@ impl Subsystem for Schematics {
 
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
         tools::register(r);
+        shots::register(r);
         let cannon = r
             .block_entity_type("create:schematicannon")
             .blocks(&["create:schematicannon"])
@@ -540,13 +530,13 @@ impl Subsystem for Schematics {
 
     fn world_closed(&self) {
         CANNONS.with_borrow_mut(|c| *c = None);
-        CAME.with_borrow_mut(Vec::clear);
         EVENTS.with_borrow_mut(Vec::clear);
         INTERNED.with_borrow_mut(|t| *t = Interned::default());
         upload::clear();
         TURNS.take();
         quill::forget_saves();
         settings::clear();
+        riding::forget();
     }
 
     fn broken_for_landing(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], old: u32) -> bool {
@@ -592,14 +582,7 @@ impl Subsystem for Schematics {
         settings::answer(lv);
     }
 
-    fn chunk_load(&self, lv: &mut ServerLevel<'_>, chunk: [i32; 2], data: &Compound) {
-        let came = Came {
-            at: now(lv),
-            dim: lv.dim,
-            chunk,
-            new: true,
-        };
-        CAME.with_borrow_mut(|c| c.push(came));
+    fn chunk_load(&self, lv: &mut ServerLevel<'_>, _: [i32; 2], data: &Compound) {
         if let Some(Tag::Compound(own)) = data.get(&KEY.into()) {
             chunk_load(lv, own);
         }
@@ -666,7 +649,7 @@ impl Subsystem for Schematics {
     ) -> bool {
         if block == Block::Schematicannon {
             let (_, yaw) = decode_aim(&ints(event.entity.nbt().get(&AIM.into())));
-            draw_barrel(&mut *event.draw, cn::aim(event.pos, None, yaw));
+            draw_barrel(&mut *event.draw, cn::aim(event.pos, None, yaw), 0.0);
         }
         false
     }
@@ -790,8 +773,8 @@ struct World<'a, 'l> {
     stock: Stock,
     /// Whose turn (`sch::Turns`) this tick of the cannon is.
     turn: Option<String>,
-    /// What the inventories and the cannon held before it took anything in this tick.
-    before: Option<Vec<Store<Slots>>>,
+    /// What the inventories held before it took anything in this tick.
+    before: Option<Held>,
     /// Where it placed blocks in this tick.
     placed: Vec<[i32; 3]>,
 }
@@ -799,8 +782,8 @@ struct World<'a, 'l> {
 /// The inventories beside a cannon, whether one is a creative crate, and where each stands.
 type Found = (Vec<Items>, bool, Vec<[i32; 3]>);
 
-/// What an inventory holds in each slot.
-type Slots = Vec<Option<(ItemResource, u32)>>;
+/// How many of each item the inventories have, by the block that keeps them.
+type Held = BTreeMap<[i32; 3], Vec<(ItemResource, i64)>>;
 
 /// `findInventories`, once per tick, kept in `slot`.
 fn inventories<'f>(
@@ -933,6 +916,26 @@ impl Stock {
     }
 }
 
+/// Puts up to `max` of `item` into `indices`: how many went in.
+fn insert(
+    host: &mut dyn ServerHost,
+    inv: &impl ResourceHandler<ItemResource>,
+    indices: impl Iterator<Item = usize>,
+    item: &ItemResource,
+    max: u32,
+) -> u32 {
+    let put = host.transaction(|h, tx| {
+        let mut put = 0;
+        for index in indices {
+            put += inv
+                .insert_at(h, tx, index, item, max - put)
+                .map_err(|_| ())?;
+        }
+        Ok::<u32, ()>(put)
+    });
+    put.unwrap_or(0)
+}
+
 /// `ItemHelper.extract(inv, matching item, UPTO, max, simulate)` from those of `indices` that
 /// still hold the item: how many it gave.
 fn extract(
@@ -973,6 +976,152 @@ fn extract(
     }
 }
 
+fn add(held: &mut Vec<(ItemResource, i64)>, item: ItemResource, n: i64) {
+    match held.iter_mut().find(|(r, _)| *r == item) {
+        Some((_, there)) => *there += n,
+        None => held.push((item, n)),
+    }
+}
+
+/// The block that keeps each slot of `items`, the inventory at `at`: a double chest and a vault are
+/// several.
+fn cells_of(lv: &mut ServerLevel<'_>, at: [i32; 3], items: &Items) -> Vec<[i32; 3]> {
+    let dim = lv.dim;
+    let vault = super::world::with_world(|w| w.dims[dim].vaults.inventory(at)).flatten();
+    let slots = 0..items.size(&mut *lv.host);
+    let cell = |i| match &vault {
+        Some(parts) => parts.get(i / create_engine::vault::SLOTS).copied(),
+        None => items.backing(&mut *lv.host, i).map(|b| b.pos),
+    };
+    slots.map(cell).map(|p| p.unwrap_or(at)).collect()
+}
+
+/// What cannons took is on disk again, as the stores are from before that: it goes. What isn't there
+/// came into the store later, and is still where it came from.
+pub(in crate::glue) fn collect(lv: &mut ServerLevel<'_>, taken: &[Taken<Compound>]) {
+    let mut gone: HashMap<([i32; 3], ItemKey), u32> = HashMap::new();
+    for Taken { at, item, count } in taken {
+        let item = ItemStack::from_nbt(&*lv.host, item);
+        let Some(item) = item.map(|s| ItemResource::of(&s)) else {
+            continue;
+        };
+        let gone = gone.entry((*at, item.item())).or_default();
+        let most = u32::try_from(count.unsigned_abs()).unwrap_or(u32::MAX);
+        if *count > 0 {
+            *gone = gone.saturating_add(collected(lv, *at, &item, most, false));
+        } else {
+            // A worn tool goes back only where one went.
+            *gone -= collected(lv, *at, &item, most.min(*gone), true);
+        }
+    }
+}
+
+/// Takes up to `most` of `item` from the store at `at`, its own block's first, or puts them back:
+/// how many.
+fn collected(
+    lv: &mut ServerLevel<'_>,
+    at: [i32; 3],
+    item: &ItemResource,
+    most: u32,
+    back: bool,
+) -> u32 {
+    if let Some(n) = collected_unready(lv, at, item, most, back) {
+        return n;
+    }
+    let mut left = most;
+    for (_, face) in SIDES {
+        let Some(store) = lv.level.capability(&mut *lv.host, &ITEMS, at, Some(face)) else {
+            continue;
+        };
+        let cells = cells_of(lv, at, &store);
+        for own in [true, false] {
+            let slots = (0..cells.len()).filter(|i| (cells[*i] == at) == own);
+            let host = &mut *lv.host;
+            left -= if back {
+                insert(host, &store, slots, item, left)
+            } else {
+                let same = |s: &ItemStack| ItemResource::of(s) == *item;
+                extract(host, &store, slots, item.item(), same, left, false)
+            };
+            if left == 0 {
+                return most;
+            }
+        }
+    }
+    most - left
+}
+
+/// Whether the store at `at` has no item slots of its own: a mod answers for it.
+fn slotless(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
+    let entity = lv.host.block_entity(lv.level, at);
+    entity.is_some_and(|e| {
+        let slot = e.item_slot(&*lv.host, 0);
+        matches!(
+            slot,
+            Err(crate::platform::BlockEntityItemError::Unavailable)
+        )
+    })
+}
+
+/// Whether the store at `at` may give nothing before its first tick. A vault does ([`collected`]).
+pub(in crate::glue) fn unready(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
+    lv.create_block(at) != Some(Block::ItemVault) && slotless(lv, at)
+}
+
+/// [`collected`] from a vault before its first tick: it has no slots yet, but what it was saved
+/// with. None for any other store.
+fn collected_unready(
+    lv: &mut ServerLevel<'_>,
+    at: [i32; 3],
+    item: &ItemResource,
+    most: u32,
+    back: bool,
+) -> Option<u32> {
+    if lv.create_block(at) != Some(Block::ItemVault) || !slotless(lv, at) {
+        return None;
+    }
+    let host = &mut *lv.host;
+    let entity = host.block_entity(lv.level, at)?;
+    let mut data = entity.data(host)?;
+    let Some(Tag::List(items)) = data.get_mut(&"Items".into()) else {
+        return Some(0);
+    };
+    let mut left = most;
+    if back {
+        let slot = |t: &Tag| match t {
+            Tag::Compound(c) => c.get(&"Slot".into()).cloned(),
+            _ => None,
+        };
+        let taken: Vec<Tag> = items.iter().filter_map(slot).collect();
+        let free = (0..create_engine::vault::SLOTS as i8)
+            .map(Tag::Byte)
+            .find(|s| !taken.contains(s))?;
+        let stack = item.to_stack(most)?;
+        let mut stack = stack.to_nbt(host)?;
+        stack.insert("Slot".into(), free);
+        items.push(Tag::Compound(stack));
+        left = 0;
+    } else {
+        items.retain_mut(|t| {
+            let Tag::Compound(saved) = t else { return true };
+            let Some(stack) = ItemStack::from_nbt(host, saved) else {
+                return true;
+            };
+            if left == 0 || ItemResource::of(&stack) != *item {
+                return true;
+            }
+            let n = stack.count().min(left);
+            left -= n;
+            saved.insert("count".into(), Tag::Int((stack.count() - n) as i32));
+            stack.count() > n
+        });
+    }
+    if left < most {
+        entity.replace_data(host, data).ok()?;
+    }
+    Some(most - left)
+}
+
 impl World<'_, '_> {
     /// What is left of the schematic in slot 0: Create's empty schematic, or the blank of another
     /// mod's.
@@ -997,7 +1146,7 @@ impl World<'_, '_> {
         let there = there.map(|s| (packages::body::item_id(host, &s), s.count()));
         let there = there.as_ref().map(|(id, n)| (id.as_str(), *n));
         let one = packages::body::new_stack(host, &empty, 1);
-        let most = (one.as_ref()).map_or(1, |s| packages::body::stack_limit(host, s));
+        let most = (one.as_ref()).map_or(1, |s| crate::glue::logistics::items::max_stack(host, s));
         let blanks = cn::blanks(there, &empty, finished, most);
         let out = packages::body::new_stack(host, &empty, blanks.unwrap_or(1));
         // Refused, the schematic stays where it is.
@@ -1016,24 +1165,25 @@ impl World<'_, '_> {
         be.item_slot(&*self.lv.host, slot as u32).ok().flatten()
     }
 
-    /// What the cannon and each inventory beside it hold.
-    fn held(&mut self) -> Vec<Store<Slots>> {
-        let own = slots(self.lv, self.pos).into_iter();
-        let own = own.map(|s| s.map(|s| (ItemResource::of(&s), s.count())));
-        let mut all = vec![(BTreeSet::from([self.pos]), own.collect())];
+    /// What each inventory beside the cannon holds. What a portable storage interface gives is on
+    /// the structure before it.
+    fn held(&mut self) -> Held {
         let (invs, _, places) = inventories(&mut self.found, &mut *self.lv, self.pos);
-        let (host, dim) = (&mut *self.lv.host, self.lv.dim);
+        let mut all = Held::new();
         for (at, items) in places.iter().zip(invs) {
-            let mut cells = BTreeSet::from([*at]);
-            let vault = super::world::with_world(|w| w.dims[dim].vaults.inventory(*at)).flatten();
-            cells.extend(vault.into_iter().flatten());
-            let mut held = Vec::new();
-            for i in 0..items.size(host) {
-                cells.extend(items.backing(host, i).map(|b| b.pos));
-                let resource = items.resource(host, i);
-                held.push(resource.map(|r| (r, items.amount(host, i))));
+            if block_of(self.lv.block(*at)) == Some(Block::PortableStorageInterface) {
+                continue;
             }
-            all.push((cells, held));
+            for (i, cell) in cells_of(self.lv, *at, items).into_iter().enumerate() {
+                let host = &mut *self.lv.host;
+                if let Some(r) = items.resource(host, i) {
+                    add(
+                        all.entry(cell).or_default(),
+                        r,
+                        items.amount(host, i).into(),
+                    );
+                }
+            }
         }
         all
     }
@@ -1053,15 +1203,24 @@ impl World<'_, '_> {
             return;
         }
         let dim = self.lv.dim;
-        let cells = with(dim, |d| {
-            let payer = d.paid.entry(self.pos).or_default();
-            if let Some((before, after)) = took {
-                payer.took(before, after);
-            }
-            payer.did(self.placed.drain(..))
-        });
-        if let Some(cells) = cells {
-            changes::touch(dim, cells.into_iter().chain([self.pos]));
+        changes::touch(dim, self.placed.drain(..).chain([self.pos]));
+        let Some((mut held, after)) = took else {
+            return;
+        };
+        for (at, after) in after {
+            let held = held.entry(at).or_default();
+            after.into_iter().for_each(|(r, n)| add(held, r, -n));
+        }
+        let host = &*self.lv.host;
+        for (at, mut items) in held {
+            // A worn tool goes back once it was taken.
+            items.sort_by_key(|(_, n)| -n);
+            let taken = items.into_iter().filter(|(_, count)| *count != 0);
+            let taken = taken.filter_map(|(r, count)| {
+                let item = r.to_stack(1)?.to_nbt(host)?;
+                Some(Taken { at, item, count })
+            });
+            changes::touch_taken(dim, taken);
         }
     }
 
@@ -1296,7 +1455,7 @@ impl CannonWorld for World<'_, '_> {
     fn book_output_full(&mut self) -> bool {
         let host = &*self.lv.host;
         match self.item(3) {
-            Some(s) => s.count() >= host.max_stack_size(s.item()).unwrap_or(64).min(64),
+            Some(s) => s.count() >= crate::glue::logistics::items::slot_limit(host, &s),
             None => !self.lv.slot_free(self.pos, 3),
         }
     }
@@ -1474,31 +1633,10 @@ impl CannonWorld for World<'_, '_> {
         stack: Option<(&str, u32)>,
         data: Option<&Packed>,
     ) {
-        let Some(s) = interned(state) else { return };
-        self.placed.push(pos);
-        let changed = self.lv.replace_state(pos, s, place_flags());
-        // `setBlock` also returns false for equal states. Never run the placement callback on
-        // a different block (a refused write or a synchronous replacement).
-        let Some(current) = self.lv.block_state(pos) else {
-            return;
-        };
-        if current.block() != s.block() || (!changed && current != s) {
-            return;
+        if interned(state).is_some() {
+            self.placed.push(pos);
         }
-        if let Some(data) = data {
-            merge_block_data(self.lv, pos, s, &data.unpack());
-        }
-        let stack =
-            stack.and_then(|(item, count)| packages::body::new_stack(&*self.lv.host, item, count));
-        if let Err(error) = self
-            .lv
-            .level
-            .set_placed_by(&mut *self.lv.host, pos, stack.as_ref())
-        {
-            crate::create_log!(
-                "[create] printed placement callback was refused at {pos:?}: {error:?}"
-            );
-        }
+        place_printed(self.lv, pos, state, stack, data);
     }
     fn fired(&mut self, _now: u64) {
         let at = self.pos.map(|v| f64::from(v) + 0.5);
@@ -1524,6 +1662,37 @@ impl CannonWorld for World<'_, '_> {
             None,
         );
     }
+}
+
+/// `BlockHelper.placeSchematicBlock`: the engine's `state` goes to `pos` with the schematic's
+/// `data`, placed by `stack`. Whether it stands there.
+fn place_printed(
+    lv: &mut ServerLevel<'_>,
+    pos: [i32; 3],
+    state: u32,
+    stack: Option<(&str, u32)>,
+    data: Option<&Packed>,
+) -> bool {
+    let Some(s) = interned(state) else {
+        return false;
+    };
+    let changed = lv.replace_state(pos, s, place_flags());
+    // `setBlock` also returns false for equal states. Never run the placement callback on
+    // a different block (a refused write or a synchronous replacement).
+    let Some(current) = lv.block_state(pos) else {
+        return false;
+    };
+    if current.block() != s.block() || (!changed && current != s) {
+        return false;
+    }
+    if let Some(data) = data {
+        merge_block_data(lv, pos, s, &data.unpack());
+    }
+    let stack = stack.and_then(|(item, n)| packages::body::new_stack(&*lv.host, item, n));
+    if let Err(error) = lv.level.set_placed_by(&mut *lv.host, pos, stack.as_ref()) {
+        crate::create_log!("[create] printed placement callback was refused at {pos:?}: {error:?}");
+    }
+    true
 }
 
 /// `placeSchematicBlock`'s data: the block entity placed at `pos` (`state`) loads the
@@ -1556,9 +1725,6 @@ fn merge_block_data(lv: &mut ServerLevel<'_>, pos: [i32; 3], state: BlockState, 
         let of = (tagged == Some(true), state.block() != states::key(block));
         let fluid = |id: &str| host.fluid_key(id).is_some();
         saved_data::keep_printed(block, of, &mut data, fluid);
-        if block == Block::MechanicalArm {
-            super::logistics::arms::face_printed(lv, pos, &mut data);
-        }
         super::entity_data::merged(lv, pos, block, &data);
         persist::mark_pos_unsaved(lv.dim, pos);
     } else if super::addon_parts::has_type(&key) {
@@ -1746,7 +1912,11 @@ fn entry(lv: &ServerLevel<'_>, p: &PaletteState, rotation: Rotation, mirror: Mir
         state.is_some_and(|s| crate::glue::contraptions::in_tag(host, s, "create:brittle"))
     });
     let other = sch::other_half(&props);
-    let belt = is_belt.then(|| belt_piece(host, &props)).flatten();
+    // As the game resolved it, which a file may leave to the block's defaults.
+    let belt = state.filter(|_| is_belt).and_then(|s| {
+        let (_, props) = super::contraptions::state_name_props(host, s)?;
+        belt_piece(host, &props.into_iter().collect())
+    });
     let plain_air = name == sch::AIR;
     let (mut placed_name, mut placed_props) = (name, props);
     sch::placed_state(&mut placed_name, &mut placed_props);
@@ -1847,6 +2017,12 @@ fn keeps_data(host: &dyn Host, p: &PaletteState) -> bool {
         || host
             .block_state_id(p.name())
             .is_some_and(|state| safe_nbt(host, state))
+}
+
+/// The states whose block entity data a ghost shows ([`saved_data::shown`]), on a client.
+fn shows_data(host: &dyn Host, p: &PaletteState) -> bool {
+    host.block_state_id(p.name())
+        .is_some_and(|state| crate::glue::client_state(host, state).is_some())
 }
 
 /// Gathers into `cells` what a file read hands on ([`body::decode_structure_with`]): the block
@@ -2303,6 +2479,21 @@ fn price(host: &dyn Host, printer: &mut Printer, rel: [i32; 3], entry: &Entry) {
     printer.required.insert(rel, cost);
 }
 
+/// The data of the banner or clipboard `printer` prints at `rel` as [`price`] leaves it.
+fn bring_up_to_date(host: &dyn Host, printer: &mut Printer, rel: [i32; 3], entry: &Entry) {
+    let Some(state) = interned(entry.state) else {
+        return;
+    };
+    let Some(data) = printer.block_data(rel, entry).map(|data| data.unpack()) else {
+        return;
+    };
+    if let Some((own, _)) =
+        saved_data::own_data(host, is_clipboard(state), printer.data_version, &data)
+    {
+        printer.data.insert(rel, Packed::new(&own));
+    }
+}
+
 /// What the blocks `printer` prints with their data hold.
 fn held_items(
     lv: &ServerLevel<'_>,
@@ -2358,21 +2549,58 @@ fn missing_of(tag: Option<&Tag>) -> Option<cn::Held> {
     Some(held)
 }
 
+/// What the open screen of a cannon shows. Its item is made once and not each frame: a banner can
+/// hold 100 KB, and the game draws a stack it has drawn before more cheaply than one like it.
+#[derive(Default)]
+struct CannonShown {
+    pos: [i32; 3],
+    /// `screens::cannon_data`.
+    data: Vec<i32>,
+    told: Option<Compound>,
+    missing: Option<ItemStack>,
+}
+
+thread_local! {
+    static CANNON_SHOWN: RefCell<Option<CannonShown>> = const { RefCell::new(None) };
+}
+
+impl CannonShown {
+    fn take(&mut self, host: &dyn Host, nbt: &Compound) {
+        self.data = ints(nbt.get(&SCREEN.into()));
+        let told = match nbt.get(&MISSING.into()) {
+            Some(Tag::Compound(stack)) => Some(stack),
+            _ => None,
+        };
+        if self.told.as_ref() != told {
+            self.told = told.cloned();
+            self.missing = told.and_then(|stack| ItemStack::from_nbt(host, stack));
+        }
+    }
+}
+
 /// What the screen of the cannon at `pos` shows, as this client was told: `screens::cannon_data`
 /// and the item it waits for.
 fn cannon_shown(host: &dyn ClientHost, pos: Option<[i32; 3]>) -> (Vec<i32>, Option<ItemStack>) {
-    let data = (|| {
-        let level = host.level(host.dimension())?;
-        host.block_entity(level, pos?)?.data(host)
-    })();
-    let Some(data) = data else {
+    let Some(pos) = pos else {
         return (Vec::new(), None);
     };
-    let missing = match data.get(&MISSING.into()) {
-        Some(Tag::Compound(stack)) => ItemStack::from_nbt(host, stack),
-        _ => None,
-    };
-    (ints(data.get(&SCREEN.into())), missing)
+    CANNON_SHOWN.with_borrow_mut(|shown| {
+        if shown.as_ref().is_none_or(|s| s.pos != pos) {
+            let nbt = host
+                .level(host.dimension())
+                .and_then(|level| host.block_entity(level, pos)?.data(host));
+            let Some(nbt) = nbt else {
+                return (Vec::new(), None);
+            };
+            let s = shown.insert(CannonShown {
+                pos,
+                ..CannonShown::default()
+            });
+            s.take(host, &nbt);
+        }
+        let s = shown.as_ref();
+        s.map_or_else(Default::default, |s| (s.data.clone(), s.missing.clone()))
+    })
 }
 
 /// Where the cannon at `pos` aims and what its screen shows, for its clients: into its block
@@ -2399,6 +2627,7 @@ fn send_shown(lv: &mut ServerLevel<'_>, c: &Cannon) {
     data.insert(AIM.into(), Tag::IntArray(aim));
     data.insert(MISSING.into(), missing);
     data.insert(SCREEN.into(), Tag::IntArray(screens::cannon_data(c)));
+    data.insert(shots::FLIGHTS.into(), shots::flights(&*lv.host, c));
     OWN_WRITE.set(true);
     let _ = be.replace_data(&mut *lv.host, data);
     OWN_WRITE.set(false);
@@ -2488,51 +2717,6 @@ pub(super) fn handle_events(lv: &mut ServerLevel<'_>, now: u64) {
     }
 }
 
-/// The stores beside cannons whose columns came in the last [`JUST`] ticks are as they are on disk.
-fn stores_came(lv: &mut ServerLevel<'_>, now: u64) {
-    let dim = lv.dim;
-    let came: Vec<([i32; 2], bool)> = CAME.with_borrow_mut(|c| {
-        c.retain(|c| c.dim != dim || now.saturating_sub(c.at) <= JUST);
-        let here = c.iter_mut().filter(|c| c.dim == dim);
-        here.map(|c| (c.chunk, std::mem::take(&mut c.new)))
-            .collect()
-    });
-    if !present() || !came.iter().any(|c| c.1) {
-        return;
-    }
-    let column = |p: &[i32; 3]| [p[0] >> 4, p[2] >> 4];
-    let near = |p: &[i32; 3]| {
-        let [x, z] = column(p);
-        let mut new = came.iter().filter(|c| c.1);
-        new.any(|([a, b], _)| a.abs_diff(x) <= 1 && b.abs_diff(z) <= 1)
-    };
-    let cannons: Vec<[i32; 3]> = with(dim, |d| {
-        let all = d.cannons.keys().filter(|p| near(p));
-        all.copied().collect()
-    });
-    for pos in cannons {
-        let mut w = World {
-            access: Access::Ordinary,
-            lv: &mut *lv,
-            pos,
-            found: None,
-            stock: Stock::default(),
-            turn: None,
-            before: None,
-            placed: Vec::new(),
-        };
-        let mut stores = w.held();
-        stores.retain(|(cells, _)| {
-            let when = |p| came.iter().rev().find(|c| c.0 == column(p)).map(|c| c.1);
-            cells.iter().all(|p| when(p).is_some()) && cells.iter().any(|p| when(p) == Some(true))
-        });
-        with(dim, |d| {
-            let payer = d.paid.entry(pos).or_default();
-            stores.into_iter().for_each(|s| payer.read(s));
-        });
-    }
-}
-
 /// The level's tick: cannons placed and woken, then those whose tick is due; clients
 /// are told where barrels point now. Nothing runs without a cannon.
 fn level_tick(lv: &mut ServerLevel<'_>) {
@@ -2540,8 +2724,8 @@ fn level_tick(lv: &mut ServerLevel<'_>) {
     quill::run_saves(lv);
     settings::answer(lv);
     let dim = lv.dim;
+    collect(lv, &changes::owed(dim));
     let now = now(lv);
-    stores_came(lv, now);
     if !present() && EVENTS.with_borrow(Vec::is_empty) {
         return;
     }
@@ -2589,7 +2773,12 @@ fn level_tick(lv: &mut ServerLevel<'_>) {
             continue;
         }
         let next = c.next_wake(now);
-        let shown = (c.target(), c.missing.clone(), screens::cannon_data(&c));
+        let shown = (
+            c.target(),
+            c.missing.clone(),
+            screens::cannon_data(&c),
+            shots::last_fired(&c),
+        );
         let changed = with(dim, |d| {
             if let Some(t) = next {
                 d.wake(pos, t);
@@ -2609,8 +2798,12 @@ fn level_tick(lv: &mut ServerLevel<'_>) {
     }
 }
 
-/// The barrel of a cannon turned to `yaw` and `pitch`.
-fn draw_barrel(draw: &mut dyn crate::platform::BlockEntityDrawContext, (yaw, pitch): (f32, f32)) {
+/// The barrel of a cannon turned to `yaw` and `pitch`, pushed back by `recoil` hundredths.
+fn draw_barrel(
+    draw: &mut dyn crate::platform::BlockEntityDrawContext,
+    (yaw, pitch): (f32, f32),
+    recoil: f32,
+) {
     let Some(&(connector, pipe)) = BARREL.get() else {
         return;
     };
@@ -2620,6 +2813,7 @@ fn draw_barrel(draw: &mut dyn crate::platform::BlockEntityDrawContext, (yaw, pit
     draw.rotate_about([0.0, 1.0, 0.0], turn, [0.5, 0.0, 0.5]);
     crate::glue::states::draw_block(&mut *draw, connector, &up);
     draw.rotate_about([0.0, 0.0, 1.0], pitch, [0.5, 15.0 / 16.0, 0.5]);
+    draw.translate([0.0, -recoil / 100.0, 0.0]);
     crate::glue::states::draw_block(&mut *draw, pipe, &up);
     draw.pop();
 }
@@ -2633,6 +2827,20 @@ impl BlockPart for SchematicEntity {}
 
 #[crate::platform::sunrise_part]
 impl BlockEntityPart for SchematicEntity {
+    /// The open screen of a cannon shows what is told of it.
+    fn block_entity_data_received(
+        &self,
+        event: &mut crate::platform::BlockEntityDataReceivedEvent<'_>,
+    ) {
+        event.subject.with_view(|v| {
+            CANNON_SHOWN.with_borrow_mut(|shown| {
+                if let Some(s) = shown.as_mut().filter(|s| s.pos == v.position()) {
+                    s.take(event.subject.host(), v.nbt());
+                }
+            });
+        });
+    }
+
     fn block_entity_on_load(&self, event: &mut BlockEntityOnLoadEvent<'_>) {
         let Some((entity, host)) = crate::glue::loaded_entity(&mut event.subject) else {
             return;
@@ -2653,13 +2861,13 @@ impl BlockEntityPart for SchematicEntity {
         crate::glue::told::update_tag(
             event.pos,
             event.entity.nbt(),
-            [AIM, MISSING, SCREEN].into_iter(),
+            [AIM, MISSING, SCREEN, shots::FLIGHTS].into_iter(),
         )
     }
 
     fn block_entity_submit(
         &self,
-        _host: &dyn ClientHost,
+        host: &dyn ClientHost,
         event: &mut crate::platform::BlockEntitySubmitEvent<'_>,
     ) {
         let Some(event) = &mut crate::glue::Submit::of(event) else {
@@ -2669,8 +2877,40 @@ impl BlockEntityPart for SchematicEntity {
             return;
         }
         let (target, default_yaw) = decode_aim(&ints(event.entity.nbt().get(&AIM.into())));
-        draw_barrel(&mut *event.draw, cn::aim(event.pos, target, default_yaw));
-        event.draw.keep();
+        let (recoil, busy) = shots::draw(host, event);
+        let aim = cn::aim(event.pos, target, default_yaw);
+        draw_barrel(&mut *event.draw, aim, recoil);
+        if !busy {
+            event.draw.keep();
+        }
+    }
+
+    /// `shouldRenderOffScreen`: what it shoots is seen where the cannon isn't.
+    fn block_entity_render_bounding_box(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut crate::platform::BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
+        if event.entity.nbt().contains_key(&shots::FLIGHTS.into()) {
+            *event.bounds = [
+                f32::NEG_INFINITY,
+                f32::NEG_INFINITY,
+                f32::NEG_INFINITY,
+                f32::INFINITY,
+                f32::INFINITY,
+                f32::INFINITY,
+            ];
+        }
+    }
+
+    fn block_entity_view_distance(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut crate::platform::BlockEntityViewDistanceEvent<'_>,
+    ) {
+        if event.block == "create:schematicannon" {
+            event.distance = event.distance.max(shots::VIEW_DISTANCE);
+        }
     }
 
     /// `SchematicannonMenu.quickMoveStack` and `SchematicTableMenu`'s: from the player's
@@ -2702,7 +2942,7 @@ impl BlockEntityPart for SchematicEntity {
             ("create:schematic_table", EMPTY_SCHEMATIC | QUILL | SCHEMATIC) => 0,
             _ => return Flow::Cancel,
         };
-        let max = host.max_stack_size(stack.item()).unwrap_or(64);
+        let max = crate::glue::logistics::items::max_stack(&*host, &stack);
         let room = |s: &Option<ItemStack>| match s {
             None => max,
             Some(t) if t.is_stackable_with(&stack) => max.saturating_sub(t.count()),
@@ -2766,6 +3006,7 @@ fn cannon_screen(
 ) -> Option<MenuScreen> {
     (open.block == Some("create:schematicannon")).then_some(())?;
     let pos = open.pos;
+    CANNON_SHOWN.set(None);
     Some(
         MenuScreen::new(screens::cannon_screen())
             .with_draw(move |host, frame, draw| {
@@ -3655,8 +3896,9 @@ pub(super) fn printed(host: &mut dyn ServerHost, player: PlayerRef, rest: &[u8])
         if printer.ignores(rel, entry) {
             continue;
         }
+        // No price is asked, as Create asks none.
         if entry.own_stack && !printer.required.contains_key(&rel) {
-            w.price(&mut printer, rel, entry);
+            bring_up_to_date(&*w.lv.host, &mut printer, rel, entry);
         }
         let (state, belt_to, casings) = cn::launch(&printer, &entries, rel, target, entry, longest);
         match belt_to {
@@ -4340,7 +4582,7 @@ mod hardening_tests {
             for pos in [inside, outside] {
                 d.cannons.insert(pos, Cannon::new(pos, Options::default()));
                 d.wake(pos, 1);
-                d.sent.insert(pos, (None, None, vec![1, 2]));
+                d.sent.insert(pos, (None, None, vec![1, 2], None));
             }
         });
 
@@ -5765,8 +6007,39 @@ mod hardening_tests {
                         let told = crate::glue::told::update_tag(pos, data, [SCREEN].into_iter());
                         assert_eq!(told.unwrap().get(&SCREEN.into()), Some(&screen));
                     }
+                    // What it has in the air, a shaft for a belt.
+                    let state = s.state(CANNON);
+                    let shot = |state, belt_to, land_at| cn::Flying {
+                        target: [4, 64, 0],
+                        state,
+                        belt_to,
+                        casings: Vec::new(),
+                        stack: None,
+                        data: None,
+                        entity: None,
+                        total: 10,
+                        land_at,
+                    };
+                    c.flying = vec![
+                        shot(intern(state), None, 31),
+                        shot(intern(state), Some([6, 64, 0]), 41),
+                    ];
+                    assert_eq!(shots::last_fired(&c), Some(([4, 64, 0], 41)));
                     c.missing = None;
                     send_shown(&mut s.level(), &c);
+                    let data = &s.entity_data[&pos];
+                    let told =
+                        crate::glue::told::update_tag(pos, data, [shots::FLIGHTS].into_iter());
+                    let flight = |block: &str, lands| {
+                        Tag::compound([
+                            ("Way", Tag::IntArray(vec![4, 64, 0, 10])),
+                            ("Lands", Tag::Long(lands)),
+                            ("Block", Tag::String(block.into())),
+                        ])
+                    };
+                    let own = s.level().host.block_state_string(state).unwrap();
+                    let flights = Tag::List(vec![flight(&own, 31), flight("create:shaft", 41)]);
+                    assert_eq!(told.unwrap().get(&shots::FLIGHTS.into()), Some(&flights));
                     let none = Some(&Tag::String("".into()));
                     assert_eq!(s.entity_data[&pos].get(&MISSING.into()), none);
                 });
@@ -6193,6 +6466,44 @@ mod hardening_tests {
         );
     }
 
+    /// What a ghost is told of a Java file's bracket and copycat, turned with the schematic.
+    #[test]
+    fn a_ghost_shows_the_bracket_and_material_its_file_has() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        const SHAFT: &str = "create:shaft[axis=y,waterlogged=false]";
+        isolated_assembly(
+            "glue::schematics::hardening_tests::a_ghost_shows_the_bracket_and_material_its_file_has",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(
+                    &[],
+                    &[(SHAFT, 0)],
+                    crate::glue::kinetics::register_kinetics,
+                );
+                crate::glue::world::with_test_world(world, || {
+                    let lv = s.level();
+                    let host: &dyn Host = &*lv.host;
+                    let mirrored = (Mirror::FrontBack, Rotation::None);
+                    let own = sch::Nbt::compound([
+                        ("Wooden", sch::Nbt::Byte(1)),
+                        ("AlongFirst", sch::Nbt::Byte(1)),
+                        ("Facing", sch::Nbt::Int(5)),
+                        ("Kind", sch::Nbt::Int(2)),
+                    ]);
+                    let file = sch::Nbt::compound([("BracketState", own)]);
+                    let told = saved_data::shown(host, lv.level, Block::Shaft, mirrored, file);
+                    let bracket =
+                        "create:wooden_bracket[axis_along_first=true,facing=west,type=shaft]";
+                    let bracket = Tag::String(bracket.into());
+                    assert_eq!(told.get(&"Bracket".into()), Some(&bracket));
+                    let bare = sch::Nbt::compound([]);
+                    let told =
+                        saved_data::shown(host, lv.level, Block::CopycatStep, mirrored, bare);
+                    assert_eq!(told.get(&"Material".into()), Some(&Tag::String("".into())));
+                });
+            },
+        );
+    }
+
     /// Another mod's block acting as one of Create's prints as Create's (`writeSafe`): what else
     /// its file holds, its own key or a stack, is not printed unless the mod tags it
     /// `create:safe_nbt`, which keeps its own keys too.
@@ -6285,7 +6596,7 @@ mod hardening_tests {
         let own = || {
             create_engine::Block::ALL
                 .iter()
-                .filter(|&&b| saved_data::tagged_by_create(b))
+                .filter(|&&b| b.has_safe_nbt())
         };
         assert_eq!(own().count(), 25);
         for &block in own() {
@@ -7033,45 +7344,41 @@ mod hardening_tests {
         );
     }
 
-    /// What the cannon paid from a chest and the block it set down in another column go to disk as
-    /// one change, unless something else had its hands in the chest since.
+    /// What the cannon paid from a chest and the block it set down in another column are one change,
+    /// whatever a hopper or a player does to the chest: one on disk from before it pays as the world
+    /// opens, from what was in it then.
     #[test]
-    fn what_a_cannon_took_goes_to_disk_with_what_it_placed() {
+    fn what_a_cannon_took_goes_from_the_chest_on_disk() {
+        use crate::glue::kinetics::TYPE;
         use crate::glue::trains::test_server::{SLIME, TestServer, isolated_assembly};
+        use crate::platform::__private::{block_entity_type_key, resolve_block_entity_types};
+        const VAULT: &str = "create:item_vault[axis=x,large=false]";
         const CANNON: [i32; 3] = [4, 64, 14];
         const CHEST: [i32; 3] = [4, 64, 15];
         const FAR: [i32; 3] = [4, 64, 17];
         isolated_assembly(
-            "glue::schematics::hardening_tests::what_a_cannon_took_goes_to_disk_with_what_it_placed",
+            "glue::schematics::hardening_tests::what_a_cannon_took_goes_from_the_chest_on_disk",
             || {
                 let (mut s, world) = TestServer::with_create(
-                    &[("create:schematicannon", 0)],
+                    &[("create:schematicannon", 0), (VAULT, 0)],
                     &["minecraft:diamond"],
                 );
                 crate::glue::world::with_test_world(world, || {
                     s.place(CANNON, "create:schematicannon");
                     s.barrel(CHEST, 9);
-                    let mut left = 9;
                     with(0, |d| {
                         d.cannons
                             .insert(CANNON, Cannon::new(CANNON, Options::default()))
                     });
-                    // The first time, nothing tells what came into it before.
-                    let rounds = [(0, false), (0, true), (1, false), (0, true), (1, true)];
-                    for (i, (taken, tells)) in rounds.into_iter().enumerate() {
-                        left -= taken;
-                        let read = i == 4;
-                        let stack = s.stack("minecraft:diamond", left);
+                    let mut left = 9i32;
+                    // Each time something else changed the chest since the last shot.
+                    for other in [0, 5, -3] {
+                        left += other;
+                        let stack = s.stack("minecraft:diamond", left as u32);
                         let diamond = stack.item();
                         s.put_slot(CHEST, 0, Some(stack));
                         s.place(FAR, SLIME);
                         let mut lv = s.level();
-                        if read {
-                            for chunk in [[0, 0], [0, 1]] {
-                                Schematics.chunk_load(&mut lv, chunk, &Compound::new());
-                            }
-                            stores_came(&mut lv, 0);
-                        }
                         let mut w = World {
                             access: Access::Ordinary,
                             lv: &mut lv,
@@ -7087,15 +7394,98 @@ mod hardening_tests {
                         w.settle();
                         changes::publish_landed(&mut lv);
                         left -= 1;
-                        assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), Some(left));
+                        assert_eq!(
+                            s.barrel_slot(CHEST).map(ItemStack::count),
+                            Some(left as u32)
+                        );
                         let has = [CANNON, CHEST, FAR].map(|p| changes::has(0, p));
-                        assert_eq!(has, [tells; 3], "{left} left");
-                        for chunk in [[0, 0], [0, 1]] {
-                            let _ = changes::written(0, chunk);
-                            super::written(0, chunk);
-                        }
-                        changes::world_saved(true);
+                        assert_eq!(has, [true, false, true], "{left} left");
                     }
+                    // The game died with the chest on disk from before the first shot, or from when it
+                    // held less than went out of it.
+                    changes::reopened();
+                    let taken = changes::taken_from(0, CHEST);
+                    assert_eq!(taken.iter().map(|t| t.count).collect::<Vec<_>>(), [3]);
+                    for (there, stays) in [(9, Some(6)), (2, None)] {
+                        let stack = s.stack("minecraft:diamond", there);
+                        s.put_slot(CHEST, 0, Some(stack));
+                        collect(&mut s.level(), &taken);
+                        assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), stays);
+                    }
+                    // A worn tool goes back only where one went.
+                    let worn = Taken {
+                        count: -1,
+                        ..taken[0].clone()
+                    };
+                    for (one, stays) in [
+                        (vec![worn.clone()], None),
+                        (
+                            vec![
+                                Taken {
+                                    count: 2,
+                                    ..taken[0].clone()
+                                },
+                                worn,
+                            ],
+                            Some(3),
+                        ),
+                    ] {
+                        let there = stays.map(|_| s.stack("minecraft:diamond", 4));
+                        s.put_slot(CHEST, 0, there);
+                        collect(&mut s.level(), &one);
+                        assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), stays);
+                    }
+                    // It goes as the column is brought up to the change; from a store a mod answers
+                    // for at the end of the tick.
+                    s.saves_apart = true;
+                    let key = crate::glue::persist::column_key().unwrap();
+                    let names = |s: &mut TestServer, chunk, name| {
+                        let chunk = crate::platform::Holder::Chunk(chunk);
+                        let data = Compound::from([("changed".into(), Tag::Long(name))]);
+                        key.set(s, chunk, data).unwrap();
+                    };
+                    names(&mut s, [0, 1], 1 << 62);
+                    for (late, then) in [(true, 9), (false, 6)] {
+                        if !late {
+                            s.container(CHEST, "minecraft:barrel", 1);
+                            changes::reopened();
+                        }
+                        names(&mut s, [0, 0], 0);
+                        let stack = s.stack("minecraft:diamond", 9);
+                        s.put_slot(CHEST, 0, Some(stack));
+                        crate::glue::contraptions::log::put_right(&mut s.level());
+                        assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), Some(then));
+                        let owed = changes::owed(0);
+                        assert_eq!(owed.len(), usize::from(late));
+                        collect(&mut s.level(), &owed);
+                        assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), Some(6));
+                    }
+                    // A vault before its first tick has no slots, only what it was saved with.
+                    let saved = |s: &TestServer, slot: i8, count: u32| {
+                        let mut c = s.stack("minecraft:diamond", count).to_nbt(s).unwrap();
+                        c.insert("Slot".into(), Tag::Byte(slot));
+                        Tag::Compound(c)
+                    };
+                    resolve_block_entity_types([TYPE], |_| Some(())).unwrap();
+                    let kind = block_entity_type_key(TYPE).unwrap();
+                    let at = [5, 64, 15];
+                    let owed = Taken {
+                        at,
+                        ..taken[0].clone()
+                    };
+                    let items = vec![saved(&s, 0, 2), saved(&s, 4, 9)];
+                    let data = Compound::from([("Items".into(), Tag::List(items))]);
+                    s.with_entity(at, VAULT, kind, data);
+                    let holds = |s: &TestServer| s.entity_data[&at].get(&"Items".into()).cloned();
+                    collect(&mut s.level(), std::slice::from_ref(&owed));
+                    assert_eq!(holds(&s), Some(Tag::List(vec![saved(&s, 4, 8)])));
+                    let back = Taken {
+                        count: -1,
+                        ..owed.clone()
+                    };
+                    collect(&mut s.level(), &[owed, back]);
+                    let left = vec![saved(&s, 4, 5), saved(&s, 0, 1)];
+                    assert_eq!(holds(&s), Some(Tag::List(left)));
                 });
             },
         );
@@ -7168,6 +7558,23 @@ mod hardening_tests {
             safe_nbt: safe_nbt(host, state),
             own_stack: own_stack(host, state),
         }
+    }
+
+    /// A file may leave out a belt's properties: its shape is the state's the game makes of it,
+    /// so that neither a cannon nor a deployer prints it as a block.
+    #[test]
+    fn a_belt_a_file_names_alone_is_a_belt() {
+        use crate::glue::trains::test_server::{BELT, TestServer};
+        let (mut s, _) = TestServer::with_carts(&[], |_| {});
+        let lv = s.level();
+        let read = |text: &str| {
+            entry(&lv, &palette_state(text), Rotation::None, Mirror::None)
+                .belt
+                .map(|b| (b.slope, b.part))
+        };
+        let whole = Some((cn::BeltSlope::Horizontal, cn::BeltPart::Start));
+        assert_eq!(read(BELT), whole);
+        assert_eq!(read("create:belt"), whole);
     }
 
     /// A test's palette state from its text.

@@ -20,11 +20,13 @@ use crate::platform::{
 };
 use create_engine::Block;
 use create_engine::bearing::Turn;
+use create_engine::cabin::{self, Mount};
 use create_engine::client::{self, Draw, Model};
+use create_engine::collider::Pose;
 use create_engine::contact::ticks_turned;
-use create_engine::elevator::{ColumnKey, Elevator};
+use create_engine::elevator::{ColumnKey, Elevator, Seen};
 use create_engine::kinetics::{Axis, Dir};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -42,6 +44,7 @@ const TURN: i32 = 0;
 const GLIDE: i32 = 1;
 const CLOCK: i32 = 2;
 const ELEVATOR: i32 = 3;
+const CABIN: i32 = 4;
 
 /// How far from the camera anchors draw their structures, in blocks.
 pub(super) const VIEW_DISTANCE: f64 = 256.0;
@@ -240,10 +243,13 @@ fn redraws_each_frame(c: &Compound) -> bool {
 }
 
 /// Whether what is `told` of a structure is of one that goes along a line out of its anchor's column:
-/// a piston's or a gantry's.
+/// a piston's or a gantry's; or of a cabin, which has none.
 pub(super) fn glides(told: &Compound) -> bool {
     match told.get(&KEY.into()) {
-        Some(Tag::Compound(c)) => int(c, "Kind") == Some(GLIDE) && !c.contains_key(&"Rope".into()),
+        Some(Tag::Compound(c)) => match int(c, "Kind") {
+            Some(GLIDE) => !c.contains_key(&"Rope".into()),
+            kind => kind == Some(CABIN),
+        },
         _ => false,
     }
 }
@@ -330,6 +336,10 @@ fn axis_index(a: Axis) -> i32 {
 /// clients that see it.
 pub(super) fn tell(lv: &mut ServerLevel<'_>, anchor: Anchor, f: impl FnOnce(&mut Compound)) {
     let dim = lv.dim;
+    if cabin::is_key(anchor.key) {
+        stand_in::tell(dim, anchor.key, None, f);
+        return;
+    }
     let entity = lv.host.block_entity(lv.level, anchor.at);
     let Some((entity, mut data)) = entity.and_then(|e| Some((e, e.data(&*lv.host)?))) else {
         // Its column isn't loaded: its stand-in may tell of it.
@@ -457,6 +467,28 @@ pub(super) fn show_glide(lv: &mut ServerLevel<'_>, anchor: impl Into<Anchor>, g:
         c.insert("Rope".into(), Tag::Byte(1));
     }
     write(lv, anchor, c);
+}
+
+/// What a bearing on another structure holds upright: its blocks, and where its clients find it, by
+/// that structure as they draw it (a cart's by its rider).
+pub(super) fn show_cabin(lv: &mut ServerLevel<'_>, cabin: &cabin::Cabin, rider: Option<u32>) {
+    let mut c = Compound::new();
+    c.insert("Kind".into(), Tag::Int(CABIN));
+    blocks_tags(&mut c, "", lv, cabin.key, &cabin.blocks, state_text);
+    c.insert("Parent".into(), Tag::IntArray(cabin.on.parent.to_vec()));
+    c.insert("Hand".into(), Tag::Int(i32::from(cabin.on.hand)));
+    c.insert("Front".into(), Tag::IntArray(cabin.on.front.to_vec()));
+    c.insert("Facing".into(), Tag::Int(cabin.on.facing.index()));
+    if let Some(rider) = rider {
+        c.insert("Rider".into(), Tag::Int(rider as i32));
+    }
+    write(lv, cabin.key.into(), c);
+}
+
+/// The cabin `key` is drawn no more.
+pub(super) fn cabin_gone(dim: usize, key: [i32; 3]) {
+    stand_in::gone(dim, key);
+    actor_draw::forget_told(dim, key);
 }
 
 /// A clockwork bearing's hands (offsets from the bearing), each turning about its axis from its
@@ -736,14 +768,30 @@ enum Shape {
     },
     Elevator {
         blocks: Vec<Drawn>,
-        e: Elevator,
+        seen: Box<Seen>,
         rpm: f32,
         target: Option<i32>,
-        /// Its height a tick before, to draw between ticks.
-        prev_y: f64,
         /// Its motion as the server told it, and when.
-        told: (Vec<i32>, f64),
+        told: (Vec<i32>, i64),
     },
+    Cabin {
+        blocks: Vec<Drawn>,
+        on: Mount,
+        /// The rider of the cart whose structure it is on.
+        rider: Option<u32>,
+        /// Where it stands at a client tick, and in the next.
+        between: Option<(f64, [Pose; 2])>,
+    },
+}
+
+/// Where a cabin that stands at `between` is `partial` of the way.
+fn cabin_between([from, to]: &[Pose; 2], partial: f64) -> Pose {
+    let yaw = |p: &Pose| p.turns.iter().map(|(_, degrees)| degrees).sum::<f64>();
+    let by = (yaw(to) - yaw(from) + 180.0).rem_euclid(360.0) - 180.0;
+    Pose {
+        centre: [0, 1, 2].map(|i| from.centre[i] + (to.centre[i] - from.centre[i]) * partial),
+        turns: create_engine::actors::one_turn(Axis::Y, yaw(from) + by * partial),
+    }
 }
 
 /// The axis `v` (a unit axis vector) lies along.
@@ -828,11 +876,21 @@ fn parse(host: &dyn Host, c: &Compound) -> Option<Shape> {
                 blocks: drawn_blocks(host, c, ""),
                 rpm: f(18)?,
                 target: (at(16)? != 0).then_some(at(17)?),
-                prev_y: y,
-                e,
-                told: (n.to_vec(), since),
+                seen: Box::new(Seen::told(e, since as i64)),
+                told: (n.to_vec(), since as i64),
             }
         }
+        CABIN => Shape::Cabin {
+            blocks: drawn_blocks(host, c, ""),
+            on: Mount {
+                parent: vec3(ints(c, "Parent")),
+                hand: u8::from(int(c, "Hand")? != 0),
+                front: vec3(ints(c, "Front")),
+                facing: *Dir::ALL.get(usize::try_from(int(c, "Facing")?).ok()?)?,
+            },
+            rider: int(c, "Rider").map(|id| id as u32),
+            between: None,
+        },
         _ => return None,
     })
 }
@@ -879,6 +937,20 @@ impl WorldPose {
         Self {
             anchor,
             local: Mat4::from_translation(centre) * turn * Mat4::from_translation(-centre),
+        }
+    }
+
+    /// Where a cabin stands at `pose`.
+    fn upright(pose: &Pose) -> Self {
+        use create_engine::math::{Mat4, Vec3};
+        let anchor = pose.centre.map(|v| v.floor() as i32);
+        let yaw: f64 = pose.turns.iter().map(|(_, degrees)| degrees).sum();
+        let to = [0, 1, 2].map(|i| (pose.centre[i] - f64::from(anchor[i])) as f32);
+        Self {
+            anchor,
+            local: Mat4::from_translation(to.into())
+                * Mat4::from_rotation_y((yaw as f32).to_radians())
+                * Mat4::from_translation(-Vec3::splat(0.5)),
         }
     }
 
@@ -1051,22 +1123,18 @@ fn still_holds(
 /// the floor they show (`tickFloorSelection`, set to the floor called when the floors or the
 /// call change, `syncControlDisplays`) and the indicator toward the floor called.
 fn client_tick(host: &mut dyn ClientHost) {
+    super::super::trains::turn_carts(host);
     take_stand_ins(host);
-    forget_gone(&*host, host.level(host.dimension()));
+    let level = host.level(host.dimension());
+    forget_gone(&*host, level);
+    let now = level.and_then(|l| l.game_time(&*host)).unwrap_or(0);
     SHOWN.with_borrow_mut(|s| {
         for (pos, shown) in s.iter_mut() {
             if let Shape::Elevator {
-                e,
-                rpm,
-                target,
-                prev_y,
-                ..
+                seen, rpm, target, ..
             } = &mut shown.shape
             {
-                *prev_y = e.y;
-                if !e.settled(*target) {
-                    e.tick(pos[1], *rpm, *target);
-                }
+                seen.tick(now, pos[1], *rpm, *target);
             }
             let controls: Vec<[i32; 3]> = shape_blocks(&shown.shape)
                 .iter()
@@ -1076,13 +1144,14 @@ fn client_tick(host: &mut dyn ClientHost) {
             if controls.is_empty() {
                 continue;
             }
-            let Shape::Elevator { e, target, .. } = &shown.shape else {
+            let Shape::Elevator { seen, target, .. } = &shown.shape else {
                 for local in controls {
                     actor_draw::with_controls(*pos, local, |a| a.tick());
                 }
                 continue;
             };
-            let current = (e.y + f64::from(e.contact_y)).round() as i32;
+            let e = &seen.e;
+            let current = (seen.y() + f64::from(e.contact_y)).round() as i32;
             let client_target = target.unwrap_or(current);
             let sync = (client_target, shown.floors.clone());
             let resync = shown.synced.as_ref() != Some(&sync);
@@ -1149,8 +1218,37 @@ fn take_stand_ins(host: &mut dyn ClientHost) {
     stand_in::come_into_view(host, alone, |key| standing(key, 0, now, 0.0));
 }
 
+/// Where the cabins this client has stand at its tick `now` and in the next.
+fn stand_cabins(host: &mut dyn ClientHost, now: i64) {
+    let cabins: Vec<([i32; 3], Mount, Option<u32>)> = SHOWN.with_borrow(|s| {
+        let all = s.iter().filter_map(|(key, shown)| match &shown.shape {
+            Shape::Cabin { on, rider, .. } => Some((*key, *on, *rider)),
+            _ => None,
+        });
+        all.collect()
+    });
+    for (key, on, rider) in cabins {
+        let parents = match rider {
+            Some(rider) => super::super::trains::cart_between(host, rider),
+            None => standing(on.parent, on.hand, now, 0.0)
+                .zip(standing(on.parent, on.hand, now, 1.0))
+                .map(|(from, to)| [from, to]),
+        };
+        let stands = parents.map(|p| (now as f64, p.map(|p| on.pose(&p, rider.is_some()))));
+        SHOWN.with_borrow_mut(|s| {
+            if let Some(Shape::Cabin { between, .. }) = s.get_mut(&key).map(|x| &mut x.shape) {
+                *between = stands;
+            }
+        });
+    }
+}
+
 /// Records what the stand-ins draw of their structures this tick.
-fn record_away(host: &dyn ClientHost) {
+fn record_away(host: &mut dyn ClientHost) {
+    let level = host.level(host.dimension());
+    let now = level.and_then(|l| l.game_time(&*host)).unwrap_or(0);
+    stand_cabins(host, now);
+    let host = &*host;
     // Nothing is drawn before the first frame.
     let Some(seen) = host.camera() else { return };
     let level = host.level(host.dimension());
@@ -1159,6 +1257,13 @@ fn record_away(host: &dyn ClientHost) {
     let mut standing = HashMap::new();
     SHOWN.with_borrow_mut(|s| {
         for (key, shown) in s {
+            if let (Some(stand_in), Some(cabin)) = (
+                shown.stand_in,
+                record_cabin(host, *key, shown, (ticks, &seen)),
+            ) {
+                standing.insert(stand_in, cabin);
+                continue;
+            }
             let (
                 Some(stand_in),
                 Shape::Glide {
@@ -1212,6 +1317,7 @@ fn record_away(host: &dyn ClientHost) {
                 stand_in::Standing {
                     from,
                     to: world(shift_at(now + 1.0).0),
+                    yaw: [0.0; 2],
                     blocks: recorder.finish(),
                 },
             );
@@ -1220,12 +1326,59 @@ fn record_away(host: &dyn ClientHost) {
     stand_in::stand(standing);
 }
 
+/// What the stand-in of the structure `key` draws this tick, if it is a cabin.
+fn record_cabin(
+    host: &dyn ClientHost,
+    key: [i32; 3],
+    shown: &Shown,
+    (ticks, seen): (i64, &crate::platform::Camera),
+) -> Option<stand_in::Standing> {
+    let Shape::Cabin {
+        blocks,
+        between: Some((_, [from, to])),
+        ..
+    } = &shown.shape
+    else {
+        return None;
+    };
+    let now = ticks as f64;
+    let resting = actor_draw::View::default();
+    let alive = blocks.iter().any(|b| blaze(b) || b.renders());
+    let view = shown.view.as_ref().or(alive.then_some(&resting));
+    let frame = view.map(|view| Frame {
+        anchor: [0; 3],
+        key,
+        view,
+        motion: Motion::Cart {
+            pose: *from,
+            last: cabin_between(&[*from, *to], -1.0),
+        },
+        now,
+        partial: 0.0,
+        camera: Some(seen.position),
+        elevator: None,
+    });
+    let frame_view = WorldRenderView::new(seen, None, 0.0, ticks, now, false, &[]);
+    let mut recorder = super::recorded::Recorder::new(host, 0, ticks, now).seen(frame_view);
+    let lighting = Lighting::Sampled(WorldPose::upright(from));
+    draw_blocks(host, &mut recorder, key, blocks, frame.as_ref(), lighting);
+    let yaw = |p: &Pose| p.turns.iter().map(|(_, degrees)| degrees).sum::<f64>();
+    let end = cabin_between(&[*from, *to], 1.0);
+    Some(stand_in::Standing {
+        from: from.centre.map(|v| v - 0.5),
+        to: to.centre.map(|v| v - 0.5),
+        yaw: [yaw(from) as f32, yaw(&end) as f32],
+        blocks: recorder.finish(),
+    })
+}
+
 /// The blocks a structure draws (a clock's hour hand's and minute hand's).
 fn shape_blocks(shape: &Shape) -> Vec<&Drawn> {
     match shape {
         Shape::Turn { blocks, .. }
         | Shape::Glide { blocks, .. }
-        | Shape::Elevator { blocks, .. } => blocks.iter().collect(),
+        | Shape::Elevator { blocks, .. }
+        | Shape::Cabin { blocks, .. } => blocks.iter().collect(),
         Shape::Clock { hour, minute, .. } => hour.iter().chain(minute).collect(),
     }
 }
@@ -1321,10 +1474,10 @@ pub(crate) fn draw_blocks(
             }
         } else if b.create.is_none() {
             if let Some(entity) = entity {
-                draw_block_entity(draw, b.state, entity);
+                carry(draw, b.state, entity);
             }
         } else if let Some(entity) = own_entity(host, b) {
-            draw_block_entity(draw, b.state, &entity);
+            carry(draw, b.state, &entity);
         }
         if let Some((renderer, name)) = &b.render {
             draw_addon(host, draw, actors, b, renderer.render, name);
@@ -1375,10 +1528,22 @@ fn draw_addon(
         disabled: doing.disabled,
         stalled: doing.stalled,
     };
+    guarded(draw, |draw| {
+        Role::MovementRenderer.call(name, "render", || render(host, draw, &query))
+    });
+}
+
+/// Has another mod draw with `call`, whatever it leaves pushed or unlit put back. Whether it drew:
+/// not when it panicked (None).
+pub(crate) fn guarded(
+    draw: &mut dyn BlockEntityDrawContext,
+    call: impl FnOnce(&mut dyn BlockEntityDrawContext) -> Option<()>,
+) -> bool {
     let mut inner = Unkept(draw, None, 0);
-    Role::MovementRenderer.call(name, "render", || render(host, &mut inner, &query));
+    let done = call(&mut inner).is_some();
     drop(inner);
     draw.unlit(false);
+    done
 }
 
 /// Where a structure's block is this frame, as far as that is known.
@@ -1471,6 +1636,111 @@ fn draw_burner(
     let heat = info.heat.unwrap_or(create_engine::fan::Heat::None);
     burner_draw::draw_moving(draw, heat, angle, goggles, conductor, hash);
     true
+}
+
+/// A structure's own turn, as given to `spin` about the middle of its anchor.
+#[derive(Clone, Copy)]
+struct Turning {
+    axis: [f32; 3],
+    rate: f32,
+    phase: f32,
+}
+
+/// A block entity another mod is drawing on a structure: the structure's turn, and whether a part
+/// of it is turned ([`carried_spin`]) and the pose it had is to come back.
+#[derive(Clone, Copy)]
+struct Carried {
+    under: Option<Turning>,
+    turned: bool,
+}
+
+thread_local! {
+    static TURNING: Cell<Option<Turning>> = const { Cell::new(None) };
+    static CARRIED: Cell<Option<Carried>> = const { Cell::new(None) };
+}
+
+impl Turning {
+    /// What is drawn next turns so, until [`Turning::end`].
+    fn start(self, draw: &mut dyn BlockEntityDrawContext) {
+        TURNING.set(Some(self));
+        self.spin(draw);
+    }
+
+    fn spin(self, draw: &mut dyn BlockEntityDrawContext) {
+        draw.spin(self.axis, [0.5; 3], self.rate, self.phase);
+    }
+
+    fn end(draw: &mut dyn BlockEntityDrawContext) {
+        TURNING.set(None);
+        draw.still();
+    }
+}
+
+impl Carried {
+    /// Back to the structure's turn and the pose the block is drawn at.
+    fn settle(&mut self, draw: &mut dyn BlockEntityDrawContext) {
+        if std::mem::take(&mut self.turned) {
+            draw.pop();
+        }
+        match self.under {
+            Some(turning) => turning.spin(draw),
+            None => draw.still(),
+        }
+    }
+}
+
+/// Whether a structure is having another mod's block entity drawn.
+pub(crate) fn carries() -> bool {
+    CARRIED.get().is_some()
+}
+
+/// What the block entity being drawn draws next is turned to `phase` about `axis` through its
+/// block's middle and stands still in its block, as [`Unkept`] has it for Create's own: whether a
+/// structure carries it.
+pub(crate) fn carried_spin(
+    draw: &mut dyn BlockEntityDrawContext,
+    axis: [f32; 3],
+    phase: f32,
+) -> bool {
+    let Some(mut carried) = CARRIED.get() else {
+        return false;
+    };
+    carried.settle(draw);
+    draw.push();
+    draw.rotate_about(axis, phase, [0.5; 3]);
+    carried.turned = true;
+    CARRIED.set(Some(carried));
+    true
+}
+
+/// Ends [`carried_spin`]: what is drawn next rides with the structure again. Whether one carries it.
+pub(crate) fn carried_still(draw: &mut dyn BlockEntityDrawContext) -> bool {
+    let Some(mut carried) = CARRIED.get() else {
+        return false;
+    };
+    carried.settle(draw);
+    CARRIED.set(Some(carried));
+    true
+}
+
+/// [`draw_block_entity`] on a structure. The game lends the other mod's renderer this very draw,
+/// whose `spin` and `still` end the structure's own turn: it goes on after.
+fn carry(draw: &mut dyn BlockEntityDrawContext, state: BlockState, nbt: &Compound) {
+    struct Done;
+    impl Drop for Done {
+        fn drop(&mut self) {
+            CARRIED.set(None);
+        }
+    }
+    let _done = Done;
+    CARRIED.set(Some(Carried {
+        under: TURNING.get(),
+        turned: false,
+    }));
+    draw_block_entity(draw, state, nbt);
+    if let Some(mut carried) = CARRIED.get() {
+        carried.settle(draw);
+    }
 }
 
 /// A carried block entity that is not Create's, drawn by the game's own renderer for its type
@@ -1901,12 +2171,12 @@ fn draw_block(
 /// A moving block's kinetic parts at rest (`ContraptionKineticRenderer`: what its block
 /// entity's visual draws in the world, its shafts, cogs, drill head or fan blades), over its
 /// block model; none for a block whose model is already all of it. An actor drawn moving
-/// (`actor`) draws its own drill head.
+/// (`actor`) draws its own drill head, or a mechanical bearing's top.
 fn draw_parts(draw: &mut dyn BlockEntityDrawContext, b: &Drawn, block: Block, actor: bool) {
     // A wheel with its wood is drawn in it.
     let wheel = b.entity.is_some() && block == Block::WaterWheel;
     for (model, axis, phase, state) in &b.parts {
-        if (actor && matches!(model, Model::DrillHead(_)))
+        if (actor && matches!(model, Model::DrillHead(_) | Model::BearingTopMetal(_)))
             || (wheel && matches!(model, Model::WaterWheel(_)))
         {
             continue;
@@ -1921,7 +2191,7 @@ fn draw_parts(draw: &mut dyn BlockEntityDrawContext, b: &Drawn, block: Block, ac
 }
 
 /// The bearing's separate top model, drawn under the same pose as its structure.
-fn draw_bearing_top(
+pub(super) fn draw_bearing_top(
     host: &dyn ClientHost,
     draw: &mut dyn BlockEntityDrawContext,
     top: Option<(Block, Model)>,
@@ -1964,10 +2234,20 @@ pub(super) fn standing(
     now: i64,
     partial: f32,
 ) -> Option<create_engine::collider::Pose> {
-    use create_engine::collider::Pose;
+    let tick = now;
     let now = now as f64 + f64::from(partial);
     SHOWN.with_borrow(|s| {
         let shown = s.get(&key)?;
+        if let Shape::Cabin {
+            on, rider, between, ..
+        } = &shown.shape
+        {
+            if rider.is_none() {
+                return Some(on.pose(&standing(on.parent, on.hand, tick, partial)?, false));
+            }
+            let (since, stands) = between.as_ref()?;
+            return Some(cabin_between(stands, (now - since).clamp(0.0, 2.0)));
+        }
         let pos = shown.at;
         let turned = |axis: [f32; 3], deg: f32| Pose::turned(pos, axis_enum(axis), f64::from(deg));
         Some(match &shown.shape {
@@ -2007,13 +2287,26 @@ pub(super) fn standing(
                     [0, 1, 2].map(|i| f64::from(pos[i]) + f64::from(origin[i] + dir[i] * at)),
                 )
             }
-            Shape::Elevator { e, prev_y, .. } => Pose::translated([
-                f64::from(e.anchor[0]),
-                prev_y + (e.y - prev_y) * f64::from(partial),
-                f64::from(e.anchor[2]),
-            ]),
+            Shape::Elevator { seen, .. } => {
+                let [x, _, z] = seen.e.anchor.map(f64::from);
+                Pose::translated([x, seen.between(f64::from(partial)), z])
+            }
+            Shape::Cabin { .. } => return None,
         })
     })
+}
+
+/// Where the motion of the structure `key` in the client's tick `now` began. An elevator that also
+/// makes up for a freeze in it was drawn elsewhere before.
+pub(super) fn stood(key: [i32; 3], hand: u8, now: i64) -> Option<create_engine::collider::Pose> {
+    let elevator = SHOWN.with_borrow(|s| match &s.get(&key)?.shape {
+        Shape::Elevator { seen, .. } => {
+            let [x, _, z] = seen.e.anchor.map(f64::from);
+            Some(Pose::translated([x, seen.from(), z]))
+        }
+        _ => None,
+    });
+    elevator.or_else(|| standing(key, hand, now, 0.0))
 }
 
 /// The tick the structure `key` set off, as far as the server last told of its
@@ -2031,7 +2324,10 @@ pub(super) fn set_off(key: [i32; 3]) -> Option<i64> {
                 ..
             } => (since, ticks_turned(angles.0, speeds.0)),
             Shape::Glide { since, .. } => (since, 0),
-            Shape::Elevator { .. } => return None,
+            Shape::Cabin {
+                on, rider: None, ..
+            } => return set_off(on.parent),
+            Shape::Elevator { .. } | Shape::Cabin { .. } => return None,
         };
         Some(*since as i64 - ticks)
     })
@@ -2069,12 +2365,13 @@ fn glide_at(
 }
 
 /// An elevator's height between ticks, and where offset 0 of its structure is from `pos`.
-fn elevator_at(e: &Elevator, prev_y: f64, pos: [i32; 3], partial: f32) -> (f64, [f32; 3]) {
-    let y = prev_y + (e.y - prev_y) * f64::from(partial);
+fn elevator_at(seen: &Seen, pos: [i32; 3], partial: f32) -> (f64, [f32; 3]) {
+    let y = seen.between(f64::from(partial));
+    let anchor = seen.e.anchor;
     let origin = [
-        (e.anchor[0] - pos[0]) as f32,
+        (anchor[0] - pos[0]) as f32,
         (y - f64::from(pos[1])) as f32,
-        (e.anchor[2] - pos[2]) as f32,
+        (anchor[2] - pos[2]) as f32,
     ];
     (y, origin)
 }
@@ -2167,12 +2464,19 @@ pub(crate) fn submit_carried_boards(
                     let shift = [0, 1, 2].map(|i| origin[i] + dir[i] * at);
                     add(WorldPose::translated(*anchor, shift), blocks);
                 }
-                Shape::Elevator {
-                    blocks, e, prev_y, ..
-                } => {
-                    let origin = elevator_at(e, *prev_y, *anchor, view.partial_tick).1;
+                Shape::Elevator { blocks, seen, .. } => {
+                    let origin = elevator_at(seen, *anchor, view.partial_tick).1;
                     add(WorldPose::translated(*anchor, origin), blocks);
                 }
+                Shape::Cabin {
+                    blocks,
+                    between: Some((_, stands)),
+                    ..
+                } => {
+                    let pose = cabin_between(stands, f64::from(view.partial_tick));
+                    add(WorldPose::upright(&pose), blocks);
+                }
+                Shape::Cabin { .. } => {}
             }
         }
     });
@@ -2204,26 +2508,7 @@ pub(crate) fn submit_carried_boards(
     }
 }
 
-/// A client that first sees an elevator has it where it is `now`, as
-/// `ElevatorPulleyBlockEntity.read` takes the offset of the first update it receives: here that
-/// tells where the elevator was as it last set off, was called or stopped.
-fn come_upon(shape: &mut Shape, told: &Compound, pulley_y: i32, now: i64) {
-    if let Shape::Elevator {
-        e,
-        rpm,
-        target,
-        prev_y,
-        ..
-    } = shape
-        && let Some(Tag::Long(since)) = told.get(&"Since".into())
-    {
-        e.run_on(now - since, pulley_y, *rpm, *target);
-        *prev_y = e.y;
-    }
-}
-
-/// An elevator whose blocks alone are told anew goes on from where it is drawn: what is told of its
-/// motion is from as it set off. A structure gliding on goes over to where it is told from where it is
+/// A structure gliding on goes over to where it is told from where it is
 /// drawn `now` (`LinearActuatorBlockEntity.read`); one that stands is put there (`forceMove`).
 fn goes_on(shape: &mut Shape, last: &Shape, now: f64) {
     if let (
@@ -2267,21 +2552,29 @@ fn goes_on(shape: &mut Shape, last: &Shape, now: f64) {
             *eased = Eased { by, from: now };
         }
     }
-    if let (
-        Shape::Elevator {
-            e, prev_y, told, ..
-        },
-        Shape::Elevator {
-            e: last_e,
-            prev_y: last_y,
-            told: last_told,
-            ..
-        },
-    ) = (shape, last)
-        && told == last_told
-    {
-        e.clone_from(last_e);
-        *prev_y = *last_y;
+}
+
+/// An elevator is where it is `now`, as `ElevatorPulleyBlockEntity.read` takes the offset of the
+/// first update it receives: what is told of it is from as it last set off, was called or stopped.
+/// One whose blocks alone are told anew goes on from where it is drawn.
+fn comes_upon(shape: &mut Shape, last: Option<&Shape>, pulley_y: i32, now: i64) {
+    let Shape::Elevator {
+        seen,
+        rpm,
+        target,
+        told,
+        ..
+    } = shape
+    else {
+        return;
+    };
+    let last = last.and_then(|last| match last {
+        Shape::Elevator { seen, told, .. } => Some((seen, told)),
+        _ => None,
+    });
+    match last {
+        Some((last, was)) if was == told => seen.clone_from(last),
+        last => seen.comes_upon(now, (pulley_y, *rpm, *target), last.map(|(l, _)| &**l)),
     }
 }
 
@@ -2295,10 +2588,10 @@ fn take_told(host: &dyn Host, key: [i32; 3], at: [i32; 3], c: &Compound, now: i6
         return false;
     };
     let last = SHOWN.with_borrow_mut(|s| s.remove(&key));
-    match &last {
-        Some(last) => goes_on(&mut shape, &last.shape, now as f64),
-        None => come_upon(&mut shape, c, at[1], now),
+    if let Some(last) = &last {
+        goes_on(&mut shape, &last.shape, now as f64);
     }
+    comes_upon(&mut shape, last.as_ref().map(|l| &l.shape), at[1], now);
     let (floors, synced) = last.map(|l| (l.floors, l.synced)).unwrap_or_default();
     let carries_board = shape_blocks(&shape)
         .iter()
@@ -2386,6 +2679,7 @@ fn submit(
                                 axis,
                                 angle: here,
                                 rate: if stopped { 0.0 } else { rate },
+                                hand: None,
                             },
                             now,
                             partial,
@@ -2411,11 +2705,16 @@ fn submit(
                     // A steady turn is kept and spun by the game, which lights it where it turns.
                     let phase = (f64::from(here) - anim * f64::from(rate)) % 360.0;
                     shown.spun = vec![phase];
-                    draw.spin(*axis, [0.5; 3], rate, phase as f32);
+                    let turning = Turning {
+                        axis: *axis,
+                        rate,
+                        phase: phase as f32,
+                    };
+                    turning.start(draw);
                     draw_bearing_top(host, draw, top);
                     let lighting = Lighting::Host(Some(world_pose));
                     shown.animated = draw_blocks(host, draw, key, blocks, None, lighting);
-                    draw.still();
+                    Turning::end(draw);
                     if !shown.animated {
                         draw.keep();
                     }
@@ -2438,13 +2737,57 @@ fn submit(
                     let here = angle + rate * (now - since) as f32;
                     let phase = (f64::from(here) - anim * f64::from(rate)) % 360.0;
                     shown.spun.push(phase);
-                    draw.spin(*axis, [0.5; 3], rate, phase as f32);
+                    // Its bearings' tops turn the other way, each frame anew.
+                    let holds = |b: &Drawn| matches!(b.create, Some((Block::MechanicalBearing, _)));
+                    if let Some(view) = &view
+                        && blocks.iter().any(holds)
+                    {
+                        let turning = axis_enum(*axis);
+                        let along = |b: &Drawn| b.at.map(|v| v as i32);
+                        let on_axis = |o: &[i32; 3]| {
+                            let i = turning as usize;
+                            (0..3).all(|k| k == i || o[k] == 0)
+                        };
+                        let first = blocks.iter().map(along).filter(on_axis);
+                        let hand = first.min_by_key(|o| o.iter().map(|v| v.abs()).sum::<i32>());
+                        let frame = Frame {
+                            anchor: pos,
+                            key,
+                            view,
+                            motion: Motion::Turn {
+                                axis: turning,
+                                angle: here,
+                                rate,
+                                hand,
+                            },
+                            now,
+                            partial,
+                            camera,
+                            elevator: None,
+                        };
+                        draw.push();
+                        draw.rotate_about(*axis, here, [0.5; 3]);
+                        if is_hour {
+                            draw_bearing_top(host, draw, top);
+                        }
+                        let lighting = Lighting::Sampled(WorldPose::turned(pos, *axis, here));
+                        draw_blocks(host, draw, key, blocks, Some(&frame), lighting);
+                        draw.pop();
+                        animated = true;
+                        continue;
+                    }
+                    let turning = Turning {
+                        axis: *axis,
+                        rate,
+                        phase: phase as f32,
+                    };
+                    turning.start(draw);
                     if is_hour {
                         draw_bearing_top(host, draw, top);
                     }
                     let lighting = Lighting::Host(Some(WorldPose::turned(pos, *axis, here)));
                     animated |= draw_blocks(host, draw, key, blocks, None, lighting);
-                    draw.still();
+                    Turning::end(draw);
                 }
                 shown.animated = animated;
                 if !animated {
@@ -2503,18 +2846,18 @@ fn submit(
             }
             Shape::Elevator {
                 blocks,
-                e,
-                prev_y,
+                seen,
                 target,
                 ..
             } => {
-                let (y, origin) = elevator_at(e, *prev_y, pos, draw.partial());
+                let e = &seen.e;
+                let (y, origin) = elevator_at(seen, pos, draw.partial());
                 shown.drawn_at = Some([0, 1, 2].map(|i| f64::from(pos[i]) + f64::from(origin[i])));
                 let floors = super::lifts::floors_of(data);
                 if floors != shown.floors {
                     shown.floors = floors;
                 }
-                let current = (e.y + f64::from(e.contact_y)).round() as i32;
+                let current = (seen.y() + f64::from(e.contact_y)).round() as i32;
                 let elevator = actor_draw::ElevatorView {
                     floors: &shown.floors,
                     target: target.unwrap_or(current),
@@ -2527,7 +2870,7 @@ fn submit(
                     view,
                     motion: Motion::Glide {
                         shift: origin,
-                        velocity: [0.0, (e.y - prev_y) as f32, 0.0],
+                        velocity: [0.0, (seen.between(1.0) - seen.between(0.0)) as f32, 0.0],
                     },
                     now,
                     partial,
@@ -2555,6 +2898,8 @@ fn submit(
                 shown.hung = Some(offset);
                 draw_hanging(host, draw, Some(turn), offset, true, None);
             }
+            // No block draws one.
+            Shape::Cabin { .. } => {}
         }
     });
 }
@@ -2868,6 +3213,23 @@ fn nearest(host: &dyn ClientHost, controls_only: bool) -> Option<Picked> {
                         );
                     }
                 }
+                (
+                    Shape::Cabin {
+                        blocks,
+                        between: Some((_, stands)),
+                        ..
+                    },
+                    ..,
+                ) => {
+                    let partial = host.camera().map_or(0.0, |c| f64::from(c.partial_tick));
+                    let pose = cabin_between(stands, partial);
+                    let back = |p: [f64; 3]| {
+                        let way = std::array::from_fn(|i| p[i] - pose.centre[i]);
+                        create_engine::actors::unturn(way, &pose.turns).map(|v| v + 0.5)
+                    };
+                    let ray = (back(eye), back(target));
+                    consider(*key, On::Anchor, blocks, [0.0; 3], ray);
+                }
                 _ => {}
             }
         }
@@ -2903,10 +3265,11 @@ fn elevator_of<R>(
 ) -> Option<R> {
     SHOWN.with_borrow(|s| {
         let shown = s.get(&anchor)?;
-        let Shape::Elevator { e, target, .. } = &shown.shape else {
+        let Shape::Elevator { seen, target, .. } = &shown.shape else {
             return None;
         };
-        let current = (e.y + f64::from(e.contact_y)).round() as i32;
+        let e = &seen.e;
+        let current = (seen.y() + f64::from(e.contact_y)).round() as i32;
         let view = actor_draw::ElevatorView {
             floors: &shown.floors,
             target: target.unwrap_or(current),
@@ -3875,8 +4238,10 @@ mod carried_draw_tests {
     crate::platform::__mod_api_impl_client_host_areas!(
         TestServer,
         except(
+            client_input,
             client_text,
             client_view,
+            config,
             draw,
             effects,
             item_particles,
@@ -3903,7 +4268,6 @@ mod carried_draw_tests {
 
     #[test]
     fn a_client_that_comes_upon_an_elevator_draws_it_where_it_is() {
-        let told = Compound::from([("Since".into(), Tag::Long(100))]);
         let column = ColumnKey {
             x: 1,
             z: 0,
@@ -3915,11 +4279,13 @@ mod carried_draw_tests {
             blocks: Vec::new(),
             rpm: 64.0,
             target: Some(54),
-            prev_y: e.y,
-            e: Elevator {
-                arrived: false,
-                ..e.clone()
-            },
+            seen: Box::new(Seen::told(
+                Elevator {
+                    arrived: false,
+                    ..e.clone()
+                },
+                100,
+            )),
             told: Default::default(),
         };
         let mut on = Elevator {
@@ -3929,12 +4295,12 @@ mod carried_draw_tests {
         (100..160).for_each(|_| {
             on.tick(60, 64.0, Some(54));
         });
-        come_upon(&mut shape, &told, 60, 160);
-        let Shape::Elevator { e, prev_y, .. } = shape else {
+        comes_upon(&mut shape, None, 60, 160);
+        let Shape::Elevator { seen, .. } = shape else {
             unreachable!()
         };
         assert!(on.y > 20.0, "under way");
-        assert_eq!((e.y, prev_y), (on.y, on.y));
+        assert_eq!([0.0, 1.0].map(|p| seen.between(p)), [on.y; 2]);
     }
 
     #[test]
@@ -4016,28 +4382,23 @@ mod carried_draw_tests {
                     let show = |s: &TestServer, c: &Compound, now: i64| {
                         assert!(take_told(s, pos, pos, c, now));
                         SHOWN.with_borrow(|shown| match &shown[&pos].shape {
-                            Shape::Elevator {
-                                e, prev_y, blocks, ..
-                            } => (e.y, *prev_y, blocks[0].state),
+                            Shape::Elevator { seen, blocks, .. } => {
+                                (seen.y(), seen.between(0.0), blocks[0].state)
+                            }
                             _ => unreachable!(),
                         })
                     };
                     let mut c = told(54, 100);
                     show(&s, &c, 100);
-                    for _ in 0..40 {
+                    for now in 101..=140 {
                         SHOWN.with_borrow_mut(|shown| {
                             let Shape::Elevator {
-                                e,
-                                rpm,
-                                target,
-                                prev_y,
-                                ..
+                                seen, rpm, target, ..
                             } = &mut shown.get_mut(&pos).unwrap().shape
                             else {
                                 unreachable!()
                             };
-                            *prev_y = e.y;
-                            e.tick(pos[1], *rpm, *target);
+                            seen.tick(now, pos[1], *rpm, *target);
                         });
                     }
                     let before = show(&s, &c, 140);
@@ -4046,11 +4407,26 @@ mod carried_draw_tests {
                     let after = show(&s, &c, 140);
                     assert_eq!((after.0, after.1), (before.0, before.1));
                     assert_ne!(after.2, before.2);
-                    assert_eq!(
-                        show(&s, &told(20, 141), 141).0,
-                        15.0,
-                        "told of a new motion"
-                    );
+                    let anew = show(&s, &told(20, 141), 141);
+                    assert_eq!(anew.0, before.0, "told of a new motion, it goes over to it");
+                    SHOWN.with_borrow(|shown| match &shown[&pos].shape {
+                        Shape::Elevator { seen, .. } => assert_eq!(seen.e.y, 15.0),
+                        _ => unreachable!(),
+                    });
+                    // Its riders get the speed it goes at, not that of its way over there.
+                    let on = super::super::colliders::Source::Anchor(pos, 0);
+                    let height = |p: Option<Pose>| p.unwrap().centre[1];
+                    let went = SHOWN.with_borrow_mut(|shown| {
+                        let shape = &mut shown.get_mut(&pos).unwrap().shape;
+                        let Shape::Elevator { seen, .. } = shape else {
+                            unreachable!()
+                        };
+                        seen.tick(142, pos[1], 64.0, Some(20));
+                        [seen.y() - seen.from(), seen.y() - seen.between(0.0)]
+                    });
+                    assert!(went[0] > 0.0 && went[1] < -1.0, "{went:?}");
+                    let moved = height(on.pose(142, 1.0)) - height(on.stood(142));
+                    assert!((moved - went[0]).abs() < 1.0e-6, "{moved}");
                 });
             },
         );
@@ -4109,6 +4485,81 @@ mod carried_draw_tests {
         first.replay(&mut again);
         assert_eq!(again.finish().lines(), first.lines());
         (first.lines(), moving)
+    }
+
+    /// Issue #1041: an addon's part is turned in its own block, and what follows it on a turning
+    /// structure goes on turning with that.
+    #[test]
+    fn an_addon_s_part_stands_in_its_block_and_leaves_the_structure_turning() {
+        isolated_assembly(
+            "glue::contraptions::draw::carried_draw_tests::an_addon_s_part_stands_in_its_block_and_leaves_the_structure_turning",
+            || {
+                let extra = [("test:spinner", 0), ("test:plain", 0)];
+                let (s, world) = TestServer::with_extra_states(&[], &extra, |r| {
+                    crate::glue::kinetics::register_kinetics(r);
+                    for id in ["test:spinner", "test:plain"] {
+                        r.block_key(id);
+                    }
+                });
+                with_test_world(world, || {
+                    let nbt = Compound::from([("id".into(), Tag::String("test:spinner".into()))]);
+                    let block = |name: &str, nbt, x: f32| {
+                        Drawn::new(&s, [x, 0.0, 0.0], s.state(name), nbt, None, &[])
+                    };
+                    let blocks = [
+                        block("test:spinner", Some(nbt), 2.0),
+                        block("test:plain", None, 3.0),
+                    ];
+                    let mut r = Recorder::new(&s, 0, 0, 0.0);
+                    let turning = Turning {
+                        axis: [0.0, 1.0, 0.0],
+                        rate: 9.6,
+                        phase: 30.0,
+                    };
+                    let spin = "spin [0.0, 1.0, 0.0] [0.5, 0.5, 0.5] 9.6 30";
+                    turning.start(&mut r);
+                    draw_blocks(&s, &mut r, [0; 3], &blocks, None, Lighting::Host(None));
+                    Turning::end(&mut r);
+                    let lines = r.finish().lines();
+                    let spins: Vec<_> = lines
+                        .iter()
+                        .filter(|l| l.starts_with("spin") || *l == "still")
+                        .collect();
+                    assert_eq!(spins, [spin, spin, "still"], "{lines:?}");
+
+                    let mut r = Recorder::new(&s, 0, 0, 0.0);
+                    CARRIED.set(Some(Carried {
+                        under: Some(turning),
+                        turned: false,
+                    }));
+                    let y = crate::api::kinetics::Axis::Y;
+                    crate::api::kinetics::client::spin_phase(&mut r, y, 32.0, 22.5);
+                    r.still();
+                    crate::api::kinetics::client::spin_phase(&mut r, y, 32.0, 0.0);
+                    // What comes after turns with the structure again.
+                    crate::api::kinetics::client::still(&mut r);
+                    assert!(carries(), "client::keep leaves it to the structure");
+                    CARRIED.take().unwrap().settle(&mut r);
+                    let turn = |by: &str| format!("rotate [0.0, 1.0, 0.0] {by} [0.5, 0.5, 0.5]");
+                    assert_eq!(
+                        r.finish().lines(),
+                        [
+                            spin,
+                            "push",
+                            &turn("22.5"),
+                            "still",
+                            "pop",
+                            spin,
+                            "push",
+                            &turn("0"),
+                            "pop",
+                            spin,
+                            spin
+                        ]
+                    );
+                });
+            },
+        );
     }
 
     /// An addon rope pulley draws its own rope and magnet models while running, without Create's
@@ -4221,6 +4672,7 @@ mod carried_draw_tests {
                     axis: name,
                     angle: 73.0,
                     rate: 0.0,
+                    hand: None,
                 },
                 now: 0.0,
                 partial: 0.0,
@@ -4737,6 +5189,7 @@ mod carried_draw_tests {
                 axis: Axis::Y,
                 angle,
                 rate: 90.0,
+                hand: None,
             };
             told(motion, &still, local).motion
         };
@@ -4907,7 +5360,7 @@ mod carried_draw_tests {
         isolated_assembly(
             "glue::contraptions::draw::carried_draw_tests::another_mod_s_block_is_told_how_its_stand_in_moves",
             || {
-                let (s, world) = TestServer::with_extra_states(&[], &[("test:holo", 0)], |r| {
+                let (mut s, world) = TestServer::with_extra_states(&[], &[("test:holo", 0)], |r| {
                     r.block_key("test:holo");
                     register_movement_renderer(r, "test:holo", render, false).unwrap();
                 });
@@ -4945,7 +5398,7 @@ mod carried_draw_tests {
                         stand_in: Some(5),
                     };
                     SHOWN.with_borrow_mut(|m| m.insert([0, 70, 0], shown));
-                    record_away(&s);
+                    record_away(&mut s);
                     assert_eq!(TOLD.take(), [[0.25, 0.0, 0.0]]);
                 });
             },

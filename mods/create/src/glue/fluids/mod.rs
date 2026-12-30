@@ -4,7 +4,7 @@
 //!
 //! What clients draw and the goggles read comes in each block entity's data (`synced_keys`): a
 //! tank controller's (or a creative tank's, spout's or drain's) contents under `Tank`, a boiler's
-//! state, a hose pulley's hose, a pipe's rims, a drain's stack, an engine's shaft speed and a
+//! state, a hose pulley's hose, a pipe's rims, a drain's stack, what drives a powered shaft and a
 //! spout's cycle; a valve's pointer follows the valve's own state and speed on the client.
 //!
 //! Potions and builder's tea are fluids too (`tank::Fluid::Potion`, `Tea`), registered as
@@ -423,6 +423,7 @@ impl Subsystem for Fluids {
     /// Pumps, drains and spouts run on their registration turn in that walk.
     fn level_tick(&self, lv: &mut ServerLevel<'_>) {
         handler::learn_others(&*lv.host);
+        crate::glue::items::filters::ask_items(lv.host);
         crate::glue::processing::recipes::read_pending_tags(&*lv.host);
         machines::drop_drained(lv);
         open_end::tick(lv);
@@ -454,6 +455,7 @@ impl Subsystem for Fluids {
     /// The time clients' pipe flows are measured by (`flows`).
     fn client_tick(&self, host: &mut dyn crate::platform::ClientHost) {
         flows::client_tick(&*host);
+        handler::client_tick(&*host);
     }
 
     /// The pipes beside a Create block that changed draw their pieces again (`rims`).
@@ -462,12 +464,11 @@ impl Subsystem for Fluids {
         dim: usize,
         pos: [i32; 3],
         _old: u32,
-        new: u32,
+        _new: u32,
         _: crate::platform::BlockUpdateFlags,
     ) {
         flows::forget(dim, pos);
         with_world(|w| w.dims[dim].plumbing.changed_under(pos));
-        engine::changed(dim, pos, new);
         rims::changed(dim, pos);
     }
 
@@ -504,18 +505,12 @@ impl Subsystem for Fluids {
             BOILER,
             rims::RIMS,
             drawn::DRAIN_ITEM,
-            engine::ENGINE_SPEED,
             engine::STEAM,
             plumbing::FILTER,
             plumbing::WHISTLE,
             flows::FLOW,
             flows::FLOW_FLUIDS,
         ]
-    }
-
-    /// A powered shaft's engines draw its new speed.
-    fn speed_changed(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], speed: f32) {
-        engine::shaft_speed_changed(lv, pos, speed);
     }
 
     /// Tanks' and boilers', spouts' and drains' goggle lines (`goggles`).
@@ -653,7 +648,7 @@ fn send_shown(lv: &mut ServerLevel<'_>) {
             .iter()
             .map(|(p, s)| (*p, TANK, fluid(s.fluid, create_engine::drain::CAPACITY)));
         let boilers = d.boilers.iter().map(|(p, b)| {
-            let width = d.tanks.multis.get(p).map_or(1, |m| i32::from(m.width));
+            let width = d.led_tank(*p).map_or(1, |m| i32::from(m.width));
             let b = &b.data;
             let v = vec![
                 b.active_heat,
@@ -1289,6 +1284,69 @@ mod steam_tests {
         }
     }
 
+    /// `SteamEngineRenderer` looks for the shaft each frame: it comes, turns, goes and is another
+    /// engine's with no word of it in the engine's own data.
+    #[test]
+    fn an_engine_shows_the_shaft_that_stands_there_now() {
+        isolated_assembly(
+            "glue::fluids::steam_tests::an_engine_shows_the_shaft_that_stands_there_now",
+            || {
+                const ENGINE: &str =
+                    "create:steam_engine[face=floor,facing=north,waterlogged=false]";
+                const HANGING: &str =
+                    "create:steam_engine[face=ceiling,facing=north,waterlogged=false]";
+                const SHAFT: &str = "create:powered_shaft[axis=z,waterlogged=false]";
+                let extra = [(ENGINE, 0), (HANGING, 1), (SHAFT, 0)];
+                let (mut server, mut world) = TestServer::with_extra_states(
+                    &[],
+                    &extra,
+                    crate::glue::kinetics::register_kinetics,
+                );
+                let (below, shaft, above) = ([0, 64, 0], [0, 66, 0], [0, 68, 0]);
+                world.dims[0].shaft_engine.insert(shaft, below);
+                with_test_world(world, || {
+                    engine::reset();
+                    server.place(below, ENGINE);
+                    server.place(above, HANGING);
+                    let shown = |s: &TestServer, pos| {
+                        let (block, info) = super::super::client_state(
+                            s,
+                            s.state(if pos == below { ENGINE } else { HANGING }),
+                        )
+                        .unwrap();
+                        assert_eq!(block, Block::SteamEngine);
+                        engine::shown_shaft_speed(s, pos, &info)
+                    };
+                    assert_eq!(shown(&server, below), None);
+                    server.place(shaft, SHAFT);
+                    server.set_entity_kind(shaft, crate::glue::kinetics::kind().unwrap());
+                    server.entity_data.insert(shaft, Compound::new());
+                    assert_eq!(shown(&server, below), Some(0.0));
+                    assert_eq!(shown(&server, above), Some(0.0), "no engine drives it yet");
+                    engine::tick(&mut server.level());
+                    assert_eq!(shown(&server, below), Some(0.0));
+                    assert_eq!(shown(&server, above), None, "the other engine's shaft");
+                    let speeds = [16.0f32, 0.0].map(|v| Tag::Float(v.to_bits())).to_vec();
+                    server
+                        .entity_data
+                        .get_mut(&shaft)
+                        .unwrap()
+                        .insert(crate::glue::kinetics::SPEEDS.into(), Tag::List(speeds));
+                    assert_eq!(shown(&server, below), Some(16.0));
+                    server.entity_data.remove(&shaft);
+                    server.place(shaft, "minecraft:air");
+                    assert_eq!(shown(&server, below), None);
+                    let nbt = Compound::new();
+                    let data =
+                        crate::platform::DetachedBlockEntityData::new("create:kinetic", &nbt);
+                    // Drawn each frame, never kept.
+                    assert!(client::animated(Block::SteamEngine, below, data.view()));
+                    engine::reset();
+                });
+            },
+        );
+    }
+
     #[test]
     fn unrelated_steam_block_entities_receive_no_display_data() {
         isolated_assembly(
@@ -1340,9 +1398,6 @@ mod steam_tests {
                         server.entity_data.insert(pos, Compound::new());
                     }
 
-                    engine::shaft_speed_changed(&mut server.level(), shaft_pos, 32.0);
-                    let engine_id = server.level().block(engine_pos);
-                    engine::changed(0, engine_pos, engine_id);
                     engine::tick(&mut server.level());
                     plumbing::tick(&mut server.level());
 
@@ -1366,16 +1421,9 @@ mod steam_tests {
                         w.dims[0].plumbing.whistling.push(whistle_pos);
                     });
 
-                    engine::shaft_speed_changed(&mut server.level(), shaft_pos, 32.0);
-                    assert_eq!(engine::shown_speed(&server.entity_data[&engine_pos]), 32.0);
-                    server.entity_data.insert(engine_pos, Compound::new());
-                    engine::changed(0, engine_pos, engine_id);
                     engine::tick(&mut server.level());
                     plumbing::tick(&mut server.level());
 
-                    assert!(
-                        server.entity_data[&engine_pos].contains_key(&engine::ENGINE_SPEED.into())
-                    );
                     assert!(server.entity_data[&steam_target].contains_key(&engine::STEAM.into()));
                     assert!(
                         server.entity_data[&whistle_pos].contains_key(&plumbing::WHISTLE.into())

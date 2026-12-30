@@ -57,6 +57,10 @@ pub fn mark_unsaved(dim: usize, chunk: [i32; 2]) {
 
 /// Marks the column holding `pos`.
 pub fn mark_pos_unsaved(dim: usize, pos: [i32; 3]) {
+    if create_engine::cabin::is_key(pos) {
+        super::contraptions::cabins::unsaved(dim, pos);
+        return;
+    }
     mark_unsaved(dim, [pos[0] >> 4, pos[2] >> 4]);
 }
 
@@ -165,7 +169,6 @@ pub fn written(dim: usize, chunk: [i32; 2], saved: &mut crate::platform::ChunkDi
     let kept = super::contraptions::kept::written(dim, chunk);
     let log = super::contraptions::log::written(dim, chunk);
     let gantries = super::contraptions::bearings::gantries_written(dim, chunk);
-    super::schematics::written(dim, chunk);
     if kept.is_none() && log.is_none() && gantries.is_none() {
         return;
     }
@@ -261,6 +264,7 @@ pub(crate) fn publish(lv: &mut ServerLevel<'_>) {
     for s in super::SUBSYSTEMS {
         s.write_entities(lv);
     }
+    super::contraptions::cabins::publish(lv);
     flush(lv, super::SUBSYSTEMS);
 }
 

@@ -601,7 +601,8 @@ pub trait Subsystem: Sync {
         Flow::Continue
     }
 
-    /// A wand of symmetry is about to put down a mirror image of a block its player placed.
+    /// A wand of symmetry is about to put down a mirror image of a block its player placed, or a
+    /// deployer a block of its schematic.
     fn image_place(&self, _host: &mut dyn ServerHost, _event: &mut Placed) -> Flow {
         Flow::Continue
     }
@@ -689,7 +690,7 @@ pub trait Subsystem: Sync {
     }
 
     /// `Hooks::player_tick_pre`, on either side.
-    fn player_tick_pre(&self, _host: HostSide, _event: &mut crate::platform::PlayerTickPreEvent) {}
+    fn player_tick_pre(&self, _host: HostSide, _player: crate::platform::PlayerRef) {}
 
     /// `Hooks::player_tick_post`, on either side.
     fn player_tick(&self, _host: HostSide, _event: &mut PlayerTickPostEvent) {}
