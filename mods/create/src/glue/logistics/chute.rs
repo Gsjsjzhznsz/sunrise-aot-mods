@@ -857,7 +857,7 @@ fn tick_chute_pulls(lv: &mut ServerLevel<'_>) {
             let stack = items::extract_matching(
                 lv,
                 &*from,
-                |host, r| filters::passes(&*host, filter.as_ref(), r.as_stack()),
+                |host, r| filters::passes_on(host, filter.as_ref(), r.as_stack()),
                 amount,
                 exact,
             )?;
@@ -1127,6 +1127,7 @@ mod tests {
                             source: None,
                             network: None,
                             needs_speed_update: false,
+                            through: None,
                         };
                         assert_eq!(
                             with_world(|world| world.restore_kinetic_state(0, fan, saved)),

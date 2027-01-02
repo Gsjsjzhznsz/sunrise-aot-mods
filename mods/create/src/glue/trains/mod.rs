@@ -46,6 +46,8 @@
 //!   in the other level (`TrackBlock.connectToPortal`), and removing one end removes the other
 //!   (`TrackBlockEntity.remove`).
 //! - `signal`: the wrench on a signal.
+//! - `bogey_placed`: the wrench and a station's click on a placed bogey, and other mods' placed
+//!   bogeys drawn by their styles' renderers.
 //! - `bogeys`: other mods' bogey blocks and styles (`create::api::trains::bogeys`): what is
 //!   registered, how a block resolves, and what a placed one selects for its carriage.
 //! - `points`: other mods' edge points (`create::api::trains::points`), bound to the track as
@@ -72,6 +74,7 @@ mod aloud;
 mod arrival;
 pub mod assembly;
 pub(in crate::glue) mod bogey;
+pub(crate) mod bogey_placed;
 pub(crate) mod bogeys;
 mod cargo;
 mod carriage_draw;
@@ -125,13 +128,13 @@ pub(crate) use railway_data::take_unsaved as take_railway_unsaved;
 
 #[cfg(test)]
 pub(in crate::glue) use carts::register_attachments as register_riders;
-pub use carts::{CONTRAPTION, Carts, assembler_mode, assembler_turn, set_assembler_mode};
 pub(crate) use carts::{
-    cart_blocks, cart_by_uuid, cart_item_accesses, cart_key_of, cart_lent, cart_rider, cart_states,
-    cart_structure, cart_tanks, cart_uuid, is_cart_key, keep_cabins, lost_its_structure,
-    put_cart_carried, set_cart_states, set_cart_storage, set_cart_tanks, take_cart_carried,
-    with_cart_held, with_cart_storage,
+    CART_INVENTORY, cart_blocks, cart_by_uuid, cart_item_accesses, cart_key_of, cart_lent,
+    cart_rider, cart_states, cart_structure, cart_tanks, cart_uuid, is_cart_key, keep_cabins,
+    lost_its_structure, put_cart_carried, set_cart_states, set_cart_storage, set_cart_tanks,
+    take_cart_carried, with_cart_held, with_cart_storage,
 };
+pub use carts::{CONTRAPTION, Carts, assembler_mode, assembler_turn, set_assembler_mode};
 pub(crate) use carts::{command_couple, couplings_of, uncouple};
 pub(crate) use carts::{held_move, hold_stalled, rider_logged_out};
 #[cfg(test)]
@@ -184,7 +187,7 @@ pub(crate) fn waiting_status(lv: &super::server::ServerLevel<'_>, pos: [i32; 3])
     let day_time = lv.level.day_time(&*lv.host).unwrap_or(0);
     super::world::with_world(|w| {
         let t = w.railway.trains.iter().find(|t| t.id == id)?;
-        super::display::with_language(&*lv.host, |lang| {
+        super::display::with_names(&*lv.host, |lang| {
             create_engine::display::train_status(
                 t.schedule.as_ref(),
                 &t.runtime,
@@ -213,7 +216,7 @@ pub(crate) fn observed_train_name(
         let t = r.trains.iter().find(|t| t.id == id)?;
         // `Train.name`: an unnamed train is `train.unnamed`.
         Some(if t.name.is_empty() {
-            super::display::with_language(&*lv.host, |lang| lang.get("create.train.unnamed"))
+            super::display::with_names(&*lv.host, |lang| lang.get("create.train.unnamed"))
         } else {
             t.name.clone()
         })

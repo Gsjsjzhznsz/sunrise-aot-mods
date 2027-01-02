@@ -46,9 +46,11 @@ pub mod logistics;
 pub mod models;
 pub mod names;
 pub mod nearby;
+pub(crate) mod nested;
 pub mod net;
 pub mod outline;
 pub(crate) mod overlay;
+pub(crate) mod own_speed;
 pub mod owned;
 pub mod packages;
 pub mod persist;
@@ -457,6 +459,16 @@ thread_local! {
     static CLIENT_TABLE: RefCell<Option<StateTable>> = const { RefCell::new(None) };
 }
 
+/// `FilteringBehaviour.getRenderDistance` for the block at `pos`: whether the camera is that near.
+fn slots_near(host: &dyn crate::platform::ClientHost, pos: [i32; 3]) -> bool {
+    let camera = || host.camera_entity()?.position(host);
+    let max = f64::from(config::client().filter_item_render_distance);
+    camera().is_none_or(|p| {
+        let off = |i: usize| p[i] - f64::from(pos[i]) - 0.5;
+        (0..3).map(|i| off(i) * off(i)).sum::<f64>() <= max * max
+    })
+}
+
 /// A block entity being drawn (`block_entity_submit`, or one the glue draws itself riding a
 /// structure).
 pub struct Submit<'a> {
@@ -523,15 +535,7 @@ impl<'a> Submit<'a> {
     /// `FilteringBehaviour.getRenderDistance`: whether the player is near enough to see the items in its
     /// slots; always on a structure. What is drawn by this isn't kept.
     pub fn slots_seen(&self, host: &dyn crate::platform::ClientHost) -> bool {
-        let camera = || host.camera_entity()?.position(host);
-        if self.riding.is_some() {
-            return true;
-        }
-        let max = f64::from(config::client().filter_item_render_distance);
-        camera().is_none_or(|p| {
-            let off = |i: usize| p[i] - f64::from(self.pos[i]) - 0.5;
-            (0..3).map(|i| off(i) * off(i)).sum::<f64>() <= max * max
-        })
+        self.riding.is_some() || slots_near(host, self.pos)
     }
 
     /// Begin Create's draw for a standing block entity, unless its alias supplies its own.
@@ -787,6 +791,7 @@ fn forget_drawn(pos: [i32; 3]) {
     fluids::client::forget_segments(pos);
     contraptions::actor_draw::forget_placed(pos);
     heads::forget(pos);
+    interaction::forget_value(pos);
 }
 
 /// The same of those no longer there, looked for once a second.
@@ -804,6 +809,7 @@ fn retain_drawn(there: &dyn Fn([i32; 3]) -> bool) {
     fluids::client::retain_segments(there);
     contraptions::actor_draw::retain_placed(there);
     heads::retain(there);
+    interaction::retain_values(there);
 }
 
 /// The client left its world.

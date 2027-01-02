@@ -42,7 +42,7 @@ mod quill;
 pub(crate) use quill::face_of;
 mod renderer;
 pub(crate) mod riding;
-mod saved_data;
+pub(in crate::glue) mod saved_data;
 mod screens;
 mod settings;
 mod sheets;
@@ -103,7 +103,7 @@ use create_engine::schematicannon::{
 };
 use create_engine::structure_log::Taken;
 use saved_data::Access;
-pub(in crate::glue) use saved_data::from_java;
+pub(in crate::glue) use saved_data::{from_java, holds_javas, settings_from_java};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -997,8 +997,12 @@ fn cells_of(lv: &mut ServerLevel<'_>, at: [i32; 3], items: &Items) -> Vec<[i32; 
 }
 
 /// What cannons took is on disk again, as the stores are from before that: it goes. What isn't there
-/// came into the store later, and is still where it came from.
-pub(in crate::glue) fn collect(lv: &mut ServerLevel<'_>, taken: &[Taken<Compound>]) {
+/// came into the store later, and is still where it came from. Returns what stores a mod answers
+/// for gave nothing of, as they may not before their first tick.
+pub(in crate::glue) fn collect(
+    lv: &mut ServerLevel<'_>,
+    taken: &[Taken<Compound>],
+) -> Vec<Taken<Compound>> {
     let mut gone: HashMap<([i32; 3], ItemKey), u32> = HashMap::new();
     for Taken { at, item, count } in taken {
         let item = ItemStack::from_nbt(&*lv.host, item);
@@ -1014,6 +1018,12 @@ pub(in crate::glue) fn collect(lv: &mut ServerLevel<'_>, taken: &[Taken<Compound
             *gone -= collected(lv, *at, &item, most.min(*gone), true);
         }
     }
+    let gave: HashSet<[i32; 3]> = (gone.into_iter())
+        .filter(|(_, n)| *n > 0)
+        .map(|((at, _), _)| at)
+        .collect();
+    let late = taken.iter().filter(|t| !gave.contains(&t.at));
+    late.filter(|t| unready(lv, t.at)).cloned().collect()
 }
 
 /// Takes up to `most` of `item` from the store at `at`, its own block's first, or puts them back:
@@ -1064,7 +1074,7 @@ fn slotless(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
 }
 
 /// Whether the store at `at` may give nothing before its first tick. A vault does ([`collected`]).
-pub(in crate::glue) fn unready(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
+fn unready(lv: &ServerLevel<'_>, at: [i32; 3]) -> bool {
     lv.create_block(at) != Some(Block::ItemVault) && slotless(lv, at)
 }
 
@@ -1724,7 +1734,19 @@ fn merge_block_data(lv: &mut ServerLevel<'_>, pos: [i32; 3], state: BlockState, 
         let tagged = crate::glue::block_in_tag(host.tags(), state.block(), "create:safe_nbt");
         let of = (tagged == Some(true), state.block() != states::key(block));
         let fluid = |id: &str| host.fluid_key(id).is_some();
+        // `ScrollValueBehaviour.isSafeNBT`: the settings of a pump that turns by itself.
+        let settings: Vec<_> = if super::own_speed::is_registered(host, state) {
+            super::interaction::addon_settings::data_keys(&state.block().name(host))
+                .into_iter()
+                .filter_map(|key| Some((key.into(), data.get(&key.into())?.clone())))
+                .collect()
+        } else {
+            Vec::new()
+        };
         saved_data::keep_printed(block, of, &mut data, fluid);
+        // Its Java keys were read with the file, and are not again.
+        data.insert(super::entity_data::MARKER.into(), Tag::Byte(1));
+        data.extend(settings);
         super::entity_data::merged(lv, pos, block, &data);
         persist::mark_pos_unsaved(lv.dim, pos);
     } else if super::addon_parts::has_type(&key) {
@@ -1734,7 +1756,10 @@ fn merge_block_data(lv: &mut ServerLevel<'_>, pos: [i32; 3], state: BlockState, 
     let picks = saved_data::has_pick(&data);
     if let Err(e) = be.merge_data(&mut *lv.host, data) {
         crate::create_log!("[create] a printed block's data was refused at {pos:?}: {e:?}");
-    } else if picks {
+        return;
+    }
+    super::own_speed::refresh(&*lv.host, lv.level, pos);
+    if picks {
         super::trains::tracks::printed(lv.dim, pos);
         super::trains::points::data_replaced(&*lv.host, lv.level, pos);
     }
@@ -2220,6 +2245,7 @@ fn printer_with(
     cells: &CellData,
 ) -> Printer {
     let anchor = laid.anchor;
+    let read = Cell::new(0);
     for b in &mut structure.blocks {
         let Some(nbt) = &mut b.nbt else { continue };
         let Some(state) = entries
@@ -2231,7 +2257,15 @@ fn printer_with(
         };
         let at = sch::transform(b.pos, turn.0, turn.1, [0; 3]);
         if let Some(block) = own_block(state) {
-            saved_data::adopt(lv, block, state, saturating_add(anchor, at), turn, nbt);
+            saved_data::adopt(
+                lv,
+                block,
+                state,
+                saturating_add(anchor, at),
+                turn,
+                nbt,
+                &read,
+            );
         } else if super::trains::points::is_registered_id(&state.block().name(&*lv.host)) {
             let (mirror, rotation) = turn;
             saved_data::turn_pick(Turn { mirror, rotation }, nbt);
@@ -2578,6 +2612,15 @@ impl CannonShown {
     }
 }
 
+/// The cannon at `pos` came with `nbt`: what its open screen shows.
+fn cannon_told(host: &dyn Host, pos: [i32; 3], nbt: &Compound) {
+    CANNON_SHOWN.with_borrow_mut(|shown| {
+        if let Some(s) = shown.as_mut().filter(|s| s.pos == pos) {
+            s.take(host, nbt);
+        }
+    });
+}
+
 /// What the screen of the cannon at `pos` shows, as this client was told: `screens::cannon_data`
 /// and the item it waits for.
 fn cannon_shown(host: &dyn ClientHost, pos: Option<[i32; 3]>) -> (Vec<i32>, Option<ItemStack>) {
@@ -2724,7 +2767,8 @@ fn level_tick(lv: &mut ServerLevel<'_>) {
     quill::run_saves(lv);
     settings::answer(lv);
     let dim = lv.dim;
-    collect(lv, &changes::owed(dim));
+    let owed = changes::owed(lv);
+    collect(lv, &owed);
     let now = now(lv);
     if !present() && EVENTS.with_borrow(Vec::is_empty) {
         return;
@@ -2832,13 +2876,9 @@ impl BlockEntityPart for SchematicEntity {
         &self,
         event: &mut crate::platform::BlockEntityDataReceivedEvent<'_>,
     ) {
-        event.subject.with_view(|v| {
-            CANNON_SHOWN.with_borrow_mut(|shown| {
-                if let Some(s) = shown.as_mut().filter(|s| s.pos == v.position()) {
-                    s.take(event.subject.host(), v.nbt());
-                }
-            });
-        });
+        event
+            .subject
+            .with_view(|v| cannon_told(event.subject.host(), v.position(), v.nbt()));
     }
 
     fn block_entity_on_load(&self, event: &mut BlockEntityOnLoadEvent<'_>) {
@@ -3178,6 +3218,19 @@ fn span(a: [i32; 3], b: [i32; 3]) -> ([i32; 3], [i32; 3]) {
     )
 }
 
+/// Keeps in the saved `data` of the block at `at` what only the railway knows of it: a track's far
+/// copies, and which way an edge point's pick points.
+fn keep_railway(lv: &ServerLevel<'_>, at: [i32; 3], data: &mut Compound) {
+    use crate::glue::trains::{points, saved, tracks};
+    saved::list_far_copies(lv.dim, at, data);
+    let state = lv.level.block_state(&*lv.host, at);
+    if state.is_some_and(|s| points::is_point_state(&*lv.host, s)) {
+        tracks::carry_addon_pick(lv.dim, at, &data.clone(), data);
+    } else {
+        tracks::carry_pick(lv.dim, at, data);
+    }
+}
+
 /// `SchematicExport.saveSchematic` on the server of the box between two corners: the blocks and
 /// the entities in it, saved with all their data (printing filters it), and the glue boxes
 /// clamped to the box (`SchematicAndQuillItem.clampGlueBoxes`). None over `limits`.
@@ -3191,10 +3244,7 @@ fn export(
     let host: &dyn Host = &*lv.host;
     let keep = |p: &PaletteState| keeps_data(host, p);
     let dim = lv.dim;
-    let far = |at, data: &mut Compound| {
-        crate::glue::trains::saved::list_far_copies(dim, at, data);
-        crate::glue::trains::tracks::carry_pick(dim, at, data);
-    };
+    let far = |at, data: &mut Compound| keep_railway(lv, at, data);
     let (mut structure, mut left) =
         export_blocks(host, lv.level, (min, max), limits, keep, far, |add| {
             loaded_blocks(host, lv.level, min, max, add)
@@ -3440,16 +3490,16 @@ fn text_tag(text: &str, color: Option<&str>, extra: Vec<Tag>) -> Tag {
     Tag::Compound(c)
 }
 
-/// An item's name key (`getDescriptionId`: a block's item is named as its block).
+/// An item's name key (`getDescriptionId`).
 fn description_id(host: &dyn Host, item: &str) -> String {
-    let (ns, path) = item.split_once(':').unwrap_or(("minecraft", item));
-    let block = packages::body::item_key(host, item).and_then(|k| host.item_block(k));
-    if block.is_some() {
-        format!("block.{ns}.{path}")
-    } else {
-        format!("item.{ns}.{path}")
+    let named = packages::body::new_stack(host, item, 1).and_then(|s| host.hover_name(&s).ok());
+    match named.map(|name| name.content.clone()) {
+        Some(crate::platform::text::TextContent::Translatable { key, .. }) => key.to_string(),
+        _ => super::display::item_name(item),
     }
 }
+
+const NOT_LOADED: &str = "create.materialChecklist.blocksNotLoaded";
 
 /// `MaterialChecklist.entry` for a book: the item's name (hovering shows it) in blue, or green
 /// with a tick when done, then the count and the stacks it makes.
@@ -3498,10 +3548,7 @@ fn checklist_book(host: &dyn Host, c: &cn::Checklist) -> Option<ItemStack> {
     let mut pages: Vec<Tag> = Vec::new();
     if c.not_loaded {
         let mut t = Compound::new();
-        t.insert(
-            "translate".into(),
-            Tag::String("create.materialChecklist.blocksNotLoaded".into()),
-        );
+        t.insert("translate".into(), Tag::String(NOT_LOADED.into()));
         pages.push(text_tag("\n\u{a7}c", None, vec![Tag::Compound(t)]));
     }
     // Sorted by the English name (the server has no other: `display::item_name`).
@@ -3570,12 +3617,17 @@ fn checklist_clipboard(host: &dyn Host, c: &cn::Checklist) -> Option<ItemStack> 
     const PER_PAGE: usize = 7;
     // Sorted by the English name (the server has no other: `display::item_name`).
     let name = super::display::item_name;
+    // Each reader's game names the item (`Component.translatable`).
+    let shown = |item: &str| {
+        let key = description_id(host, item);
+        create_engine::display::name(&key, &name(item))
+    };
     let mut pages = Vec::new();
     let mut page = Vec::new();
     if c.not_loaded {
         page.push(Entry {
             checked: false,
-            text: "create.materialChecklist.blocksNotLoaded".to_owned(),
+            text: super::display::with_names(host, |l| l.get(NOT_LOADED)),
             icon: None,
         });
     }
@@ -3595,7 +3647,7 @@ fn checklist_clipboard(host: &dyn Host, c: &cn::Checklist) -> Option<ItemStack> 
             written += 1;
             page.push(Entry {
                 checked: finished,
-                text: format!("{}\n x{n} | {}\u{25A4} +{}", name(item), n / 64, n % 64),
+                text: format!("{}\n x{n} | {}\u{25A4} +{}", shown(item), n / 64, n % 64),
                 icon: Some((item.clone(), if finished { 0 } else { *n as i32 })),
             });
         }
@@ -4575,6 +4627,81 @@ mod hardening_tests {
         );
     }
 
+    /// An addon's edge point that is no point now isn't on the railway, and what a schematic saves
+    /// and a client prints of it says which way its pick points all the same: along its track, or
+    /// the way a structure turned it.
+    #[test]
+    fn an_addon_edge_point_that_is_off_is_saved_with_the_way_it_points() {
+        use crate::api::trains::points::register_point;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        use create_engine::track::TrackShape;
+        use std::sync::OnceLock;
+        const POINT: &str = "mymod:penalty_anchor";
+        static KIND: OnceLock<crate::platform::BlockEntityTypeKey> = OnceLock::new();
+        fn setup(r: &mut dyn crate::platform::Registrar) {
+            r.block_key(POINT);
+            let kind = r.block_entity_type(POINT).blocks(&[POINT]).build();
+            let _ = KIND.set(kind);
+            register_point(r, POINT, &kind, |_| None).unwrap();
+        }
+        isolated_assembly(
+            "glue::schematics::hardening_tests::an_addon_edge_point_that_is_off_is_saved_with_the_way_it_points",
+            || {
+                let pos = [4, 64, 4];
+                let (mut s, world) = TestServer::with_extra_states(&[], &[(POINT, 0)], setup);
+                crate::glue::world::with_test_world(world, || {
+                    crate::glue::world::note_level(s.level().level, 0);
+                    super::super::world::with_world(|w| {
+                        for x in 0..20 {
+                            let at = create_engine::network::Place {
+                                dim: 0,
+                                pos: [x, 63, 6],
+                            };
+                            w.railway.set_track(at, TrackShape::Xo);
+                        }
+                    });
+                    let list = |way: [f64; 3]| {
+                        Tag::List(way.iter().map(|v| Tag::Double(v.to_bits())).collect())
+                    };
+                    let way_in = |data: Option<Tag>| {
+                        let Some(Tag::List(way)) = data else {
+                            return Vec::new();
+                        };
+                        let number = |v: &Tag| match v {
+                            Tag::Double(v) => f64::from_bits(*v),
+                            _ => f64::NAN,
+                        };
+                        way.iter().map(number).collect()
+                    };
+                    let up = [0.0, 1.0, 0.0];
+                    // Along the track's axis whichever way it looks (`prevDirection`).
+                    for (front, turned, way) in [
+                        (0, None, [1.0, 0.0, 0.0]),
+                        (1, None, [1.0, 0.0, 0.0]),
+                        (1, Some(up), up),
+                    ] {
+                        let mut own = Compound::from([
+                            ("TargetTrack".into(), Tag::IntArray(vec![1, -1, 2])),
+                            ("TargetDirection".into(), Tag::Byte(front)),
+                        ]);
+                        if let Some(turned) = turned {
+                            own.insert("RotatedAxis".into(), list(turned));
+                        }
+                        s.with_entity(pos, POINT, *KIND.get().unwrap(), own.clone());
+                        let lv = s.level();
+                        let sent = saved_data::addon_client_settings(&lv, pos, POINT, 1 << 16);
+                        let sent = sent.unwrap();
+                        let sent = sent.get(&"PrevAxis".into()).cloned();
+                        assert_eq!(way_in(sent), way, "sent");
+                        keep_railway(&lv, pos, &mut own);
+                        let saved = own.get(&"PrevAxis".into()).cloned();
+                        assert_eq!(way_in(saved), way, "saved");
+                    }
+                });
+            },
+        );
+    }
+
     #[test]
     fn an_unloaded_column_forgets_what_its_cannons_were_last_given() {
         let (inside, outside) = ([3, 64, 5], [40, 64, 5]);
@@ -4631,7 +4758,10 @@ mod hardening_tests {
                     let read = with_world(|w| (w.speed(0, pos), w.motor_setting(0, pos)));
                     assert_eq!(read, Some((Some(0.0), Some(77.0))));
                 });
-                let kept = Compound::from([("ScrollValue".into(), Tag::Int(77))]);
+                let kept = Compound::from([
+                    ("ScrollValue".into(), Tag::Int(77)),
+                    (crate::glue::entity_data::MARKER.into(), Tag::Byte(1)),
+                ]);
                 assert_eq!(s.entity_data[&pos], kept);
             },
         );
@@ -4741,7 +4871,15 @@ mod hardening_tests {
                     let mut data = sch::Nbt::compound([("Connections", list)]);
                     let still = (Mirror::None, Rotation::None);
                     let lv = s.level();
-                    saved_data::adopt(&lv, Block::Track, state, laid.from, still, &mut data);
+                    saved_data::adopt(
+                        &lv,
+                        Block::Track,
+                        state,
+                        laid.from,
+                        still,
+                        &mut data,
+                        &Cell::new(0),
+                    );
                     let kept = data.get("Connections").map(body::to_game);
                     assert_eq!(curves_of(kept.as_ref()), std::slice::from_ref(&laid));
                     assert!(secondaries_of(kept.as_ref()).is_empty());
@@ -6047,6 +6185,161 @@ mod hardening_tests {
         );
     }
 
+    #[test]
+    fn a_print_reads_only_so_many_stacks_of_java_s_filters() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        const HATCH: &str = "create:item_hatch[facing=north,open=false,waterlogged=false]";
+        isolated_assembly(
+            "glue::schematics::hardening_tests::a_print_reads_only_so_many_stacks_of_java_s_filters",
+            || {
+                let (mut s, world) = TestServer::with_create(&[(HATCH, 0)], &[]);
+                crate::glue::world::with_test_world(world, || {
+                    let state = s.state(HATCH);
+                    let lv = s.level();
+                    let deny = Tag::compound([("create:filter_items_blacklist", Tag::Byte(1))]);
+                    let filter = Tag::compound([
+                        ("id", Tag::String("create:filter".into())),
+                        ("count", Tag::Int(1)),
+                        ("components", deny),
+                    ]);
+                    let slot = Tag::compound([("slot", Tag::Int(0)), ("item", filter.clone())]);
+                    let lists = Tag::compound([
+                        ("create:filter_items", Tag::List(vec![slot])),
+                        ("create:filter_items_blacklist", Tag::Byte(1)),
+                    ]);
+                    let listing = Tag::compound([
+                        ("id", Tag::String("create:filter".into())),
+                        ("count", Tag::Int(1)),
+                        ("components", lists),
+                    ]);
+                    for (left, filter, reads) in [
+                        (2, &listing, true),
+                        (1, &listing, false),
+                        (1, &filter, true),
+                        (0, &filter, false),
+                    ] {
+                        let read = Cell::new(saved_data::MOST_READ - left);
+                        let mut data = engine(&nbt(&[("Filter", filter.clone())]));
+                        let still = (Mirror::None, Rotation::None);
+                        let at = [0, 64, 0];
+                        saved_data::adopt(
+                            &lv,
+                            Block::ItemHatch,
+                            state,
+                            at,
+                            still,
+                            &mut data,
+                            &read,
+                        );
+                        let own = data.get("HatchFilter").and_then(|f| f.get("components"));
+                        let custom = own.and_then(|c| c.get("minecraft:custom_data"));
+                        assert_eq!(custom.is_some(), reads);
+                        assert_eq!(read.get(), saved_data::MOST_READ);
+                    }
+                });
+            },
+        );
+    }
+
+    /// The open screen shows what is told of its cannon, and of no other.
+    #[test]
+    fn an_open_cannon_screen_shows_what_its_cannon_tells() {
+        use crate::glue::interaction::TestClient;
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        isolated_assembly(
+            "glue::schematics::hardening_tests::an_open_cannon_screen_shows_what_its_cannon_tells",
+            || {
+                let (mut s, _) = TestServer::with_extra_states_and_items(
+                    &[(CANNON, 0)],
+                    &["minecraft:dirt", "minecraft:stone"],
+                    crate::glue::kinetics::register_kinetics,
+                );
+                let pos = [0, 64, 0];
+                let told = |n: i32, item: &str| {
+                    let stack =
+                        Tag::compound([("id", Tag::String(item.into())), ("count", Tag::Int(1))]);
+                    nbt(&[(SCREEN, Tag::IntArray(vec![n])), (MISSING, stack)])
+                };
+                let kind = crate::glue::kinetics::kind().unwrap();
+                s.with_entity(pos, CANNON, kind, told(1, "minecraft:stone"));
+                s.join(1);
+                let client = TestClient {
+                    player: crate::glue::player_of(&s, 1).unwrap(),
+                    server: s,
+                    head: None,
+                    main_hand: None,
+                    target: None,
+                };
+                let shown = || {
+                    let (data, missing) = cannon_shown(&client, Some(pos));
+                    (data, missing.map(|m| m.item().name(&client)))
+                };
+                let of = |n, item: &str| (vec![n], Some(item.to_owned()));
+                assert_eq!(shown(), of(1, "minecraft:stone"));
+                cannon_told(&client, [1, 64, 0], &told(2, "minecraft:dirt"));
+                assert_eq!(shown(), of(1, "minecraft:stone"), "another cannon's");
+                cannon_told(&client, pos, &told(3, "minecraft:dirt"));
+                assert_eq!(shown(), of(3, "minecraft:dirt"));
+            },
+        );
+    }
+
+    /// `SchematicPlacePacket.handle`: a banner of a file written by an older game is named as
+    /// this one names it.
+    #[test]
+    fn a_creative_print_brings_an_old_banner_up_to_date() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        const BANNER: &str = "minecraft:white_banner[rotation=0]";
+        isolated_assembly(
+            "glue::schematics::hardening_tests::a_creative_print_brings_an_old_banner_up_to_date",
+            || {
+                let (mut s, world) = TestServer::with_extra_states_and_items(
+                    &[(BANNER, 0)],
+                    &["minecraft:white_banner", SCHEMATIC],
+                    |r| {
+                        crate::glue::kinetics::register_kinetics(r);
+                        r.block_key("minecraft:white_banner");
+                    },
+                );
+                for tag in ["minecraft:banners", "create:safe_nbt"] {
+                    s.tag_block(tag, "minecraft:white_banner");
+                }
+                let name = sch::Nbt::String("\"Old\"".into());
+                let old = Structure {
+                    data_version: Some(3955),
+                    size: [1, 1, 1],
+                    palette: vec![palette_state(BANNER)],
+                    blocks: vec![sch::BlockInfo {
+                        pos: [0; 3],
+                        state: 0,
+                        nbt: Some(sch::Nbt::compound([("CustomName", name)])),
+                    }],
+                    entities: Vec::new(),
+                };
+                let bytes = body::encode_structure(&old).unwrap();
+                let file = body::Uploaded::new("Alex", "flag.nbt").unwrap();
+                body::store_upload(&s, file, sch::SchematicUpload::Table, &bytes).unwrap();
+                crate::glue::world::with_test_world(world, || {
+                    let at = [10, 70, 10];
+                    s.join(1);
+                    s.set_game_mode(1, crate::platform::GameMode::Creative);
+                    let player = crate::glue::player_of(&s, 1).unwrap();
+                    let mut stack = packages::body::new_stack(&s, SCHEMATIC, 1).unwrap();
+                    let mut data = SchematicData::written("flag.nbt", "Alex", [1; 3]);
+                    (data.deployed, data.anchor) = (Some(true), Some(at));
+                    body::set_schematic_data(&mut stack, &data);
+                    player.set_inventory_slot(&mut s, 3, Some(stack)).unwrap();
+                    s.keep_entities_of_same_block = true;
+                    s.entity_block(BANNER, crate::glue::kinetics::kind().unwrap());
+                    super::printed(&mut s, player, &[3]);
+                    assert_eq!(s.blocks.get(&at), Some(&s.state(BANNER)));
+                    let name = s.entity_data[&at].get(&"CustomName".into());
+                    assert_eq!(name, Some(&Tag::String("Old".into())));
+                });
+            },
+        );
+    }
+
     /// `transform` of what each block's settings say of places and ways, however the print turns.
     #[test]
     fn printed_settings_turn_with_the_print() {
@@ -6080,7 +6373,15 @@ mod hardening_tests {
                                 let state = s.state(state);
                                 let lv = s.level();
                                 let turn = (mirror, rotation);
-                                saved_data::adopt(&lv, block, state, [0, 64, 0], turn, &mut data);
+                                saved_data::adopt(
+                                    &lv,
+                                    block,
+                                    state,
+                                    [0, 64, 0],
+                                    turn,
+                                    &mut data,
+                                    &Cell::new(0),
+                                );
                                 let Tag::Compound(data) = body::to_game(&data) else {
                                     unreachable!()
                                 };
@@ -6251,6 +6552,8 @@ mod hardening_tests {
                         let kind = r.block_entity_type(PANEL).blocks(&[PANEL, OTHER]).build();
                         let spec = ScrollValueSpec::new("Panel", 0, 20, 4, 1);
                         register_scroll_value(r, PANEL, &kind, spec).unwrap();
+                        let more = ScrollValueSpec::new("More", 0, 9, 4, 1).with_data_key("More");
+                        register_scroll_value(r, PANEL, &kind, more).unwrap();
                     });
                 // The test game names no other mod's.
                 let kind = crate::glue::kinetics::kind().unwrap();
@@ -6273,6 +6576,21 @@ mod hardening_tests {
                     let odd = Tag::List(vec![item("minecraft:diamond", 64)]);
                     assert_eq!(print(PANEL, odd), Compound::new());
                     assert_eq!(print(OTHER, Tag::Int(7)), Compound::new());
+                    // Each of its settings, by its own range.
+                    let pos = [1, 64, 0];
+                    s.with_entity(pos, PANEL, kind, Compound::new());
+                    let both = |more| {
+                        nbt(&[
+                            ("ScrollValue", Tag::Int(7)),
+                            ("More", Tag::Int(more)),
+                            ("Less", Tag::Int(1)),
+                        ])
+                    };
+                    let state = s.state(PANEL);
+                    merge_block_data(&mut s.level(), pos, state, &engine(&both(700)));
+                    let mut kept = both(9);
+                    kept.remove(&"Less".into());
+                    assert_eq!(s.entity_data[&pos], kept);
                 });
             },
         );
@@ -6416,6 +6734,7 @@ mod hardening_tests {
                             [0, 64, 0],
                             turn,
                             &mut data,
+                            &Cell::new(0),
                         );
                         let Tag::Compound(data) = body::to_game(&data) else {
                             unreachable!()
@@ -6554,6 +6873,80 @@ mod hardening_tests {
                     let (safe, _) = print(3, SAFE);
                     assert_eq!(safe.get(&"Filter".into()), create.get(&"Filter".into()));
                     assert_eq!(safe.get(&"MyModCharge".into()), Some(&Tag::Int(7)));
+                });
+            },
+        );
+    }
+
+    /// What a block tagged `create:safe_nbt` prints is the port's own and counted: Java's keys
+    /// beside it, which nothing was paid for, are not read again.
+    #[test]
+    fn a_tagged_block_s_java_keys_give_nothing() {
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        const SHAFT: &str = "create:shaft[axis=x,waterlogged=false]";
+        const AT: [i32; 3] = [4, 64, 4];
+        isolated_assembly(
+            "glue::schematics::hardening_tests::a_tagged_block_s_java_keys_give_nothing",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(
+                    &[],
+                    &[(SHAFT, 0)],
+                    crate::glue::kinetics::register_kinetics,
+                );
+                s.tag_block("create:safe_nbt", SHAFT);
+                with_test_world(world, || {
+                    let kind = crate::glue::kinetics::kind().unwrap();
+                    s.with_entity(AT, SHAFT, kind, Compound::new());
+                    let name = ("Name", Tag::String("create:wooden_bracket".into()));
+                    let file = Compound::from([("Bracket".into(), Tag::compound([name]))]);
+                    let state = s.state(SHAFT);
+                    merge_block_data(&mut s.level(), AT, state, &engine(&file));
+                    let saved = &s.entity_data[&AT];
+                    let marker = crate::glue::entity_data::MARKER;
+                    assert!(saved.contains_key(&marker.into()), "{saved:?}");
+                });
+            },
+        );
+    }
+
+    /// `ScrollValueBehaviour.isSafeNBT`: a pump that turns by itself prints with its setting, kept
+    /// to its range, and turns at it.
+    #[test]
+    fn a_printed_pump_that_turns_by_itself_keeps_its_setting() {
+        use crate::glue::own_speed::tests::{PUMP, register, states};
+        use crate::glue::trains::test_server::{TestServer, isolated_assembly};
+        isolated_assembly(
+            "glue::schematics::hardening_tests::a_printed_pump_that_turns_by_itself_keeps_its_setting",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(&[], &states(), register);
+                with_test_world(world, || {
+                    let level = s.level_as(0, "minecraft:overworld").level;
+                    crate::glue::world::note_level(level, 0);
+                    s.entity_block(PUMP, *crate::glue::own_speed::tests::KIND.get().unwrap());
+                    let pos = [1, 64, 0];
+                    crate::glue::deployer_clicks::place(&mut s, pos, PUMP);
+                    // The test game names no other mod's.
+                    s.set_entity_kind(pos, crate::glue::kinetics::kind().unwrap());
+                    for (written, kept) in [(64, 64), (9999, 256)] {
+                        let file = Compound::from([
+                            ("ScrollValue".into(), Tag::Int(written)),
+                            ("Energy".into(), Tag::Int(7)),
+                            ("Limit".into(), Tag::Int(written)),
+                        ]);
+                        let state = s.state(PUMP);
+                        merge_block_data(&mut s.level(), pos, state, &engine(&file));
+                        let data = &s.entity_data[&pos];
+                        assert_eq!(data.get(&"ScrollValue".into()), Some(&Tag::Int(kept)));
+                        assert!(!data.contains_key(&"Energy".into()));
+                        // Its second setting's, by its own range.
+                        let limit = Tag::Int(written.min(100));
+                        assert_eq!(data.get(&"Limit".into()), Some(&limit));
+                        let speed = crate::glue::world::with_world(|w| {
+                            w.tick(0, &mut Vec::new());
+                            w.speed(0, pos)
+                        });
+                        assert_eq!(speed.flatten(), Some(kept as f32));
+                    }
                 });
             },
         );
@@ -6942,7 +7335,15 @@ mod hardening_tests {
                     }
                     let mut data = engine(&nbt(&[("Item", stack), ("Material", material)]));
                     let block = Block::CopycatPanel;
-                    saved_data::adopt(&lv, block, state, [0, 64, 0], turn, &mut data);
+                    saved_data::adopt(
+                        &lv,
+                        block,
+                        state,
+                        [0, 64, 0],
+                        turn,
+                        &mut data,
+                        &Cell::new(0),
+                    );
                     let Tag::Compound(c) = body::to_game(&data) else {
                         unreachable!()
                     };
@@ -7435,8 +7836,9 @@ mod hardening_tests {
                         collect(&mut s.level(), &one);
                         assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), stays);
                     }
-                    // It goes as the column is brought up to the change; from a store a mod answers
-                    // for at the end of the tick.
+                    // It goes as the column is brought up to the change, as the game may unload it
+                    // within the tick. A store a mod answers for that gives nothing yet pays at the
+                    // end of the first tick it is there.
                     s.saves_apart = true;
                     let key = crate::glue::persist::column_key().unwrap();
                     let names = |s: &mut TestServer, chunk, name| {
@@ -7445,21 +7847,29 @@ mod hardening_tests {
                         key.set(s, chunk, data).unwrap();
                     };
                     names(&mut s, [0, 1], 1 << 62);
-                    for (late, then) in [(true, 9), (false, 6)] {
-                        if !late {
-                            s.container(CHEST, "minecraft:barrel", 1);
-                            changes::reopened();
-                        }
-                        names(&mut s, [0, 0], 0);
-                        let stack = s.stack("minecraft:diamond", 9);
-                        s.put_slot(CHEST, 0, Some(stack));
+                    let nine = s.stack("minecraft:diamond", 9);
+                    let put_right = |s: &mut TestServer, there: Option<ItemStack>| {
+                        names(s, [0, 0], 0);
+                        s.put_slot(CHEST, 0, there);
                         crate::glue::contraptions::log::put_right(&mut s.level());
-                        assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), Some(then));
-                        let owed = changes::owed(0);
-                        assert_eq!(owed.len(), usize::from(late));
-                        collect(&mut s.level(), &owed);
-                        assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), Some(6));
-                    }
+                        s.barrel_slot(CHEST).map(ItemStack::count)
+                    };
+                    assert_eq!(put_right(&mut s, Some(nine.clone())), Some(6));
+                    assert_eq!(changes::owed(&s.level()), []);
+                    changes::reopened();
+                    assert_eq!(put_right(&mut s, None), None);
+                    s.unloaded.insert([0, 0]);
+                    assert_eq!(changes::owed(&s.level()), []);
+                    s.unloaded.clear();
+                    s.put_slot(CHEST, 0, Some(nine.clone()));
+                    let owed = changes::owed(&s.level());
+                    collect(&mut s.level(), &owed);
+                    assert_eq!(s.barrel_slot(CHEST).map(ItemStack::count), Some(6));
+                    assert_eq!(changes::owed(&s.level()), []);
+                    s.container(CHEST, "minecraft:barrel", 1);
+                    changes::reopened();
+                    assert_eq!(put_right(&mut s, Some(nine)), Some(6));
+                    assert_eq!(changes::owed(&s.level()), []);
                     // A vault before its first tick has no slots, only what it was saved with.
                     let saved = |s: &TestServer, slot: i8, count: u32| {
                         let mut c = s.stack("minecraft:diamond", count).to_nbt(s).unwrap();
@@ -7514,6 +7924,50 @@ mod hardening_tests {
                 }
             },
         );
+    }
+
+    /// `MaterialChecklist.entry`: a component named by the item's key, in the book and on the
+    /// clipboard, which each client reads in its own language and hands back as it came.
+    #[test]
+    fn a_checklist_names_its_items_for_each_reader() {
+        use super::super::display::clipboard;
+        let (mut s, _) = crate::glue::trains::test_server::TestServer::with_extra_states_and_items(
+            &[],
+            &[
+                "minecraft:redstone",
+                "minecraft:written_book",
+                "create:clipboard",
+            ],
+            |_| {},
+        );
+        s.keyed_names = true;
+        let list = cn::Checklist {
+            required: [("minecraft:redstone".to_owned(), 70)].into(),
+            not_loaded: true,
+            ..Default::default()
+        };
+        let clip = checklist_clipboard(&s, &list).unwrap();
+        let came = clipboard::content(&clip);
+        let (content, back) = clipboard::read_and_closed(&s, came.clone());
+        let texts = |c: &create_engine::clipboard::Content| -> Vec<String> {
+            c.pages.iter().flatten().map(|e| e.text.clone()).collect()
+        };
+        let entry = "\n x70 | 1\u{25A4} +6";
+        assert_eq!(
+            texts(&content),
+            [
+                NOT_LOADED.to_owned(),
+                format!("item.minecraft.redstone{entry}")
+            ]
+        );
+        let plain = create_engine::display::plain(&texts(&came)[1]);
+        assert_eq!(plain, format!("Redstone{entry}"));
+        assert_eq!(texts(&back.unwrap()), texts(&came));
+        let book = checklist_entry(&s, "minecraft:redstone", 70, true);
+        assert!(format!("{book:?}").contains(&format!(
+            "{:?}",
+            Tag::String("item.minecraft.redstone".into())
+        )));
     }
 
     #[test]

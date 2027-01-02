@@ -315,6 +315,7 @@ impl Hooks for Create {
         glue::processing::air_source_removed(level, dim, pos, event.old, event.new);
         glue::contraptions::ropes::changed(level, dim, pos, event.old, event.new, event.flags);
         glue::contraptions::poles::changed(level, dim, pos, event.new);
+        glue::display::target_changed(dim, pos, event.old, event.new);
         glue::trains::light_changed(level, dim, pos, event.old, event.new);
         world::with_world(|w| w.removed_anchor_written(dim, pos));
         if old == 0 && new == 0 {
@@ -329,6 +330,7 @@ impl Hooks for Create {
             glue::contraptions::kept::note_removed(level, dim);
         }
         glue::addon_parts::placed(level, dim, pos, event.old, event.new, event.flags);
+        glue::own_speed::placed(level, dim, pos, event.new);
         glue::redstone::addon_links::placed(level, dim, pos, event.old, event.new, event.flags);
         glue::trains::points::placed(level, dim, pos, event.old, event.new, event.flags);
         glue::processing::air_source_placed(level, dim, pos, event.old, event.new);
@@ -858,6 +860,17 @@ impl Hooks for Create {
 
     fn entity_mount(&self, host: &mut dyn ServerHost, event: &mut EntityMountEvent<'_>) -> Flow {
         until_cancel(|s| s.entity_mount(host, event))
+    }
+
+    fn entity_travel_to_dimension(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut crate::platform::EntityTravelToDimensionEvent<'_>,
+    ) -> Flow {
+        for s in SUBSYSTEMS {
+            s.entity_travels(host, event);
+        }
+        Flow::Continue
     }
 
     fn entity_join_level(

@@ -487,6 +487,16 @@ pub(super) fn hand_blocks(dim: usize, pos: [i32; 3], hand: Hand) -> Option<HashS
     with_world(|w| Some(hand.blocks(w.dims[dim].lifts.clocks.get(&pos)?))).flatten()
 }
 
+/// The hand of the clock at `pos` with the block at offset `local`; None for anything else.
+pub(super) fn hand_of(dim: usize, pos: [i32; 3], local: [i32; 3]) -> Option<Hand> {
+    with_world(|w| {
+        let c = w.dims[dim].lifts.clocks.get(&pos)?;
+        let first = c.hour.iter().any(|b| b.0 == local);
+        Some(if first { Hand::First } else { Hand::Minute })
+    })
+    .flatten()
+}
+
 /// Which of the structures at one anchor: a clock has two, a pulley only the first.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Hand {
@@ -2848,7 +2858,7 @@ pub(super) fn read_saved(lv: &ServerLevel<'_>, c: &Compound) -> Option<Saved> {
     }
     // Its actors found again from its blocks, with what it carried besides.
     let mut extras = actors::extras_from_nbt(&*lv.host, c);
-    if let Held::Clock(k) = &held
+    if let Held::Clock(k) = &mut held
         && let Some((_, blocks)) = &k.minute
     {
         let minute = match c.get(&MINUTE.into()) {
@@ -2856,16 +2866,26 @@ pub(super) fn read_saved(lv: &ServerLevel<'_>, c: &Compound) -> Option<Saved> {
             _ => split_minute(&mut extras, blocks),
         };
         let found = actors::bearing_actors(&*lv.host, blocks);
-        Hand::Minute.put(dim, pos, actors::with_extras(found, &minute));
+        let mut minute = actors::with_extras(found, &minute);
+        // `AbstractContraptionEntity.readAdditional`'s `Stalled`.
+        minute.stalled = minute.actors.iter().any(|a| a.stall);
+        k.clock.stalled[Hand::Minute as usize] = minute.stalled;
+        Hand::Minute.put(dim, pos, minute);
     }
-    let carried = match &held {
+    let carried = match &mut held {
         Held::Pulley(x) => {
             actors::with_extras(actors::bearing_actors(&*lv.host, &x.blocks), &extras)
         }
         Held::Elevator(e) => {
             actors::with_extras(actors::bearing_actors(&*lv.host, &e.blocks), &extras)
         }
-        Held::Clock(k) => actors::with_extras(actors::bearing_actors(&*lv.host, &k.hour), &extras),
+        Held::Clock(k) => {
+            let found = actors::bearing_actors(&*lv.host, &k.hour);
+            let mut hour = actors::with_extras(found, &extras);
+            hour.stalled = hour.actors.iter().any(|a| a.stall);
+            k.clock.stalled[Hand::First as usize] = hour.stalled;
+            hour
+        }
     };
     Hand::First.put(dim, pos, carried);
     Some((pos, held, call))
@@ -2945,6 +2965,35 @@ fn contact_to_tag(c: &create_engine::lifts::ContactNames) -> Compound {
 pub(super) fn carry_contact(dim: usize, pos: [i32; 3]) -> Option<Tag> {
     let names = with_world(|w| w.dims[dim].lifts.take_contact(pos)).flatten()?;
     Some(Tag::List(vec![Tag::Compound(contact_to_tag(&names))]))
+}
+
+/// The keys of `ElevatorContactBlockEntity.write`, as a command, a structure or an item's data
+/// gives them.
+pub(super) const GIVEN: [&str; 4] = [
+    "ShortName",
+    "LongName",
+    "LastReportedCurrentFloor",
+    "DoorControl",
+];
+
+/// `ElevatorContactBlockEntity.read`: the contact at `pos` takes what `tag` gives of [`GIVEN`].
+pub(super) fn contact_given(lv: &mut ServerLevel<'_>, pos: [i32; 3], tag: &Compound) {
+    let given = |k: &&str| Some(((*k).into(), tag.get(&(*k).into())?.clone()));
+    let given: Vec<_> = GIVEN.iter().filter_map(given).collect();
+    if given.is_empty() {
+        return;
+    }
+    let dim = lv.dim;
+    let mut contact = with_world(|w| {
+        let held = w.dims[dim].lifts.contacts.get(&pos);
+        contact_to_tag(&held.cloned().unwrap_or_default())
+    })
+    .unwrap_or_default();
+    contact.extend(given);
+    contact.insert("Pos".into(), Tag::IntArray(pos.to_vec()));
+    let list = Tag::List(vec![Tag::Compound(contact)]);
+    contacts_load(lv, &Compound::from([("create_contacts".into(), list)]));
+    with_world(|w| w.dims[dim].lifts.contacts_changed.push(pos));
 }
 
 /// What `contacts_save` wrote.
@@ -3286,6 +3335,45 @@ mod tests {
                     sorted.sort();
                     assert_eq!(saved.len(), 12);
                     assert_eq!(saved, sorted);
+                });
+            },
+        );
+    }
+
+    #[test]
+    fn a_contact_takes_what_its_data_gives() {
+        use crate::glue::contraptions::Contraptions;
+        use crate::glue::subsystem::Subsystem;
+        use crate::glue::trains::test_server::isolated_assembly;
+        use crate::glue::world::with_test_world;
+
+        isolated_assembly(
+            "glue::contraptions::lifts::tests::a_contact_takes_what_its_data_gives",
+            || {
+                let (mut s, world) = TestServer::with_carts(&[], |_| {});
+                with_test_world(world, || {
+                    let mut lv = s.level();
+                    let (pos, block) = ([1, 64, 2], Block::ElevatorContact);
+                    let held = || {
+                        with_world(|w| w.dims[0].lifts.contacts.get(&pos).cloned())
+                            .flatten()
+                            .unwrap()
+                    };
+                    let text = |s: &str| Tag::String(s.into());
+                    let none = Compound::from([("DoorControl".into(), text("NONE"))]);
+                    let name = Compound::from([("ShortName".into(), text("7"))]);
+                    Contraptions.load_placed(&mut lv, pos, block, &none);
+                    Contraptions.load_entity(&mut lv, pos, block, &name);
+                    assert_eq!((held().door, held().short), (5, "7".to_owned()));
+                    // Its column has it as it was last set, whatever a command once gave.
+                    let kept = create_engine::lifts::ContactNames { door: 2, ..held() };
+                    let list = Tag::List(vec![Tag::Compound(contact_to_tag(&kept))]);
+                    let mut saved = none.clone();
+                    saved.insert("ElevatorContact".into(), list);
+                    Contraptions.load_saved(&mut lv, pos, block, &saved);
+                    assert_eq!(held(), kept);
+                    let keys = Contraptions.saved_keys(block);
+                    assert!(GIVEN.iter().all(|k| keys.contains(k)));
                 });
             },
         );
@@ -3916,6 +4004,52 @@ mod tests {
         );
         assert_eq!((both.rollers.len(), of.rollers.len()), (0, 1));
         assert_eq!((both.disabled.len(), of.disabled.len()), (1, 1));
+    }
+
+    /// `AbstractContraptionEntity.readAdditional`'s `Stalled`, for each hand on its own.
+    #[test]
+    fn a_clock_hand_that_was_held_is_held_as_it_is_read_back() {
+        use crate::glue::trains::test_server::isolated_assembly;
+        use crate::glue::world::with_test_world;
+        const DRILL: &str = "create:mechanical_drill[facing=east]";
+
+        isolated_assembly(
+            "glue::contraptions::lifts::tests::a_clock_hand_that_was_held_is_held_as_it_is_read_back",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(&[], &[(DRILL, 0)], |_| {});
+                with_test_world(world, || {
+                    let pos = [0, 70, 0];
+                    let drill = super::super::num(s.state(DRILL));
+                    let hands = [vec![([0, 1, 0], drill)], vec![([0, 2, 0], drill)]];
+                    for stalled in [[true, false], [false, true]] {
+                        for (hand, blocks) in [Hand::First, Hand::Minute].into_iter().zip(&hands) {
+                            let mut c = actors::bearing_actors(&*s.level().host, blocks);
+                            c.actors[0].stall = stalled[hand as usize];
+                            hand.put(0, pos, c);
+                        }
+                        let held = Held::Clock(create_engine::lifts::RunningClock {
+                            clock: create_engine::clock::Clock::default(),
+                            facing: Dir::Up,
+                            rpm: 16.0,
+                            hour: hands[0].clone(),
+                            minute: Some((1, hands[1].clone())),
+                        });
+                        let saved = lift_to_nbt(&s.level(), pos, &held, None);
+                        for hand in [Hand::First, Hand::Minute] {
+                            hand.put(0, pos, Carried::default());
+                        }
+                        let (_, held, _) = read_saved(&s.level(), &saved).unwrap();
+                        let Held::Clock(k) = held else { panic!() };
+                        assert_eq!(k.clock.stalled, stalled);
+                        for hand in [Hand::First, Hand::Minute] {
+                            hand.carried(|m| {
+                                assert_eq!(m[&(0, pos)].stalled, stalled[hand as usize]);
+                            });
+                        }
+                    }
+                });
+            },
+        );
     }
 
     /// A clockwork bearing's hands sound once as they come back, at the hour hand's anchor.

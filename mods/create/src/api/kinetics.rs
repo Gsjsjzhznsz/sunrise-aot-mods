@@ -733,6 +733,21 @@ pub mod client {
         synced(host, level, pos).map(|(_, _, data)| theory_of(&data).0)
     }
 
+    /// The server's [`speed_requirement_fulfilled`](super::speed_requirement_fulfilled) on a
+    /// client, by [`speed`] and the server's settings, as the goggles warn. `None` as for
+    /// [`speed`].
+    pub fn speed_requirement_fulfilled(
+        host: &dyn ClientHost,
+        level: LevelRef,
+        pos: [i32; 3],
+    ) -> Option<bool> {
+        let (block, _, data) = synced(host, level, pos)?;
+        let turning = client_speeds(host, &data)[0];
+        let rules = crate::glue::config::told();
+        let needed = crate::glue::addon_parts::minimum_speed(host, level, pos, block, &rules);
+        Some(turning.abs() >= needed.unwrap_or(0.0))
+    }
+
     /// `KineticBlockEntity.isOverStressed` on a client, as the goggles show it. `None` as for
     /// [`speed`].
     pub fn overstressed(host: &dyn ClientHost, level: LevelRef, pos: [i32; 3]) -> Option<bool> {
@@ -751,7 +766,8 @@ pub mod client {
 
     /// `KineticBlockEntityRenderer.renderRotatingBuffer`: what is drawn next, until
     /// `draw.still()`, turns about `axis` through the block's centre at `rpm`, as Create turns
-    /// its own parts, from [`rotation_offset`].
+    /// its own parts, from [`rotation_offset`]. On a moving structure that is the offset of the
+    /// block's place in it, so that its cogs mesh: `event.pos` is the anchor's there.
     pub fn spin(
         draw: &mut dyn BlockEntityDrawContext,
         pos: [i32; 3],
@@ -759,6 +775,7 @@ pub mod client {
         cog: Cog,
         rpm: f32,
     ) {
+        let pos = crate::glue::contraptions::draw::carried_at().unwrap_or(pos);
         spin_phase(draw, axis, rpm, rotation_offset(pos, axis, cog));
     }
 
@@ -900,7 +917,7 @@ fn api_axis(a: create_engine::kinetics::Axis) -> Axis {
 }
 
 /// `x` as Create counts it: 0 for one that isn't finite, else no further than [`FIGURE_LIMIT`].
-fn figure(x: f32) -> f32 {
+pub(crate) fn figure(x: f32) -> f32 {
     if x.is_finite() {
         x.clamp(-FIGURE_LIMIT, FIGURE_LIMIT)
     } else {

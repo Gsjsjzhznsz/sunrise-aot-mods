@@ -415,12 +415,60 @@
       "hash": "f4f51d8c428c72ce66480fff29481b53"
     },
     {
+      "id": "handle:BiomeKey::data",
+      "hash": "1f9e9f712abaa008b0277273a3e39ba7"
+    },
+    {
+      "id": "handle:BiomeKey::identifier",
+      "hash": "2a0d5928c9be03bb76d185cf8bae5ef8"
+    },
+    {
+      "id": "handle:BiomeKey::namespace",
+      "hash": "ed72ab4cb9ef4edcd18d616b42fd6c8b"
+    },
+    {
+      "id": "handle:BiomeKey::new",
+      "hash": "f448606c99248e548b12169dd41b8007"
+    },
+    {
+      "id": "handle:BiomeKey::parse",
+      "hash": "1e0bbec9dd739db9afdbd14c5c9b912a"
+    },
+    {
+      "id": "handle:BiomeKey::path",
+      "hash": "f97d72e8b019b856d67052aa81da49d2"
+    },
+    {
+      "id": "handle:BiomeKey::view",
+      "hash": "601686f05118d67ec7d39a291c6fa7b6"
+    },
+    {
+      "id": "handle:BiomeView::data",
+      "hash": "c82154f273e64916333f31f9261a56a7"
+    },
+    {
+      "id": "handle:BiomeView::id",
+      "hash": "87229de30c04313889aa26bde98dc06c"
+    },
+    {
+      "id": "handle:BiomeView::is",
+      "hash": "9ca7e220c610d8a97956d8736bcfffa1"
+    },
+    {
+      "id": "handle:BiomeView::key",
+      "hash": "8ba87b3e6f56d2c569f9df0c3c722c0d"
+    },
+    {
       "id": "handle:BlendEquation::add",
       "hash": "4282440ec78eaf6f47b57b87e386b6f4"
     },
     {
       "id": "handle:BlendEquation::new",
       "hash": "ee7594e19f775149a13d164c10fa58f5"
+    },
+    {
+      "id": "handle:BlendFunction::GLINT",
+      "hash": "6795e3847885fb1690ccf7e2eb2fcccf"
     },
     {
       "id": "handle:BlendFunction::MAX",
@@ -1155,6 +1203,10 @@
       "hash": "29157903836ed8f9286ab95f941d7895"
     },
     {
+      "id": "handle:ChunkSnapshot::biome",
+      "hash": "2a7eb4d8a295d501f849cbb35eed463d"
+    },
+    {
       "id": "handle:ChunkSnapshot::block_state",
       "hash": "c4deeff7f181182cd49517256d64a4b3"
     },
@@ -1747,12 +1799,20 @@
       "hash": "3010da0100eedb9d7f3ea5d37553ee6f"
     },
     {
+      "id": "handle:DrawBindings::inline_uniform",
+      "hash": "f7f66fb239742764ff990e0f4ccc8c0c"
+    },
+    {
       "id": "handle:DrawBindings::new",
       "hash": "7c3ecb116747f6d09d634dc1f92089c4"
     },
     {
       "id": "handle:DrawBindings::texture",
       "hash": "79105c99fc32c663c49887f6a8515c42"
+    },
+    {
+      "id": "handle:DrawBindings::uniform_buffer",
+      "hash": "2630e9293675c3ad9664c9d36dcb7ac7"
     },
     {
       "id": "handle:EffectKey::category",
@@ -1989,6 +2049,10 @@
     {
       "id": "handle:EntityRef::no_physics",
       "hash": "2734afaf2629b66e4ec8ce9f793ca48c"
+    },
+    {
+      "id": "handle:EntityRef::on_block",
+      "hash": "21b67da099933eb1c3bb4d0dbf5fde43"
     },
     {
       "id": "handle:EntityRef::on_ground",
@@ -2812,6 +2876,10 @@
       "hash": "f872673e125587e3678bb7128f7d5d54"
     },
     {
+      "id": "handle:ItemDrop::UNLIMITED_LIFETIME",
+      "hash": "7afbe5986906e9da8596924cac71fc77"
+    },
+    {
       "id": "handle:ItemDrop::new",
       "hash": "c550b59c2ed0a76e827b0098170a2886"
     },
@@ -2958,6 +3026,10 @@
     {
       "id": "handle:ItemPlace::edit",
       "hash": "e58b2b7d970c65eb49ee5c3f842faaa7"
+    },
+    {
+      "id": "handle:ItemPlace::exchange",
+      "hash": "1c0d1fb9863c931ba7bc55ef62c395c4"
     },
     {
       "id": "handle:ItemPlace::extract",
@@ -3384,6 +3456,10 @@
       "hash": "053941fcc5a0e8b9951e468c6a97760e"
     },
     {
+      "id": "handle:LevelRef::sea_level",
+      "hash": "3f06bb76824af7b26bd7542538d8fce2"
+    },
+    {
       "id": "handle:LevelRef::seed",
       "hash": "bc45c67e193f5fe1edb53fd960eccf21"
     },
@@ -3764,6 +3840,10 @@
       "hash": "36dfcddcd93ce645c02f8a908e700382"
     },
     {
+      "id": "handle:LootParamsView::biome",
+      "hash": "0694f18e422d0777470f82a17a705d2e"
+    },
+    {
       "id": "handle:LootParamsView::block",
       "hash": "7f21428ef815207c7f923027394a9e92"
     },
@@ -3790,6 +3870,10 @@
     {
       "id": "handle:LootParamsView::tool",
       "hash": "44f324224b433612199c43d0de0634ba"
+    },
+    {
+      "id": "handle:LootStackEditor::push_component",
+      "hash": "9dc368eb2aa67edee36bd5136d3bf215"
     },
     {
       "id": "handle:LootStackEditor::replace",
@@ -3964,6 +4048,14 @@
       "hash": "a41e786f5dc070fc47ff8fd6c145e890"
     },
     {
+      "id": "handle:MeshBufferInit::empty",
+      "hash": "097dcf64cf3a20629e6fc06bd4113b91"
+    },
+    {
+      "id": "handle:MeshBufferInit::from_bytes",
+      "hash": "3325b0741e1edb2ca681052f20866b98"
+    },
+    {
       "id": "handle:MeshDefinition::add_or_replace_child",
       "hash": "06ca9c8986251fee24fb429c0dd740b3"
     },
@@ -3980,8 +4072,32 @@
       "hash": "936a45b13637722244dc2eed43bf9177"
     },
     {
+      "id": "handle:MeshDescriptor::new",
+      "hash": "f8c54996512542a1cd636e9e2866ccc7"
+    },
+    {
       "id": "handle:MeshDraw::vertices",
       "hash": "65e16bc757b2e4b40cfe5d4ca8332788"
+    },
+    {
+      "id": "handle:MeshIndexInit::empty",
+      "hash": "ab1ead86a72534cef2274a76487a4f55"
+    },
+    {
+      "id": "handle:MeshIndexInit::from_bytes",
+      "hash": "400ab8d053bd64280f38a7fe01165e36"
+    },
+    {
+      "id": "handle:MeshRef::release",
+      "hash": "88ba35a7cbf26c713049d769d5e5e350"
+    },
+    {
+      "id": "handle:MeshRef::replace",
+      "hash": "fb1ad85af2c5044fb5d4a54f2e5d2b9e"
+    },
+    {
+      "id": "handle:MeshRef::write_vertices",
+      "hash": "06ea29d2acd856956b7782d4fde96ef7"
     },
     {
       "id": "handle:MinecartRef::command",
@@ -4270,6 +4386,10 @@
     {
       "id": "handle:PackBinding::new",
       "hash": "ab88a84ac45a0c8ad61e57e8f17bf006"
+    },
+    {
+      "id": "handle:PackBinding::program",
+      "hash": "496908e87062910087111cb3c95d2e9f"
     },
     {
       "id": "handle:PackBinding::slot",
@@ -4648,6 +4768,10 @@
       "hash": "426d7f2cbd07649944a2c767ee524c93"
     },
     {
+      "id": "handle:PlayerRef::has_item_cooldown",
+      "hash": "bc7b7e935b8f75b138cb51fa28c647a5"
+    },
+    {
       "id": "handle:PlayerRef::hidden",
       "hash": "63f197ad3dfdc59a101cb4dcc77629b1"
     },
@@ -4698,6 +4822,10 @@
     {
       "id": "handle:PlayerRef::name",
       "hash": "58ea0a676ab126023f464f7a01092257"
+    },
+    {
+      "id": "handle:PlayerRef::on_block",
+      "hash": "b56afffd9adf10165497778827f29ac1"
     },
     {
       "id": "handle:PlayerRef::open_menu",
@@ -5256,6 +5384,14 @@
       "hash": "10394b3c6515416f7b02d4b7fbb9213b"
     },
     {
+      "id": "handle:RenderPipeline::uniform_buffer",
+      "hash": "b23df24ca84ef9036cf5310436f47e67"
+    },
+    {
+      "id": "handle:RenderPipeline::vertex_binding",
+      "hash": "ec9566878ee9fafce2a05423e19698e8"
+    },
+    {
       "id": "handle:RenderPipeline::vertex_shader",
       "hash": "75e608d8d0a0f416c2ffa734d2b9cf24"
     },
@@ -5370,6 +5506,10 @@
     {
       "id": "handle:SectionVisibility::keep",
       "hash": "40a6e7c77e6cfe3621eb458cccad9e08"
+    },
+    {
+      "id": "handle:SectionVisibilityInput::biome",
+      "hash": "93ac650c90c3a494b58ef8d2e0316bd9"
     },
     {
       "id": "handle:SectionVisibilityInput::cell",
@@ -5852,8 +5992,24 @@
       "hash": "f8fc0979c2c58e5e2e7211ed9f77916c"
     },
     {
+      "id": "handle:VertexFormat::builder",
+      "hash": "7e99009e1e9171af608ffd581f1361a9"
+    },
+    {
       "id": "handle:VertexFormat::validate",
       "hash": "c5ae1b7b6bce923c1100d177b1f74318"
+    },
+    {
+      "id": "handle:VertexFormatBuilder::attribute",
+      "hash": "bdf9e0850f27d3355d7fdc5683d5c08a"
+    },
+    {
+      "id": "handle:VertexFormatBuilder::build",
+      "hash": "47adb3f7bb8bf8466cc452ab05f02030"
+    },
+    {
+      "id": "handle:VertexFormatBuilder::stride",
+      "hash": "2d39da21a25c786c79e4893c4286987d"
     },
     {
       "id": "handle:VoxelShape::boxes",
@@ -7710,6 +7866,27 @@
     {
       "id": "hook:entity_tick_post.kind",
       "hash": "0b53e83e4ac6699f82fc6a897efd7219"
+    },
+    {
+      "id": "hook:entity_travel_to_dimension",
+      "hash": "236965df1ff213c3cffe0b2b87f30181",
+      "version": 2
+    },
+    {
+      "id": "hook:entity_travel_to_dimension.cancelled",
+      "hash": "01e2b366031eaecf11701ac13376f0b6"
+    },
+    {
+      "id": "hook:entity_travel_to_dimension.cause",
+      "hash": "1e0548e74aef51cdc435d0a4bad02f62"
+    },
+    {
+      "id": "hook:entity_travel_to_dimension.dimension",
+      "hash": "1e0548e74aef51cdc435d0a4bad02f62"
+    },
+    {
+      "id": "hook:entity_travel_to_dimension.entity",
+      "hash": "8bede7aa21913ff155f932def1175454"
     },
     {
       "id": "hook:fall_on",
@@ -10972,6 +11149,10 @@
       "hash": "7518df6da11b6146861d0719117bd88e"
     },
     {
+      "id": "method:BlockMetadata::state_definition",
+      "hash": "808443516ddccfe8a3a708316b6bea1c"
+    },
+    {
       "id": "method:BlockMetadata::visit_properties",
       "hash": "69c7c4b9441fd1219cb0750d4085be17"
     },
@@ -11987,6 +12168,10 @@
       "hash": "c7a110ca473ce37ebe54013c588a9f4e"
     },
     {
+      "id": "method:Hooks::entity_travel_to_dimension",
+      "hash": "f6754df0847270d9e08c904f59e52d83"
+    },
+    {
       "id": "method:Hooks::fluid_flow",
       "hash": "0967dd5f0174cd0c1cd447f4206911dd"
     },
@@ -12423,6 +12608,10 @@
         "trait:ClientSetupContext",
         "trait:ReloadContext"
       ]
+    },
+    {
+      "id": "method:HostTransaction::scratch_slots",
+      "hash": "8c0083fb993f3eb44682764f47ff6cf5"
     },
     {
       "id": "method:HostTransaction::scratch_stack",
@@ -13160,6 +13349,14 @@
       "hash": "24d8f7aadfb28bba7a18847a91863c03"
     },
     {
+      "id": "method:PlacementModifierContext::apply_modifier",
+      "hash": "be93ba31df4c7b66426b951adeee4145"
+    },
+    {
+      "id": "method:PlacementModifierContext::biome",
+      "hash": "cbc7e58b220268770a3c98673f28ff39"
+    },
+    {
       "id": "method:PlacementModifierContext::block",
       "hash": "0fab00716ac8e0efca002152311b1edd"
     },
@@ -13188,12 +13385,20 @@
       "hash": "ad28c40e2bb1b1cda014df5e114b7de0"
     },
     {
+      "id": "method:PlacementModifierContext::sea_level",
+      "hash": "4ad268c1c81fe02e3d72129b3ba2325b"
+    },
+    {
       "id": "method:PlacementModifierContext::state",
       "hash": "8f25fd923225da8a37bc2d0a4d326b9c"
     },
     {
       "id": "method:PlacementModifierContext::state_with",
       "hash": "1cd29fe956e041c4d64b8426e6fbef1c"
+    },
+    {
+      "id": "method:PlacementModifierContext::world_seed",
+      "hash": "5367d3628fb2cee3b00d733d6dd15e24"
     },
     {
       "id": "method:PlacementModifierDecodeContext::metadata",
@@ -13222,6 +13427,10 @@
     {
       "id": "method:Players::server_players",
       "hash": "fcfb220dc4ef2da37fe7654ef85a6ab2"
+    },
+    {
+      "id": "method:PrepareRenderBuffersContext::draw_mesh",
+      "hash": "53a3a0364882150a9069189010d8bfe3"
     },
     {
       "id": "method:PrepareRenderBuffersContext::draw_vertices",
@@ -13555,6 +13764,10 @@
       "hash": "a9efd6d7bebacb687d155aa8a76727b1"
     },
     {
+      "id": "method:ServerHost::with_scratch_slots_scope",
+      "hash": "7b0833ebe7448a3af5b7d4e7a04a6f50"
+    },
+    {
       "id": "method:ServerHost::with_scratch_stack_scope",
       "hash": "f2c0e3e92583434263174bba7e3849cf"
     },
@@ -13690,6 +13903,10 @@
       "reached_from": [
         "trait:Registrar"
       ]
+    },
+    {
+      "id": "method:WorldDrawContext::draw_mesh",
+      "hash": "540f0e95fa7e06a529114433cda11afa"
     },
     {
       "id": "method:WorldDrawContext::draw_model_instances",
@@ -14072,6 +14289,13 @@
     {
       "id": "method:prelude::ClientRenderClientHost::create_dynamic_texture",
       "hash": "de0e070473a91db789a743f261367469",
+      "reached_from": [
+        "trait:ClientHost"
+      ]
+    },
+    {
+      "id": "method:prelude::ClientRenderClientHost::create_mesh",
+      "hash": "7a498efdac2427ba4607f34ec48a68d2",
       "reached_from": [
         "trait:ClientHost"
       ]
@@ -14563,6 +14787,19 @@
         "trait:ChunkDiskHost",
         "trait:ClientHost",
         "trait:Host",
+        "trait:ServerHost"
+      ]
+    },
+    {
+      "id": "method:prelude::KeysHost::biome",
+      "hash": "e01d4dc2e81991aa815688ba2f659afd",
+      "reached_from": [
+        "trait:ChunkDiskHost",
+        "trait:ClientHost",
+        "trait:ClientReloadHost",
+        "trait:ClientSetupContext",
+        "trait:Host",
+        "trait:ReloadContext",
         "trait:ServerHost"
       ]
     },
@@ -15496,6 +15733,10 @@
     {
       "id": "trait:MenusRegistrar",
       "hash": "e2cde1a0bfba965c2c15677b5bc613cc"
+    },
+    {
+      "id": "trait:MeshContext",
+      "hash": "cb24143949781be74d993556b013d0d4"
     },
     {
       "id": "trait:Messages",
@@ -16932,6 +17173,57 @@
       ]
     },
     {
+      "id": "type:BiomeKey",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "AsRef<Identifier>",
+        "Clone",
+        "DataMapEntry",
+        "Debug",
+        "Display",
+        "Entry",
+        "Eq",
+        "From<Identifier>",
+        "Hash",
+        "Ord",
+        "PartialEq",
+        "PartialOrd",
+        "TryFrom<&str>",
+        "TryFrom<String>"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:BiomeKeyError",
+      "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Display",
+        "Eq",
+        "Error",
+        "PartialEq",
+        "backend::NoBackend"
+      ]
+    },
+    {
+      "id": "type:BiomeKeyError.Unavailable",
+      "hash": "ee5eb02b6f28ea0fb52279afb048655d"
+    },
+    {
+      "id": "type:BiomeView",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "PartialEq"
+      ],
+      "built": "none"
+    },
+    {
       "id": "type:BlendEquation",
       "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
       "impls": [
@@ -17846,7 +18138,7 @@
         "y",
         "z"
       ],
-      "built_at": "src/glue/drops.rs:655"
+      "built_at": "src/glue/drops.rs:716"
     },
     {
       "id": "type:BlockPos.x",
@@ -18034,7 +18326,7 @@
         "pos",
         "side"
       ],
-      "built_at": "src/glue/logistics/handlers.rs:1367"
+      "built_at": "src/glue/logistics/handlers.rs:1477"
     },
     {
       "id": "type:BlockSide.level",
@@ -18455,7 +18747,7 @@
         "projection",
         "dimension"
       ],
-      "built_at": "src/glue/contraptions/draw.rs:4177"
+      "built_at": "src/glue/contraptions/draw.rs:4318"
     },
     {
       "id": "type:Camera.dimension",
@@ -19391,7 +19683,7 @@
         "starting",
         "progress"
       ],
-      "built_at": "src/glue/items/wrench_tests.rs:427"
+      "built_at": "src/glue/items/wrench_tests.rs:454"
     },
     {
       "id": "type:ClientMiningPrediction.face",
@@ -19720,7 +20012,7 @@
         "game_time",
         "day_time"
       ],
-      "built_at": "src/api/kinetics.rs:996"
+      "built_at": "src/api/kinetics.rs:1013"
     },
     {
       "id": "type:Clock.day_time",
@@ -20652,6 +20944,10 @@
     },
     {
       "id": "type:DataMapError.Unavailable",
+      "hash": "fca0752ff4e3542a4f83a8d129916ca2"
+    },
+    {
+      "id": "type:DataMapError.UnknownType",
       "hash": "fca0752ff4e3542a4f83a8d129916ca2"
     },
     {
@@ -21651,6 +21947,27 @@
       "hash": "1a4f608b691c7b5d1a79b00c35f432e2"
     },
     {
+      "id": "type:EntityTravelToDimensionEvent",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "built": "none"
+    },
+    {
+      "id": "type:EntityTravelToDimensionEvent.cancelled",
+      "hash": "ddf81099df4cf7795eeac94ba84e3f4e"
+    },
+    {
+      "id": "type:EntityTravelToDimensionEvent.cause",
+      "hash": "e55605e0ba10c9ce853cf98d52a6a03e"
+    },
+    {
+      "id": "type:EntityTravelToDimensionEvent.dimension",
+      "hash": "e55605e0ba10c9ce853cf98d52a6a03e"
+    },
+    {
+      "id": "type:EntityTravelToDimensionEvent.entity",
+      "hash": "58527046477b4c25e97e03dd0180ed2c"
+    },
+    {
       "id": "type:EntityTypeDimensions",
       "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
       "impls": [
@@ -21703,7 +22020,7 @@
       "fields": [
         "0"
       ],
-      "built_at": "src/glue/trains/carts.rs:583"
+      "built_at": "src/glue/trains/carts.rs:698"
     },
     {
       "id": "type:EntityUuid.0",
@@ -23109,6 +23426,10 @@
       "hash": "ce580a18a0cc90b8901e046e03bc271e"
     },
     {
+      "id": "type:GuiEntityError.UnknownType",
+      "hash": "ce580a18a0cc90b8901e046e03bc271e"
+    },
+    {
       "id": "type:GuiEntityLook",
       "hash": "6fa6b9ef5c0ec4cda16800c710d41145",
       "impls": [
@@ -23191,7 +23512,7 @@
         "pos",
         "argb"
       ],
-      "built_at": "src/glue/items/wrench_wheel.rs:388"
+      "built_at": "src/glue/items/wrench_wheel.rs:391"
     },
     {
       "id": "type:GuiVertex.argb",
@@ -24613,6 +24934,10 @@
       "hash": "8267aacbc95ad8ce4be1fd64c5d9db8b"
     },
     {
+      "id": "type:ItemPlace.EntitySlot",
+      "hash": "21f48d8dc88637ee2c9a80b21147e987"
+    },
+    {
       "id": "type:ItemPlace.Equipment",
       "hash": "75770be973a44d11bdb4b4b846b09058"
     },
@@ -24900,6 +25225,10 @@
     {
       "id": "type:LeashHolder.Entity",
       "hash": "bb1b57007621e14d4b8d4ff4fbe930c7"
+    },
+    {
+      "id": "type:LeashHolder.Unleashed",
+      "hash": "477dcd41ac916b71a9c338ded567bed6"
     },
     {
       "id": "type:LeftClickBlockEvent",
@@ -26683,6 +27012,24 @@
       "hash": "08fe957261ffa2a7c9eb4138f97a238c"
     },
     {
+      "id": "type:MeshBufferInit",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:MeshBufferInit.initial",
+      "hash": "f22a6ceb8323705822d153bbe780db90"
+    },
+    {
+      "id": "type:MeshBufferInit.stride",
+      "hash": "6613c029afaa7f3623239531592bd563"
+    },
+    {
       "id": "type:MeshDefinition",
       "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
       "impls": [
@@ -26696,6 +27043,20 @@
         "TryFrom<String>"
       ],
       "built": "none"
+    },
+    {
+      "id": "type:MeshDescriptor",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:MeshDescriptor.indices",
+      "hash": "993f1f97b9affe8ed3ee8ae88380a0f6"
     },
     {
       "id": "type:MeshDraw",
@@ -26729,6 +27090,38 @@
     {
       "id": "type:MeshError.Unavailable",
       "hash": "42cd77eb420be9df9ac2607d06df43f1"
+    },
+    {
+      "id": "type:MeshIndexInit",
+      "hash": "b85c928b116ba7e2e6348f4381fa8060",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug"
+      ],
+      "built": "none"
+    },
+    {
+      "id": "type:MeshIndexInit.format",
+      "hash": "3b9f8884c379dc834ca43d1bbf5ec4a0"
+    },
+    {
+      "id": "type:MeshIndexInit.initial",
+      "hash": "b094fccd93c3a1da31bbc4eb0e9c4aeb"
+    },
+    {
+      "id": "type:MeshRef",
+      "hash": "4ea2ff897957788f427a70b5ebcd6910",
+      "impls": [
+        "Clone",
+        "Copy",
+        "Debug",
+        "Eq",
+        "Fields",
+        "Hash",
+        "PartialEq"
+      ],
+      "built": "none"
     },
     {
       "id": "type:MinecartKind",
@@ -26850,7 +27243,7 @@
         "id",
         "running"
       ],
-      "built_at": "src/glue/trains/test_server.rs:2386"
+      "built_at": "src/glue/trains/test_server.rs:2438"
     },
     {
       "id": "type:MobGoalEntry.id",
@@ -28938,6 +29331,10 @@
     {
       "id": "type:PipelineDrawError.InvalidRange",
       "hash": "a5721e378254ad296862b71003b74fde"
+    },
+    {
+      "id": "type:PipelineDrawError.Mesh",
+      "hash": "4efc8e1513f1da558605949f2a1e0b53"
     },
     {
       "id": "type:PipelineGeometryClass",
@@ -31449,6 +31846,10 @@
       "hash": "67fea1755562f4dc08f341d57b7206ed"
     },
     {
+      "id": "type:SceneError.UnknownType",
+      "hash": "d6fd769cfc956d59a60b56886abe14b2"
+    },
+    {
       "id": "type:SceneParticle",
       "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
       "impls": [
@@ -33188,7 +33589,7 @@
         "pos",
         "slot"
       ],
-      "built_at": "src/glue/contraptions/actors.rs:11261"
+      "built_at": "src/glue/contraptions/actors.rs:11644"
     },
     {
       "id": "type:StorageSlot.level",
@@ -34576,6 +34977,18 @@
       ]
     },
     {
+      "id": "type:VertexAttributeFormat.Float32x2",
+      "hash": "2ecd27137304b98a739b65cc51821ca2"
+    },
+    {
+      "id": "type:VertexAttributeFormat.Float32x3",
+      "hash": "2ecd27137304b98a739b65cc51821ca2"
+    },
+    {
+      "id": "type:VertexAttributeFormat.Unorm8x4",
+      "hash": "2ecd27137304b98a739b65cc51821ca2"
+    },
+    {
       "id": "type:VertexFormat",
       "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
       "impls": [
@@ -34594,6 +35007,15 @@
     {
       "id": "type:VertexFormat.stride",
       "hash": "f2cced3d29c7f1ed31df6152d6bb0704"
+    },
+    {
+      "id": "type:VertexFormatBuilder",
+      "hash": "af9ca6ca069faa7a811f2bd91230fdc1",
+      "impls": [
+        "Clone",
+        "Debug"
+      ],
+      "built": "none"
     },
     {
       "id": "type:VertexFormatError",
@@ -34622,6 +35044,10 @@
     },
     {
       "id": "type:VertexStepMode.Instance",
+      "hash": "7069a583b1b676220a27609a5ea323d2"
+    },
+    {
+      "id": "type:VertexStepMode.Vertex",
       "hash": "7069a583b1b676220a27609a5ea323d2"
     },
     {
@@ -35823,6 +36249,10 @@
       ]
     },
     {
+      "id": "type:text::TextFormError.Malformed",
+      "hash": "a15cf0cc358cc2e93957f35052399653"
+    },
+    {
       "id": "type:text::TextFormError.Unavailable",
       "hash": "a15cf0cc358cc2e93957f35052399653"
     },
@@ -35967,6 +36397,10 @@
     {
       "id": "type:text::TextStyle.hover",
       "hash": "f0ce3ffa15bd222dd79df0d4d6dffae6"
+    },
+    {
+      "id": "type:text::TextStyle.insertion",
+      "hash": "9e2e62e8c2e1a71eb26ebe98b83582f7"
     },
     {
       "id": "type:text::TextStyle.italic",

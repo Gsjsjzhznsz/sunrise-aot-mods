@@ -20,11 +20,11 @@ use crate::glue::world::{
     is_busy, is_open, level_index_for_key, level_of, try_with_world, with_world,
 };
 use crate::platform::{
-    BlockEntityOnLoadEvent, BlockEntityPart, BlockEntityRef, BlockEntityRenderBoundingBoxEvent,
-    BlockEntitySaveAdditionalEvent, BlockEntitySubmitEvent, BlockEntityTypeKey,
-    BlockEntityUpdateTagEvent, BlockEntityViewDistanceEvent, BlockPart, BlockState, ClientHost,
-    CodecContext, Compound, Direction, Host, ItemStack, LevelHost, LevelRef, Registrar, ServerHost,
-    Tag,
+    BlockEntityDrawContext, BlockEntityOnLoadEvent, BlockEntityPart, BlockEntityRef,
+    BlockEntityRenderBoundingBoxEvent, BlockEntitySaveAdditionalEvent, BlockEntitySubmitEvent,
+    BlockEntityTypeKey, BlockEntityUpdateTagEvent, BlockEntityViewDistanceEvent, BlockPart,
+    BlockState, ClientHost, CodecContext, Compound, Direction, Host, ItemStack, LevelHost,
+    LevelRef, Registrar, ServerHost, Tag,
 };
 use create_engine::bearing::{self, Turn};
 use create_engine::contraption::{self, Refused};
@@ -107,8 +107,9 @@ pub(crate) fn has_type(kind: &BlockEntityTypeKey) -> bool {
 }
 
 /// Whether `block` or its type `kind` has an addon role a hinge's block entity can't share: a
-/// kinetic part can (Create's bearing is both), a forwarder has no block entity, and the rest
-/// keep block entity parts of their own that send their own update tag.
+/// kinetic part can (Create's bearing is both) and so can settings (its movement mode is one), a
+/// forwarder has no block entity, and the rest keep block entity parts of their own that send their
+/// own update tag.
 fn conflicting_role(block: &str, kind: &BlockEntityTypeKey) -> bool {
     crate::glue::addon_parts::is_forwarder(block)
         || crate::glue::redstone::addon_links::is_registered_id(block)
@@ -119,9 +120,7 @@ fn conflicting_role(block: &str, kind: &BlockEntityTypeKey) -> bool {
         || crate::glue::trains::bogeys::has_type(kind)
         || crate::glue::trains::track_materials::is_registered_id(block)
         || crate::glue::trains::track_materials::has_type(kind)
-        || crate::glue::interaction::addon_settings::is_registered_id(block)
         || crate::glue::interaction::addon_filters::is_registered_id(block)
-        || crate::glue::interaction::addon_settings::has_type(kind)
         || crate::glue::interaction::addon_filters::has_type(kind)
         || crate::glue::contraptions::ropes::is_rope_part(block)
         || crate::glue::contraptions::poles::is_registered(block)
@@ -171,17 +170,27 @@ pub(crate) fn register(
     Ok(())
 }
 
-/// The keys a hinge's update tag tells: its own, and a kinetic part's where its block entity
-/// type has one too. The game sends the first update tag of a type's parts, so whichever of the
-/// two parts was attached first tells both ([`crate::glue::addon_parts`] does the same).
+/// The keys a hinge's update tag tells: its own, its settings' where its block entity type has any,
+/// and a kinetic part's where it has one too. The game sends the first update tag of a type's parts,
+/// so whichever of the two parts was attached first tells both ([`crate::glue::addon_parts`] does
+/// the same).
 pub(crate) fn update_keys(kind: Option<BlockEntityTypeKey>) -> impl Iterator<Item = &'static str> {
     let kinetic = kind.is_some_and(|k| crate::glue::addon_parts::has_type(&k));
-    SYNCED_KEYS.into_iter().chain(
-        kinetic
-            .then_some(crate::glue::kinetics::SPEED_KEYS)
-            .into_iter()
-            .flatten(),
-    )
+    let settings = kind.map(|k| crate::glue::interaction::addon_settings::type_keys(&k));
+    SYNCED_KEYS
+        .into_iter()
+        .chain(settings.into_iter().flatten())
+        .chain(
+            kinetic
+                .then_some(crate::glue::kinetics::SPEED_KEYS)
+                .into_iter()
+                .flatten(),
+        )
+}
+
+/// Whether Create keeps something of a hinge's under `key` of its data.
+pub(crate) fn own_key(key: &str) -> bool {
+    key == HINGE_CONTRAPTION || SYNCED_KEYS.contains(&key)
 }
 
 /// `create::api::contraptions::hinge::synced_keys`: Create's hinge keys of `data`, a gone one as
@@ -494,6 +503,17 @@ pub(crate) fn saved(lv: &ServerLevel<'_>, pos: [i32; 3], data: &mut Compound) {
     }
 }
 
+/// The hinge at `pos` turned: its chunk's save takes where its structure is then
+/// ([`write_held`]). False where there is no hinge.
+pub(super) fn went_on(lv: &mut ServerLevel<'_>, pos: [i32; 3]) -> bool {
+    ANY.load(Ordering::Acquire)
+        && is_block_at(lv, pos)
+        && lv
+            .host
+            .block_entity(lv.level, pos)
+            .is_some_and(|e| e.set_changed(&mut *lv.host).is_ok())
+}
+
 /// The structure the hinge at `pos` holds now into `tag`. What it was saved with stays where
 /// that is yet to be read.
 fn write_held(names: &dyn Names, pos: [i32; 3], tag: &mut Compound) {
@@ -501,7 +521,10 @@ fn write_held(names: &dyn Names, pos: [i32; 3], tag: &mut Compound) {
     if is_unread(dim, pos) {
         return;
     }
-    let held = hinge_at(dim, pos).map(|w| {
+    let held = hinge_at(dim, pos).map(|mut w| {
+        if let Some(now) = CLOCK.with_borrow(|c| c.get(&dim).copied()) {
+            w.turn.settle(now);
+        }
         let windmills = bearings::windmills_to_nbt(names, &[(pos, w)]);
         Tag::Compound(Compound::from([("windmills".into(), windmills)]))
     });
@@ -857,4 +880,10 @@ pub(crate) fn state(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> Op
             stalled: false,
         },
     })
+}
+
+/// `create::api::contraptions::hinge::client::angle`.
+pub(crate) fn drawn_angle(data: &Compound, draw: &dyn BlockEntityDrawContext) -> Option<f32> {
+    let now = draw.game_time() as f64 + f64::from(draw.partial());
+    draw::told_angle(data, now).map(bearing::normalize_angle)
 }

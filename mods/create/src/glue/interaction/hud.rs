@@ -299,7 +299,9 @@ fn block_overlay(host: &dyn ClientHost, text_width: &dyn Fn(&str) -> f32) -> Opt
             return Some((Some(block), 0.0, 0.0, true));
         }
         let stress = &config::told().stress;
-        let part = create_engine::parts::parts_with(block, info, &Default::default(), stress);
+        let part = create_engine::parts::parts_with(block, info, &Default::default(), stress)
+            // `calculateStressApplied` of a pump that turns by itself: none.
+            .filter(|_| !super::super::own_speed::is_registered(host, state));
         Some(part.map_or((Some(block), 0.0, 0.0, false), |p| {
             (Some(block), p.impact, p.capacity, true)
         }))
@@ -795,10 +797,10 @@ pub(super) fn prepare_render_buffers(
 /// (`wideOutline`), a filter slot's (`ItemValueBox.getOutline`), and a link's frequency slot's.
 fn frames(host: &dyn ClientHost) -> Vec<(BoxFrame, [f32; 2])> {
     let mut out = Vec::new();
-    if let Some((pos, side, slot, scale)) = super::board::hovered_slot(host)
-        && let Some(f) = BoxFrame::of(host, pos, side, slot, scale)
+    if let Some(slot) = super::board::hovered_slot(host)
+        && let Some(f) = BoxFrame::of(host, slot.pos, slot.side, slot.at, slot.scale)
     {
-        out.push((f, VALUE_BOX_HOVER_6PX));
+        out.push((f.turned(slot.turn), VALUE_BOX_HOVER_6PX));
     }
     if let Some(e) = crate::glue::processing::edge_looked_at(host)
         && let Some(f) = BoxFrame::of(host, e.pos, e.face, e.slot, 0.5)
@@ -853,7 +855,7 @@ pub(super) fn value_box_outline(
         })
         .flatten();
         let cells = block.map_or(&[][..], super::values::option_icons);
-        let cell = super::board::seen(pos).and_then(|v| cells.get(usize::try_from(v).ok()?));
+        let cell = super::board::seen(host, pos).and_then(|v| cells.get(usize::try_from(v).ok()?));
         // Read before borrowing the table: `client_active` borrows it itself.
         let active = super::values::client_active(host, pos);
         let slot = super::super::client_table(host, |t| {
@@ -994,6 +996,12 @@ impl BoxFrame {
         })
     }
 
+    /// The frame turned `degrees` more about the vertical axis.
+    pub(super) fn turned(mut self, degrees: f32) -> BoxFrame {
+        self.yaw += f64::from(degrees);
+        self
+    }
+
     /// A point of the box's own space (before the transform's scale) in the world.
     pub(super) fn world(&self, local: [f64; 3]) -> [f64; 3] {
         let [x, y, z] = local.map(|v| v * self.scale);
@@ -1113,6 +1121,9 @@ pub(super) mod tests {
         fn translate(&self, key: &str) -> Option<String> {
             if let Some(name) = key.strip_prefix("setprobe.lang.") {
                 return Some(name.to_uppercase());
+            }
+            if key == "create.gui.contraptions.not_fast_enough" {
+                return Some("%1$s is slow".to_owned());
             }
             key.starts_with("create.gui.assembly.exception.")
                 .then(|| key.to_owned())
@@ -1338,6 +1349,9 @@ pub(super) mod tests {
         fn hud_mode(&self) -> HudMode {
             HUD.get()
         }
+        fn camera_entity(&self) -> Option<EntityRef> {
+            Some(self.player.entity())
+        }
         fn crosshair_target(&self) -> Option<CrosshairTarget> {
             self.target
         }
@@ -1409,6 +1423,11 @@ pub(super) mod tests {
                     .flatten()
             })
             .is_some_and(|s| s.item().id(q.host()) == Some("minecraft:compass"))
+    }
+
+    /// Whether anything stands beside the crosshair.
+    pub(in crate::glue) fn tells(client: &TestClient) -> bool {
+        collect_overlay(client, &|s| s.len() as f32).is_some()
     }
 
     pub(in crate::glue) fn block_target(
@@ -1606,6 +1625,7 @@ pub(super) mod tests {
     #[test]
     fn an_addons_part_too_slow_for_its_speed_level_says_so() {
         use crate::api::kinetics::SpeedLevel;
+        use crate::glue::subsystem::Subsystem;
         isolated_assembly(
             "glue::interaction::hud::tests::an_addons_part_too_slow_for_its_speed_level_says_so",
             || {
@@ -1645,10 +1665,8 @@ pub(super) mod tests {
                     (15.0, true),
                 ] {
                     if rpm == -16.0 {
-                        config::set_rules(create_engine::config::Server {
-                            medium_speed: 16.0,
-                            ..Default::default()
-                        });
+                        let told = b"[kinetics.stats]\nmediumSpeed = 16.0\n";
+                        assert!(config::Config.server_message(&mut client, "create:config", told));
                     }
                     let speeds = Tag::List(vec![Tag::Float(rpm.to_bits()); 2]);
                     let data = Compound::from([
@@ -1666,8 +1684,110 @@ pub(super) mod tests {
                     assert_eq!(lines.is_some(), warned, "{rpm}: {lines:?}");
                     if let Some(lines) = lines {
                         assert_eq!(lines[0], "    create.tooltip.speedRequirement");
+                        assert!(lines[1].contains("mymod:slicer"), "{lines:?}");
                     }
+                    let level = client.level(client.dimension()).unwrap();
+                    let fast = crate::api::kinetics::client::speed_requirement_fulfilled(
+                        &client, level, pos,
+                    );
+                    assert_eq!(fast, Some(!warned && rpm != 0.0), "{rpm}");
                 }
+            },
+        );
+    }
+
+    /// `GeneratingKineticBlockEntity.addToGoggleTooltip`: a shaft its engine gives no steam adds no
+    /// capacity, and nothing is told of it.
+    #[test]
+    fn an_engine_without_steam_tells_no_stress() {
+        isolated_assembly(
+            "glue::interaction::hud::tests::an_engine_without_steam_tells_no_stress",
+            || {
+                const ENGINE: &str = "create:steam_engine[face=wall,facing=east,waterlogged=false]";
+                const SHAFT: &str = "create:powered_shaft[axis=z,waterlogged=false]";
+                let (mut server, _) = TestServer::with_extra_states_and_items(
+                    &[(ENGINE, 0), (SHAFT, 0)],
+                    &["create:goggles"],
+                    |r| {
+                        crate::glue::kinetics::register_kinetics(r);
+                        crate::api::goggles::add_wearing_item("create:goggles").unwrap();
+                    },
+                );
+                server.fake.join(1, 1);
+                let player = server.fake.player(1).unwrap();
+                let goggles = server.stack_of("create:goggles", 1);
+                let (pos, shaft) = ([2, 64, 2], [4, 64, 2]);
+                server.place(pos, ENGINE);
+                let target = Some(block_target(pos, server.state(ENGINE)));
+                let mut client = TestClient {
+                    server,
+                    player,
+                    head: Some(goggles),
+                    main_hand: None,
+                    target,
+                };
+                for (efficiency, told) in [(0.0f32, false), (1.0, true)] {
+                    let steam = vec![1, efficiency.to_bits() as i32, 5];
+                    let data = Compound::from([
+                        (
+                            crate::glue::fluids::engine::STEAM.into(),
+                            Tag::IntArray(steam),
+                        ),
+                        (
+                            crate::glue::kinetics::THEORY.into(),
+                            Tag::Float(16.0f32.to_bits()),
+                        ),
+                    ]);
+                    let kind = crate::glue::kinetics::kind().unwrap();
+                    client.server.with_entity(shaft, SHAFT, kind, data);
+                    let shown = collect_overlay(&client, &|s| s.len() as f32);
+                    let lines = shown.map(|(_, lines, _)| text_strings(&lines));
+                    assert_eq!(lines.is_some(), told, "{efficiency}: {lines:?}");
+                }
+            },
+        );
+    }
+
+    /// The warning names a block that stands in for Create's mixer by its own name
+    /// (`I18n.get(getBlockState().getBlock().getDescriptionId())`).
+    #[test]
+    fn a_slow_block_acting_as_the_mixer_is_named_itself() {
+        isolated_assembly(
+            "glue::interaction::hud::tests::a_slow_block_acting_as_the_mixer_is_named_itself",
+            || {
+                const STIRRER: &str = "mymod:stirrer";
+                static KIND: std::sync::OnceLock<BlockEntityTypeKey> = std::sync::OnceLock::new();
+                let states = [("create:mechanical_mixer", 0), (STIRRER, 0)];
+                let (mut server, _) = TestServer::with_extra_states_and_items(&states, &[], |r| {
+                    crate::glue::kinetics::register_kinetics(r);
+                    r.block_key(STIRRER);
+                    let kind = r.block_entity_type(STIRRER).blocks(&[STIRRER]).build();
+                    let _ = KIND.set(kind);
+                    crate::api::blocks::acts_as(r, STIRRER, &kind, "create:mechanical_mixer")
+                        .unwrap();
+                });
+                server.fake.join(1, 1);
+                let player = server.fake.player(1).unwrap();
+                let (pos, state) = ([2, 64, 2], server.state(STIRRER));
+                let slow = Tag::Float(16.0f32.to_bits());
+                let data = Compound::from([
+                    (
+                        crate::glue::kinetics::SPEEDS.into(),
+                        Tag::List(vec![slow.clone(); 2]),
+                    ),
+                    (crate::glue::kinetics::THEORY.into(), slow),
+                ]);
+                server.with_entity(pos, STIRRER, *KIND.get().unwrap(), data);
+                let client = TestClient {
+                    server,
+                    player,
+                    head: None,
+                    main_hand: None,
+                    target: Some(block_target(pos, state)),
+                };
+                let (_, lines, _) = collect_overlay(&client, &|s| s.len() as f32).unwrap();
+                let lines = text_strings(&lines);
+                assert!(lines[1].contains("mymod:stirrer is slow"), "{lines:?}");
             },
         );
     }

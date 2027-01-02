@@ -34,7 +34,7 @@ pub type Entities = BTreeMap<[i32; 3], Compound>;
 /// filter's id, say) is not read as them, so its column's data stands. Data without it is read
 /// unless it came with a column an older version saved (placing with data, `/data` and cloning
 /// give a block entity Create's own keys alone, as `loadWithComponents` reads them).
-const MARKER: &str = "create:fields";
+pub(super) const MARKER: &str = "create:fields";
 
 /// A block entity's fields as last published or loaded, and the block they were written for.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +128,7 @@ impl BlockEntityPart for SavedFields {
             .block_state(event.pos)
             .and_then(|s| states::level_block(level, s));
         write_record(SUBSYSTEMS, event.level, event.pos, block, event.tag);
+        super::nested::pack_block(event.tag, event.pos);
     }
 
     fn block_entity_on_load(&self, event: &mut BlockEntityOnLoadEvent<'_>) {
@@ -151,12 +152,14 @@ impl BlockEntityPart for SavedFields {
         let Some(block) = states::level_block(level, state) else {
             return;
         };
+        let given = super::nested::read(event.tag);
+        let given = given.as_ref();
         // `/data` loads what it changed into the entity that is there.
         let new = ENTITIES.with_borrow(|e| e.get(&(at, pos)) != Some(&entity));
         if let Some(dim) = super::world::level_of(at)
             && new
         {
-            super::contraptions::ropes::loaded(level, dim, pos, event.tag);
+            super::contraptions::ropes::loaded(level, dim, pos, given);
         }
         if let Some(dim) = super::world::level_of(at)
             && !new
@@ -172,10 +175,17 @@ impl BlockEntityPart for SavedFields {
             super::logistics::chute::forget_at(dim, pos);
         }
         // Data without the marker isn't the port's own: a structure file of Create for Java, say.
-        let java = (!event.tag.contains_key(&MARKER.into()))
-            .then(|| super::schematics::from_java(block, event.tag))
-            .flatten();
-        let tag = java.as_ref().unwrap_or(event.tag);
+        let mut java = None;
+        if !given.contains_key(&MARKER.into()) {
+            if let Some(dim) = super::world::level_of(at)
+                && super::schematics::holds_javas(block, given)
+            {
+                super::kinetics::unmarked(dim, pos, given.clone());
+                return;
+            }
+            java = super::schematics::settings_from_java(block, given);
+        }
+        let tag = java.as_ref().unwrap_or(given);
         let known = RECORDS.with_borrow(|r| r.contains_key(&(at, pos)));
         if let Some((fields, sure)) = loaded(SUBSYSTEMS, block, tag, known) {
             came(at, pos, Record { block, fields }, sure, tag);
@@ -309,7 +319,9 @@ fn write_record(
     block: Option<Block>,
     tag: &mut Compound,
 ) {
-    if PENDING.with_borrow(|p| p.iter().any(|(l, q, _, _)| (*l, *q) == (level, pos))) {
+    if PENDING.with_borrow(|p| p.iter().any(|(l, q, _, _)| (*l, *q) == (level, pos)))
+        || super::world::level_of(level).is_some_and(|dim| super::kinetics::is_unmarked(dim, pos))
+    {
         return;
     }
     let record = RECORDS.with_borrow(|r| r.get(&(level, pos)).cloned());
@@ -524,7 +536,7 @@ pub fn data_of(
         .with_borrow_mut(|a| a.remove(&(dim, pos)))
         .filter(|a| a.entity == entity && !a.changed)
         .map(|a| a.data)
-        .or_else(|| entity.data(host))
+        .or_else(|| Some(super::nested::read(&entity.data(host)?).into_owned()))
 }
 
 fn arrived(host: &dyn crate::platform::Host, dim: usize, level: LevelRef, [x, z]: [i32; 2]) {
@@ -575,6 +587,7 @@ fn note_arrived(
     keys(SUBSYSTEMS, block).any(|k| k != MARKER).then_some(())?;
     let entity = entity?;
     let data = data(entity).filter(|d| d.contains_key(&MARKER.into()))?;
+    let data = super::nested::read(&data).into_owned();
     let arrived = Arrived {
         entity,
         state: id,
@@ -2775,6 +2788,53 @@ mod tests {
         );
     }
 
+    /// A belt moved by `/clone … move` whose copy breaks before its data is read: what it held drops
+    /// from where it was, and not from the copy too.
+    #[test]
+    fn a_moved_belt_whose_only_copy_breaks_drops_its_items_once() {
+        use crate::glue::trains::test_server::{BELT_EAST, TestServer, isolated_assembly};
+        isolated_assembly(
+            "glue::entity_data::tests::a_moved_belt_whose_only_copy_breaks_drops_its_items_once",
+            || {
+                let (mut s, world) = TestServer::with_extra_states(
+                    &[],
+                    &[],
+                    crate::glue::kinetics::register_kinetics,
+                );
+                crate::glue::world::with_test_world(world, || {
+                    crate::glue::world::note_level(s.level().level, 0);
+                    let [here, there, second] = [[4, 64, 4], [4, 70, 4], [4, 75, 4]];
+                    for (copies, want) in [(&[there][..], 1), (&[there, second], 1)] {
+                        let data = held(&s, Block::Belt);
+                        let mut c = Commands {
+                            s: &mut s,
+                            name: BELT_EAST,
+                            block: Block::Belt,
+                            data: HashMap::new(),
+                        };
+                        c.place(here, data);
+                        crate::glue::load_entities(&mut c.s.level());
+                        for (i, to) in copies.iter().enumerate() {
+                            with_world(|w| w.copy_came(0, *to, here));
+                            c.copy(here, *to, i + 1 == copies.len());
+                        }
+                        c.destroy(there);
+                        let fell = with_world(|w| {
+                            w.settle_moves();
+                            std::mem::take(&mut w.dims[0].belt_drops).len()
+                        });
+                        assert_eq!(fell, Some(want), "{copies:?}");
+                        for at in copies {
+                            c.clear(*at, false);
+                        }
+                        crate::glue::load_entities(&mut c.s.level());
+                        with_world(|w| w.dims[0].belt_drops.clear());
+                    }
+                });
+            },
+        );
+    }
+
     /// What a block held lies in the level before the save of the tick it went in, before the level
     /// ticks (the game may write the column then) and as the server stops, once.
     #[test]
@@ -2935,7 +2995,8 @@ mod tests {
     #[test]
     fn what_a_block_held_that_went_unread_lies_there_before_the_save() {
         use crate::glue::trains::test_server::{TestServer, isolated_assembly};
-        use crate::platform::dispatch_world_save_start;
+        use crate::platform::{dispatch_server_stopping, dispatch_world_save_start};
+        type End = fn(&mut TestServer);
         const AT: [i32; 3] = [4, 64, 4];
         let blocks: [(&'static str, Block); 8] = [
             ("create:item_drain", Block::ItemDrain),
@@ -2970,7 +3031,7 @@ mod tests {
                 let (mut s, world) = TestServer::with_create(&names, &items);
                 crate::glue::world::with_test_world(world, || {
                     crate::glue::world::note_level(s.level().level, 0);
-                    let mut fell = |name, block, arrived: bool, saves: bool| {
+                    let mut fell = |name, block, arrived: bool, end: Option<End>| {
                         let data = held(&s, block);
                         let mut c = Commands {
                             s: &mut s,
@@ -2986,8 +3047,8 @@ mod tests {
                         }
                         c.s.dropped_items.clear();
                         c.destroy(AT);
-                        if saves {
-                            dispatch_world_save_start(c.s, true);
+                        if let Some(end) = end {
+                            end(c.s);
                         }
                         let saved = c.s.dropped_items.len();
                         for _ in 0..2 {
@@ -3001,12 +3062,33 @@ mod tests {
                     };
                     for (name, block) in blocks {
                         for arrived in [false, true] {
-                            let (_, want) = fell(name, block, arrived, false);
+                            let (_, want) = fell(name, block, arrived, None);
                             assert!(want > 0, "{name} {arrived}");
-                            let got = fell(name, block, arrived, true);
-                            assert_eq!(got, (want, want), "{name} {arrived}");
+                            let ends: [End; 2] = [
+                                |s| dispatch_world_save_start(s, true),
+                                |s| dispatch_server_stopping(s, true),
+                            ];
+                            for end in ends {
+                                let got = fell(name, block, arrived, Some(end));
+                                assert_eq!(got, (want, want), "{name} {arrived}");
+                            }
                         }
                     }
+                    // What still waits once the world is closed is not the next one's.
+                    let (name, block) = blocks[4];
+                    let data = held(&s, block);
+                    let mut c = Commands {
+                        s: &mut s,
+                        name,
+                        block,
+                        data: HashMap::new(),
+                    };
+                    c.place(AT, data);
+                    c.destroy(AT);
+                    let level = c.s.level().level;
+                    assert!(any_left(level));
+                    clear();
+                    assert!(!any_left(level));
                 });
             },
         );

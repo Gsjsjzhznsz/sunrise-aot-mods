@@ -1250,6 +1250,17 @@ const ELSEWHERE: &[(&[&str], &[&str], &str)] = &[
         &["CrusherState"],
         "unmovable",
     ),
+    // Create's own, which the port reads and saves as "ElevatorContact".
+    (
+        &["elevator_contact"],
+        &[
+            "ShortName",
+            "LongName",
+            "LastReportedCurrentFloor",
+            "DoorControl",
+        ],
+        "lifts::tests::a_contact_takes_what_its_data_gives",
+    ),
     // How far work is, and what is worked out anew.
     (
         &[],
@@ -1648,6 +1659,23 @@ fn a_turned_track_observer_finds_the_track_it_was_turned_to() {
 /// to the track it was turned to.
 #[test]
 fn a_turned_addon_edge_point_finds_the_track_it_was_turned_to() {
+    turn_addon_point(
+        "a_turned_addon_edge_point_finds_the_track_it_was_turned_to",
+        false,
+    );
+}
+
+/// One that is no point now (`None`) isn't on the railway to tell which way it points; turned,
+/// it faces its way all the same once it is one again.
+#[test]
+fn a_turned_edge_point_that_is_off_faces_its_way_once_it_is_on() {
+    turn_addon_point(
+        "a_turned_edge_point_that_is_off_faces_its_way_once_it_is_on",
+        true,
+    );
+}
+
+fn turn_addon_point(name: &str, off: bool) {
     use crate::api::trains::points::{PointQuery, PointSpec, register_point};
     use crate::glue::trains::{points, tracks};
     use create_engine::network::Target;
@@ -1655,8 +1683,9 @@ fn a_turned_addon_edge_point_finds_the_track_it_was_turned_to() {
     use std::sync::OnceLock;
     const POINT: &str = "mymod:penalty_anchor";
     static KIND: OnceLock<crate::platform::BlockEntityTypeKey> = OnceLock::new();
-    fn anchor(_: &PointQuery<'_>) -> Option<PointSpec> {
-        Some(PointSpec::new(100, true))
+    fn anchor(q: &PointQuery<'_>) -> Option<PointSpec> {
+        let on = !q.data.contains_key(&"Off".into());
+        on.then(|| PointSpec::new(100, true))
     }
     fn setup(r: &mut dyn crate::platform::Registrar) {
         r.block_key(POINT);
@@ -1665,7 +1694,7 @@ fn a_turned_addon_edge_point_finds_the_track_it_was_turned_to() {
         register_point(r, POINT, &kind, anchor).unwrap();
     }
     isolated_assembly(
-        "glue::contraptions::carried_tests::a_turned_addon_edge_point_finds_the_track_it_was_turned_to",
+        &format!("glue::contraptions::carried_tests::{name}"),
         || {
             let (mut s, world) = TestServer::with_extra_states(&[], &[(POINT, 0)], setup);
             let kind = *KIND.get().unwrap();
@@ -1683,21 +1712,26 @@ fn a_turned_addon_edge_point_finds_the_track_it_was_turned_to() {
                     }
                 });
                 // Picked on the track at z 6, looking west.
-                let own = Compound::from([
+                let mut own = Compound::from([
                     ("TargetTrack".into(), ints([1, -1, 2])),
                     ("TargetDirection".into(), Tag::Byte(1)),
                 ]);
+                if off {
+                    own.insert("Off".into(), Tag::Byte(1));
+                }
                 s.with_entity(A, POINT, kind, own.clone());
                 points::loaded(&s, level, A, &own);
-                ensure();
+                if !off {
+                    ensure();
+                }
                 let picked = Target {
                     track: [5, 63, 6],
                     front: true,
                     bezier: None,
                 };
                 with_world(|w| {
-                    assert!(w.railway.point_bound(here(A)));
-                    assert_eq!(w.railway.net.bound[&here(A)], picked);
+                    assert_eq!(w.railway.point_bound(here(A)), !off);
+                    assert_eq!(w.railway.net.bound.get(&here(A)), (!off).then_some(&picked));
                 });
                 // Taken by a structure turning half way round, saved and read back with it.
                 actors::carry_storage(&mut s.level(), KEY, A, &[([0; 3], 0)]);
@@ -1715,6 +1749,18 @@ fn a_turned_addon_edge_point_finds_the_track_it_was_turned_to() {
                 let data = &s.entity_data[&B];
                 assert_eq!(data.get(&"TargetTrack".into()), Some(&ints([-1, -1, -2])));
                 assert!(data.get(&"RotatedAxis".into()).is_some());
+                if off {
+                    // A whole turn more before it is a point again.
+                    for _ in 0..2 {
+                        actors::carry_storage(&mut s.level(), KEY, B, &[([0; 3], 0)]);
+                        actors::release_storage(&mut s.level(), KEY, turned, |_| true);
+                    }
+                    let mut data = s.entity_data[&B].clone();
+                    assert_eq!(data.get(&"TargetTrack".into()), Some(&ints([-1, -1, -2])));
+                    data.remove(&"Off".into());
+                    s.entity_data.insert(B, data.clone());
+                    points::loaded(&s, level, B, &data);
+                }
                 // On the track at z 2 now, looking east: the way it was turned to.
                 ensure();
                 let target = Target {
@@ -1905,6 +1951,71 @@ fn a_toolbox_keeps_its_id_name_and_compartments() {
                     }
                     s.remove_entity(to);
                     s.place(to, AIR);
+                }
+            });
+        },
+    );
+}
+
+/// Create's loses its pages there, as it drops without its block entity. One that comes off as it
+/// lands has them already (`stage_held`).
+#[test]
+fn a_clipboard_that_cannot_land_drops_with_its_pages() {
+    const CLIPBOARD: &str =
+        "create:clipboard[face=wall,facing=north,waterlogged=false,written=true]";
+    isolated_assembly(
+        "glue::contraptions::carried_tests::a_clipboard_that_cannot_land_drops_with_its_pages",
+        || {
+            let (mut s, world) = TestServer::with_extra_states_and_items(
+                &[(CLIPBOARD, 0)],
+                &["create:clipboard"],
+                kinetics::register_kinetics,
+            );
+            with_test_world(world, || {
+                note_level(s.level().level, 0);
+                crate::glue::decor::register_clipboard(s.stack_of("create:clipboard", 1).item());
+                for (written, comes_off) in [(true, false), (true, true), (false, false)] {
+                    s.place(A, CLIPBOARD);
+                    notice(&s, A, AIR, CLIPBOARD);
+                    tick(&mut s);
+                    let mine = if written {
+                        named(&s, "create:clipboard")
+                    } else {
+                        s.stack_of("create:clipboard", 1)
+                    };
+                    if written {
+                        assert!(crate::glue::decor::set_placed_clipboard(
+                            &mut s.level(),
+                            A,
+                            mine.clone(),
+                            true
+                        ));
+                    }
+                    actors::carry_storage(&mut s.level(), KEY, A, &[([0; 3], 0)]);
+                    s.place(A, AIR);
+                    notice(&s, A, CLIPBOARD, AIR);
+                    tick(&mut s);
+                    let saved = actors::storage_to_nbt(&s.level(), KEY);
+                    actors::storage_from_nbt(&s.level(), KEY, saved.as_ref());
+                    s.dropped_stacks.clear();
+
+                    let to = |o| add(B, o);
+                    if comes_off {
+                        actors::expect_back(&mut s.level(), KEY, to, |_| true);
+                        let there = crate::glue::decor::dropped_clipboard(0, B);
+                        assert_eq!(there.as_ref(), Some(&mine));
+                        s.place(B, CLIPBOARD);
+                        notice(&s, B, AIR, CLIPBOARD);
+                        s.place(B, AIR);
+                        notice(&s, B, CLIPBOARD, AIR);
+                    } else {
+                        let state = s.state(CLIPBOARD);
+                        s.level().drop_block(B, state);
+                    }
+                    actors::release_storage(&mut s.level(), KEY, to, |_| false);
+                    tick(&mut s);
+                    let want = if comes_off { vec![] } else { vec![mine] };
+                    assert_eq!(s.dropped_stacks, want, "{written} {comes_off}");
                 }
             });
         },

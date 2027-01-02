@@ -200,6 +200,14 @@ const SAVED_KEYS: [&str; 7] = [
     CARRIED_OPTION,
     CARRIED_RANGE,
 ];
+/// An elevator contact's, with those Create keeps them under.
+const CONTACT_KEYS: [&str; 5] = [
+    CONTACTS[0].1,
+    lifts::GIVEN[0],
+    lifts::GIVEN[1],
+    lifts::GIVEN[2],
+    lifts::GIVEN[3],
+];
 
 impl Subsystem for Contraptions {
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
@@ -337,6 +345,21 @@ impl Subsystem for Contraptions {
         if !contacts.is_empty() {
             lifts::contacts_load(lv, &contacts);
         }
+        if block == Block::ElevatorContact {
+            lifts::contact_given(lv, pos, tag);
+        }
+    }
+
+    /// What a contact's column saved is all it has: an older version left what a command gave it
+    /// beside that, unread.
+    fn load_saved(&self, lv: &mut ServerLevel<'_>, pos: [i32; 3], block: Block, tag: &Compound) {
+        let mut tag = tag.clone();
+        if tag.contains_key(&CONTACTS[0].1.into()) {
+            for key in lifts::GIVEN {
+                tag.remove(&key.into());
+            }
+        }
+        self.load_entity(lv, pos, block, &tag);
     }
 
     /// Where a bearing, moving piston, rope pulley or elevator is now, and what is left of its sequenced
@@ -369,6 +392,9 @@ impl Subsystem for Contraptions {
     }
 
     fn saved_keys(&self, block: Block) -> &'static [&'static str] {
+        if block == Block::ElevatorContact {
+            return &CONTACT_KEYS;
+        }
         match actors::settings_keys(block) {
             [] => &SAVED_KEYS,
             keys => keys,
@@ -744,7 +770,8 @@ fn limit_to_nbt(c: &mut Compound, limit: Option<f32>) {
 /// The structure of the anchor at `pos` moved, or its actors worked, this tick: its chunk's next
 /// save has where it is then (`live_fields`), as of the same tick as the gearshift turning it.
 fn moved_on(lv: &mut ServerLevel<'_>, pos: [i32; 3]) {
-    if !super::entity_data::went_on(lv, pos) && lv.game_time() % 10 == 0 {
+    if !super::entity_data::went_on(lv, pos) && !hinge::went_on(lv, pos) && lv.game_time() % 10 == 0
+    {
         super::persist::mark_pos_unsaved(lv.dim, pos);
     }
 }
@@ -1163,6 +1190,10 @@ impl ServerLevel<'_> {
         };
         let own = own_item(host, state);
         let acts_as = states::aliased(state);
+        // Written or not, it drops as what it holds (`decor::unlanded_clipboard`).
+        if state.block() == states::key(Block::Clipboard) {
+            return Vec::new();
+        }
         if acts_as.is_none() || own.is_none() {
             let name = acts_as.map_or(name, |block| format!("create:{}", block.name()));
             if let Some(items) = create_engine::block_item::loot(&name, prop) {
@@ -2137,12 +2168,14 @@ pub(crate) fn pushes_nothing_toward(lv: &ServerLevel<'_>, p: [i32; 3], facing: D
     })
 }
 
-/// `BlockMovementChecksImpl.isBlockAttachedTowardsFallback` for fluid tanks and item vaults
+/// `BlockMovementChecksImpl.isBlockAttachedTowardsFallback` for fluid tanks, creative ones too
+/// (`CreativeFluidTankBlock` is a `FluidTankBlock`), and item vaults
 /// (`ConnectivityHandler.isConnected`): the sides where the block beside is part of the same
 /// tank or vault, a `Dir::bit` each.
 pub(crate) fn joined_sides(dim: usize, p: [i32; 3], name: &str, state: BlockState) -> u8 {
     let alias = states::aliased(state);
-    let tank = name == "create:fluid_tank" || alias == Some(Block::FluidTank);
+    let tank = matches!(name, "create:fluid_tank" | "create:creative_fluid_tank")
+        || alias == Some(Block::FluidTank);
     if !tank && name != "create:item_vault" && alias != Some(Block::ItemVault) {
         return 0;
     }
@@ -2150,7 +2183,9 @@ pub(crate) fn joined_sides(dim: usize, p: [i32; 3], name: &str, state: BlockStat
         let d = &w.dims[dim];
         let of = |q: [i32; 3]| {
             if tank {
-                d.tanks.parts.get(&q).map(|part| part.controller)
+                let part = d.tanks.parts.get(&q);
+                part.or_else(|| d.creative_tanks.parts.get(&q))
+                    .map(|part| part.controller)
             } else {
                 d.vaults.controller_of(q)
             }

@@ -4,7 +4,7 @@
 //! something changed.
 
 use crate::Block;
-use crate::block_entity_order::{BlockEntityOrder, View, Walk};
+use crate::block_entity_order::{BlockEntityOrder, Idle, Segments, View, Walk};
 use crate::config::{Server, Stress};
 use crate::kinetics::{Event, Kinetics, SolveStats};
 use crate::parts::{Settings, StateInfo, is_generating, is_kinetic, parts, parts_with};
@@ -12,7 +12,48 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 fn entity_view(block: Block) -> Option<View> {
-    matches!(block, Block::Chute | Block::SmartChute).then_some(View::Chute)
+    match block {
+        Block::Chute | Block::SmartChute => Some(View::Chute),
+        Block::FluidPipe
+        | Block::EncasedFluidPipe
+        | Block::GlassFluidPipe
+        | Block::SmartFluidPipe
+        | Block::FluidValve
+        | Block::MechanicalPump => Some(View::Pipe),
+        _ => None,
+    }
+}
+
+/// Kinetic blocks whose block entity does nothing at its turn past `KineticBlockEntity.tick`
+/// ([`BlockEntityTicks::turn`]); a belt's segment, unless it is the controller.
+fn only_turns(block: Block) -> bool {
+    matches!(
+        block,
+        Block::Belt
+            | Block::Shaft
+            | Block::AndesiteEncasedShaft
+            | Block::BrassEncasedShaft
+            | Block::MetalGirderEncasedShaft
+            | Block::PoweredShaft
+            | Block::GantryShaft
+            | Block::Cogwheel
+            | Block::LargeCogwheel
+            | Block::AndesiteEncasedCogwheel
+            | Block::BrassEncasedCogwheel
+            | Block::AndesiteEncasedLargeCogwheel
+            | Block::BrassEncasedLargeCogwheel
+            | Block::Gearbox
+            | Block::Gearshift
+            | Block::Clutch
+            | Block::EncasedChainDrive
+            | Block::AdjustableChainGearshift
+            | Block::ChainConveyor
+            | Block::RotationSpeedController
+            | Block::CreativeMotor
+            | Block::Flywheel
+            | Block::Speedometer
+            | Block::Stressometer
+    )
 }
 
 /// Whether Create keeps the block entity when `old` is replaced by `new`: the same block, or one
@@ -259,7 +300,7 @@ pub struct Dimension {
     pub press_changes: Vec<[i32; 3]>,
     /// Belts by controller, and each segment's controller.
     pub belts: HashMap<[i32; 3], Belt>,
-    pub belt_of: HashMap<[i32; 3], [i32; 3]>,
+    pub belt_of: Segments<[i32; 3]>,
     /// Belts whose items or shape clients must see again.
     pub belt_changes: Vec<[i32; 3]>,
     /// Controllers whose persisted inventory changed since publication.
@@ -295,7 +336,7 @@ pub struct Dimension {
     /// Segments whose `beltLength` is not 0 with no belt formed here: restored before the rest
     /// of their saved chain, or left standing when part of it unloaded. `BeltBlockEntity.tick`
     /// runs no `initBelt` for them.
-    belt_waiting: std::collections::HashSet<[i32; 3]>,
+    belt_waiting: Segments<()>,
     /// The cells a landing could not write, for each belt segment it wrote, until the segment's
     /// first `initBelt`: the blocks `Contraption.addBlocksToWorld` skips, never belts.
     belt_landed: HashMap<[i32; 3], std::sync::Arc<std::collections::HashSet<[i32; 3]>>>,
@@ -1125,15 +1166,30 @@ impl Windmill {
     }
 
     /// `MechanicalBearingBlockEntity.tick` turns whatever no actor holds, each tick at the speed
-    /// it finds. A save made while one held the structure has it at none: from its first tick
-    /// after, at `now`, it goes on at that of `speed`. Whether it stood so.
+    /// it finds: from its tick at `now` that of `speed`, where a save made while an actor held the
+    /// structure has none, and where the bearing's network took another speed as its chunk came
+    /// back, which no `onSpeedChanged` tells of. Whether it turned at another.
     pub fn goes_on(&mut self, now: i64, speed: f32, sails_per_rpm: i32) -> bool {
         let rpm = self.angular_speed(speed, sails_per_rpm);
-        let stood = !self.stalled && self.turn.rpm == 0.0 && rpm != 0.0;
-        if stood {
-            self.turn.rebase(now - 1, rpm);
+        let hinge = self.kind == BearingKind::Hinge;
+        let other = !self.stalled && self.turn.rpm != rpm && (!hinge || self.turn.rpm == 0.0);
+        if other {
+            // Not a turn for the ticks its bearing had none.
+            self.turn.since = self.turn.since.max(now - 1);
+            self.turn.rpm = rpm;
         }
-        stood
+        other
+    }
+
+    /// Whether its bearing had no tick in the one before `now`, as where its chunk is loaded and
+    /// doesn't tick: the structure then stands until the bearing ticks again ([`Self::goes_on`]).
+    pub fn left(&mut self, now: i64) -> bool {
+        let left =
+            self.kind != BearingKind::Hinge && self.turn.rpm != 0.0 && self.turn.since < now - 1;
+        if left {
+            self.turn.rpm = 0.0;
+        }
+        left
     }
 }
 
@@ -1525,11 +1581,15 @@ impl BlockEntityTicks {
                         world.dims[self.dim].kinetics.level_walked();
                         return None;
                     };
+                    if world.dims[self.dim].tick_idle(&self.entities, p) {
+                        continue;
+                    }
                     let state = world.dims[self.dim].states.get(&p).copied();
                     if state.is_none() && !world.dims[self.dim].kinetics.has_part(p) {
                         continue;
                     }
-                    if state.and_then(|s| world.table.get(s)).map(|(b, _)| b) == Some(Block::Belt) {
+                    let block = state.and_then(|s| world.table.get(s)).map(|(b, _)| b);
+                    if block == Some(Block::Belt) {
                         // `BeltBlockEntity.tick` runs `initBelt` before its `super.tick()`.
                         let ejected = world.dims[self.dim].belt_drops.len();
                         if let Some(at) = world.init_belt(self.dim, p) {
@@ -1541,6 +1601,9 @@ impl BlockEntityTicks {
                             self.resume = Some((p, Stage::Initialized));
                             return Some(EntityTurn::BeltEjected);
                         }
+                    }
+                    if block.is_some_and(only_turns) {
+                        world.dims[self.dim].note_idle(&self.entities, p, block);
                     }
                     (p, Stage::Kinetic)
                 }
@@ -1833,6 +1896,34 @@ pub fn dimension_index(id: &str) -> Option<usize> {
 }
 
 impl Dimension {
+    /// Notes the kinetic entity the walk is at, one of those that [`only_turns`], so that its next
+    /// turns are taken by [`Self::tick_idle`].
+    fn note_idle(&mut self, walk: &Walk, pos: [i32; 3], block: Option<Block>) {
+        let carried = self.belt_of.get(&pos).is_some_and(|c| *c != pos)
+            && !self.belt_waiting.contains_key(&pos)
+            && !self.belts.contains_key(&pos);
+        let belts = (block == Some(Block::Belt)).then(|| self.belt_segments_changed());
+        let idle = self.kinetics.node_at(pos).map(|node| Idle { node, belts });
+        self.block_entities
+            .note_idle(walk, idle.filter(|_| belts.is_none() || carried));
+    }
+
+    fn belt_segments_changed(&self) -> u64 {
+        self.belt_of.changes() + self.belt_waiting.changes()
+    }
+
+    /// The whole turn of the entity the walk is at when nothing comes of it: a shaft, a cogwheel or
+    /// a segment its belt carries along, with nothing new in its network. False, and nothing done,
+    /// when something may.
+    fn tick_idle(&mut self, walk: &Walk, pos: [i32; 3]) -> bool {
+        self.crusher_checks.is_empty()
+            && self.block_entities.idle(walk).is_some_and(|idle| {
+                idle.belts
+                    .is_none_or(|at| at == self.belt_segments_changed())
+                    && self.kinetics.tick_idle(idle.node, pos)
+            })
+    }
+
     /// The server's settings, for what of them the level's parts keep.
     fn configure(&mut self, config: &Arc<Server>) {
         self.config = config.clone();
@@ -2404,6 +2495,7 @@ impl CreateWorld {
         }
         let d = &mut self.dims[dim];
         if block == Block::CreativeFluidTank && !d.creative_tanks.parts.contains_key(&pos) {
+            d.plumbing.creative_windows.remove(&pos);
             let fluid = d.plumbing.creative.get(&pos).copied().flatten();
             let saved = d.creative_tank_saved.remove(&pos).map(|mut m| {
                 m.tank.fluid = fluid;
@@ -2970,6 +3062,10 @@ impl CreateWorld {
             self.creative_tanks_touched(dim, true);
             if let Some(fluid) = staged {
                 self.set_creative_fluid(dim, pos, fluid);
+            }
+            let window = self.dims[dim].plumbing.creative_windows.remove(&pos);
+            if let Some(window) = window.filter(|_| is_creative) {
+                self.read_creative_window(dim, pos, window);
             }
         }
         // Track, a station or a signal gone (placed ones are added by `place`).
@@ -4029,7 +4125,7 @@ impl CreateWorld {
             d.belt_saved
                 .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
             d.belt_waiting
-                .retain(|p| (p[0] >> 4, p[2] >> 4) != (cx, cz));
+                .retain(|p, _| (p[0] >> 4, p[2] >> 4) != (cx, cz));
             d.belt_cuts
                 .retain(|(cut, _)| (cut[0] >> 4, cut[2] >> 4) != (cx, cz));
             d.belt_stale
@@ -4060,7 +4156,7 @@ impl CreateWorld {
                         }
                         d.belt_of.remove(p);
                         if (p[0] >> 4, p[2] >> 4) != (cx, cz) {
-                            d.belt_waiting.insert(*p);
+                            d.belt_waiting.insert(*p, ());
                             d.belt_stale.entry(*p).or_insert(crate::belt::SavedSegment {
                                 controller: c,
                                 index: index as i32,
@@ -4089,7 +4185,7 @@ impl CreateWorld {
                 }
                 let stays = (c[0] >> 4, c[2] >> 4) != (cx, cz);
                 if !stays && stale.contains_key(p) {
-                    waiting.insert(*p);
+                    waiting.insert(*p, ());
                 }
                 stays
             });
@@ -4416,9 +4512,17 @@ impl CreateWorld {
         &mut self,
         dim: usize,
         pos: [i32; 3],
-        saved: crate::kinetics::SavedKineticState,
+        mut saved: crate::kinetics::SavedKineticState,
     ) -> bool {
         let d = &mut self.dims[dim];
+        // One that turns by itself turns at what it says now, whatever it was saved at, and has
+        // left the network it was saved in as Create's.
+        if let Some(rpm) = d.settings.get(&pos).and_then(|s| s.own_speed) {
+            saved.speed = rpm;
+            if saved.source.take().is_some() {
+                saved.network = None;
+            }
+        }
         if !d.kinetics.restore_state(pos, saved) {
             return false;
         }
@@ -5746,7 +5850,7 @@ impl CreateWorld {
     /// `super.tick()` ([`BlockEntityTicks`]). The cell to break with its drops
     /// (`world.destroyBlock(pos, true)`), for the host.
     fn init_belt(&mut self, dim: usize, pos: [i32; 3]) -> Option<[i32; 3]> {
-        if self.dims[dim].belt_waiting.contains(&pos) {
+        if self.dims[dim].belt_waiting.contains_key(&pos) {
             if !self.saved_too_short(dim, pos) {
                 return None;
             }
@@ -6198,13 +6302,14 @@ impl CreateWorld {
         records
     }
 
-    /// The kinetic parts whose block entities have fields to write: a part that came in and is as
-    /// it was saved has none, unless its block keeps more than the part.
+    /// The kinetic parts whose block entities have fields to write: one that holds what the part has
+    /// now gets none, unless its block keeps more than the part. The caller tells which it wrote
+    /// ([`CreateWorld::kinetic_written`]).
     pub fn take_kinetic_changes(&mut self, dim: usize) -> std::collections::HashSet<[i32; 3]> {
         let k = &mut self.dims[dim].kinetics;
-        let (mut changed, unchanged) = (k.take_saved_changes(), k.take_unchanged());
+        let mut changed = k.take_saved_changes();
         changed.retain(|p| {
-            !unchanged.contains(p)
+            !self.dims[dim].kinetics.is_held(*p)
                 || matches!(
                     self.block_at(dim, *p),
                     Some(Block::WaterWheel | Block::LargeWaterWheel | Block::PoweredShaft)
@@ -6215,11 +6320,18 @@ impl CreateWorld {
         changed
     }
 
+    /// The block entities at `written` hold what their parts have now.
+    pub fn kinetic_written(&mut self, dim: usize, written: &[[i32; 3]]) {
+        for pos in written {
+            self.dims[dim].kinetics.note_held(*pos);
+        }
+    }
+
     /// The block entity at `pos` was given data the world did not read.
     pub fn data_given(&mut self, dim: usize, pos: [i32; 3]) {
         if let Some(d) = self.dims.get_mut(dim) {
             d.belt_written.remove(&pos);
-            d.kinetics.forget_restored(pos);
+            d.kinetics.forget_held(pos);
         }
     }
 
@@ -6297,7 +6409,7 @@ impl CreateWorld {
             d.belt_of.insert(pos, saved.controller);
         } else if !formed {
             d.belt_of.remove(&pos);
-            d.belt_waiting.insert(pos);
+            d.belt_waiting.insert(pos, ());
         }
         if !formed {
             d.belt_stale.insert(pos, saved);
@@ -6357,10 +6469,10 @@ impl CreateWorld {
         let d = &mut self.dims[dim];
         for (index, p) in chain.iter().enumerate() {
             // A segment whose own block entity names another controller keeps it.
-            let own = if d.belt_waiting.contains(p) {
+            let own = if d.belt_waiting.contains_key(p) {
                 d.belt_stale.get(p).map_or(controller, |s| s.controller)
             } else {
-                *d.belt_of.entry(*p).or_insert(controller)
+                d.belt_of.get(p).copied().unwrap_or(controller)
             };
             if own != controller {
                 continue;
@@ -6570,17 +6682,22 @@ impl CreateWorld {
             self.set_creative_fluid(dim, pos, fluid);
             return;
         }
-        d.plumbing.creative.insert(pos, fluid);
-        d.plumbing.creative_changes.push(pos);
+        // Part of a tank, it has the tank's fluid; only an empty tank takes its own.
+        let empty = |(_, m): ([i32; 3], &crate::tank::Multi)| m.tank.fluid.is_none();
+        if fluid.is_some() && d.creative_tanks.get(pos).is_some_and(empty) {
+            self.set_creative_fluid(dim, pos, fluid);
+        }
     }
 
     /// `FluidTankBlockEntity.read` of a placed creative tank's `Window`: the tank it leads shows
-    /// its windows or hides them.
+    /// its windows or hides them. One not found yet takes it when it is.
     pub fn read_creative_window(&mut self, dim: usize, pos: [i32; 3], window: bool) {
         let d = &mut self.dims[dim];
-        if let Some(part) = d.creative_tanks.parts.get_mut(&pos) {
-            part.window = window;
-        }
+        let Some(part) = d.creative_tanks.parts.get_mut(&pos) else {
+            d.plumbing.creative_windows.insert(pos, window);
+            return;
+        };
+        part.window = window;
         if let Some(m) = d.creative_tanks.multis.get_mut(&pos)
             && m.window != window
         {
@@ -6640,6 +6757,17 @@ impl CreateWorld {
         match self.dims[dim].mixers.get(&pos) {
             Some(m) => Some(&m.operator),
             None => self.dims[dim].presses.get(&pos).map(|p| &p.operator),
+        }
+    }
+
+    /// The deployer at `pos` has a new block entity: its first `read` fills its player's hand and
+    /// slots (`initHandler`), those of one that holds nothing yet.
+    pub fn new_deployer(&mut self, dim: usize, pos: [i32; 3]) {
+        if let Some(live) = self.dims[dim].deployers.get_mut(&pos)
+            && live.held.is_none()
+            && live.inventory.is_empty()
+        {
+            live.initialized = false;
         }
     }
 
@@ -7067,12 +7195,17 @@ impl CreateWorld {
 
     /// The end of `MechanicalBearingBlockEntity.tick` at game time `now`, the tick that assembled
     /// it included: the angle of the structure the bearing or windmill at `pos` holds steps at the
-    /// speed it turns at ([`crate::bearing::Turn::settle`]).
+    /// speed it turns at ([`crate::bearing::Turn::step`]).
     pub fn bearing_ticked(&mut self, dim: usize, pos: [i32; 3], now: i64) {
         // An assembling windmill's `updateGeneratedRotation` ran first.
         self.flush_kinetic_callbacks(dim);
-        if let Some(m) = self.dims[dim].windmills.get_mut(&pos) {
-            m.turn.settle(now);
+        let speed = self.speed(dim, pos).unwrap_or(0.0);
+        let d = &mut self.dims[dim];
+        if let Some(m) = d.windmills.get_mut(&pos) {
+            if m.goes_on(now, speed, d.config.windmill_sails_per_rpm) {
+                d.windmill_changes.push(pos);
+            }
+            m.turn.step(now);
         }
     }
 
@@ -7663,20 +7796,37 @@ impl CreateWorld {
 
     /// `FluidTankBlockEntity.read` of a placed tank: its windows and a controller's contents
     /// change at once (its shape is the world's); a tank not found yet takes all of `saved` when
-    /// it is.
-    pub fn read_tank(&mut self, dim: usize, pos: [i32; 3], saved: crate::tank::SavedTank) {
+    /// it is. A turned copy may be led by another block than the one saved with the fluid: it pours
+    /// into its tank, as a controller's joining another's does.
+    pub fn read_tank(&mut self, dim: usize, pos: [i32; 3], mut saved: crate::tank::SavedTank) {
         let d = &mut self.dims[dim];
+        let a_block = d.tanks.a_block;
+        if let Some(m) = &mut saved.multi {
+            m.tank.truncate(m.capacity(a_block));
+        }
         let Some(part) = d.tanks.parts.get_mut(&pos) else {
             d.tank_saved.insert(pos, saved);
             return;
         };
         part.window = saved.part.window;
         if let Some(live) = d.tanks.multis.get_mut(&pos) {
-            live.window = saved.part.window;
+            if live.window != saved.part.window {
+                live.window = saved.part.window;
+                (d.tank_states).extend(crate::tank::blocks(pos, live.width, live.height));
+            }
             if let Some(m) = saved.multi {
                 live.tank = m.tank;
             }
             d.tank_changes.push(pos);
+        } else if let Some(m) = saved.multi
+            && let Some(fluid) = m.tank.fluid
+        {
+            let lead = part.controller;
+            if let Some(live) = d.tanks.multis.get_mut(&lead) {
+                let capacity = live.capacity(a_block);
+                live.tank.fill_amount(fluid, m.tank.amount, capacity);
+                d.tank_changes.push(lead);
+            }
         }
     }
 
@@ -7767,6 +7917,27 @@ impl CreateWorld {
         if let Some(part) = parts_with(block, info, &settings, &d.config.stress) {
             d.kinetics.read_part(pos, part);
         }
+    }
+
+    /// Another mod's pump at `pos` turns by itself at `rpm`, joined to no network.
+    pub fn set_own_speed(&mut self, dim: usize, pos: [i32; 3], rpm: f32) {
+        let d = &self.dims[dim];
+        let Some(&state) = d.states.get(&pos) else {
+            return;
+        };
+        let old = d.settings.get(&pos).copied().unwrap_or_default();
+        let own_speed = Some(rpm);
+        if old.own_speed != own_speed {
+            self.set_settings(dim, pos, state, Settings { own_speed, ..old });
+        } else {
+            // Turned to another axis, it was stopped (`clearKineticInformation`).
+            self.dims[dim].kinetics.generate_again(pos);
+        }
+    }
+
+    /// [`Self::set_own_speed`] as its block entity loads.
+    pub fn load_own_speed(&mut self, dim: usize, pos: [i32; 3], rpm: f32) {
+        self.read_settings(dim, pos, |s| s.own_speed = Some(rpm));
     }
 
     /// Creative tanks' sizes saved with a column (by controller).
@@ -8017,6 +8188,21 @@ impl CreateWorld {
             efficiency: 0.0,
         };
         self.set_shaft_output(dim, shaft, stopped);
+    }
+
+    /// The axis and speed of the powered shaft the steam engine at `engine` moves on (`getShaft`):
+    /// none while another engine drives it (`canBePoweredBy`).
+    pub fn engine_shaft(
+        &self,
+        dim: usize,
+        engine: [i32; 3],
+    ) -> Option<(crate::kinetics::Axis, f32)> {
+        let shaft = crate::steam::shaft_pos(engine, self.engine_at(dim, engine)?);
+        let d = &self.dims[dim];
+        let (block, info) = self.table.get(*d.states.get(&shaft)?)?;
+        let its = d.shaft_engine.get(&shaft).is_none_or(|e| *e == engine);
+        (block == Block::PoweredShaft && its)
+            .then_some((info.axis?, self.speed(dim, shaft).unwrap_or(0.0)))
     }
 
     /// What drives the powered shaft at `pos` (its engine's direction and efficiency).
@@ -8619,6 +8805,9 @@ impl CreateWorld {
     pub fn cog_at(&self, dim: usize, pos: [i32; 3]) -> Option<(bool, crate::kinetics::Axis)> {
         let d = &self.dims[dim];
         let (block, info) = d.states.get(&pos).and_then(|&s| self.table.get(s))?;
+        if d.settings.get(&pos).is_some_and(|s| s.own_speed.is_some()) {
+            return None;
+        }
         crate::parts::cog(block, info)
     }
 
@@ -8631,10 +8820,12 @@ impl CreateWorld {
         large: bool,
         axis: crate::kinetics::Axis,
     ) -> bool {
+        let d = &self.dims[dim];
         let read = |at| {
-            self.table
-                .get(*self.dims[dim].states.get(&at)?)
-                .map(|(b, i)| (b, *i))
+            if d.settings.get(&at).is_some_and(|s| s.own_speed.is_some()) {
+                return None;
+            }
+            self.table.get(*d.states.get(&at)?).map(|(b, i)| (b, *i))
         };
         crate::place::Neighbours(&read).valid_cog_position(pos, large, axis)
     }
@@ -8968,25 +9159,11 @@ impl CreateWorld {
 
     /// Pipe behaviours tick in Level.blockEntityTickers registration order.
     pub fn fluid_transport_positions(&self, dim: usize) -> Vec<[i32; 3]> {
-        let d = &self.dims[dim];
-        let mut walk = d.block_entities.walk(View::All);
-        let mut out = Vec::new();
-        while let Some(pos) = walk.next(&d.block_entities) {
-            if self.block_at(dim, pos).is_some_and(|b| {
-                matches!(
-                    b,
-                    Block::FluidPipe
-                        | Block::EncasedFluidPipe
-                        | Block::GlassFluidPipe
-                        | Block::SmartFluidPipe
-                        | Block::FluidValve
-                        | Block::MechanicalPump
-                )
-            }) {
-                out.push(pos);
-            }
-        }
-        out
+        let order = &self.dims[dim].block_entities;
+        let mut walk = order.walk(View::Pipe);
+        std::iter::from_fn(|| walk.next(order))
+            .filter(|pos| self.block_at(dim, *pos).and_then(entity_view) == Some(View::Pipe))
+            .collect()
     }
 
     /// A valve, smart pipe, hose pulley, creative tank, whistle or extension placed, loaded or
@@ -10505,6 +10682,232 @@ mod tests {
         assert_eq!(chain.first(), Some(&at));
         assert_eq!(chain.last(), Some(&[29_999_999, 2031, -29_999_001]));
         assert!(d.kinetics.has_part(at));
+    }
+
+    /// Passing over the shafts, cogwheels and segments with nothing to do changes nothing: two
+    /// worlds are built up, cut, turned, stopped, unloaded and loaded alike, and one of them looks
+    /// at every block entity in full in each tick.
+    #[test]
+    fn a_walk_that_passes_over_idle_entities_ends_as_a_full_one() {
+        const AREA: i32 = 20;
+        let states = || {
+            let axis = |name, axis| (name, vec![("axis", axis)]);
+            let belt = |part| {
+                let facing = ("facing", "south");
+                let props = vec![facing, ("slope", "horizontal"), ("part", part)];
+                ("create:belt", props)
+            };
+            let names = [
+                ("create:creative_motor", vec![("facing", "east")]),
+                belt("start"),
+                belt("middle"),
+                belt("end"),
+                axis("create:shaft", "x"),
+                axis("create:shaft", "z"),
+                axis("create:cogwheel", "x"),
+                axis("create:large_cogwheel", "x"),
+                axis("create:gearbox", "y"),
+            ];
+            let table = StateTable::new(10, names.iter().map(|(n, p)| (*n, p.iter().copied())));
+            let mut w = near_columns_loaded(CreateWorld::new(table));
+            w.column_loaded(0, 0, 2);
+            w
+        };
+        let set = |w: &mut CreateWorld, at, new| {
+            let old = w.dims[0].states.get(&at).copied().unwrap_or(0);
+            if old != new {
+                w.block_changed(0, at, old, new);
+            }
+        };
+        let walk = |w: &mut CreateWorld, now| {
+            let mut log = Vec::new();
+            let mut turns = w.block_entity_ticks(0, now);
+            while let Some(turn) = turns.next(w) {
+                log.push(format!("{turn:?}"));
+                match turn {
+                    EntityTurn::DestroyBelt(at) => set(w, at, 0),
+                    EntityTurn::Breaks(events) => {
+                        for event in events {
+                            if let Event::Break { pos } = event {
+                                set(w, pos, 0);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                crate::belt::break_cascade(&mut BeltBreakGround(
+                    w,
+                    |w: &mut CreateWorld, b: BeltBreak| set(w, b.pos, 0),
+                ));
+            }
+            let mut events = Vec::new();
+            w.tick(0, &mut events);
+            log.push(format!("{events:?}"));
+            for event in events {
+                if let Event::Break { pos } = event {
+                    set(w, pos, 0);
+                }
+            }
+            log
+        };
+        let (mut seed, mut passed, mut turning) = (7_u64, 0, 0);
+        let mut random = |n: i32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as i32
+        };
+        for _ in 0..60 {
+            let mut worlds = [states(), states()];
+            for now in 0..160 {
+                let kind = random(12);
+                let at = [random(5), 8 + random(2), random(AREA)];
+                let (length, state) = (2 + random(12), 14 + random(5) as u32);
+                let rpm = [0.0, 16.0, -32.0, 256.0][random(4) as usize];
+                for w in &mut worlds {
+                    match kind {
+                        0..=2 => {
+                            for i in 0..length {
+                                let part = if i == 0 {
+                                    BELT_START
+                                } else if i == length - 1 {
+                                    BELT_END
+                                } else {
+                                    BELT_MIDDLE
+                                };
+                                set(w, [at[0], at[1], at[2] + i], part);
+                            }
+                        }
+                        3 | 4 => {
+                            set(w, at, 10);
+                            w.set_motor(0, at, rpm);
+                        }
+                        5 | 6 => set(w, at, state),
+                        7 => set(w, at, 0),
+                        8 if w.state_at(0, at) == Some(10) => {
+                            w.set_motor(0, at, rpm);
+                        }
+                        9 if length < 4 => {
+                            let column = [0, 1, 2][at[2] as usize % 3];
+                            let there: Vec<_> = (w.dims[0].states.iter())
+                                .filter(|(p, _)| (p[0] >> 4, p[2] >> 4) == (0, column))
+                                .map(|(p, s)| (*p, *s))
+                                .collect();
+                            let mut there: Vec<_> = there
+                                .into_iter()
+                                .map(|(p, s)| (p, s, w.saved_belt_segment(0, p)))
+                                .collect();
+                            there.sort_by_key(|(p, ..)| *p);
+                            w.column_unloaded(0, 0, column);
+                            w.column_loaded(0, 0, column);
+                            for (p, s, saved) in there {
+                                w.block_loaded(0, p, s);
+                                if let Some(saved) = saved {
+                                    w.restore_belt_segment(0, p, saved);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                worlds[1].dims[0].block_entities.forget_idle();
+                let logs = worlds.each_mut().map(|w| walk(w, now));
+                assert_eq!(logs[0], logs[1], "tick {now}");
+                let ends = worlds.each_ref().map(|w| {
+                    let d = &w.dims[0];
+                    let mut all: Vec<_> = (d.states.iter())
+                        .map(|(p, s)| {
+                            let kinetics = (w.speed(0, *p), d.kinetics.network(*p));
+                            let belt = (
+                                d.belt_of.get(p).copied(),
+                                d.belts.get(p).map(|b| b.chain.clone()),
+                            );
+                            (*p, *s, kinetics, belt)
+                        })
+                        .collect();
+                    all.sort_by_key(|at| at.0);
+                    all
+                });
+                assert_eq!(ends[0], ends[1], "tick {now}");
+                passed += worlds[0].dims[0].block_entities.idle_count();
+                turning += ends[0]
+                    .iter()
+                    .filter(|p| p.2.0.is_some_and(|s| s != 0.0))
+                    .count();
+            }
+        }
+        assert!(passed > 10_000 && turning > 10_000, "{passed} {turning}");
+    }
+
+    /// Chains between two conveyors change neither block: the walk that passed over both finds them
+    /// to attach again.
+    #[test]
+    fn conveyors_passed_over_turn_as_their_chains_come_and_go() {
+        let names = [
+            ("create:creative_motor", vec![("facing", "up")]),
+            ("create:chain_conveyor", vec![]),
+        ];
+        let table = StateTable::new(10, names.iter().map(|(n, p)| (*n, p.iter().copied())));
+        let mut w = near_columns_loaded(CreateWorld::new(table));
+        let (motor, near, far) = ([0, 8, 0], [0, 9, 0], [6, 9, 0]);
+        let conveyor = 11;
+        w.block_changed(0, motor, 0, 10);
+        w.set_motor(0, motor, 16.0);
+        for at in [near, far] {
+            w.block_changed(0, at, 0, conveyor);
+        }
+        let tick = |w: &mut CreateWorld, now| {
+            let mut turns = w.block_entity_ticks(0, now);
+            while turns.next(w).is_some() {}
+            w.tick(0, &mut Vec::new());
+        };
+        (0..5).for_each(|now| tick(&mut w, now));
+        assert_eq!(w.dims[0].block_entities.idle_count(), 3);
+        assert_eq!(w.speed(0, far), Some(0.0));
+        let turns = w.speed(0, near).unwrap();
+        assert!(turns != 0.0);
+        w.dims[0].kinetics.set_far(near, vec![far]);
+        w.dims[0].kinetics.set_far(far, vec![near]);
+        (5..8).for_each(|now| tick(&mut w, now));
+        assert_eq!(w.speed(0, far), Some(turns));
+        w.dims[0].kinetics.set_far(near, Vec::new());
+        w.dims[0].kinetics.set_far(far, Vec::new());
+        (8..11).for_each(|now| tick(&mut w, now));
+        assert_eq!(w.speed(0, far), Some(0.0));
+        assert_eq!(w.speed(0, near), Some(turns));
+    }
+
+    #[test]
+    fn pipes_are_walked_in_the_order_of_all_block_entities() {
+        const PIPES: [&str; 6] = [
+            "create:fluid_pipe",
+            "create:glass_fluid_pipe",
+            "create:encased_fluid_pipe",
+            "create:smart_fluid_pipe",
+            "create:fluid_valve",
+            "create:mechanical_pump",
+        ];
+        let names = PIPES.into_iter().chain(["create:shaft", "create:chute"]);
+        let mut w = near_columns_loaded(CreateWorld::new(StateTable::new(
+            10,
+            names.map(|name| (name, None::<(&str, &str)>.into_iter())),
+        )));
+        let mut now = [0; 24];
+        for step in 0..200_u32 {
+            let x = (step * 7 % 24) as usize;
+            let next = [10, 16, 13, 0, 11, 15, 17, 14, 12][(step * 5 % 9) as usize];
+            w.block_changed(0, [x as i32, 8, 0], now[x], next);
+            now[x] = next;
+            let mut walk = w.dims[0].block_entities.walk(View::All);
+            let all: Vec<_> = std::iter::from_fn(|| walk.next(&w.dims[0].block_entities))
+                .filter(|p| (10..16).contains(&now[p[0] as usize]))
+                .collect();
+            assert_eq!(
+                all.len(),
+                now.iter().filter(|s| (10..16).contains(*s)).count()
+            );
+            assert_eq!(w.fluid_transport_positions(0), all);
+        }
     }
 
     /// The block entity walk as a host takes it: `initBelt`'s destroys break the cell (the
@@ -16371,6 +16774,15 @@ mod tests {
         assert_eq!(w.dims[0].plumbing.creative.len(), 8);
         let saved = w.column_creative_tanks(0, 0, 0);
         assert_eq!(saved.len(), 1);
+        // A block printed into it without a fluid gives the tank's, whichever it says.
+        for own in [None, Some(crate::tank::Fluid::Lava)] {
+            w.read_creative_tank(0, [1, 1, 1], own, None);
+            assert!(w.dims[0].plumbing.creative.values().all(|f| *f == water));
+        }
+        // An empty tank takes what its last block brings.
+        assert!(w.set_creative_fluid(0, [0, 0, 0], None));
+        w.read_creative_tank(0, [1, 1, 1], water, None);
+        assert!(w.dims[0].plumbing.creative.values().all(|f| *f == water));
         // Its controller broken: the rest split and form again, each keeping the fluid.
         w.block_changed(0, [0, 0, 0], 10, 0);
         w.tick_fluid_entities(0, |_| None);
@@ -17290,6 +17702,66 @@ mod tests {
         // Its flow score is no part of the kinetic state, so it is written though that is as saved.
         assert_eq!(reloaded, saved);
         assert!(w.take_kinetic_changes(0).contains(&wheel));
+    }
+
+    #[test]
+    fn a_line_that_comes_back_a_column_at_a_time_writes_nothing_it_holds() {
+        let names: Vec<(&str, Vec<(&str, &str)>)> = vec![
+            ("create:creative_motor", vec![("facing", "east")]),
+            ("create:shaft", vec![("axis", "x")]),
+        ];
+        let mut w = near_columns_loaded(CreateWorld::new(StateTable::new(
+            10,
+            names.iter().map(|(n, p)| (*n, p.iter().copied())),
+        )));
+        let line = |x: i32| ([x, 8, 0], if x == 0 { 10 } else { 11 });
+        for (pos, state) in (0..24).map(line) {
+            w.block_changed(0, pos, 0, state);
+        }
+        let tick = |w: &mut CreateWorld| {
+            w.tick(0, &mut Vec::new());
+            let changed: Vec<_> = w.take_kinetic_changes(0).into_iter().collect();
+            w.kinetic_written(0, &changed);
+            changed
+        };
+        assert_eq!(tick(&mut w).len(), 24);
+        (0..4).for_each(|_| _ = tick(&mut w));
+        let saved: Vec<_> = (0..24)
+            .map(|x| w.dims[0].kinetics.saved_state(line(x).0).unwrap())
+            .collect();
+        assert!(
+            saved
+                .iter()
+                .all(|s| s.network.is_some_and(|n| n.size == 24))
+        );
+        for column in 0..2 {
+            w.column_unloaded(0, column, 0);
+        }
+        tick(&mut w);
+        for column in 0..2 {
+            w.column_loaded(0, column, 0);
+            for (pos, state) in (column * 16..(column * 16 + 16).min(24)).map(line) {
+                w.block_loaded(0, pos, state);
+                assert!(
+                    w.dims[0]
+                        .kinetics
+                        .restore_state(pos, saved[pos[0] as usize])
+                );
+            }
+            for _ in 0..3 {
+                assert_eq!(tick(&mut w), <[[i32; 3]; 0]>::default());
+            }
+        }
+        assert!(
+            (0..24).all(|x| w.dims[0].kinetics.saved_state(line(x).0) == Some(saved[x as usize]))
+        );
+        // What does change is written, and what was written is known.
+        w.block_changed(0, line(20).0, 11, 0);
+        assert!(!tick(&mut w).is_empty());
+        w.data_given(0, line(3).0);
+        w.dims[0].kinetics.mark_saved_changed(line(3).0);
+        w.dims[0].kinetics.mark_saved_changed(line(4).0);
+        assert_eq!(tick(&mut w), [line(3).0]);
     }
 
     #[test]
@@ -18474,6 +18946,24 @@ mod tests {
     }
 
     #[test]
+    fn a_structure_turns_one_tick_for_each_of_its_bearing_s() {
+        use crate::bearing::Turn;
+        let mut t = Turn {
+            angle: 10.0,
+            since: 100,
+            rpm: 10.0,
+            limit: Some(7.0),
+        };
+        for (now, angle, left) in [(101, 13.0, 4.0), (500, 16.0, 1.0), (501, 17.0, 0.0)] {
+            t.step(now);
+            assert_eq!((t.angle, t.since, t.limit), (angle, now, Some(left)));
+        }
+        // The clock never goes back for it.
+        t.settle(400);
+        assert_eq!((t.angle, t.since), (17.0, 501));
+    }
+
+    #[test]
     fn a_structure_saved_as_an_actor_held_it_goes_on_from_its_angle() {
         use crate::bearing::Turn;
         for (kind, speed, stalled, rpm) in [
@@ -18504,10 +18994,60 @@ mod tests {
             let turned = crate::kinetics::convert_to_angular(rpm);
             assert_eq!(w.turn.angle_at(500), 90.0 + turned, "{kind:?} {speed}");
             assert_eq!(w.turn.limit, Some(45.0));
-            // One that turns is left alone.
+            // One that turns at its bearing's speed is left alone.
             let turn = w.turn;
-            assert!(rpm == 0.0 || !w.goes_on(510, 9.0, 8));
+            assert!(!w.goes_on(510, speed, 8));
             assert_eq!(w.turn, turn);
+        }
+    }
+
+    /// The bearing's chunk came back to a line that turns at another speed: its network took it
+    /// without an `onSpeedChanged`, and `tick` reads `getSpeed` all the same.
+    #[test]
+    fn a_bearing_back_on_a_line_that_was_reversed_turns_as_the_line_does() {
+        use crate::bearing::Turn;
+        let motor = [0, 8, 0];
+        let pos = [0, 9, 0];
+        for stalled in [false, true] {
+            let mut w = world();
+            w.dims[0].kinetics.set(
+                motor,
+                crate::kinetics::Part {
+                    generated: 8.0,
+                    capacity: 128.0,
+                    ..crate::kinetics::Part::half(crate::kinetics::Dir::Up)
+                },
+            );
+            let bearing = crate::kinetics::Part::half(crate::kinetics::Dir::Down);
+            w.dims[0].kinetics.set(pos, bearing);
+            for _ in 0..5 {
+                w.tick(0, &mut Vec::new());
+            }
+            assert_eq!(w.speed(0, pos), Some(8.0));
+            let turn = Turn {
+                angle: 90.5,
+                since: 100,
+                rpm: if stalled { 0.0 } else { -16.0 },
+                limit: None,
+            };
+            let m = Windmill {
+                blocks: vec![([0, 1, 0], 2)],
+                sails: 0,
+                clockwise: true,
+                kind: BearingKind::Mechanical,
+                turn,
+                stalled,
+                extras: Default::default(),
+                hinge: None,
+            };
+            w.dims[0].windmills.insert(pos, m);
+            w.dims[0].windmill_changes.clear();
+            w.bearing_ticked(0, pos, 500);
+            let turn = w.dims[0].windmills[&pos].turn;
+            let speed = if stalled { 0.0 } else { 8.0 };
+            let step = crate::kinetics::convert_to_angular(speed);
+            assert_eq!((turn.rpm, turn.angle), (speed, 90.5 + step));
+            assert_eq!(w.dims[0].windmill_changes.is_empty(), stalled);
         }
     }
 
@@ -20378,6 +20918,123 @@ mod tests {
         w.dims[0].burner_checks.clear();
         w.load_burner(0, spent, Burner::default());
         assert_eq!(w.dims[0].burner_checks, [spent]);
+    }
+
+    #[test]
+    fn a_new_deployer_takes_the_hand_it_was_saved_with_unless_it_holds_something() {
+        let at = [0, 8, 0];
+        let hand = |id: &str| Some((id.to_string(), 3));
+        for (has, reads) in [(None, "saved"), (hand("own"), "own")] {
+            let mut w = basin_world();
+            let live = crate::deployer::Deployer {
+                held: has,
+                initialized: true,
+                ..Default::default()
+            };
+            w.dims[0].deployers.insert(at, live);
+            let saved = crate::deployer::Deployer {
+                held: hand("saved"),
+                ..Default::default()
+            };
+            w.new_deployer(0, at);
+            w.read_deployer(0, at, saved);
+            assert_eq!(w.dims[0].deployers[&at].held, hand(reads));
+        }
+    }
+
+    #[test]
+    fn a_tank_read_from_a_turned_copy_keeps_the_fluid_of_its_old_lead_up_to_what_it_holds() {
+        use crate::tank::{Multi, Part, SavedTank, Tank};
+        let (lead, part) = ([0, 8, 0], [1, 8, 0]);
+        let mut w = basin_world();
+        let d = &mut w.dims[0];
+        let a_block = d.tanks.a_block;
+        let two = Multi {
+            width: 2,
+            height: 1,
+            ..Multi::default()
+        };
+        d.tanks.multis.insert(lead, two);
+        let of = |controller| Part {
+            controller,
+            window: true,
+            update_connectivity: false,
+        };
+        d.tanks.parts.insert(lead, of(lead));
+        d.tanks.parts.insert(part, of(lead));
+        let saved = |amount| SavedTank {
+            part: of(part),
+            multi: Some(Multi {
+                tank: Tank {
+                    fluid: Some(crate::tank::Fluid::Water),
+                    amount,
+                },
+                ..two
+            }),
+        };
+        w.read_tank(0, part, saved(a_block * 3));
+        assert_eq!(w.dims[0].tanks.multis[&lead].tank.amount, a_block * 3);
+        assert_eq!(w.dims[0].tank_changes, [lead]);
+        w.read_tank(0, lead, saved(u32::MAX));
+        assert_eq!(w.dims[0].tanks.multis[&lead].tank.amount, a_block * 4);
+    }
+
+    #[test]
+    fn a_tank_that_reads_no_windows_has_none_on_any_block() {
+        let lead = [0, 8, 0];
+        let mut w = basin_world();
+        for p in crate::tank::blocks(lead, 2, 1) {
+            w.dims[0].tanks.place(p);
+        }
+        w.take_tank_states(0);
+        let part = crate::tank::Part {
+            window: false,
+            ..w.dims[0].tanks.parts[&lead]
+        };
+        w.read_tank(0, lead, crate::tank::SavedTank { part, multi: None });
+        assert_eq!(w.take_tank_states(0).len(), 4);
+        assert!(!w.dims[0].tanks.multis[&lead].window);
+    }
+
+    #[test]
+    fn a_tank_read_before_its_blocks_came_forms_with_all_its_fluid() {
+        use crate::tank::{Fluid, Multi, Part, SavedTank, Tank};
+        let blocks: Vec<_> = crate::tank::blocks([0, 8, 0], 2, 1).collect();
+        for moved in [false, true] {
+            let mut w = basin_world();
+            let tanks = &mut w.dims[0].tanks;
+            let full = Tank {
+                fluid: Some(Fluid::Water),
+                amount: tanks.a_block * 4,
+            };
+            for &p in &blocks {
+                let part = Part {
+                    controller: if moved { p } else { blocks[0] },
+                    window: true,
+                    update_connectivity: moved,
+                };
+                let led = Multi {
+                    width: 2,
+                    height: 1,
+                    tank: full,
+                    ..Multi::default()
+                };
+                let multi = (p == blocks[0]).then_some(led);
+                tanks.restore(p, SavedTank { part, multi });
+            }
+            for &p in &blocks {
+                w.tick_fluid_entity(0, p, None);
+            }
+            let tanks = &w.dims[0].tanks;
+            let leads: Vec<_> = tanks.multis.keys().copied().collect();
+            assert_eq!(leads, [blocks[0]], "{moved}");
+            assert_eq!(tanks.multis[&blocks[0]].tank.amount, full.amount);
+            assert!(
+                blocks
+                    .iter()
+                    .all(|p| tanks.controller(*p) == Some(blocks[0]))
+            );
+        }
     }
 
     #[test]

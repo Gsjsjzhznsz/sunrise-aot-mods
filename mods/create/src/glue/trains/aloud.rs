@@ -147,8 +147,8 @@ fn camera(host: &mut dyn ClientHost) -> Option<Camera> {
 }
 
 /// `contactParticle` for a spark, else `smokeParticle`: a bogey's `own`, or Create's.
-fn thrown_as<K: Copy>(spark: bool, own: Option<[K; 2]>, stock: [K; 2]) -> K {
-    own.unwrap_or(stock)[usize::from(!spark)]
+fn thrown_as<'a, K>(spark: bool, own: Option<&'a [K; 2]>, stock: &'a [K; 2]) -> &'a K {
+    &own.unwrap_or(stock)[usize::from(!spark)]
 }
 
 /// A client tick after the trains moved. While the world stands (paused, frozen) the loops go on
@@ -190,7 +190,7 @@ pub fn tick(host: &mut dyn ClientHost, stands: bool) {
             t.play(&*host, now);
             for p in thrown.drain(..) {
                 let look = super::client::look_of(*id, p.car, p.trailing);
-                flung.push((p, look.and_then(|l| l.particles)));
+                flung.push((p, look.and_then(|l| l.particles.clone())));
             }
         }
         if !stands {
@@ -206,9 +206,9 @@ pub fn tick(host: &mut dyn ClientHost, stands: bool) {
     let Some(keys) = KEYS.get() else {
         return;
     };
+    let stock = [keys.crit, keys.poof].map(ParticleOptions::simple);
     for (p, own) in flung {
-        let kind = thrown_as(p.spark, own, [keys.crit, keys.poof]);
-        host.add_particle(&ParticleOptions::simple(kind), p.at, p.motion);
+        host.add_particle(thrown_as(p.spark, own.as_deref(), &stock), p.at, p.motion);
     }
     for at in smoke {
         let motion = create_engine::trains::SMOKE_MOTION;
@@ -227,9 +227,9 @@ mod tests {
     fn a_bogey_throws_its_own_particles_else_creates() {
         let stock = ["crit", "poof"];
         let own = Some(["dust", "steam"]);
-        assert_eq!([true, false].map(|s| thrown_as(s, None, stock)), stock);
+        assert_eq!([true, false].map(|s| *thrown_as(s, None, &stock)), stock);
         assert_eq!(
-            [true, false].map(|s| thrown_as(s, own, stock)),
+            [true, false].map(|s| *thrown_as(s, own.as_ref(), &stock)),
             ["dust", "steam"]
         );
     }
@@ -327,6 +327,36 @@ mod tests {
         assert_eq!(client.0.take(), ["stop"]);
         train.stop(&client);
         assert!(client.0.take().is_empty());
+    }
+
+    /// `CarriageSounds`: only the wheels' loop is the bogey style's (`BogeyStyle.soundEvent`).
+    #[test]
+    fn only_the_wheels_loop_sounds_as_the_style_says() {
+        let client = Client::default();
+        let mut train = Train::default();
+        let loops = Loops {
+            at: [0.0, 64.0, 0.0],
+            volumes: [0.5; 3],
+            pitches: [1.0; 3],
+            trailing: false,
+        };
+        let mut heard = |wheels: Option<&str>| {
+            train.roll_as(&client, wheels.map(str::to_owned));
+            train.play(&client, loops);
+            client.0.take()
+        };
+        let start = |name: &str| format!("start {name} 0.5 1");
+        assert_eq!(heard(None), LOOPS.map(start));
+        // The others play on.
+        assert_eq!(
+            heard(Some("mymod:hum")),
+            ["stop".to_owned(), start("mymod:hum")]
+        );
+        train.stop(&client);
+        client.0.take();
+        train.play(&client, loops);
+        let [first, _, last] = LOOPS.map(start);
+        assert_eq!(client.0.take(), [first, start("mymod:hum"), last]);
     }
 
     #[test]

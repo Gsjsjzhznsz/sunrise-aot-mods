@@ -348,6 +348,9 @@ pub fn placed(
 
 /// `create::api::kinetics::refresh`: asks the registered block at `pos` for its part again.
 pub fn refresh(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
+    if let Some(done) = super::own_speed::refresh(host, level, pos) {
+        return done;
+    }
     if !ANY.load(Ordering::Relaxed) {
         return false;
     }
@@ -381,6 +384,9 @@ pub fn refresh(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) -> bool {
 /// mod's block at `pos`, if there is one, is asked again with it. Two lookups in Create's world
 /// for any other block entity.
 pub fn data_replaced(host: &dyn ServerHost, level: LevelRef, pos: [i32; 3]) {
+    if super::own_speed::refresh(host, level, pos).is_some() {
+        return;
+    }
     if !ANY.load(Ordering::Relaxed) {
         return;
     }
@@ -535,17 +541,17 @@ pub(crate) fn entity_came(
     });
 }
 
-/// The keys a part's update tag tells: Create's speeds, a scroll value's where its block entity
-/// type has one (`ScrollValueBehaviour.write`: the part's figures may go by it on a client too),
+/// The keys a part's update tag tells: Create's speeds, its scroll values' where its block entity
+/// type has any (`ScrollValueBehaviour.write`: the part's figures may go by it on a client too),
 /// and an addon hinge's where it is one. The game sends the first update tag of a type's parts, so whichever
 /// of the two parts was attached first tells both
 /// ([`crate::glue::contraptions::hinge::update_keys`] does the same).
 pub(crate) fn update_keys(kind: Option<BlockEntityTypeKey>) -> impl Iterator<Item = &'static str> {
     let hinge = kind.is_some_and(|k| super::contraptions::hinge::has_type(&k));
-    let setting = kind.is_some_and(|k| super::interaction::addon_settings::has_type(&k));
+    let settings = kind.map(|k| super::interaction::addon_settings::type_keys(&k));
     super::kinetics::SPEED_KEYS
         .into_iter()
-        .chain(setting.then_some(super::interaction::addon_settings::DATA_KEY))
+        .chain(settings.into_iter().flatten())
         .chain(
             hinge
                 .then_some(super::contraptions::hinge::SYNCED_KEYS)
@@ -1068,7 +1074,12 @@ mod tests {
                     ("test:part[needs=medium]", 2),
                     ("test:part[needs=fast]", 3),
                 ];
-                let (mut server, world) = TestServer::with_extra_states(&[], &states, |r| {
+                let own = [
+                    ("create:mechanical_mixer", 0),
+                    ("create:display_board[facing=north,waterlogged=false]", 0),
+                ];
+                let all = [&states[..], &own].concat();
+                let (mut server, world) = TestServer::with_extra_states(&[], &all, |r| {
                     crate::glue::kinetics::register_kinetics(r);
                     r.block_key("test:part");
                     let kind = r
@@ -1119,6 +1130,25 @@ mod tests {
                     });
                     assert_eq!(answers(16.0), [true, true, true, false]);
                     assert_eq!(answers(100.0), [true, true, true, false]);
+
+                    // Create's own ask for medium.
+                    crate::glue::config::set_rules(Default::default());
+                    for (z, (id, _)) in own.into_iter().enumerate() {
+                        let pos = [0, 64, 2 + z as i32];
+                        server.place(pos, id);
+                        let state = server.level().block(pos);
+                        with_world(|w| w.block_loaded(0, pos, state));
+                        let fast = |rpm: f32| {
+                            with_world(|w| {
+                                let part = KineticPart::shaft(Axis::X).generating(rpm, 8.0);
+                                w.dims[0].kinetics.set(pos, engine_part(part));
+                                w.dims[0].kinetics.solve(&mut Vec::new());
+                            });
+                            let lv = server.level();
+                            speed_requirement_fulfilled(&*lv.host, lv.level, pos)
+                        };
+                        assert_eq!([29.0, 30.0].map(fast), [Some(false), Some(true)], "{id}");
+                    }
                 });
             },
         );
